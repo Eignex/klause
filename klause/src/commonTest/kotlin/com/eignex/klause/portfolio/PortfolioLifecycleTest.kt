@@ -178,7 +178,7 @@ class PortfolioLifecycleTest {
                     )
                 }
             }) { _, _, _, _ -> error("the retained handle must resume") }
-                .also { it.restartingSearch = true }
+                .also { it.family = ArmFamily.LocalSearch }
 
             val result = Portfolio(listOf(worker), fixedBandit(1, 0),
                 baseSliceWork = 1, maxSliceWork = 1, reseedStaleThreshold = 1,

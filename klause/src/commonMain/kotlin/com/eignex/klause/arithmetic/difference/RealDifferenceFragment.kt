@@ -9,7 +9,8 @@ import com.eignex.util.numbers.mulExactOrNull
 internal class RealDifferenceFragment(
     edges: List<RealDifferenceEdge>,
     disequalities: List<RealDifferenceDisequality> = emptyList(),
-) : DifferenceSystem<RealDifferenceEdge>(edges, disequalities) {
+    extraNodes: IntArray = IntArray(0),
+) : DifferenceSystem<RealDifferenceEdge>(edges, disequalities, extraNodes) {
     override val integral: Boolean get() = false
 
     override fun exactBound(edge: Int): BigFraction = edges[edge].bound
@@ -50,9 +51,10 @@ internal class RealDifferenceFragment(
     }
 }
 
-private fun scaleBoundOrNull(bound: BigFraction, commonDen: Long, room: Long): Long? {
+internal fun scaleBoundOrNull(bound: BigFraction, commonDen: Long, room: Long): Long? {
     val num = bound.numeratorLongOrNull() ?: return null
     val den = bound.denominatorLongOrNull() ?: return null
+    if (commonDen % den != 0L) return null
     val factor = commonDen / den
     val scaled = mulExactOrNull(num, factor) ?: return null
     return scaled.takeIf { it in -room..room }

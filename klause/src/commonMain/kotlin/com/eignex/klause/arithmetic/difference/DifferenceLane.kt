@@ -14,7 +14,7 @@ internal enum class DifferenceOffer { Improved, Rejected, Undecided }
 // lexicographically. The latest reduced weight, sum and limit stay in fields, which keeps a step over an edge free of
 // allocation in the `Long` lane. An operation that answers false met a sum outside `Long` and leaves no result.
 @Suppress("TooManyFunctions")
-internal sealed class DifferenceLane(protected val strict: BooleanArray, val potentialEps: LongArray) {
+internal sealed class DifferenceLane(protected var strict: BooleanArray, val potentialEps: LongArray) {
     protected var reducedEps = 0L
     protected var sumEps = 0L
     protected var limitEps = 0L
@@ -116,7 +116,16 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
     abstract fun work(a: BigFraction, b: BigFraction): Long
 
     // The lane that continues from these potentials without a range, or null when this one has none.
-    abstract fun promoted(system: DifferenceSystem<*>): DifferenceLane?
+    abstract fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane?
+
+    abstract fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean
+
+    abstract fun appendDisequality(index: Int, bound: BigFraction, room: Long): Boolean
 
     protected abstract fun clearValues()
     protected abstract fun reduceValue(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean
@@ -147,9 +156,9 @@ internal class LongDifferenceLane(
     potentialEps: LongArray,
     val potential: LongArray,
 ) : DifferenceLane(strict, potentialEps) {
-    private val weights = scale.edgeWeights
+    private var weights = scale.edgeWeights
     private val denominator = scale.denominator
-    private val disequalityBounds = scale.disequalityBounds
+    private var disequalityBounds = scale.disequalityBounds
     private var reduced = 0L
     private var sum = 0L
     private var limit = 0L
@@ -182,9 +191,36 @@ internal class LongDifferenceLane(
 
     override fun work(a: BigFraction, b: BigFraction): Long = 0L
 
-    override fun promoted(system: DifferenceSystem<*>): DifferenceLane = ExactDifferenceLane(
-        system, strict, potentialEps, Array(potential.size) { BigFraction.of(potential[it], denominator) },
+    override fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane = ExactDifferenceLane(
+        edgeCount,
+        exactEdgeBound,
+        exactDiseqBound,
+        strict,
+        potentialEps,
+        Array(potential.size) { BigFraction.of(potential[it], denominator) },
     )
+
+    override fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean {
+        val scaled = scaleBoundOrNull(bound, denominator, room) ?: return false
+        strict = newStrict
+        if (index >= weights.size) weights = weights.copyOf(maxOf(index + 1, weights.size * 2))
+        weights[index] = scaled
+        return true
+    }
+
+    override fun appendDisequality(index: Int, bound: BigFraction, room: Long): Boolean {
+        val scaled = scaleBoundOrNull(bound, denominator, room) ?: return false
+        if (index >= disequalityBounds.size) {
+            disequalityBounds = disequalityBounds.copyOf(maxOf(index + 1, disequalityBounds.size * 2))
+        }
+        disequalityBounds[index] = scaled
+        return true
+    }
 
     override fun clearValues() {
         sum = 0L
@@ -238,19 +274,20 @@ internal class LongDifferenceLane(
 
 // Rational values without a range; every sum is charged by the size of its operands.
 internal class ExactDifferenceLane(
-    system: DifferenceSystem<*>,
+    edgeCount: Int,
+    exactEdgeBound: (Int) -> BigFraction,
+    private val exactDiseqBound: (Int) -> BigFraction,
     strict: BooleanArray,
     potentialEps: LongArray,
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
-    private val weights = Array(system.edges.size) { system.exactBound(it) }
-    private val disequalities = system.disequalities
+    private var weights = Array(edgeCount) { exactEdgeBound(it) }
 
     // Each edge has a fixed weight. Shifts replace immutable potentials, so their identities
     // validate the rational part across path searches even when the eps parts change.
-    private val reducedFrom = arrayOfNulls<BigFraction>(weights.size)
-    private val reducedTo = arrayOfNulls<BigFraction>(weights.size)
-    private val reducedWeights = Array(weights.size) { BigFraction.ZERO }
+    private var reducedFrom = arrayOfNulls<BigFraction>(weights.size)
+    private var reducedTo = arrayOfNulls<BigFraction>(weights.size)
+    private var reducedWeights = Array(weights.size) { BigFraction.ZERO }
     private var reduced = BigFraction.ZERO
     private var sum = BigFraction.ZERO
     private var limit = BigFraction.ZERO
@@ -269,11 +306,35 @@ internal class ExactDifferenceLane(
     }
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
-        difference(to, from) == disequalities[index].bound
+        difference(to, from) == exactDiseqBound(index)
 
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)
-    override fun promoted(system: DifferenceSystem<*>): DifferenceLane? = null
+    override fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane? = null
+
+    override fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean {
+        strict = newStrict
+        if (index >= weights.size) {
+            val nextSize = maxOf(index + 1, weights.size * 2)
+            val prevWeights = weights
+            weights = Array(nextSize) { if (it < prevWeights.size) prevWeights[it] else BigFraction.ZERO }
+            reducedFrom = reducedFrom.copyOf(nextSize)
+            reducedTo = reducedTo.copyOf(nextSize)
+            val prevReduced = reducedWeights
+            reducedWeights = Array(nextSize) { if (it < prevReduced.size) prevReduced[it] else BigFraction.ZERO }
+        }
+        weights[index] = bound
+        reducedFrom[index] = null
+        reducedTo[index] = null
+        return true
+    }
+
+    override fun appendDisequality(index: Int, bound: BigFraction, room: Long): Boolean = true
 
     override fun clearValues() {
         sum = BigFraction.ZERO

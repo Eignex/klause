@@ -268,6 +268,7 @@ internal fun FinitePipeline.executeIndependent(
         problem.numBoolVars, problem.numIntVars, activeBlocks.size,
         { activeBlocks[it].bools }, { activeBlocks[it].ints }, stop,
     )
+    val blockArms = request.sourceArms?.split(activeBlocks)
     if (stop()) return finishInterrupted()
     val states = Array(activeBlocks.size) { index ->
         ActiveBlockState(
@@ -275,6 +276,7 @@ internal fun FinitePipeline.executeIndependent(
             groupHasObjective(compactedGroups[index]),
             blockHints?.get(index),
             blockSearchHints?.get(index),
+            blockArms?.get(index),
         )
     }
     var coveredCount = 0
@@ -791,7 +793,7 @@ private fun trivialComponentLowerBound(
     return lower
 }
 
-private fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
+internal fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
     val factors = IntArrayList()
     val bools = IntArrayList()
     val ints = IntArrayList()
@@ -885,6 +887,7 @@ private class ActiveBlockState(
     val hasObjective: Boolean,
     val blockHints: ProjectedDefinitionHints? = null,
     val searchHints: SearchHints? = null,
+    val sourceArms: FiniteSourceArms? = null,
 ) {
     var hasPoint: Boolean = false
     var finished: Boolean = false
@@ -937,17 +940,18 @@ private fun FiniteExecutionRequest.child(
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
         observers = observers,
+        sourceArms = state.sourceArms,
     )
 }
 
-private class BlockVariableMap(
+internal class BlockVariableMap(
     val boolOwner: IntArray,
     val boolLocal: IntArray,
     val intOwner: IntArray,
     val intLocal: IntArray,
 )
 
-private fun buildBlockVariableMap(
+internal fun buildBlockVariableMap(
     parentBoolCount: Int,
     parentIntCount: Int,
     blockCount: Int,

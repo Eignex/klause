@@ -201,7 +201,13 @@ internal class ExactRealArithmetic(
             transcendental.step()
             val nodes = (value.expression as? ExactRealExpression.Sum)?.operands ?: listOf(value.expression)
             for (node in nodes) {
-                if (node is ExactRealExpression.Algebraic) constant = algebraic.add(constant, node.value)
+                val terms = distributed(node)
+                if (terms != null) {
+                    for (term in terms) {
+                        if (term is ExactRealExpression.Algebraic) constant = algebraic.add(constant, term.value)
+                        else operands.add(term)
+                    }
+                } else if (node is ExactRealExpression.Algebraic) constant = algebraic.add(constant, node.value)
                 else operands.add(node)
             }
         }
@@ -247,6 +253,18 @@ internal class ExactRealArithmetic(
         }
         if (algebraic.sign(constant) != 0 || result.isEmpty()) result.add(ExactRealExpression.Algebraic(constant))
         return ExactRealValue(if (result.size == 1) result.single() else ExactRealExpression.Sum(result))
+    }
+
+    // The terms of a constant multiple of a sum, so that they cancel against the same terms outside of it, and null for
+    // any other node.
+    private fun distributed(node: ExactRealExpression): List<ExactRealExpression>? {
+        val factors = (node as? ExactRealExpression.Product)?.operands?.takeIf { it.size == 2 } ?: return null
+        val factor = factors[0] as? ExactRealExpression.Algebraic ?: return null
+        val sum = factors[1] as? ExactRealExpression.Sum ?: return null
+        return sum.operands.map { term ->
+            transcendental.step()
+            multiply(listOf(ExactRealValue(factor), ExactRealValue(term))).expression
+        }
     }
 
     fun multiply(values: List<ExactRealValue>): ExactRealValue {

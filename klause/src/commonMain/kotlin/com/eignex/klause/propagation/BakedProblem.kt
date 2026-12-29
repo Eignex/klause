@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -64,6 +65,7 @@ class BakedProblem internal constructor(
         Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
     },
     skipFactorValidation: Boolean = false,
+    booleanLayout: BooleanSourceLayout? = null,
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -85,7 +87,17 @@ class BakedProblem internal constructor(
     realLower = realLower,
     realUpper = realUpper,
     skipFactorValidation = skipFactorValidation,
+    sourceLayout = booleanLayout,
 ) {
+    // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
+    internal val compactRoot: BakedProblem by lazy {
+        if (sourceLayout == null) this else overSameColumns(
+            this, rootIntDomainsInPlace, factors,
+            trustedRootDeductions = rootDeductions,
+            projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
+        )
+    }
+
     internal val factorProjections: PreparedFactorProjections? by lazy {
         projectionSelection?.invoke(this) ?: projectionProviders?.prepare(this)
     }

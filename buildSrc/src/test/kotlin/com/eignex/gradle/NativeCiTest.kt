@@ -34,7 +34,7 @@ class NativeCiTest(private val scenario: Scenario) {
                 printf '%s' '${scenario.httpStatus}'
                 exit ${scenario.probeExit}
             """.trimIndent()).toFile().setExecutable(true)
-            val process = ProcessBuilder("bash", script.toString(), ":klause:linuxX64Test")
+            val process = ProcessBuilder("bash", script.toString(), scenario.task)
                 .directory(directory.toFile())
                 .redirectErrorStream(true)
                 .apply {
@@ -58,7 +58,7 @@ class NativeCiTest(private val scenario: Scenario) {
                 assertTrue(calls[1].contains("--refresh-dependencies"))
             }
             if (scenario.repeat > 1) {
-                assertTrue(calls.last().endsWith(":klause:linuxX64Test --rerun"))
+                assertTrue(calls.last().endsWith("${scenario.expectedRepeat} --rerun"), calls.last())
             }
         } finally {
             directory.toFile().deleteRecursively()
@@ -67,6 +67,8 @@ class NativeCiTest(private val scenario: Scenario) {
 
     data class Scenario(
         val name: String,
+        val task: String = ":klause:linuxX64Test",
+        val expectedRepeat: String = ":klause:linuxX64Test",
         val log: String = MISSING_METADATA,
         val firstExit: Int = 42,
         val httpStatus: String = "200",
@@ -94,6 +96,16 @@ class NativeCiTest(private val scenario: Scenario) {
         @Parameterized.Parameters(name = "{0}")
         fun scenarios(): List<Array<Scenario>> = listOf(
             Scenario("successful repeated tests", log = "", firstExit = 0, repeat = 3, calls = 3, exit = 0),
+            Scenario(
+                "successful repeated parallel shards",
+                task = ":klause:linuxX64TestParallel",
+                expectedRepeat = ":klause:linuxX64TestShard1 :klause:linuxX64TestShard2 :klause:linuxX64TestShard3 :klause:linuxX64TestShard4",
+                log = "",
+                firstExit = 0,
+                repeat = 2,
+                calls = 2,
+                exit = 0,
+            ),
             Scenario("recovered metadata", calls = 2, probes = 1, exit = 0),
             Scenario("persistent missing metadata", httpStatus = "404", probes = 1),
             Scenario("failed recovery probe", httpStatus = "000", probeExit = 7, probes = 1),

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.Optimizer
 import com.eignex.klause.engine.PullSearchStream
 import com.eignex.klause.engine.RepairSearch
@@ -10,6 +11,8 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchStream
 import com.eignex.klause.engine.Solver
+import com.eignex.klause.engine.asSearchStream
+import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
@@ -25,6 +28,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -86,8 +90,19 @@ class BacktrackSolver internal constructor(
     internal var sharedPropagationIndexes: SharedPropagationIndexes? = null
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
+    private fun compactSolver(root: BakedProblem = problem.compactRoot): BacktrackSolver =
+        BacktrackSolver(root, lpSolveContext, tuning = tuning, lpTuning = lpTuning)
+
     /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
     override fun session(): BacktrackSession = BacktrackSession(this)
+
+    private fun BacktrackParams.forQuery(query: NumberedOptimization): BacktrackParams = copy(
+        assumptions = query.scope.compact,
+        improvedSolutionSink = improvedSolutionSink?.let { sink ->
+            { point, score -> sink(query.scope.lift(point), score) }
+        },
+        toleranceCheck = toleranceCheck?.let { check -> { point -> check(query.scope.lift(point)) } },
+    )
 
     /** Solve once and return a [SolveResult]. */
     fun solve(): SolveResult = solve(BacktrackParams())
@@ -109,6 +124,11 @@ class BacktrackSolver internal constructor(
      * [BacktrackParams.cancellation] bounds construction, while a separately bound lifetime token persists.
      */
     override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch = when {
+        problem.sourceLayout != null -> {
+            val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+            compactSolver(query.problem).resumable(query.score, params.forQuery(query))
+                .inSourceOrder(query.scope)
+        }
         objective !is LinearObjective -> ResumableScoredMinimize(this, objective, params)
         hasAtomicOptimizationOpening(params) -> ResumableMinimize(this, objective, params)
         else -> PreparingMinimize(this, objective, params)
@@ -271,6 +291,10 @@ class BacktrackSolver internal constructor(
     }
 
     override fun solve(params: BacktrackParams): SolveResult {
+        problem.sourceLayout?.let {
+            val scope = NumberedBooleanScope(it, params.assumptions)
+            return compactSolver().solve(params.copy(assumptions = scope.compact)).inSourceOrder(scope)
+        }
         val sink = SolveStatsSink(backend = "backtrack")
         sink.start()
         return CpSatisfactionTraversal(
@@ -282,7 +306,11 @@ class BacktrackSolver internal constructor(
     }
 
     /** Open a satisfaction search that pauses and resumes across slices. See [ResumableSolve]. */
-    override fun resumableSolve(params: BacktrackParams): ResumableSolve = ResumableSatisfaction(this, params)
+    override fun resumableSolve(params: BacktrackParams): ResumableSolve {
+        val layout = problem.sourceLayout ?: return ResumableSatisfaction(this, params)
+        val scope = NumberedBooleanScope(layout, params.assumptions)
+        return compactSolver().resumableSolve(params.copy(assumptions = scope.compact)).inSourceOrder(scope)
+    }
 
     internal fun verdictOf(
         outcome: SearchOutcome,
@@ -327,6 +355,14 @@ class BacktrackSolver internal constructor(
      */
     override fun samples(params: BacktrackParams): Sequence<Sample> = sequence {
         var seed = params.randomSeed ?: Random.Default.nextLong()
+        problem.sourceLayout?.let {
+            val scope = NumberedBooleanScope(it, params.assumptions)
+            val gaps = Random(seed)
+            yieldAll(compactSolver().samples(params.copy(assumptions = scope.compact)).map {
+                scope.draw(it, gaps.nextLong())
+            })
+            return@sequence
+        }
         while (true) {
             val outcome = CpSatisfactionTraversal(
                 problem, params.copy(randomSeed = seed), null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
@@ -343,12 +379,25 @@ class BacktrackSolver internal constructor(
      * exactly once; the optional rolling Hamming-distance window adds spacing between yields.
      */
     override fun enumerate(params: BacktrackParams): Sequence<Sample> = sequence {
-        for (outcome in enumerationOutcomes(params)) {
-            if (outcome is SearchOutcome.Found) yield(outcome.sample.withSourceSemantics(problem.semantics))
-        }
+        for (sample in openEnumerate(params)) yield(sample)
     }
 
     override fun openEnumerate(params: BacktrackParams): SearchStream<Sample> {
+        problem.sourceLayout?.let { layout ->
+            val scope = NumberedBooleanScope(layout, params.assumptions)
+            val active = compactSolver().openEnumerate(
+                params.copy(assumptions = scope.compact, minHammingDistance = 0, recentWindow = 0),
+            )
+            val recent = ArrayDeque<Sample>()
+            return active.flatMap { scope.enumerate(it, params.cancellation) }.filter { sample ->
+                val accepted = farEnough(sample, recent, params.minHammingDistance)
+                if (accepted && params.recentWindow > 0) {
+                    if (recent.size >= params.recentWindow) recent.removeFirst()
+                    recent.addLast(sample)
+                }
+                accepted
+            }.asSearchStream(release = active::close)
+        }
         val outcomes = enumerationOutcomes(params)
         return PullSearchStream(
             pull = { (outcomes.next() as? SearchOutcome.Found)?.sample?.withSourceSemantics(problem.semantics) },
@@ -356,8 +405,14 @@ class BacktrackSolver internal constructor(
         )
     }
 
-    override fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
-        if (objective is LinearObjective) {
+    override fun openImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> {
+        if (problem.sourceLayout != null) {
+            val query = NumberedOptimization(problem, objective, params.assumptions, params.cancellation)
+            return compactSolver(query.problem)
+                .openImprovements(query.score, params.forQuery(query))
+                .inSourceOrder(query.scope)
+        }
+        return if (objective is LinearObjective) {
             openImprovementStream(
                 open = { ResumableMinimize(this, objective, params, pausable = false) },
                 advance = ResumableMinimize::runUntilEvent,
@@ -369,6 +424,7 @@ class BacktrackSolver internal constructor(
                 advance = ResumableScoredMinimize::runUntilEvent,
             )
         }
+    }
 
     // `pausable = false` makes a fired cancellation terminal, as a one-shot stream requires.
     private fun <S : AutoCloseable> openImprovementStream(

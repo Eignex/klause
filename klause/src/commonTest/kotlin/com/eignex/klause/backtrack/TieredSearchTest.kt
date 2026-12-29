@@ -3,17 +3,33 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.MostConstrained
+import com.eignex.klause.backtrack.selector.Occurrence
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.backtrack.selector.needsConflictFactors
+import com.eignex.klause.backtrack.selector.needsPropagationImplied
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intColumns
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.propagate
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -97,22 +113,25 @@ class TieredSearchTest {
         val tier = SearchTier(intArrayOf(0), IntArray(0), TierVarSelect.InputOrder, IndomainMin)
         val tiered = TieredVariableSelector(listOf(tier), Vsids())
         assertTrue(tiered.tracksUnassign)
-        BacktrackBrancher(
+        val brancher = BacktrackBrancher(
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
+            nativeConflict = { PropagationResult.Unsat() },
         )
+        val context = SearchSession(emptyList())
         session.pinBool(0, true)
-        val first = assertNotNull(tiered.pick(session, rng))
-        val target = VarRef.Bool(if (first == VarRef.Bool(1)) 2 else 1)
-        tiered.onConflict(target, PropagationResult.Unsat())
-        session.pinBool(target.varId, true)
-        val second = assertNotNull(tiered.pick(session, rng))
-        assertNotEquals(target, second)
+        val first = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        val targetVar = if (Lit.variable(first.literal) == 1) 2 else 1
+        brancher.onConflict(SearchDecision.Bool(Lit.make(targetVar, true)))
+        session.pinBool(targetVar, true)
+        val second = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        assertNotEquals(targetVar, Lit.variable(second.literal))
 
         session.popLast()
 
-        assertEquals(target, tiered.pick(session, rng))
+        val restored = assertIs<SearchDecision.Bool>(assertNotNull(brancher.nextBranch(context)).first())
+        assertEquals(targetVar, Lit.variable(restored.literal))
     }
 
     @Test
@@ -122,20 +141,24 @@ class TieredSearchTest {
         )
         val tier = SearchTier(intArrayOf(0), IntArray(0), TierVarSelect.InputOrder, IndomainMin)
         val tiered = TieredVariableSelector(listOf(tier), Vsids())
-        BacktrackBrancher(
+        val brancher = BacktrackBrancher(
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
+            nativeConflict = { PropagationResult.Unsat() },
         )
+        val context = SearchSession(emptyList())
         session.pinBool(0, true)
-        assertNotNull(tiered.pick(session, rng))
-        tiered.onConflict(VarRef.IntVar(2), PropagationResult.Unsat())
+        assertNotNull(brancher.nextBranch(context))
+        brancher.onConflict(SearchDecision.IntEqual(2, 0))
         session.pinInt(2, 0)
-        assertNotEquals(VarRef.IntVar(2), tiered.pick(session, rng))
+        val second = assertIs<SearchDecision.IntAtMost>(assertNotNull(brancher.nextBranch(context)).first())
+        assertNotEquals(2, second.variable)
 
         session.popLast()
 
-        assertEquals(VarRef.IntVar(2), tiered.pick(session, rng))
+        val restored = assertIs<SearchDecision.IntAtMost>(assertNotNull(brancher.nextBranch(context)).first())
+        assertEquals(2, restored.variable)
     }
 
     @Test
@@ -145,5 +168,95 @@ class TieredSearchTest {
         val h = TieredValueSelector(listOf(tier), IndomainMin, numBoolVars = 0, numIntVars = 2)
         assertEquals(5, h.values(session, VarRef.IntVar(1), rng).first())
         assertEquals(0, h.values(session, VarRef.IntVar(0), rng).first())
+    }
+
+    @Test
+    fun `occurrence tier should pick the variable with the most attached constraints`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 9), IntDomain(0, 9)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 9),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.Occurrence, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+        assertEquals(VarRef.IntVar(1), Occurrence.pick(session, rng))
+        assertFalse(Occurrence.needsConflictFactors())
+        assertFalse(Occurrence.needsPropagationImplied())
+    }
+
+    @Test
+    fun `most constrained tier should break smallest domain ties by constraint count`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 9)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 2),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.LE, 9),
+            Linear(intArrayOf(1), intArrayOf(2), LinearOp.GE, -1),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.MostConstrained, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+        assertEquals(VarRef.IntVar(1), MostConstrained.pick(session, rng))
+        assertFalse(MostConstrained.needsConflictFactors())
+        assertFalse(MostConstrained.needsPropagationImplied())
+    }
+
+    @Test
+    fun `most constrained tier should not fall through when every domain saturates valueCount`() {
+        val session = PropagationSession(intColumns(IntDomain(0, 5), IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)))
+        val tier = SearchTier(IntArray(0), intArrayOf(1), TierVarSelect.MostConstrained, IndomainMin)
+
+        assertEquals(VarRef.IntVar(1), TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng))
+    }
+
+    @Test
+    fun `dom wdeg tier should weight conflicting constraints and isolate fresh copies`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            AllDifferent(intArrayOf(1, 2)),
+        )
+        val projection = PropagationProblem(problem)
+        val session = PropagationSession(projection)
+        val peer = PropagationSession(projection)
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1, 2), TierVarSelect.DomWdeg, IndomainMin)
+        val selector = TieredVariableSelector(listOf(tier), InputOrder)
+
+        assertTrue(selector.needsConflictFactors())
+        assertEquals(VarRef.IntVar(0), selector.pick(session, rng))
+        val conflict = assertIs<PropagationResult.Unsat>(
+            problem.propagate(Assumptions(ints = mapOf(1 to 1L, 2 to 1L))),
+        )
+        assertTrue(1 in conflict.conflictFactors)
+        selector.onConflict(VarRef.IntVar(2), conflict)
+        session.seed(Assumptions.None)
+        selector.onRestart()
+
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(0), selector.fresh().pick(peer, rng))
+    }
+
+    @Test
+    fun `dom wdeg tier should count conflicts received before first pick`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 2)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 0),
+        )
+        val session = PropagationSession(PropagationProblem(problem))
+        val tier = SearchTier(IntArray(0), intArrayOf(0, 1), TierVarSelect.DomWdeg, IndomainMin)
+        val selector = TieredVariableSelector(listOf(tier), InputOrder)
+        selector.onConflict(VarRef.IntVar(1), PropagationResult.Unsat(conflictFactors = intArrayOf(1)))
+
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(1), selector.pick(session, rng))
+        assertEquals(VarRef.IntVar(0), selector.fresh().pick(session, rng))
     }
 }

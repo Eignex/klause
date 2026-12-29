@@ -36,6 +36,31 @@ internal fun doublingProblem(
         Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
     ) + factors)
 
+// `2x <= y_i` for each of [width] columns y_i, whose sum stays within column `width + 1`.
+// [columns] and [factors] follow the base columns and rows.
+internal fun summedDoublingSession(
+    width: Int,
+    columns: Array<IntDomain> = emptyArray(),
+    factors: List<Factor> = emptyList(),
+): PropagationSession {
+    val baseFactors = List<Factor>(width + 1) { index ->
+        if (index == width) Linear(IntArray(width + 1) { if (it == width) -1 else 1 },
+            IntArray(width + 1) { it + 1 }, LinearOp.LE, 0)
+        else Linear(intArrayOf(2, -1), intArrayOf(0, index + 1), LinearOp.LE, 0)
+    }
+    val baseDomains = Array(width + 2) {
+        IntDomain(0, when (it) {
+            0 -> 6
+            width + 1 -> 288
+            else -> 12
+        })
+    }
+    return PropagationSession(
+        Problem(0, width + 2 + columns.size, arrayOf(*baseDomains, *columns), baseFactors + factors),
+        pbLearning = false,
+    ).apply { enableIntegerRowLearning() }
+}
+
 // Branches [doublingProblem] into its conflict while [active] holds, and at column midpoints otherwise.
 internal fun doublingConflictBranching(active: () -> Boolean) = CpBranching { session, sourceIntId ->
     val target = session.intDomain(2)

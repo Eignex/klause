@@ -13,7 +13,7 @@ internal fun FlatZincCompiler.compileSearchAnnotation(): SearchHints? {
 
     val firstBlockVarName = blocks.firstNotNullOfOrNull { (it.args.getOrNull(1) as? FznExpr.Ident)?.name }
     val firstBlockValName = blocks.firstNotNullOfOrNull { (it.args.getOrNull(2) as? FznExpr.Ident)?.name }
-    val fallbackVar = firstBlockVarName?.let(::mapFallbackVariableStrategy) ?: VariableSelection.SmallestDomain
+    val fallbackVar = firstBlockVarName?.let(::mapVariableStrategy) ?: VariableSelection.SmallestDomain
     val fallbackVal = firstBlockValName?.let(::mapValueStrategy) ?: ValueSelection.Minimum
     val isOptimize = when (model.solve) {
         is FznSolve.Minimize, is FznSolve.Maximize -> true
@@ -53,7 +53,7 @@ private fun FlatZincCompiler.compileSearchBlock(a: FznAnnotation): SearchGroup? 
     return SearchGroup(
         boolVars = bools.toIntArray(),
         intVars = ints.toIntArray(),
-        varSelector = varName?.let(::mapTierVariableStrategy) ?: VariableSelection.InputOrder,
+        varSelector = varName?.let(::mapVariableStrategy) ?: VariableSelection.InputOrder,
         valueSelector = valName?.let(::mapValueStrategy) ?: ValueSelection.Minimum,
     )
 }
@@ -119,19 +119,16 @@ internal fun mapValueStrategy(name: String): ValueSelection? = when (name) {
     else -> null
 }
 
-private fun mapTierVariableStrategy(name: String): VariableSelection? = when (name) {
+private fun mapVariableStrategy(name: String): VariableSelection? = when (name) {
     "input_order" -> VariableSelection.InputOrder
-    "first_fail", "most_constrained", "dom_w_deg", "occurrence" -> VariableSelection.SmallestDomain
+    "first_fail" -> VariableSelection.SmallestDomain
+    "most_constrained" -> VariableSelection.MostConstrained
+    "dom_w_deg" -> VariableSelection.DomWdeg
+    "occurrence" -> VariableSelection.Occurrence
     "anti_first_fail" -> VariableSelection.LargestDomain
     "smallest" -> VariableSelection.SmallestLowerBound
     "largest" -> VariableSelection.LargestUpperBound
     "max_regret" -> VariableSelection.MaxRegret
     "random_order" -> VariableSelection.RandomOrder
     else -> null
-}
-
-private fun mapFallbackVariableStrategy(name: String): VariableSelection? = when (name) {
-    "dom_w_deg" -> VariableSelection.DomWdeg
-    "occurrence" -> VariableSelection.LargestDomain
-    else -> mapTierVariableStrategy(name)
 }

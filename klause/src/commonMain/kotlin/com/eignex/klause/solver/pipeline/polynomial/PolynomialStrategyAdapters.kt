@@ -5,21 +5,22 @@ import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationResources
-import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
+import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.sourceArmFactories
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -29,6 +30,7 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -41,6 +43,7 @@ internal class PolynomialStrategyAdapters(
     private val cancellation: ExecutionControl,
     private val parallelism: Int,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val sourceArms: List<SourceSolveArm> = emptyList(),
 ) {
     fun solve(engine: FiniteEngine): SolveResult = if (usesPortfolio(engine)) {
         portfolio(engine).use { it.solve(cancellation) }
@@ -52,7 +55,7 @@ internal class PolynomialStrategyAdapters(
         } else standalone(engine, objective) { it.minimize(objective, engine) }
 
     private fun usesPortfolio(engine: FiniteEngine): Boolean = engine == FiniteEngine.MIXED ||
-        (engine != FiniteEngine.FIXED && parallelism > 1)
+        (engine != FiniteEngine.FIXED && parallelism > 1) || sourceArms.isNotEmpty()
 
     private fun <T> standalone(
         engine: FiniteEngine,
@@ -72,11 +75,31 @@ internal class PolynomialStrategyAdapters(
         }
     }
 
-    private fun adapter(slot: PortfolioWorkerSlot, controls: PolynomialStrategyParams, binding: EngineInvocation) =
-        NonlinearRealWorkerAdapter.Polynomial(
-            model, scope.worker(slot), controls, binding, scope.workerCancellation(slot),
-            tuning,
-        )
+    private fun adapter(
+        slot: PortfolioWorkerSlot,
+        controls: PolynomialStrategyParams,
+        binding: EngineInvocation,
+        onWork: ((Long) -> Unit)? = null,
+    ) = NonlinearRealWorkerAdapter.Polynomial(
+        model, scope.worker(slot, onWork), controls, binding, scope.workerCancellation(slot),
+        tuning,
+    )
+
+    // The searches the source brings itself, with the ids from [first] on, behind the engines, whose seeds follow
+    // their places.
+    fun sourceFactories(first: Int, binding: EngineInvocation): List<PortfolioArmFactory> =
+        sourceArmFactories(sourceArms, first, binding, ::sourceArmParams) { slot, limits ->
+            polynomialPointCompletion(limits.cancellation) { onWork ->
+                adapter(slot, workerParams(slot), binding, onWork)
+            }
+        }
+
+    private fun sourceArmParams(slot: PortfolioWorkerSlot): TheoryParams = TheoryParams(
+        maxDecisions = slot.nativeAllowance(params.backtrack.decisionLimit),
+        nodeBudget = slot.nodeBudget,
+        randomSeed = slot.seed,
+        cancellation = scope.workerCancellation(slot),
+    )
 
     private fun workerParams(slot: PortfolioWorkerSlot): PolynomialStrategyParams = params.copy(
         backtrack = slot.backtrack(params.backtrack),
@@ -129,30 +152,20 @@ internal class PolynomialStrategyAdapters(
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
             val workerBinding = EngineInvocation(plan, identity, objective, params.assumptions, executionAssumptions)
-            val deferAlns = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS
-            val descriptor = PortfolioWorkerDescriptor(
-                label = "${strategy.name.lowercase()}+exact-nra",
-                armId = strategy.arm,
-                family = strategy.family,
-                withInstructions = strategy != ExecutionStrategy.COMPLETE,
-                startAfterIncumbent = deferAlns,
-                permitsSourceProofs = strategy == ExecutionStrategy.COMPLETE,
-                evidenceModel = identity,
-                executionAssumptions = executionAssumptions,
-            )
-            PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
-                SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
-            }, descriptor = descriptor) { slot ->
-                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot).also {
-                    if (deferAlns) it.startAfterIncumbent = true
-                }
+            strategyArmFactory(
+                plan, strategy, route = "exact-nra", identity, executionAssumptions,
+                binding = { SourceWorkerBinding(workerBinding, provesResults = it) },
+                startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
+            ) { slot ->
+                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot)
             }
         }
+        val sources = if (objective == null) sourceFactories(selected.maxOf { it.arm } + 1, binding) else emptyList()
         val complete = engine == FiniteEngine.BACKTRACK
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = params.nodeBudget(engine)
         val profile = problemProfileOf(model.source, optimizing = objective != null)
-        return PortfolioInvocation(plan, factories,
+        return PortfolioInvocation(plan, factories + sources,
             PortfolioInvocationControls(parallelism = parallelism,
                 seed = seed ?: 0, cancellation = cancellation,
                 nodeBudget = budget, reseedStaleThreshold = 0),

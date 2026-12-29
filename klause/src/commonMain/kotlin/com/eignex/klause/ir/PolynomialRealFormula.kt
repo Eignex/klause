@@ -58,7 +58,13 @@ sealed interface PolynomialRealFormula {
     ) : PolynomialRealFormula {
         private val hash = (31 * left.hashCode() + relation.hashCode()) * 31 + right.hashCode()
         override fun hashCode(): Int = hash
-        override fun equals(other: Any?): Boolean = other is Atom && polynomialFormulasEqual(this, other)
+        override fun equals(other: Any?): Boolean = this === other || (
+            other is Atom &&
+                hash == other.hash &&
+                relation == other.relation &&
+                left == other.left &&
+                right == other.right
+            )
     }
 
     /** Logical complement of the complete operand. */
@@ -198,21 +204,51 @@ internal inline fun PolynomialRealFormula.forEachDistinctNode(
 }
 
 private fun polynomialFormulasEqual(left: PolynomialRealFormula, right: PolynomialRealFormula): Boolean =
-    graphsEqual(left, right, { it.children() }) { first, second ->
-        when (first) {
-            is PolynomialRealFormula.Constant -> first == second
-            is PolynomialRealFormula.BooleanVariable -> first == second
-            is PolynomialRealFormula.Atom ->
-                second is PolynomialRealFormula.Atom && first.relation == second.relation &&
-                    polynomialExpressionsEqual(first.left, second.left) &&
-                    polynomialExpressionsEqual(first.right, second.right)
-            is PolynomialDistinct -> second is PolynomialDistinct && first.operands == second.operands
-            is PolynomialSelection ->
-                second is PolynomialSelection && first.result == second.result &&
-                    polynomialExpressionsEqual(first.whenTrue, second.whenTrue) &&
-                    polynomialExpressionsEqual(first.whenFalse, second.whenFalse)
-            is PolynomialRealFormula.Not -> second is PolynomialRealFormula.Not
-            is PolynomialRealFormula.And -> second is PolynomialRealFormula.And
-            is PolynomialRealFormula.Or -> second is PolynomialRealFormula.Or
+    polynomialFormulasEqual(left, right, onTraverse = null)
+
+internal fun polynomialFormulasEqual(
+    left: PolynomialRealFormula,
+    right: PolynomialRealFormula,
+    onTraverse: (() -> Unit)?,
+): Boolean = left === right || (
+    left.hashCode() == right.hashCode() &&
+        graphsEqual(left, right, { it.children() }) { first, second ->
+            onTraverse?.invoke()
+            sameFormulaNode(first, second, onTraverse)
         }
-    }
+    )
+
+private fun sameFormulaNode(
+    first: PolynomialRealFormula,
+    second: PolynomialRealFormula,
+    onTraverse: (() -> Unit)?,
+): Boolean = when (first) {
+    is PolynomialRealFormula.Constant -> first == second
+    is PolynomialRealFormula.BooleanVariable -> first == second
+    is PolynomialRealFormula.Atom -> sameAtom(first, second, onTraverse)
+    is PolynomialDistinct -> first == second
+    is PolynomialSelection -> sameSelection(first, second, onTraverse)
+    is PolynomialRealFormula.Not -> second is PolynomialRealFormula.Not && first.hashCode() == second.hashCode()
+    is PolynomialRealFormula.And -> second is PolynomialRealFormula.And && first.hashCode() == second.hashCode()
+    is PolynomialRealFormula.Or -> second is PolynomialRealFormula.Or && first.hashCode() == second.hashCode()
+}
+
+private fun sameAtom(
+    first: PolynomialRealFormula.Atom,
+    second: PolynomialRealFormula,
+    onTraverse: (() -> Unit)?,
+): Boolean = second is PolynomialRealFormula.Atom &&
+    first.hashCode() == second.hashCode() &&
+    first.relation == second.relation &&
+    polynomialExpressionsEqual(first.left, second.left, onTraverse) &&
+    polynomialExpressionsEqual(first.right, second.right, onTraverse)
+
+private fun sameSelection(
+    first: PolynomialSelection,
+    second: PolynomialRealFormula,
+    onTraverse: (() -> Unit)?,
+): Boolean = second is PolynomialSelection &&
+    first.hashCode() == second.hashCode() &&
+    first.result == second.result &&
+    polynomialExpressionsEqual(first.whenTrue, second.whenTrue, onTraverse) &&
+    polynomialExpressionsEqual(first.whenFalse, second.whenFalse, onTraverse)

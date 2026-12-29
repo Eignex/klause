@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
@@ -9,13 +10,16 @@ import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
@@ -168,15 +172,12 @@ class PortfolioWorkAccountingTest {
     )
 
     @Test
-    fun `plateau reseeding should count observable and restart-configured searches`() {
-        for (restarting in listOf(false, true)) {
+    fun `plateau reseeding should rebuild observable searches at the stale threshold`() {
+        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
             for (threshold in listOf(0, 2, 3, 4)) {
                 var slices = 0
                 val handle = ScriptedSearch({ it == 0 }) { slices++ }
-                val worker = trackingWorker("plateau", 0, handle).also {
-                    it.family = if (restarting) ArmFamily.Backtrack else ArmFamily.LocalSearch
-                    it.restartingSearch = restarting
-                }
+                val worker = trackingWorker("plateau", 0, handle).also { it.family = family }
 
                 Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
                     it.minimize(ExecutionControl { slices >= 13 })
@@ -188,32 +189,97 @@ class PortfolioWorkAccountingTest {
     }
 
     @Test
-    fun `restarting traversal should reseed after equivalent base work segments`() {
-        for ((divisor, growth) in listOf(1 to 1.0, 4 to 2.0)) {
-            var slices = 0
-            val offers = ArrayList<Long>()
-            val source = ScriptedSearch({ it == 0 }) { slices++ }
-            val handle = object : ObservedSearch(source, onOffer = { _, sliceNodes -> offers += sliceNodes }) {
-                override val work: Long get() = slices * 5_000L / divisor
-            }
-            val workers = listOf(
-                trackingWorker("restarting", 0, handle).also { it.restartingSearch = true },
-                trackingWorker("retained", 1, TrackingResumableSearch(null)),
-            )
-            val bandit = fixedBandit(2, arm = 0)
+    fun `restarting complete backtracking arms should not reseed across non improving segments`() {
+        for (growth in listOf(1.0, 2.0)) {
+            for (threshold in listOf(1, 3)) {
+                var slices = 0
+                var opens = 0
+                val offers = ArrayList<Long>()
+                val source = ScriptedSearch({ it == 0 || it == 9 }) { slices++ }
+                val handle = object : ObservedSearch(source, onOffer = { _, sliceNodes -> offers += sliceNodes }) {
+                    override val work: Long get() = slices * 5_000L
+                }
+                val worker = PortfolioWorker.ofMinimize("restarting", 0, resumable = {
+                    opens++
+                    handle
+                }) { _, _, _, _ -> error("the retained handle must resume") }.also {
+                    it.restartingSearch = true
+                }
+                val workers = listOf(worker, trackingWorker("peer", 1, TrackingResumableSearch(null)))
+                val result = Portfolio(
+                    workers,
+                    fixedBandit(2, arm = 0),
+                    baseSliceWork = 5_000L,
+                    maxSliceWork = 20_000L,
+                    sliceGrowth = growth,
+                    reseedStaleThreshold = threshold,
+                ).use {
+                    it.minimize(ExecutionControl { slices >= 10 })
+                }
 
-            Portfolio(
-                workers,
-                bandit,
-                baseSliceWork = 5_000L,
-                maxSliceWork = 20_000L,
-                sliceGrowth = growth,
-            ).use {
-                it.minimize(ExecutionControl { source.closes > 0 || slices > 1 + 3 * divisor })
+                assertEquals(998.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
+                assertEquals(1, opens)
+                assertEquals(1, source.closes)
+                assertEquals(0L, result.stats.portfolio.arms[0].reseeds)
+                assertEquals(if (growth == 1.0) 5_000L else 20_000L, offers.max())
+            }
+        }
+    }
+
+    @Test
+    fun `complete cdcl backtracking arm should prove optimality without reseeding across non improving segments`() {
+        val weights = longArrayOf(7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        val values = longArrayOf(10, 11, 13, 14, 16, 17, 19, 20, 22, 23)
+        val lits = IntArray(weights.size) { Lit.make(it, true) }
+        val problem = boolProblem(weights.size, PseudoBoolean(weights, lits, PbOp.LE, 45L)).bake()
+        val objective = LinearObjective(boolWeights = LongArray(values.size) { -values[it] })
+        val incumbent = Sample(BooleanArray(weights.size) { (116 ushr it) and 1 == 1 }, LongArray(0))
+        val solver = BacktrackSolver(problem)
+        val params = BacktrackPresets.satOptimized(randomSeed = 0L)
+        for (threshold in listOf(1, DEFAULT_RESEED_STALE_THRESHOLD)) {
+            var opens = 0
+            var polls = 0
+            val budget = NodeBudget(5_000L)
+            val session = object : StatelessSession<BacktrackParams>(solver) {
+                override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
+                    opens++
+                    return solver.resumable(objective, params)
+                }
+            }
+            val finder = trackingWorker(
+                "ls",
+                0,
+                TrackingResumableSearch(
+                    null,
+                    MinimizeResult.BestFound(incumbent, -65.0, TerminationReason.BudgetExhausted),
+                ),
+            ).also { it.family = ArmFamily.LocalSearch }
+            val prover = PortfolioWorker.of(
+                "bt/satOptimized",
+                1,
+                session,
+                params.copy(nodeBudget = budget),
+                objective = objective,
+                withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
+            ).also { it.restartingSearch = true }
+
+            val result = Portfolio(
+                listOf(finder, prover),
+                fixedBandit(2, arm = 1),
+                baseSliceWork = 2L,
+                maxSliceWork = 2L,
+                sliceGrowth = 1.0,
+                reseedStaleThreshold = threshold,
+            ).apply { nodeBudget = budget }.use {
+                it.minimize(ExecutionControl { opens > 2 || budget.exhausted() || ++polls > 100_000 })
             }
 
-            assertEquals(1 + 3 * divisor, slices)
-            assertEquals(if (growth == 1.0) 5_000L else 20_000L, offers.max())
+            val optimal = assertIs<MinimizeResult.Optimal>(result)
+            assertEquals(-65.0, optimal.objective)
+            assertEquals(1, opens)
+            val arm = optimal.stats.portfolio.arms[1]
+            assertTrue(arm.segments > threshold + 1, "expected proof across multiple non-improving segments")
+            assertEquals(0L, arm.reseeds)
         }
     }
 

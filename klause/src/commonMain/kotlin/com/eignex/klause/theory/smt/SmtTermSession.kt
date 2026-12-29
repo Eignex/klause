@@ -10,6 +10,7 @@ import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
+import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -39,6 +40,7 @@ import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
@@ -56,6 +58,7 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 
@@ -72,21 +75,24 @@ import kotlin.random.Random
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
  * @param recorder Takes the Booleans, columns, clauses, rows and products of the session in place of its search. Such a
- *   session only lowers terms over Booleans, words, numbers, free sorts, arrays and uninterpreted functions. It states
- *   every word operation in full, leaves the congruence of its functions and all it reads from arrays to its caller,
- *   and answers no query.
+ *   session only lowers terms over Booleans, words, numbers, free sorts, arrays, datatypes and uninterpreted functions.
+ *   It states every word operation in full, leaves the congruence of its functions and all that arrays and datatypes
+ *   hold to its caller, and answers no query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
+ * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
  */
 class SmtTermSession internal constructor(
     private val cancellation: ExecutionControl,
     private val recorder: ProblemRecorder?,
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
+    datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
 
     private var queryStop: ExecutionControl = ExecutionControl.Never
+    private var hasOpenQuery: Boolean = false
     private var hasQueryStop: Boolean = false
     private var hasDistinctQueryStop: Boolean = false
     private var hasQueryAccounting: Boolean = false
@@ -138,7 +144,7 @@ class SmtTermSession internal constructor(
     private lateinit var relevant: SmtBranching
     private val arithmeticVariables = IntHashSet()
     private lateinit var focusedBranching: HeuristicBooleanBranching
-    private lateinit var probeBranching: HeuristicBooleanBranching
+    private lateinit var comparisonBranching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
     internal val gateClauses = GateClauses(::allocateBoolLit, ::addPermanentClause)
@@ -179,8 +185,12 @@ class SmtTermSession internal constructor(
     private val identities = LinkedHashMap<SmtTermSort, ArrayList<SmtTerm>>()
     private val comparedWords = ArrayList<ComparedWords>()
 
-    // The arrays of a recording session.
+    // The arrays and the datatypes of a recording session.
     internal val recordedArrays = SmtRecordedArrays()
+    internal val recordedDatatypes = SmtRecordedDatatypes(datatypeLayout) {
+        combinedControl.charge(1L)
+        throwIfInterrupted()
+    }
     private val arraySelectEntries = ArrayList<SmtArraySelectEntry>()
     private val arrayStoreEntries = ArrayList<SmtArrayStoreEntry>()
     private val datatypeDeclarations = LinkedHashMap<Int, SmtDatatypeDeclaration>()
@@ -221,6 +231,9 @@ class SmtTermSession internal constructor(
         private set
     internal var lastCheckRefinements: Int = 0
         private set
+
+    // The refinements of the open check, or of the last one.
+    internal val checkRefinements: Int get() = if (hasOpenQuery) nonlinear.queryRefinements else lastCheckRefinements
 
     // How far the cost of the last check falls among the points that keep the choices of its model.
     internal var lastCheckOptimum: BranchCell.Optimum? = null
@@ -274,7 +287,7 @@ class SmtTermSession internal constructor(
         relevant = SmtBranching()
         arithmeticVariables.clear()
         focusedBranching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
-        probeBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
+        comparisonBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchComponentSet(
             listOf(cc, pseudoBoolean, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
@@ -321,6 +334,7 @@ class SmtTermSession internal constructor(
         identities.clear()
         comparedWords.clear()
         recordedArrays.clear()
+        recordedDatatypes.clear()
         arraySelectEntries.clear()
         arrayStoreEntries.clear()
         datatypeDeclarations.clear()
@@ -408,6 +422,7 @@ class SmtTermSession internal constructor(
             }
 
             is SmtTermSort.Datatype -> {
+                if (recorder != null) return recordedDatatype(sort)
                 require(datatypes.isDatatypeSort(sortId)) { "undeclared datatype sort $sort" }
                 val node = cc.addConstant(sortId)
                 datatypes.registerTerm(node, sortId, userTerm = true)
@@ -415,6 +430,18 @@ class SmtTermSession internal constructor(
             }
         }
     }
+
+    private fun recordedDatatype(sort: SmtTermSort.Datatype): SmtTerm {
+        val layout = recordedDatatypes.layoutOf(sort)
+        if (!layout.isEnumeration) return recordedDatatypes.add(registerTerm(sort), layout, constructor = -1).term
+        if (layout.constantCount == 1) return enumerated(sort, 0)
+        val last = bigIntOf(layout.constantCount - 1L)
+        return linearTerm(sort, AffineForm.singleInt(addIntColumn(BIG_ZERO, last)))
+    }
+
+    // The value of an enumeration that a constructor stands for.
+    private fun enumerated(sort: SmtTermSort.Datatype, constructor: Int): SmtTerm =
+        linearTerm(sort, AffineForm.constant(BigFraction.of(constructor.toLong(), 1L), isReal = false))
 
     /** Declare a fresh uninterpreted function symbol. */
     fun declareFun(
@@ -583,6 +610,7 @@ class SmtTermSession internal constructor(
                 return
             }
         }
+        if (recorder != null && recordedDatatypes.nodeOrNull(args[0]) != null) return assertRecordedDistinct(args)
         if (recorder != null && (args.size > 2 || sort is SmtTermSort.Uninterpreted)) {
             val columns = plainColumns(args)
             if (columns != null) {
@@ -627,6 +655,31 @@ class SmtTermSession internal constructor(
                     return
                 }
                 if (neqLit != trueLit) addPermanentClause(intArrayOf(neqLit))
+            }
+        }
+    }
+
+    private fun assertRecordedDistinct(args: List<SmtTerm>) {
+        val nodes = args.map(recordedDatatypes::nodeOf)
+        if (args.size > 2 && nodes.none { it.isComplete }) {
+            val numbers = args.map { datatypeNumber(recordedDatatypes.nodeOf(it)) }
+            requireNotNull(recorder).distinct(checkNotNull(plainColumns(numbers)))
+            recordedDatatypes.distinct.add(nodes)
+            return
+        }
+        for (i in nodes.indices) {
+            for (j in i + 1 until nodes.size) {
+                combinedControl.charge(1L)
+                throwIfInterrupted()
+                if (rootUnsat) return
+                if (nodes[i].comparesByFields && nodes[j].comparesByFields) {
+                    assertRootClause(listOf(not(eq(args[i], args[j]))))
+                } else if (nodes[i].constructor < 0 || nodes[j].constructor < 0 ||
+                    nodes[i].constructor == nodes[j].constructor
+                ) {
+                    assertPermanentLinearRelation(datatypeNumber(nodes[i]), LinearOp.NE, datatypeNumber(nodes[j]))
+                    recordedDatatypes.distinct.add(listOf(nodes[i], nodes[j]))
+                }
             }
         }
     }
@@ -843,7 +896,7 @@ class SmtTermSession internal constructor(
         SmtTermSort.Bool -> termBoolLit[term.id]
         is SmtTermSort.BitVector -> requireNotNull(termBits[term.id]).asList()
         is SmtTermSort.Array -> term.id
-        else -> requireNotNull(termAffine[term.id]).let { it.terms to it.constant }
+        else -> termAffine[term.id]?.let { it.terms to it.constant } ?: term.id
     }
 
     // Whether the lowering alone shows that two terms of one sort differ in every model.
@@ -854,11 +907,17 @@ class SmtTermSession internal constructor(
             val rightBits = requireNotNull(termBits[right.id])
             leftBits.indices.any { leftBits[it] == (rightBits[it] xor 1) }
         }
-        SmtTermSort.Int, SmtTermSort.Real -> {
-            val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
-            difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
+        is SmtTermSort.Array -> false
+        else -> {
+            val first = recordedDatatypes.nodeOrNull(left)?.constructor
+            val second = recordedDatatypes.nodeOrNull(right)?.constructor
+            if (first != null && second != null) {
+                first >= 0 && second >= 0 && first != second
+            } else {
+                val difference = requireNotNull(termAffine[left.id]) - requireNotNull(termAffine[right.id])
+                difference.terms.isEmpty() && difference.constant != BigFraction.ZERO
+            }
         }
-        else -> false
     }
 
     /** Boolean negation. */
@@ -974,12 +1033,15 @@ class SmtTermSession internal constructor(
             }
             return registerTerm(thenBranch.sort, bits = outBits)
         }
-        if (thenBranch.sort == SmtTermSort.Int) {
-            val whenTrue = requireNotNull(termAffine[thenBranch.id])
-            val whenFalse = requireNotNull(termAffine[elseBranch.id])
-            if (whenTrue.terms.isEmpty() && whenFalse.terms.isEmpty()) {
-                return choiceOfConstants(c, whenTrue.constant, whenFalse.constant)
+        if (thenBranch.sort == SmtTermSort.Int || thenBranch.sort is SmtTermSort.Datatype) {
+            val whenTrue = termAffine[thenBranch.id]
+            val whenFalse = termAffine[elseBranch.id]
+            if (whenTrue != null && whenFalse != null && whenTrue.terms.isEmpty() && whenFalse.terms.isEmpty()) {
+                return choiceOfConstants(thenBranch.sort, c, whenTrue.constant, whenFalse.constant)
             }
+        }
+        if (recorder != null && recordedDatatypes.nodeOrNull(thenBranch) != null) {
+            return recordedChoice(condition, thenBranch, elseBranch)
         }
         if (recorder != null && thenBranch.sort is SmtTermSort.Array) {
             return recordedArrays.shared(listOf("ite", c, thenBranch.id, elseBranch.id)) {
@@ -998,19 +1060,36 @@ class SmtTermSession internal constructor(
     }
 
     // The choice as an affine form of the 0/1 column of its condition, which a comparison can read as a Boolean.
-    private fun choiceOfConstants(condition: Int, whenTrue: BigFraction, whenFalse: BigFraction): SmtTerm {
+    private fun choiceOfConstants(
+        sort: SmtTermSort,
+        condition: Int,
+        whenTrue: BigFraction,
+        whenFalse: BigFraction,
+    ): SmtTerm {
         val literal = resolveRootLiteral(condition)
         val constant = when {
             literal == trueLit || whenTrue == whenFalse -> whenTrue
             literal == (trueLit xor 1) -> whenFalse
             else -> null
         }
-        if (constant != null) return linearTerm(SmtTermSort.Int, AffineForm.constant(constant, isReal = false))
+        if (constant != null) return linearTerm(sort, AffineForm.constant(constant, isReal = false))
         val one = if (Lit.isPositive(literal)) whenTrue else whenFalse
         val zero = if (Lit.isPositive(literal)) whenFalse else whenTrue
         val chosen = AffineForm.singleInt(indicatorColumn(Lit.variable(literal))).scale(one - zero)
-        return linearTerm(SmtTermSort.Int, chosen + AffineForm.constant(zero, isReal = false))
+        return linearTerm(sort, chosen + AffineForm.constant(zero, isReal = false))
     }
+
+    // A term of its own. Its caller states which branch it equals.
+    private fun recordedChoice(condition: SmtTerm, whenTrue: SmtTerm, whenFalse: SmtTerm): SmtTerm =
+        recordedDatatypes.shared(listOf("ite", termBoolLit[condition.id], whenTrue.id, whenFalse.id)) {
+            val result = declareConst(".ite", whenTrue.sort)
+            val constructor = recordedDatatypes.nodeOf(whenTrue).constructor
+            if (constructor == recordedDatatypes.nodeOf(whenFalse).constructor) {
+                recordedDatatypes.nodeOf(result).constructor = constructor
+            }
+            recordedDatatypes.choices.add(SmtRecordedDatatypes.Choice(result, condition, whenTrue, whenFalse))
+            result
+        }
 
     // The two clauses leave no leaf where the Boolean is open, so the column and the Boolean agree in every model.
     private fun indicatorColumn(variable: Int): Int {
@@ -1041,6 +1120,7 @@ class SmtTermSession internal constructor(
         if (recorder != null && lhs.sort is SmtTermSort.Array) {
             return recordedArrays.equality(lhs, rhs) { declareConst(".equal", SmtTermSort.Bool) }
         }
+        if (recorder != null && recordedDatatypes.nodeOrNull(lhs) != null) return recordedEquality(lhs, rhs)
         if (recorder != null && haveLinearForms(lhs, rhs)) {
             val difference = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
             if (difference.terms.isEmpty()) return boolConst(difference.constant == BigFraction.ZERO)
@@ -1076,7 +1156,9 @@ class SmtTermSession internal constructor(
                     val bitsA = requireNotNull(termBits[lhs.id])
                     val bitsB = requireNotNull(termBits[rhs.id])
                     val equal = bvBitsEqualTerm(bitsA, bitsB)
-                    if (recorder != null && (functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty())) {
+                    val hasTheory = functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() ||
+                        recordedDatatypes.isDeclared
+                    if (recorder != null && hasTheory) {
                         comparedWords.add(ComparedWords(bitsA, bitsB, termBoolLit[equal.id]))
                     }
                     return equal
@@ -1097,6 +1179,80 @@ class SmtTermSession internal constructor(
         }
         return boolTerm(lit)
     }
+
+    // Two terms with known fields are equal when those are. Any others are compared by their numbers, and the caller
+    // states what that entails.
+    private fun recordedEquality(lhs: SmtTerm, rhs: SmtTerm): SmtTerm {
+        val comparisons = ArrayList<SmtTerm>()
+        val pending = arrayListOf(lhs to rhs)
+        val seen = HashSet<Pair<Int, Int>>()
+        while (pending.isNotEmpty()) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+            val (left, right) = pending.removeAt(pending.lastIndex)
+            if (left.id == right.id || !seen.add(left.id to right.id)) continue
+            val first = recordedDatatypes.nodeOrNull(left)
+            val second = recordedDatatypes.nodeOrNull(right)
+            if (first == null || second == null) {
+                comparisons.add(eq(left, right))
+            } else if (recordedApart(left, right)) {
+                return boolConst(false)
+            } else if (first.comparesByFields && second.comparesByFields) {
+                pending += first.ownFields().zip(second.ownFields())
+            } else {
+                comparisons += recordedDatatypes.comparison(first, second) {
+                    eq(datatypeNumber(first), datatypeNumber(second))
+                }
+            }
+        }
+        return and(comparisons)
+    }
+
+    // The number that stands for the value of a node. The caller sets the bounds of its column.
+    internal fun datatypeNumber(node: SmtDatatypeNode): SmtTerm = node.number
+        ?: declareBoundedIntConst(BIG_ZERO, BIG_ZERO).also {
+            node.number = it
+            recordedDatatypes.numbers.add(node to it)
+        }
+
+    // The truth of [node] having the constructor.
+    internal fun datatypeTester(node: SmtDatatypeNode, constructor: Int): SmtTerm {
+        if (node.constructor >= 0) return boolConst(node.constructor == constructor)
+        node.testers[constructor]?.let { return it }
+        val constant = node.layout.numberOf(constructor)
+        val truth = if (constant >= 0) {
+            eq(datatypeNumber(node), intConst(constant.toLong()))
+        } else {
+            val band = node.layout.bands.indexOf(constructor)
+            and(listOf(reaches(node, band), not(reaches(node, band + 1))))
+        }
+        node.testers[constructor] = truth
+        return truth
+    }
+
+    // The truth of the number of [node] being in a band or past it.
+    private fun reaches(node: SmtDatatypeNode, band: Int): SmtTerm {
+        val layout = node.layout
+        return when {
+            band == layout.bands.size -> boolConst(false)
+            band == 0 && layout.constantCount == 0 -> boolConst(true)
+            band == 0 && layout.constantCount == 1 -> not(datatypeTester(node, layout.firstConstant))
+            else -> node.reached.getOrPut(band) {
+                val number = datatypeNumber(node)
+                if (band == 0) ge(number, intConst(layout.constantCount.toLong()))
+                else declareConst(".band", SmtTermSort.Bool).also {
+                    recordedDatatypes.thresholds.add(SmtRecordedDatatypes.Threshold(layout, number, band, it))
+                }
+            }
+        }
+    }
+
+    // The term that stands for a field of [node], which is an arbitrary value when the node has another constructor.
+    internal fun datatypeField(node: SmtDatatypeNode, position: SmtDatatypePosition): SmtTerm =
+        node.fields.getOrPut(position) {
+            val field = node.layout.constructors[position.constructor].fields[position.field]
+            declareConst(field.name, field.sort)
+        }
 
     /** Pairwise distinctness over two or more terms of the same sort. */
     fun distinct(args: List<SmtTerm>): SmtTerm {
@@ -1294,7 +1450,7 @@ class SmtTermSession internal constructor(
     fun isDatatypeDeclared(sort: SmtTermSort.Datatype): Boolean {
         checkOpen()
         val sortId = sortIds[sort] ?: return false
-        return datatypes.isDatatypeSort(sortId)
+        return sortId in datatypeDeclarations
     }
 
     /**
@@ -1305,6 +1461,7 @@ class SmtTermSession internal constructor(
      */
     fun declareDatatypes(declarations: List<SmtDatatypeDeclaration>) {
         checkOpen()
+        check(recorder == null) { "a recording session lays datatypes out as terms reach them" }
         require(declarations.isNotEmpty()) { "datatype group must not be empty" }
         val groupIds = ArrayList<Int>(declarations.size)
         for (decl in declarations) {
@@ -1333,12 +1490,15 @@ class SmtTermSession internal constructor(
 
     // The sort id of a declared datatype with one of its constructors.
     private fun constructorOf(sort: SmtTermSort.Datatype, constructorIndex: Int): Pair<Int, SmtDatatypeConstructor> {
-        val sortId = sortIds[sort] ?: error("undeclared datatype sort $sort")
-        val decl = datatypeDeclarations[sortId] ?: error("undeclared datatype sort $sort")
-        require(constructorIndex in decl.constructors.indices) {
+        val constructors = if (recorder != null) {
+            recordedDatatypes.layoutOf(sort).constructors
+        } else {
+            sortIds[sort]?.let { datatypeDeclarations[it] }?.constructors ?: error("undeclared datatype sort $sort")
+        }
+        require(constructorIndex in constructors.indices) {
             "constructor index $constructorIndex out of bounds for $sort"
         }
-        return sortId to decl.constructors[constructorIndex]
+        return internSortId(sort) to constructors[constructorIndex]
     }
 
     /** Apply constructor [constructorIndex] of declared datatype [sort] to [args]. */
@@ -1357,13 +1517,46 @@ class SmtTermSession internal constructor(
                 "argument $i of '${ctor.name}' expects ${ctor.fields[i].sort}, got ${args[i].sort}"
             }
         }
+        if (recorder != null) return recordedConstruct(sort, constructorIndex, args)
         val ccArgs = IntArray(args.size) { ensureCcNode(args[it]) }
         val ccNode = datatypes.addConstructor(sortId, constructorIndex, ccArgs)
         return wrapCcTerm(ccNode, sort)
     }
 
+    private fun recordedConstruct(sort: SmtTermSort.Datatype, constructor: Int, args: List<SmtTerm>): SmtTerm {
+        val layout = recordedDatatypes.layoutOf(sort)
+        if (layout.isEnumeration) return enumerated(sort, constructor)
+        return recordedDatatypes.shared(listOf("construct", sort, constructor, args.map(::recordedValue))) {
+            val node = recordedDatatypes.add(registerTerm(sort), layout, constructor)
+            for ((index, arg) in args.withIndex()) node.fields[SmtDatatypePosition(constructor, index)] = arg
+            if (args.isEmpty()) node.number = intConst(layout.numberOf(constructor).toLong())
+            node.isGround = args.all(::isGround)
+            node.term
+        }
+    }
+
+    private fun isGround(term: SmtTerm): Boolean = when (term.sort) {
+        SmtTermSort.Bool -> Lit.variable(termBoolLit[term.id]) == Lit.variable(trueLit)
+        is SmtTermSort.BitVector ->
+            requireNotNull(termBits[term.id]).all { Lit.variable(it) == Lit.variable(trueLit) }
+        is SmtTermSort.Array -> false
+        else -> recordedDatatypes.nodeOrNull(term)?.isGround ?: requireNotNull(termAffine[term.id]).terms.isEmpty()
+    }
+
+    // The selections that the script makes, of a recording session those that may read another constructor.
+    internal val selectedFields: List<SmtDatatypeSelectorEntry> get() = datatypeSelectorEntries
+
     /** Apply selector [fieldIndex] of constructor [constructorIndex] to datatype term [arg]. */
-    fun selectField(arg: SmtTerm, constructorIndex: Int, fieldIndex: Int): SmtTerm {
+    fun selectField(arg: SmtTerm, constructorIndex: Int, fieldIndex: Int): SmtTerm =
+        selectField(arg, constructorIndex, fieldIndex, isMatched = false)
+
+    // With [isMatched] nothing reads the field unless [arg] has the constructor.
+    internal fun selectField(
+        arg: SmtTerm,
+        constructorIndex: Int,
+        fieldIndex: Int,
+        isMatched: Boolean,
+    ): SmtTerm {
         checkOpen()
         val dtSort = arg.sort as? SmtTermSort.Datatype
             ?: error("selectField expects Datatype sort, got ${arg.sort}")
@@ -1372,9 +1565,18 @@ class SmtTermSession internal constructor(
             "field index $fieldIndex out of bounds for constructor '${ctor.name}'"
         }
         val field = ctor.fields[fieldIndex]
-        val argNode = ensureCcNode(arg)
-        val ccNode = datatypes.addSelector(sortId, constructorIndex, fieldIndex, argNode, userTerm = true)
-        val resultTerm = wrapCcTerm(ccNode, field.sort)
+        val resultTerm = if (recorder != null) {
+            val node = recordedDatatypes.nodeOf(arg)
+            val position = SmtDatatypePosition(constructorIndex, fieldIndex)
+            val held = datatypeField(node, position)
+            if (isMatched || node.constructor == constructorIndex || !node.selected.add(position)) return held
+            held
+        } else {
+            val argNode = ensureCcNode(arg)
+            wrapCcTerm(
+                datatypes.addSelector(sortId, constructorIndex, fieldIndex, argNode, userTerm = true), field.sort,
+            )
+        }
         datatypeSelectorEntries.add(
             SmtDatatypeSelectorEntry(
                 result = resultTerm,
@@ -1394,6 +1596,10 @@ class SmtTermSession internal constructor(
         val dtSort = arg.sort as? SmtTermSort.Datatype
             ?: error("isConstructor expects Datatype sort, got ${arg.sort}")
         val (sortId) = constructorOf(dtSort, constructorIndex)
+        if (recorder != null) {
+            val node = recordedDatatypes.nodeOrNull(arg) ?: return eq(arg, enumerated(dtSort, constructorIndex))
+            return datatypeTester(node, constructorIndex)
+        }
         val argNode = ensureCcNode(arg)
         val directCtor = datatypes.constructorIndexOf(argNode, sortId)
         if (directCtor >= 0) return boolConst(directCtor == constructorIndex)
@@ -1477,7 +1683,23 @@ class SmtTermSession internal constructor(
         minimizeCore: Boolean = true,
         probe: SmtProbeLimits = SmtProbeLimits.None,
         cost: SmtTerm? = null,
-    ): SmtTermCheckResult {
+    ): SmtTermCheckResult = openCheck(assumptions, controls, minimizeCore, probe, cost).use { check ->
+        check.next() ?: unknownWithProbeStatus(controls, probe)
+    }
+
+    // The resumable form of [checkSat]. While it is open the session takes no terms, assertions or other checks. An
+    // arithmetic [cost] changes no verdict and asks for [lastCheckOptimum]. The check asks
+    // [pauseBeforeDecision] before each refinement of products as well. A step that [cut] stops pauses the check too,
+    // which starts anew when advanced: its decisions are gone, and what the session learned stays.
+    internal fun openCheck(
+        assumptions: List<SmtTerm> = emptyList(),
+        controls: SmtIncrementalQueryControls = SmtIncrementalQueryControls(),
+        minimizeCore: Boolean = true,
+        probe: SmtProbeLimits = SmtProbeLimits.None,
+        cost: SmtTerm? = null,
+        pauseBeforeDecision: () -> Boolean = { false },
+        cut: ExecutionControl = ExecutionControl.Never,
+    ): SmtTermCheck {
         checkOpen()
         check(!recordsClauses) { "a recording session answers no query" }
         for (assumption in assumptions) {
@@ -1491,57 +1713,176 @@ class SmtTermSession internal constructor(
         lastCheckWork = 0L
         lastCheckRefinements = 0
         lastCheckOptimum = null
-        if (rootUnsat) {
-            return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+        return SmtTermCheck(assumptions, controls, minimizeCore, probe, cost, pauseBeforeDecision, cut)
+    }
+
+    // One satisfiability check, advanced until it pauses or reaches a verdict.
+    internal inner class SmtTermCheck(
+        private val assumptions: List<SmtTerm>,
+        private val controls: SmtIncrementalQueryControls,
+        private val minimizeCore: Boolean,
+        private val probe: SmtProbeLimits,
+        private val cost: SmtTerm?,
+        private val pauseBeforeDecision: () -> Boolean,
+        private val cut: ExecutionControl,
+    ) : AutoCloseable {
+        private val namedLitToName = HashMap<Int, String>()
+        private val assumptionLitToIndex = MutableIntIntMap()
+        private var capturedModel: SmtTermModel? = null
+        private var capturedCell: BranchCell? = null
+        private var query: AssumptionQuery? = null
+        private var verdict: SmtTermCheckResult? = null
+        private var closed = false
+
+        // Product refinement depends on the relaxation point. Decide comparisons and check the full relaxation
+        // along the trail before refining spurious points.
+        private val refinesProducts = nonlinear.hasProducts
+        private val branching = if (refinesProducts) comparisonBranching else focusedBranching
+        private val decisionBudget = controls.nodeBudget?.let { budget ->
+            SearchDecisionBudget {
+                val available = !budget.allowance.exhausted()
+                budget.allowance.spend()
+                available
+            }
+        } ?: SearchDecisionBudget.Unlimited
+        private val maxDecisions = minOf(
+            controls.maxDecisions, controls.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE, probe.maxDecisions,
+        )
+
+        private val observer = object : SearchRunObserver {
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                lastCheckDecisions++
+            }
+
+            override fun onConflict(decision: SearchDecision?) {
+                lastCheckConflicts++
+                branching.onConflict(decision)
+            }
+
+            override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                lastCheckLearned++
+                branching.onLearnedConflict(conflict)
+            }
+
+            override fun onRestart(decisions: Long) {
+                lastCheckRestarts++
+                branching.onRestart(decisions)
+            }
+
+            override fun onModel(model: AssembledSearchModel) {
+                // An accepted leaf keeps its model even when the query is stopped now.
+                val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                // The snapshot may add arithmetic columns, which the point does not cover.
+                capturedCell = cost?.let { captureCell(it, boolVals) }
+                capturedModel = captureModelSnapshot(boolVals)
+            }
         }
-        val queryCancellation = controls.cancellation
-        val maxDecisions = controls.maxDecisions
-        val workLimit = controls.workLimit
-        val nodeBudget = controls.nodeBudget
-        queryStop = queryCancellation
-        hasQueryStop = queryCancellation !== ExecutionControl.Never
-        hasDistinctQueryStop = hasQueryStop &&
-            queryCancellation.unboundStopControl() !== cancellation.unboundStopControl()
-        hasQueryAccounting = queryCancellation.accounting != null
-        queryWorkLimit = when {
-            workLimit > 0L && probe.workLimit > 0L -> minOf(workLimit, probe.workLimit)
-            workLimit > 0L -> workLimit
-            else -> probe.workLimit
+
+        // Null when the check paused before a decision or a refinement of products, or was cut.
+        fun next(): SmtTermCheckResult? {
+            verdict?.let { return it }
+            check(!closed) { "SMT check is closed" }
+            var paused = false
+            try {
+                verdict = advanceUncut()
+                paused = verdict == null
+                return verdict
+            } finally {
+                if (!paused) close()
+            }
         }
-        queryWorkUsed = 0L
-        nonlinear.beginQuery(probe.maxRefinements)
-        lazyBv.beginQuery()
-        try {
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            release()
+        }
+
+        private fun advanceUncut(): SmtTermCheckResult? {
+            val result = try {
+                advance()
+            } catch (stopped: CancellationException) {
+                if (!wasCut()) throw stopped
+                release()
+                return null
+            }
+            if (result !is SmtTermCheckResult.Unknown || !wasCut()) return result
+            release()
+            return null
+        }
+
+        private fun wasCut(): Boolean = cut() && !cancellation() && !controls.cancellation()
+
+        private fun release() {
+            query?.close()
+            query = null
+            if (!hasOpenQuery) return
+            hasOpenQuery = false
+            lastCheckWork = queryWorkUsed
+            lastCheckRefinements = nonlinear.queryRefinements
+            nonlinear.endQuery()
+            queryStop = ExecutionControl.Never
+            hasQueryStop = false
+            hasDistinctQueryStop = false
+            hasQueryAccounting = false
+            queryWorkLimit = 0L
+            queryWorkUsed = 0L
+        }
+
+        private fun advance(): SmtTermCheckResult? {
+            if (query == null) prepare()?.let { return it }
+            return checkNotNull(query).next()?.let(::verdictOf)
+        }
+
+        private fun prepare(): SmtTermCheckResult? {
+            if (rootUnsat) return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            beginQuery()
             // The model of a query reads every Boolean of the session, the bits of an unused word included.
             combinedControl.charge(allocatedBoolCount.toLong())
-            if (combinedControl()) return unknownWithProbeStatus(controls, probe)
-            if (!flushPendingPermanentClauses()) {
-                return unknownWithProbeStatus(controls, probe)
-            }
+            if (combinedControl()) return unknown()
+            if (!flushPendingPermanentClauses()) return unknown()
             when (flushComponentClauses()) {
                 ComponentResult.Consistent -> Unit
-                is ComponentResult.Conflict -> {
-                    rootUnsat = true
-                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
-                }
-                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
+                is ComponentResult.Conflict -> rootUnsat = true
+                ComponentResult.Indeterminate -> return unknown()
             }
-            if (rootUnsat) {
-                return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            if (rootUnsat) return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) return unknown()
+            if (!lira.beginQuery(search, combinedControl, useDifferences = !refinesProducts)) return unknown()
+            relevant.beginQuery()
+            query = search.openAssumptionQuery(
+                assumptions = activeLiterals(),
+                numBoolVars = 0,
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                booleanBranching = branching,
+                observer = observer,
+                decisionBudget = decisionBudget,
+                pauseBeforeDecision = pauseBeforeDecision,
+            )
+            return null
+        }
+
+        private fun beginQuery() {
+            check(!recordsClauses) { "a recording session answers no query" }
+            check(!hasOpenQuery) { "another SMT check is open" }
+            hasOpenQuery = true
+            queryStop = controls.cancellation or cut
+            hasQueryStop = queryStop !== ExecutionControl.Never
+            hasDistinctQueryStop = hasQueryStop &&
+                queryStop.unboundStopControl() !== cancellation.unboundStopControl()
+            hasQueryAccounting = queryStop.accounting != null
+            queryWorkLimit = when {
+                controls.workLimit > 0L && probe.workLimit > 0L -> minOf(controls.workLimit, probe.workLimit)
+                controls.workLimit > 0L -> controls.workLimit
+                else -> probe.workLimit
             }
-            if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
-                return unknownWithProbeStatus(controls, probe)
-            }
-            // Product refinement depends on the relaxation point. Decide comparisons and check
-            // the full relaxation along the trail before spending the probe on spurious points.
-            val probing = probe != SmtProbeLimits.None && nonlinear.hasProducts
-            val branching = if (probing) probeBranching else focusedBranching
-            if (!lira.beginQuery(search, combinedControl, useDifferences = !probing)) {
-                return unknownWithProbeStatus(controls, probe)
-            }
+            queryWorkUsed = 0L
+            nonlinear.beginQuery(probe.maxRefinements, pauseBeforeDecision)
+            lazyBv.beginQuery()
+        }
+
+        private fun activeLiterals(): IntArray {
             val activeLits = IntArrayList()
-            val namedLitToName = HashMap<Int, String>()
-            val assumptionLitToIndex = MutableIntIntMap()
             for (frame in scopes) {
                 if (frame.activationLit >= 0) activeLits.add(frame.activationLit)
                 for (named in frame.namedAssertions) {
@@ -1556,115 +1897,53 @@ class SmtTermSession internal constructor(
                     activeLits.add(lit)
                 }
             }
-
-            var capturedModel: SmtTermModel? = null
-            var capturedCell: BranchCell? = null
-            val observer = object : SearchRunObserver {
-                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                    lastCheckDecisions++
-                }
-
-                override fun onConflict(decision: SearchDecision?) {
-                    lastCheckConflicts++
-                    branching.onConflict(decision)
-                }
-
-                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
-                    lastCheckLearned++
-                    branching.onLearnedConflict(conflict)
-                }
-
-                override fun onRestart(decisions: Long) {
-                    lastCheckRestarts++
-                    branching.onRestart(decisions)
-                }
-
-                override fun onModel(model: AssembledSearchModel) {
-                    // An accepted leaf keeps its model even when the query is stopped now.
-                    val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
-                    // The snapshot may add arithmetic columns, which the point does not cover.
-                    capturedCell = cost?.let { captureCell(it, boolVals) }
-                    capturedModel = captureModelSnapshot(boolVals)
-                }
-            }
-
-            val decisionBudget = nodeBudget?.let { budget ->
-                SearchDecisionBudget {
-                    val available = !budget.allowance.exhausted()
-                    budget.allowance.spend()
-                    available
-                }
-            } ?: SearchDecisionBudget.Unlimited
-            val callerMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
-            val effectiveMaxDecisions = minOf(callerMaxDecisions, probe.maxDecisions)
-
-            relevant.beginQuery()
-            val result = search.solveWithAssumptions(
-                assumptions = activeLits.toIntArray(),
-                numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = effectiveMaxDecisions, restart = EmaSearchRestart()),
-                booleanBranching = branching,
-                observer = observer,
-                decisionBudget = decisionBudget,
-            )
-            return when (result) {
-                is AssumptionSearchResult.Satisfied -> {
-                    if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
-                        bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses() ||
-                        lazyBv.hasPendingClauses()
-                    ) {
-                        unknownWithProbeStatus(controls, probe)
-                    } else {
-                        val model = capturedModel ?: error("model observer did not capture satisfying leaf")
-                        lastCheckOptimum = capturedCell?.optimum(combinedControl) { spent ->
-                            combinedControl.charge(spent.preparationWork + spent.floatWork + spent.continuationWork)
-                        }
-                        SmtTermCheckResult.Satisfiable(model)
-                    }
-                }
-
-                is AssumptionSearchResult.Unsatisfiable -> {
-                    val finalCore = if (minimizeCore) {
-                        minimizeAssumptionCore(
-                            branching = branching,
-                            initialCore = result.unsatCore,
-                            scopeActivationLits = scopeActivationSet(scopes),
-                            maxDecisions = effectiveMaxDecisions,
-                            decisionBudget = decisionBudget,
-                        )
-                    } else {
-                        result.unsatCore
-                    }
-                    val coreNames = ArrayList<String>()
-                    val coreAssumptions = ArrayList<Int>()
-                    val seenNames = HashSet<String>()
-                    val seenAssumptionIndices = IntHashSet()
-                    for (lit in finalCore) {
-                        namedLitToName[lit]?.let { label ->
-                            if (seenNames.add(label)) coreNames.add(label)
-                        }
-                        val aIdx = assumptionLitToIndex.getOrDefault(lit, -1)
-                        if (aIdx >= 0 && seenAssumptionIndices.add(aIdx)) {
-                            coreAssumptions.add(aIdx)
-                        }
-                    }
-                    coreAssumptions.sort()
-                    SmtTermCheckResult.Unsatisfiable(coreNames, coreAssumptions)
-                }
-
-                AssumptionSearchResult.Indeterminate -> unknownWithProbeStatus(controls, probe)
-            }
-        } finally {
-            lastCheckWork = queryWorkUsed
-            lastCheckRefinements = nonlinear.queryRefinements
-            nonlinear.endQuery()
-            queryStop = ExecutionControl.Never
-            hasQueryStop = false
-            hasDistinctQueryStop = false
-            hasQueryAccounting = false
-            queryWorkLimit = 0L
-            queryWorkUsed = 0L
+            return activeLits.toIntArray()
         }
+
+        private fun verdictOf(result: AssumptionSearchResult): SmtTermCheckResult = when (result) {
+            is AssumptionSearchResult.Satisfied -> {
+                if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
+                    bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses() ||
+                    lazyBv.hasPendingClauses()
+                ) {
+                    unknown()
+                } else {
+                    lastCheckOptimum = capturedCell?.optimum(combinedControl) { spent ->
+                        combinedControl.charge(spent.preparationWork + spent.floatWork + spent.continuationWork)
+                    }
+                    SmtTermCheckResult.Satisfiable(
+                        capturedModel ?: error("model observer did not capture satisfying leaf"),
+                    )
+                }
+            }
+            is AssumptionSearchResult.Unsatisfiable -> namedCore(
+                if (minimizeCore) {
+                    minimizeAssumptionCore(
+                        branching = branching,
+                        initialCore = result.unsatCore,
+                        scopeActivationLits = scopeActivationSet(scopes),
+                        maxDecisions = maxDecisions,
+                        decisionBudget = decisionBudget,
+                    )
+                } else {
+                    result.unsatCore
+                },
+            )
+            AssumptionSearchResult.Indeterminate -> unknown()
+        }
+
+        private fun namedCore(core: IntArray): SmtTermCheckResult.Unsatisfiable {
+            val coreNames = LinkedHashSet<String>()
+            val coreAssumptions = IntHashSet()
+            for (lit in core) {
+                namedLitToName[lit]?.let(coreNames::add)
+                val index = assumptionLitToIndex.getOrDefault(lit, -1)
+                if (index >= 0) coreAssumptions.add(index)
+            }
+            return SmtTermCheckResult.Unsatisfiable(coreNames.toList(), coreAssumptions.toSortedIntArray().asList())
+        }
+
+        private fun unknown(): SmtTermCheckResult.Unknown = unknownWithProbeStatus(controls, probe)
     }
 
     private fun unknownWithProbeStatus(
@@ -2311,21 +2590,31 @@ class SmtTermSession internal constructor(
             booleans = boolVals,
             integers = integers,
             reals = reals,
-            linearValue = { termId -> affineSnapshot.getOrNull(termId)?.evaluate(integers, reals) },
             classes = classes,
             constructors = constructors,
+            integerValue = { termId -> affineSnapshot.getOrNull(termId)?.evaluate(integers, reals) },
+            realValue = { termId ->
+                affineSnapshot.getOrNull(termId)?.let { SmtModelReal.Rational(it.evaluate(integers, reals)) }
+            },
         )
         return SmtModelSynthesis(terms, assignment).model()
     }
 
     // The model of a recording session at one point of its recorded problem, whose columns are read by their numbers.
-    // Terms of a free sort have the same value exactly when their identities are equal. A witness comes after the
-    // lowering is over, so this also answers once the session is closed, and to several threads.
+    // Terms of a free sort have the same value exactly when their identities are equal, and so do compared terms of a
+    // datatype and their numbers. A witness comes after the lowering is over, so this also answers once the session is
+    // closed, and to several threads.
     internal fun recordedModel(
         booleans: BooleanArray,
         integers: Array<BigInt>,
-        reals: Array<BigFraction>,
+        reals: SmtModelReals,
     ): SmtTermModel {
+        val realValues = HashMap<Int, SmtModelReal>()
+        fun integerValue(termId: Int): BigFraction =
+            requireNotNull(termAffine[termId]).evaluate(integers, emptyArray<BigFraction>())
+        fun realValue(termId: Int): SmtModelReal = realValues.getOrPut(termId) {
+            requireNotNull(termAffine[termId]).evaluate(integers, reals)
+        }
         val nodes = IntArray(termSorts.size) { -1 }
         val representatives = IntArrayList()
         val sorts = IntArrayList()
@@ -2334,20 +2623,43 @@ class SmtTermSession internal constructor(
             for (term in terms) {
                 val node = representatives.size
                 nodes[term.id] = node
-                val identity = requireNotNull(termAffine[term.id]).evaluate(integers, reals)
+                val identity = integerValue(term.id)
                 representatives.add(nodeOfIdentity.getOrPut(identity) { node })
                 sorts.add(sortIds.getValue(sort))
             }
         }
+        fun valueOf(term: SmtTerm): Any = when (term.sort) {
+            SmtTermSort.Bool -> booleans.truth(termBoolLit[term.id])
+            is SmtTermSort.BitVector -> booleans.bitString(requireNotNull(termBits[term.id]))
+            SmtTermSort.Real -> realValue(term.id)
+            else -> integerValue(term.id)
+        }
+        val datatypeValues = recordedDatatypes.values({ integerValue(it.id).num.toLong() }, ::valueOf)
+        val valueClasses = HashMap<Int, SmtDatatypeValue>()
+        val classOfValue = HashMap<Any, Int>()
+        fun addDatatypeTerm(termId: Int, key: Any, value: SmtDatatypeValue) {
+            val node = representatives.size
+            nodes[termId] = node
+            representatives.add(classOfValue.getOrPut(key) { node.also { valueClasses[it] = value } })
+            sorts.add(sortIds.getValue(value.layout.sort))
+        }
+        for (node in recordedDatatypes.nodes) {
+            val value = datatypeValues.getValue(node.resolved())
+            addDatatypeTerm(node.term.id, value, value)
+        }
+        if (recordedDatatypes.isDeclared) {
+            for ((termId, sort) in termSorts.withIndex()) {
+                if (sort !is SmtTermSort.Datatype || termAffine[termId] == null) continue
+                val constructor = integerValue(termId).num.toLong().toInt()
+                val value = SmtDatatypeValue(recordedDatatypes.layoutOf(sort), constructor)
+                addDatatypeTerm(termId, sort to constructor, value)
+            }
+        }
         val asked = functionApps.values.flatMap { applications ->
             applications.flatMap { (arguments, result) -> arguments + result }
-        }
+        } + recordedDatatypes.nodes.flatMap { it.fields.values }
         val contents = recordedArrays.contents(asked, holds = { booleans.truth(termBoolLit[it.id]) }) { term ->
-            when (term.sort) {
-                SmtTermSort.Bool -> booleans.truth(termBoolLit[term.id])
-                is SmtTermSort.BitVector -> booleans.bitString(requireNotNull(termBits[term.id]))
-                else -> requireNotNull(termAffine[term.id]).evaluate(integers, reals)
-            }
+            recordedDatatypes.nodeOrNull(term)?.let { datatypeValues.getValue(it.resolved()) } ?: valueOf(term)
         }
         val selects = ArrayList<SmtArraySelectEntry>()
         val defaults = HashMap<Int, SmtTerm>()
@@ -2372,16 +2684,19 @@ class SmtTermSession internal constructor(
             functionApps = functionApps,
             arraySelects = selects,
             arrayStores = emptyList(),
-            datatypeSelectors = emptyList(),
+            datatypeSelectors = datatypeSelectorEntries,
             arrayDefaults = defaults,
+            datatypeClasses = valueClasses,
         )
         val assignment = SmtModelAssignment(
             booleans = booleans,
             integers = integers,
-            reals = reals,
-            linearValue = { termId -> termAffine[termId]?.evaluate(integers, reals) },
+            // Only a value for a declared datatype keeps clear of them, and [terms] lists none.
+            reals = emptyArray(),
             classes = CongruenceModel(representatives.toIntArray(), sorts.toIntArray()),
             constructors = DatatypeModelSnapshot(MutableIntObjectMap(), emptyList()),
+            integerValue = ::integerValue,
+            realValue = ::realValue,
         )
         return SmtModelSynthesis(terms, assignment).model()
     }
@@ -2443,6 +2758,21 @@ class SmtTermSession internal constructor(
                 acc += coeff * value
             }
             return acc
+        }
+
+        fun evaluate(integers: Array<BigInt>, reals: SmtModelReals): SmtModelReal {
+            var rational = constant
+            val roots = ArrayList<Pair<BigFraction, AlgebraicReal>>()
+            for ((key, coeff) in terms) {
+                if (!key.isReal) {
+                    rational += coeff * BigFraction.ofInteger(integers[key.varId])
+                    continue
+                }
+                val value = reals.column(key.varId) ?: continue
+                val point = value.rational
+                if (point == null) roots.add(coeff to value) else rational += coeff * point
+            }
+            return reals.sum(rational, roots)
         }
 
         companion object {

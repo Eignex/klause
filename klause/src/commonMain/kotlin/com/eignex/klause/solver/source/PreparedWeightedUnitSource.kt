@@ -73,7 +73,8 @@ internal fun WeightedClauseSource.prepareUnitCosts(cancellation: ExecutionContro
     for (index in softWeights.indices) {
         if (cancellation.stoppedAfter() || !costs.fold(softLiterals[index][0], softWeights[index])) return null
     }
-    return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective())
+    val layout = problem.sourceLayout
+    return PreparedWeightedUnitSource(problem, costs.objective().toLinearObjective().inBooleanLayout(layout))
 }
 
 private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionControl): PreparedWeightedUnitSource? {
@@ -102,8 +103,11 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
         width.toInt(), 0, emptyArray(), factors as Array<Factor>,
         settings = problem.settings, semantics = problem.semantics, skipFactorValidation = true,
     )
+    val layout = problem.sourceLayout
     return PreparedWeightedUnitSource(
-        encoded, guardCosts.objective().toLinearObjective(), sourceCosts.objective().toLinearObjective(),
+        if (layout == null) encoded else encoded.copy(sourceLayout = layout),
+        guardCosts.objective().toLinearObjective().inBooleanLayout(layout),
+        sourceCosts.objective().toLinearObjective().inBooleanLayout(layout),
         SourceDefinitionReferences(emptyIntArray(), folds),
     )
 }

@@ -90,6 +90,8 @@ internal class TranscendentalTheoryService(
     private val polynomial = PolynomialArithmetic(stop, polynomialLimits)
     private val arithmetic = ExactRealArithmetic(transcendental, AlgebraicArithmetic(polynomial))
     private val subresultantCache = ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES)
+    private val equalities = TranscendentalEqualityOrder(source.formula, arithmetic)
+    private val integerCoordinates = source.integerCoordinates.toSet()
 
     init {
         require(maximumWork == null || maximumWork >= 0)
@@ -375,9 +377,20 @@ internal class TranscendentalTheoryService(
         condition: TranscendentalCondition,
         auxiliaryStart: Int? = null,
     ): TranscendentalWitness? {
-        val values = repairTranscendentalCandidate(source.formula, proposal, bools, arithmetic, auxiliaryStart)
         val pins = condition.rational
         if (pins.bools.any { (id, value) -> bools[id] != value }) return null
+        val repaired = repairTranscendentalCandidate(source.formula, proposal, bools, arithmetic, auxiliaryStart)
+        witnessAt(repaired, bools, condition)?.let { return it }
+        val solved = equalities.solve(proposal, bools, integerCoordinates, pins) ?: return null
+        return witnessAt(solved, bools, condition)
+    }
+
+    private fun witnessAt(
+        values: List<ExactRealValue>,
+        bools: BooleanArray,
+        condition: TranscendentalCondition,
+    ): TranscendentalWitness? {
+        val pins = condition.rational
         fun obey(bounds: Map<Int, BigFraction>, strict: Set<Int>, lower: Boolean): Boolean = bounds.all { (id, value) ->
             val comparison = arithmetic.compare(values[id], arithmetic.rational(value))
             comparison != null && if (lower) comparison > 0 || (comparison == 0 && id !in strict)

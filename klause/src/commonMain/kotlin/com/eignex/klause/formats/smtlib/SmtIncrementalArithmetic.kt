@@ -21,6 +21,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
@@ -53,6 +54,17 @@ internal class SmtIncrementalArithmetic(
         var symbol: SmtFunctionSymbol? = null
     }
 
+    // A power that a recording session gave a name, since nothing before it fixes its exponent.
+    private class OpenPower(
+        val operator: String,
+        val base: SmtTerm,
+        val exponent: SmtTerm,
+        val result: SmtTerm,
+    )
+
+    private val openPowers = ArrayList<OpenPower>()
+    val hasOpenPowers: Boolean get() = openPowers.isNotEmpty()
+
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
     private val frames = arrayListOf(CacheFrame())
     private val divByZero = ZeroDivision("div", ".div0", SmtTermSort.Int)
@@ -73,6 +85,7 @@ internal class SmtIncrementalArithmetic(
     }
 
     fun reset() {
+        openPowers.clear()
         rootFixedConstants.clear()
         frames.clear()
         frames.add(CacheFrame())
@@ -243,13 +256,38 @@ internal class SmtIncrementalArithmetic(
 
     fun power(operator: String, args: List<SmtTerm>, expectedSort: SmtTermSort?): SmtTerm {
         if (args.size != 2) bail()
-        val expConst = resolveRootConstant(args[1]) ?: bail()
-        if (!expConst.isInteger) bail()
-        val exponent = expConst.num
         val base = args[0]
         if (base.sort != SmtTermSort.Int && base.sort != SmtTermSort.Real) bail()
         val isReal = base.sort == SmtTermSort.Real || expectedSort == SmtTermSort.Real
         val alignedBase = if (isReal && base.sort == SmtTermSort.Int) termSession.toReal(base) else base
+        val exponent = resolveRootConstant(args[1])
+        if (exponent != null) return power(operator, alignedBase, exponent)
+        if (!termSession.recordsClauses) bail()
+        val result = termSession.declareConst(".power.${nextAux++}", alignedBase.sort)
+        openPowers.add(OpenPower(operator, alignedBase, args[1], result))
+        return result
+    }
+
+    // States the powers whose exponent has a value by [numberOf], and answers whether there were any.
+    fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean {
+        val open = openPowers.toList()
+        openPowers.clear()
+        for (waiting in open) {
+            poll()
+            val exponent = numberOf(waiting.exponent)
+            if (exponent == null) {
+                openPowers.add(waiting)
+            } else {
+                val value = power(waiting.operator, waiting.base, exponent)
+                termSession.assertPermanentLinearRelation(waiting.result, LinearOp.EQ, value)
+            }
+        }
+        return openPowers.size < open.size
+    }
+
+    private fun power(operator: String, alignedBase: SmtTerm, exact: BigFraction): SmtTerm {
+        if (!exact.isInteger) bail()
+        val exponent = exact.num
         if (exponent < BIG_ZERO) {
             if (operator != "**" || alignedBase.sort != SmtTermSort.Int) bail()
             val zero = termSession.intConst(BIG_ZERO)
@@ -262,13 +300,23 @@ internal class SmtIncrementalArithmetic(
                 termSession.ite(termSession.eq(alignedBase, minusOne), negUnit, zero),
             )
         }
-        if (exponent > bigIntOf(Int.MAX_VALUE)) bail()
-        val count = exponent.toLongExact().toInt()
         val constant = resolveRootConstant(alignedBase)
         // A number of more than Int.MAX_VALUE bits has no representation.
-        if (constant != null && (constant.maxBitLength() - 1L) * count >= Int.MAX_VALUE) bail()
+        if (constant != null && bigIntOf(constant.maxBitLength() - 1L) * exponent >= bigIntOf(Int.MAX_VALUE)) bail()
+        return raise(alignedBase, exponent)
+    }
+
+    private fun raise(base: SmtTerm, exponent: BigInt): SmtTerm {
+        val isReal = base.sort == SmtTermSort.Real
         val one = if (isReal) termSession.realConst(BigFraction.ONE) else termSession.intConst(BIG_ONE)
-        return powerBySquaring(alignedBase, one, count, poll) { a, b -> multiply(listOf(a, b), alignedBase.sort) }
+        fun raised(count: Int): SmtTerm =
+            powerBySquaring(base, one, count, poll) { a, b -> multiply(listOf(a, b), base.sort) }
+        if (exponent <= bigIntOf(Int.MAX_VALUE)) return raised(exponent.toLongExact().toInt())
+        // The largest power of two that an Int holds splits the exponent.
+        val split = 1 shl (Int.SIZE_BITS - 2)
+        val low = exponent.remainderOf(bigIntOf(split)).toLongExact().toInt()
+        val high = raise(raised(split), exponent / bigIntOf(split))
+        return multiply(listOf(high, raised(low)), base.sort)
     }
 
     fun recordOperationInterpretations(

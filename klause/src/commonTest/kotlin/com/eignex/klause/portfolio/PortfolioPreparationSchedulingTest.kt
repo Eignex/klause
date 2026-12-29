@@ -146,7 +146,7 @@ class PortfolioPreparationSchedulingTest {
                     }) {}
                 },
             ) { _, _, _, _ -> error("the retained handle must resume") }
-                .also { it.restartingSearch = true }
+                .also { it.family = ArmFamily.LocalSearch }
 
             val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
                 it.minimize(ExecutionControl { slices >= 6 })

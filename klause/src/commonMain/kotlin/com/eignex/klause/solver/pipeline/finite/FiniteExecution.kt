@@ -64,6 +64,8 @@ internal fun FinitePipeline.solve(
     lpSolveContext: LpSolveContext,
     numericalCompanions: TheoryParams? = null,
     observers: PortfolioObservers = PortfolioObservers(),
+    // Limits of the arms the source brings itself, or null to leave them out.
+    sourceArmParams: TheoryParams? = null,
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -75,8 +77,10 @@ internal fun FinitePipeline.solve(
     val validation = request.shape.sourceInvocation?.source?.takeIf { it.witnessValidators.isNotEmpty() }?.let {
         SourceWitnessPublication(it, containingStop)
     }
-    val publicationCallbacks = validation?.callbacks(callbacks) ?: callbacks
     val stop = validation?.let { containingStop or it.stop } ?: containingStop
+    val numbering = request.numberedExecution(stop)
+    val checked = validation?.callbacks(callbacks) ?: callbacks
+    val publicationCallbacks = numbering?.publish(checked) ?: checked
     val nominalOperands = request.engine.isWitnessOnly && request.shape.finiteProblem.hasNominalFloatOperands()
     fun result(
         preparation: FinitePipelinePreparation,
@@ -86,6 +90,7 @@ internal fun FinitePipeline.solve(
     ): FiniteSolveResult =
         FiniteSolveResult(preparation, elapsed, outcome, evidence)
             .let { if (nominalOperands) it.withoutExhaustiveClaims() else it }
+            .let { numbering?.lift(it) ?: it }
             .let { validation?.qualify(it) ?: it }
     if (request.shape.sourceInvocation != null && stop()) {
         return result(
@@ -206,13 +211,13 @@ internal fun FinitePipeline.solve(
     val scorer = request.shape.callerObjective?.let { score ->
         val mapping = preparation.sourceMapping
         check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
-        sourceScorer(score, mapping, invocation?.request?.scoreFrame)
+        sourceScorer(score, mapping, invocation?.request?.scoreFrame, numbering?.scope)
     }
     val execution = executeIndependent(
         // A custom LP policy can depend on the order of whole-model incumbent callbacks.
         preparation.layout.takeIf { request.toleranceCheck == null && lpSolveContext == request.lpSolveContext },
         FiniteExecutionRequest(
-            problem = preparation.executableProblem(),
+            problem = preparation.executableProblem().compactRoot,
             preparedPlan = executionPlan,
             engine = request.engine,
             optimize = request.shape.optimize,
@@ -229,7 +234,7 @@ internal fun FinitePipeline.solve(
             solveBudgetMillis = request.solveBudgetMillis,
             allSolutions = request.allSolutions ||
                 (request.shape.sourceInvocation != null && request.operation == ExecutionOperation.ENUMERATE),
-            solutionCap = request.solutionCap,
+            solutionCap = numbering?.solutionCap ?: request.solutionCap,
             deadlineExceeded = request.deadlineExceeded,
             onEvent = request.onEvent,
             onPortfolioEvent = request.onPortfolioEvent,
@@ -256,9 +261,10 @@ internal fun FinitePipeline.solve(
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,
-            sourceControls = request.sourceControls,
+            sourceControls = numbering?.controls ?: request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             numericalRepairCheck = numericalRepairCheck,
+            sourceArms = sourceArmParams?.let { request.sourceArms(it, preparation) },
             optimalityGap = if (request.shape.optimize) {
                 invocation?.let { sourceOptimalityGap(it, preparation) }
             } else null,

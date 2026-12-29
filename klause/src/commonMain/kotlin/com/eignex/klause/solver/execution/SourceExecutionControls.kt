@@ -41,6 +41,7 @@ internal class SourceExecutionControls(
     val presolveConfig: PresolveConfig?,
     val prepareOnly: Boolean,
     val tuning: EngineTuning = EngineTuning.DEFAULT,
+    val sourceArm: Boolean = true,
 )
 
 internal fun bindSourceExecutionControls(
@@ -73,6 +74,7 @@ internal fun bindSourceExecutionControls(
         if (presolveTuned) cfg.withTuning(presolveTuning) else cfg
     }
     val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
+    val sourceArm = reader[ExecutionOption.sourceArm] != false
     // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
     if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
         kind != SourceExecutionKind.FINITE
@@ -117,7 +119,7 @@ internal fun bindSourceExecutionControls(
         options.bound.validateKnown()
         val defaults = TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout,
             cancellation = stop)
-        val theory = if (selection.hasCompanionLimits) defaults.copy(
+        val theory = if (selection.hasCompanionLimits || sourceArm) defaults.copy(
             maxDecisions = reader[ExecutionOption.maxDecisions] ?: defaults.maxDecisions,
             maxFlips = reader[ExecutionOption.maxFlips] ?: defaults.maxFlips,
             maxInstructions = reader[ExecutionOption.maxInstructions],
@@ -132,6 +134,7 @@ internal fun bindSourceExecutionControls(
             explicitPresolve,
             prepareOnly,
             options.tuning,
+            sourceArm,
         )
     }
     reader[ExecutionOption.portfolioProgress]
@@ -233,6 +236,7 @@ internal fun bindSourceExecutionControls(
     reader.finish("source ${kind.name.lowercase()}", "common strategy controls and the selected family's native limits")
     return SourceExecutionControls(
         theory, polynomial, integer, functions, finite, budget, explicitPresolve, prepareOnly, options.tuning,
+        sourceArm,
     )
 }
 

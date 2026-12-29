@@ -14,6 +14,7 @@ import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.earlierDeadline
 import kotlin.coroutines.cancellation.CancellationException
 
 internal class QuadraticWorkerRuntime(
@@ -29,6 +30,14 @@ internal class QuadraticWorkerRuntime(
     private var closed = false
     private var publication: ((QuadraticIncumbent) -> Unit)? = null
     private var preparationInstructions = 0L
+    private var global: ExecutionControl = ExecutionControl.Never
+
+    // The stop of a search kept open across slices: that of `owner`, and at each poll the running slice's global stop.
+    fun lifetime(owner: ExecutionControl): ExecutionControl = object : ExecutionControl(owner) {
+        override fun isCancelled(): Boolean = owner() || global()
+        override fun deadline() = earlierDeadline(owner.deadline(), global.deadline())
+        override val workScheduled: Boolean get() = owner.workScheduled || global.workScheduled
+    }
 
     fun publish(incumbent: QuadraticIncumbent) {
         publication?.invoke(incumbent)
@@ -94,7 +103,7 @@ internal class QuadraticWorkerRuntime(
     ): QuadraticPortfolioSearch = repairHandle(
         cancellation, { retained()?.work }, { retained() ?: metered(prepare) },
     ) { neighborhood, allowance, stop ->
-        neighborhood.advance(stop or allowance.deadline(), allowance.units, repairCancellation = stop)
+        neighborhood.advance(stop or allowance.deadline(), allowance.units)
     }
 
     fun localSearchHandle(
@@ -143,6 +152,7 @@ internal class QuadraticWorkerRuntime(
             allowance: SliceAllowance,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? = run(onIncumbent) {
+            global = allowance.global
             val search = open()
             val stop = native.polynomial or cancellation or allowance.global
             if (advance(search, allowance, stop) || stop()) terminal = partial()

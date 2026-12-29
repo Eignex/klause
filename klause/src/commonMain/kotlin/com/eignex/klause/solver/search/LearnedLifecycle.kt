@@ -11,6 +11,9 @@ internal class LearnedLifecycle {
         counts[kind.ordinal * LearnedStage.entries.size + stage.ordinal]++
     }
 
+    fun count(kind: LearnedKind, stage: LearnedStage): Long =
+        counts[kind.ordinal * LearnedStage.entries.size + stage.ordinal]
+
     fun snapshot(): Map<String, Long> = buildMap {
         for (kind in LearnedKind.entries) {
             for (stage in LearnedStage.entries) {

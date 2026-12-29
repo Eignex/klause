@@ -162,14 +162,20 @@ simply checked, and a failed guess rules out nothing beyond that guess.
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
 computes the integer part exactly. That route also optimizes linear and quadratic
-objectives, with the bounds and gap of that search. In mixed search, [local search](07-local-search.md)
-runs alongside box search with continuous-polish recipes across both discrete and continuous
-models, and on optimization models an adaptive large neighborhood arm wakes once an incumbent
-exists to solve bounded box subproblems around it, checking every candidate under source
-tolerances and leaving all proofs to box search. Explicit backtracking runs without heuristics;
-on one core the tree gets the first short turn so a quick proof can finish before heuristics
-start, and open searches resume where they left off. Requesting local search or ALNS directly
-runs those heuristics alone without claiming proofs.
+objectives, with the bounds and gap of that search. In mixed search, the tree and
+[local search](07-local-search.md) can each use a feasible point found by the other.
+For optimization, adaptive large neighborhood search can also solve bounded box
+subproblems around the incumbent. Every candidate must pass the source checks before
+it can tighten the objective bound. Only the full box search can prove a result.
+
+On one core the tree gets a short turn first, so a quick proof can finish before
+the walk starts. If the tree finds a feasible point with continuous coordinates,
+the walk can start there and polish it. The walk needs auxiliary product values
+that the published solution omits, so the solver keeps the point in the coordinates
+the searches share. Purely discrete walks and parallel workers start independently.
+A walk without pinned decisions can use a better shared point on restart. Explicit
+backtracking runs box search alone. Requesting local search or ALNS directly runs
+that heuristic alone without claiming proofs.
 
 ## Polynomial reals
 
@@ -249,8 +255,10 @@ the original constraints are contradictory too. Finding solutions is harder. A r
 point almost never lies exactly on the curve, however many lines are added, and exact mode
 accepts nothing less. So candidates are repaired symbolically. For `exp(x) = 3` the solver
 sets `x` to the exact value `log(3)`, and then checks every constraint with that
-expression in place. Inequalities with some room are easier, because the interval around
-the value decides them.
+expression in place. When several equalities share variables, each is solved for a variable
+that the later ones do not read: `y = exp(x)` and `y - z = 0` keep `x` and give first `y`,
+then `z`. Inequalities with some room are easier, because the interval around the value
+decides them.
 
 A gap remains. Two symbolic expressions may be equal in a way the solver does not
 recognize, and then neither equality nor inequality can be shown. Being close never counts

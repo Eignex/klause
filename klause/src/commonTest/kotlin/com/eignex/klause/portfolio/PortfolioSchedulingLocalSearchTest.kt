@@ -193,6 +193,43 @@ class PortfolioSchedulingLocalSearchTest {
     }
 
     @Test
+    fun `a resumable satisfaction walk closing the violation gap should respect its faster peer`() {
+        val clock = TestTimeSource()
+        val turns = mutableListOf<Long>()
+        val workers = List(2) { arm ->
+            val handle = object : ResumableSolve {
+                override val isDone: Boolean get() = false
+                override var work = 0L
+                    private set
+                override val stats: SolveStats
+                    get() {
+                        val violation = if (arm == 0) 10.0 else if (work < 2L) 100.0 else 1.0
+                        return SolveStats(ls = LocalSearchStats(
+                            moves = SumResult(work.toDouble()),
+                            incumbentViolation = violation,
+                        ))
+                    }
+
+                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                    turns += sliceMillis
+                    clock += sliceMillis.milliseconds
+                    work += if (arm == 0) 100L else 1L
+                    return null
+                }
+            }
+            PortfolioWorker.ofSolve("walk$arm", arm, countsInstructions = true, resumable = { handle }) { _, _ ->
+                error("the retained handle must run")
+            }
+        }
+
+        Portfolio(workers, fixedBandit(2, 1), lsInstructionsPerWork = 1.0).also { it.runTimeSource = clock }.use {
+            it.solve(ExecutionControl { turns.size >= 4 })
+        }
+
+        assertTrue(turns[3] <= turns.first())
+    }
+
+    @Test
     fun `stagnant feasibility search should cede family share regardless of the local search arm count`() {
         for (locals in listOf(1, 8)) {
             val slices = IntArray(locals + 1)

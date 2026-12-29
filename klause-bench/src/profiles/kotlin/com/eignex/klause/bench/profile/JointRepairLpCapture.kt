@@ -129,7 +129,7 @@ internal object JointRepairLpCapture {
         try {
             while (!active() && call(owner, "getExhausted") != true && !unresolvedMissingSide) {
                 val offer: (Sample, Any?) -> Unit = { _, _ -> }
-                call(search, "advance", active, 1L, active, offer)
+                call(search, "advance", active, 1L, offer)
                 val lp = field(authority, "lp")
                 val session = lp?.let { field(it, "session") }
                 val guide = session?.let { field(it, "completed") }

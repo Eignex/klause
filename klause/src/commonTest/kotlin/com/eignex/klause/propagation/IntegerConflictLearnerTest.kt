@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -634,24 +633,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     private fun assertTerms(variables: IntArray, coefficients: LongArray, row: IntegerConflictRow) {
         assertContentEquals(variables, row.variables)
         assertContentEquals(coefficients, row.coefficients.map { it.toLongExact() }.toLongArray())
-    }
-
-    // `2x <= y_i` for each of [width] columns y_i, whose sum stays within the last column.
-    private fun summedDoublingSession(width: Int): PropagationSession {
-        val factors = Array<Factor>(width + 1) { index ->
-            if (index == width) Linear(IntArray(width + 1) { if (it == width) -1 else 1 },
-                IntArray(width + 1) { it + 1 }, LinearOp.LE, 0)
-            else Linear(intArrayOf(2, -1), intArrayOf(0, index + 1), LinearOp.LE, 0)
-        }
-        val domains = Array(width + 2) {
-            IntDomain(0, when (it) {
-                0 -> 6
-                width + 1 -> 288
-                else -> 12
-            })
-        }
-        return PropagationSession(Problem(0, width + 2, domains, factors), pbLearning = false)
-            .apply { enableIntegerRowLearning() }
     }
 
     // Two guarded rows that each bound x once their Boolean holds, the older through columns 2 and 3.

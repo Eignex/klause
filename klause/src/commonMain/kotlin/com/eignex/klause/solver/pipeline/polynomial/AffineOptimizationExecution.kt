@@ -10,6 +10,7 @@ import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 
 // Optimize an affine source objective with exact rational or algebraic results.
 // The quadratic source executor preserves attainment, strict limits and objective direction.
@@ -24,7 +25,8 @@ internal fun OpenTheoryPipeline.optimize(
     cores: Int = 1,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): QuadraticOptimizationExecution = minimize(
     request.affineOperation(objective, sense), objective.toQuadraticObjectiveSpec(), params, engine, sense, cores,
-    onAccepted, tuning,
+    onAccepted, tuning, sourceArms,
 )

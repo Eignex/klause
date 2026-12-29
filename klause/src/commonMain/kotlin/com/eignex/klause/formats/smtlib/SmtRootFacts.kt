@@ -5,6 +5,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.smt.SmtArrayNode
+import com.eignex.klause.theory.smt.SmtDatatypeNode
+import com.eignex.klause.theory.smt.SmtDatatypePosition
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
@@ -14,7 +16,8 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
 // What the recorded statements say about the values of terms in every model. The value of a term is a key that equal
-// terms share: the literals of a Boolean or a word, the node of an array, and the linear form of any other term.
+// terms share: the literals of a Boolean or a word, the node of an array or of a constructor term, and the linear form
+// of any other term.
 internal class SmtRootFacts(
     private val session: SmtTermSession,
     private val recorder: ProblemRecorder,
@@ -46,7 +49,8 @@ internal class SmtRootFacts(
         SmtTermSort.Bool -> listOf(rootOf(session.boolLiteralOf(term)))
         is SmtTermSort.BitVector -> wordOf(session.bvLiterals(term))
         is SmtTermSort.Array -> session.recordedArrays.nodeOf(term).resolved()
-        else -> session.recordedForm(term).let { formOf(it.columns, it.coefficients, it.constant) }
+        else -> session.recordedDatatypes.nodeOrNull(term)?.resolved()
+            ?: session.recordedForm(term).let { formOf(it.columns, it.coefficients, it.constant) }
     }
 
     // The truth of a Boolean that is the same in every model, or null for any other.
@@ -56,13 +60,18 @@ internal class SmtRootFacts(
         else -> null
     }
 
+    // The number that a term of a number sort is in every model, or null when that is open.
+    fun numberOf(term: SmtTerm): BigFraction? =
+        (valueOf(term) as? Form)?.takeIf { it.terms.isEmpty() }?.constant
+
     fun isConstant(value: Any): Boolean = when (value) {
         is Form -> value.terms.isEmpty()
         is SmtArrayNode -> false
+        is SmtDatatypeNode -> value.isGround
         else -> (value as List<*>).all { it == session.trueLiteral || it == session.falseLiteral }
     }
 
-    // Learns that two terms other than arrays are equal.
+    // Learns that two terms other than arrays and constructor terms are equal.
     fun equate(left: SmtTerm, right: SmtTerm) {
         val first = valueOf(left)
         val second = valueOf(right)
@@ -106,7 +115,40 @@ internal class SmtRootFacts(
             return scaled(difference) in nonzero || groups[left].orEmpty().any { it in groups[right].orEmpty() }
         }
         if (left is SmtArrayNode) return left to right in differentArrays || right to left in differentArrays
+        if (left is SmtDatatypeNode) {
+            return numbersDiffer(left, right as SmtDatatypeNode) || contentsDiffer(left, right)
+        }
         return wordsDiffer(left as List<*>, right as List<*>)
+    }
+
+    // Whether two nodes have different constructors, or the same with a field that differs.
+    fun contentsDiffer(left: SmtDatatypeNode, right: SmtDatatypeNode): Boolean {
+        val pending = arrayListOf(left to right)
+        val seen = HashSet<Pair<SmtDatatypeNode, SmtDatatypeNode>>()
+        while (pending.isNotEmpty()) {
+            control.polynomialSourceCheckpoint(1)
+            val pair = pending.removeAt(pending.lastIndex)
+            val (first, second) = pair
+            if (first === second || !seen.add(pair)) continue
+            if (seen.size > 1 && numbersDiffer(first, second)) return true
+            val constructor = first.constructor
+            if (constructor < 0 || second.constructor < 0) continue
+            if (constructor != second.constructor) return true
+            for (index in first.layout.constructors[constructor].fields.indices) {
+                val position = SmtDatatypePosition(constructor, index)
+                val firstField = valueOf(first.fields[position] ?: continue)
+                val secondField = valueOf(second.fields[position] ?: continue)
+                if (firstField is SmtDatatypeNode) pending += firstField to secondField as SmtDatatypeNode
+                else if (differ(firstField, secondField)) return true
+            }
+        }
+        return false
+    }
+
+    private fun numbersDiffer(left: SmtDatatypeNode, right: SmtDatatypeNode): Boolean {
+        val first = left.number ?: return false
+        val second = right.number ?: return false
+        return differ(valueOf(first), valueOf(second))
     }
 
     private fun noteDifferentWords(left: List<Int>, right: List<Int>) {

@@ -33,16 +33,19 @@ internal class SmtModelTerms(
     val datatypeSelectors: List<SmtDatatypeSelectorEntry>,
     // By node: the element of an array at every index without a select, where any other has the default of its sort.
     val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
+    // By representative node, for the datatypes that a recording session left without a ground value.
+    val datatypeClasses: Map<Int, SmtDatatypeValue> = emptyMap(),
 )
 
-// A satisfying assignment of the terms. The Booleans hold the words, and `linearValue` reads a numeric term.
+// A satisfying assignment of the terms. The Booleans hold the words, and the last two read an integer and a real term.
 internal class SmtModelAssignment(
     val booleans: BooleanArray,
     val integers: Array<BigInt>,
     val reals: Array<BigFraction>,
-    val linearValue: (termId: Int) -> BigFraction?,
     val classes: CongruenceModel,
     val constructors: DatatypeModelSnapshot,
+    val integerValue: (termId: Int) -> BigFraction?,
+    val realValue: (termId: Int) -> SmtModelReal?,
 )
 
 // Completes an assignment to a model: gives every datatype class a ground value and names equal arrays alike.
@@ -62,7 +65,8 @@ internal class SmtModelSynthesis(
             boolValues = assignment.booleans,
             termBoolLiteral = terms.termLiterals,
             termCcNode = terms.termNodes,
-            termAffineEvaluator = assignment.linearValue,
+            termInteger = assignment.integerValue,
+            termReal = assignment.realValue,
             congruence = classes,
             functionApps = terms.functionApps,
             arraySelects = terms.arraySelects,
@@ -72,6 +76,7 @@ internal class SmtModelSynthesis(
             termBitLiterals = terms.termBits,
             arrayCanonicalReps = arrayCanonicalReps,
             arrayDefaults = terms.arrayDefaults,
+            datatypeClasses = terms.datatypeClasses,
         )
     }
 
@@ -122,11 +127,12 @@ internal class SmtModelSynthesis(
         val concreteByRep = HashMap<Int, CanonicalArrayValue>(seenReps.size * 2)
         val canonicalReps = IntArray(classes.termCount) { it }
         val baseDatatypeValues = BaseDatatypeValues().values
+        val zero = SmtModelReal.Rational(BigFraction.ZERO)
 
         fun defaultElementKey(sort: SmtTermSort): Any = when (sort) {
             SmtTermSort.Bool -> false
             SmtTermSort.Int -> BIG_ZERO
-            SmtTermSort.Real -> BigFraction.ZERO
+            SmtTermSort.Real -> zero
             is SmtTermSort.BitVector -> "0".repeat(sort.width)
             is SmtTermSort.Uninterpreted -> -1
             is SmtTermSort.Array -> CanonicalArrayValue(sort, emptyMap())
@@ -135,8 +141,8 @@ internal class SmtModelSynthesis(
 
         fun termValueKey(term: SmtTerm): Any = when (val sort = term.sort) {
             SmtTermSort.Bool -> assignment.booleans.truth(terms.termLiterals[term.id])
-            SmtTermSort.Int -> assignment.linearValue(term.id)?.num ?: BIG_ZERO
-            SmtTermSort.Real -> assignment.linearValue(term.id) ?: BigFraction.ZERO
+            SmtTermSort.Int -> assignment.integerValue(term.id)?.num ?: BIG_ZERO
+            SmtTermSort.Real -> assignment.realValue(term.id) ?: zero
             is SmtTermSort.BitVector -> assignment.booleans.bitString(requireNotNull(terms.termBits[term.id]))
             is SmtTermSort.Uninterpreted -> {
                 val node = terms.termNodes[term.id]

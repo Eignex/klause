@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
@@ -200,5 +201,31 @@ class PhaseSavingTest {
 
         assertEquals(0, native.explanationState.assignments.assignedCount)
         assertEquals(SearchDecision.Bool(Lit.make(2, true)), brancher.nextBranch(session)?.first())
+    }
+
+    @Test
+    fun `solution guided value should take precedence over a stale saved phase`() {
+        val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 5)), emptyList()))
+        val brancher = BacktrackBrancher(
+            session,
+            BacktrackParams(
+                randomSeed = 0L,
+                variableSelector = InputOrder,
+                valueSelector = SolutionGuided(IndomainMin),
+                phaseSaving = true,
+            ),
+            null,
+        )
+        val context = SearchSession(emptyList())
+
+        session.pinInt(0, 4)
+        session.popLast()
+        assertEquals(SearchDecision.IntAtMost(0, 4), brancher.nextBranch(context)?.first())
+
+        brancher.onSolution(Sample(BooleanArray(0), longArrayOf(2)))
+        assertEquals(SearchDecision.IntAtMost(0, 2), brancher.nextBranch(context)?.first())
+
+        session.pinIntAtLeast(0, 3)
+        assertEquals(SearchDecision.IntAtMost(0, 4), brancher.nextBranch(context)?.first())
     }
 }

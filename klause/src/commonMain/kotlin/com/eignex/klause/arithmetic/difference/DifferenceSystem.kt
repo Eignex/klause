@@ -25,6 +25,7 @@ internal class DifferenceLongScale(
 internal abstract class DifferenceSystem<out E : DifferenceConstraint>(
     val edges: List<E>,
     val disequalities: List<RealDifferenceDisequality>,
+    extraNodes: IntArray = IntArray(0),
 ) {
     val nodes: IntArray = run {
         val seen = IntHashSet()
@@ -36,6 +37,9 @@ internal abstract class DifferenceSystem<out E : DifferenceConstraint>(
             if (d.source != DifferenceFragment.ZERO) seen.add(d.source)
             if (d.target != DifferenceFragment.ZERO) seen.add(d.target)
         }
+        for (node in extraNodes) {
+            if (node != DifferenceFragment.ZERO) seen.add(node)
+        }
         seen.toIntArray().also { it.sort() }
     }
 
@@ -44,7 +48,7 @@ internal abstract class DifferenceSystem<out E : DifferenceConstraint>(
     val zeroNode: Int get() = nodes.size
 
     // The largest weight of which a sum over every node stays far inside `Long`.
-    protected val weightRoom: Long get() = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
+    internal val weightRoom: Long get() = Long.MAX_VALUE / (8L * (numNodes + 1).toLong())
 
     // Whether the variables take integer values only.
     abstract val integral: Boolean

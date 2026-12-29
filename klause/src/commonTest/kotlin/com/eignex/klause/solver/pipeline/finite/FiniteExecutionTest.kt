@@ -288,7 +288,7 @@ class FiniteExecutionTest {
             admitSmt("(declare-const b Bool) (assert b)").source, engine = FiniteEngine.MIXED,
         )
         val request = SourceExecutionRequest(invocation, ExecutionOptions(
-            ExecutionOption.backtrackArms(0), ExecutionOption.localSearchArms(1),
+            ExecutionOption.backtrackArms(0), ExecutionOption.localSearchArms(1), ExecutionOption.sourceArm(false),
         ))
 
         val result = SourceSetup.execute(request)

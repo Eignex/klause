@@ -64,9 +64,38 @@ class QuadraticTraversalCursorTest {
             true
         }
         cursor.use {
-            assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, publish))
+            assertNull(cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, onBranch = publish))
             assertEquals(0, completed)
-            cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, publish)
+            cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, 1, onBranch = publish)
+        }
+
+        assertEquals(1, opened)
+        assertEquals(1, completed)
+    }
+
+    @Test
+    fun `a turn that ends inside a branch should keep it for the next turn`() {
+        var ended = false
+        var opened = 0
+        var completed = 0
+        val cursor = traversal {
+            opened++
+            sequence {
+                ended = true
+                yield(null)
+                yield(QuadraticBranchResult.Unknown)
+            }
+        }
+        fun turn() = cursor.advance(ExecutionControl.Never, Long.MAX_VALUE, -1, ExecutionControl { ended }) {
+            completed++
+            true
+        }
+
+        cursor.use {
+            assertNull(turn())
+            assertEquals(0, completed)
+            ended = false
+            repeat(10) { if (completed == 0) turn() }
         }
 
         assertEquals(1, opened)

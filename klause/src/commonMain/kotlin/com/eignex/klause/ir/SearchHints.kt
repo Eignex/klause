@@ -32,6 +32,12 @@ enum class VariableSelection {
     /** Smallest remaining domain. */
     SmallestDomain,
 
+    /** Smallest remaining domain, breaking ties by most attached constraints. */
+    MostConstrained,
+
+    /** Largest number of attached constraints. */
+    Occurrence,
+
     /** Largest remaining domain. */
     LargestDomain,
 

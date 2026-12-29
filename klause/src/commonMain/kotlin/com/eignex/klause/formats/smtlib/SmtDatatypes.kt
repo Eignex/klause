@@ -3,6 +3,9 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
+// Stands for every argument that leads nowhere. No source symbol has this name.
+private val UNRELATED_SORT = SmtSort.Uninterpreted("\u0000unrelated")
+
 internal fun smtSelectorInterpretationKey(name: String, argumentSort: SmtSort, resultSort: SmtSort): String =
     "@selector:" + listOf(smtSymbol(name), argumentSort.toSmtLib(), resultSort.toSmtLib())
         .joinToString("") { "${it.length}:$it" }
@@ -181,6 +184,107 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             }
         }
         return false
+    }
+
+    // The sorts of the fields of [instance] whose values can hold a value of its sort again.
+    fun returning(instance: SmtDatatypeInstance): Set<SmtSort> {
+        if (!recursive(instance.sort)) return emptySet()
+        val group = group(instance.sort)
+        val held = LinkedHashSet<SmtSort.Uninterpreted>()
+        for (constructor in instance.constructors) {
+            for (field in constructor.fields) {
+                val sort = field.sort as? SmtSort.Uninterpreted ?: continue
+                if (smtSymbol(sort.name) in group) held += sort
+            }
+        }
+        return held.filterTo(HashSet()) { it == instance.sort || canHold(it, instance.sort) }
+    }
+
+    // Whether a value of [holder] can hold one of [sort], a datatype of the same declaration. A field can have further
+    // arguments than its holder, so the sorts on the way may have no end. Fields only build on arguments though and
+    // never take one apart, so an argument that is no part of [sort] cannot lead to it, whatever it is.
+    fun canHold(holder: SmtSort.Uninterpreted, sort: SmtSort.Uninterpreted): Boolean {
+        val group = group(sort)
+        val parts = HashSet<SmtSort>()
+        val unread = ArrayList(sort.arguments)
+        while (unread.isNotEmpty()) {
+            step()
+            val part = unread.removeAt(unread.lastIndex)
+            if (parts.add(part)) unread += part.children()
+        }
+        val seen = hashSetOf(holder)
+        val pending = arrayListOf(holder)
+        while (pending.isNotEmpty()) {
+            step()
+            val instance = checkNotNull(instance(pending.removeAt(pending.lastIndex)))
+            for (constructor in instance.constructors) {
+                for (field in constructor.fields) {
+                    val held = field.sort as? SmtSort.Uninterpreted ?: continue
+                    if (held == sort) return true
+                    if (smtSymbol(held.name) !in group) continue
+                    val next = held.copy(arguments = held.arguments.map { if (it in parts) it else UNRELATED_SORT })
+                    if (seen.add(next)) pending += next
+                }
+            }
+        }
+        return false
+    }
+
+    // A value of a datatype with [defaultFor] in every field that has no datatype of the same declaration. A datatype
+    // has one constructor in it at all arguments, and none is inside itself, so growing arguments come to an end.
+    fun defaultValue(sort: SmtSort.Uninterpreted, defaultFor: (SmtSort) -> SmtValue): SmtValue {
+        val group = group(sort)
+        fun heldBy(field: SmtDatatypeField): String? =
+            (field.sort as? SmtSort.Uninterpreted)?.name?.let(::smtSymbol)?.takeIf { it in group }
+        val root = smtSymbol(sort.name)
+        val reached = linkedSetOf(root)
+        val unread = ArrayDeque(listOf(root))
+        while (unread.isNotEmpty()) {
+            for (constructor in definitions.getValue(unread.removeFirst()).constructors) {
+                for (field in constructor.fields) {
+                    val held = heldBy(field) ?: continue
+                    if (reached.add(held)) unread.addLast(held)
+                }
+            }
+        }
+        // By name, in an order in which the fields of every constructor have theirs before it.
+        val chosen = LinkedHashMap<String, Int>()
+        while (root !in chosen) {
+            for (name in reached) {
+                step()
+                if (name in chosen) continue
+                val constructor = definitions.getValue(name).constructors.indexOfFirst { constructor ->
+                    constructor.fields.all { field -> heldBy(field).let { it == null || it in chosen } }
+                }
+                if (constructor >= 0) chosen[name] = constructor
+            }
+        }
+        val needed = HashMap<String, LinkedHashSet<SmtSort.Uninterpreted>>()
+        needed[root] = linkedSetOf(sort)
+        for (name in chosen.keys.reversed()) {
+            val constructor = chosen.getValue(name)
+            val fields = definitions.getValue(name).constructors[constructor].fields
+            for (user in needed[name].orEmpty()) {
+                val instance = checkNotNull(instance(user))
+                for ((index, field) in fields.withIndex()) {
+                    val held = heldBy(field) ?: continue
+                    val fieldSort = instance.constructors[constructor].fields[index].sort as SmtSort.Uninterpreted
+                    needed.getOrPut(held) { LinkedHashSet() } += fieldSort
+                }
+            }
+        }
+        val built = HashMap<SmtSort, SmtValue>()
+        for ((name, constructor) in chosen) {
+            val fields = definitions.getValue(name).constructors[constructor].fields
+            for (user in needed[name].orEmpty()) {
+                val instance = checkNotNull(instance(user))
+                val arguments = instance.constructors[constructor].fields.mapIndexed { index, field ->
+                    if (heldBy(fields[index]) == null) defaultFor(field.sort) else built.getValue(field.sort)
+                }
+                built[user] = SmtValue.Application(constructorName(instance, constructor), arguments)
+            }
+        }
+        return built.getValue(sort)
     }
 
     fun constructorName(instance: SmtDatatypeInstance, constructor: Int): String {

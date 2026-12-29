@@ -112,3 +112,12 @@ internal const val TRACE_ATTACHMENT_JOURNAL_LIMIT: Int = 4096
 
 // Cap on admitted row lineages retained in one capture; later windows record only uses of earlier rows.
 internal const val TRACE_STORED_IDENTITY_LIMIT: Int = 64
+
+// Adaptive backoff for integer-row conflict learning when admission stalls. Skipped conflicts fall back to the
+// clausal 1UIP resolvent without invoking the integer learner, while any row admission resets the stride to 1.
+// Sixteen consecutive non-admitting attempts keep worst-case warmup overhead near 4M work (16 * the per-conflict
+// work allowance) before throttling, leaving productive runs unthrottled across brief dry spells. Capping the
+// doubling stride at 256 bounds steady-state probe overhead below 0.5% of arithmetic-seeded conflicts while
+// ensuring a stalled session re-probes within 256 conflicts if search enters a productive region.
+internal const val INTEGER_LEARNING_BACKOFF_WARMUP: Int = 16
+internal const val INTEGER_LEARNING_BACKOFF_MAX_STRIDE: Int = 256

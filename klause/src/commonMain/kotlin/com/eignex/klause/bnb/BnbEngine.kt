@@ -426,7 +426,8 @@ internal class BnbEngine(
         val evaluation = when (adapter) {
             is BnbTheoryAdapter -> adapter.evaluateNode(node, stop, shouldPauseLp)
             is BnbLpAdapter ->
-                evaluateLp(adapter, node, stop, sliceStop, shouldPauseLp) ?: return NodeOutcome.PauseSlice
+                evaluateLp(adapter, node, syncDualBoundCap, stop, sliceStop, shouldPauseLp)
+                    ?: return NodeOutcome.PauseSlice
         }
         when (evaluation) {
             is BnbNodeEvaluation.Refuted -> {
@@ -572,9 +573,24 @@ internal class BnbEngine(
         return NodeOutcome.Done(done)
     }
 
+    private fun publishRootBound(node: BnbNode, result: BnbNodeLpResult.Optimal, cap: Double) {
+        val proved = maxOf(
+            node.dualBound,
+            effectiveDualBound(result.certifiedBound, adapter.integralObjective, config.boundPruningTolerance),
+        )
+        val capped = cap.isFinite() && proved > cap
+        val bound = if (capped) cap else proved
+        val exact = if (capped) null else strongerExactBound(node.exactDualBound, result.exactBound)
+        node.raiseDualBound(bound, exact)
+        frontier.updateBound(node.dualBound, node.exactDualBound)
+        refreshDualBound()
+    }
+
+    @Suppress("LongParameterList")
     private fun evaluateLp(
         adapter: BnbLpAdapter,
         node: BnbNode,
+        syncDualBoundCap: Double,
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
         shouldPauseLp: (() -> Boolean)?,
@@ -594,10 +610,11 @@ internal class BnbEngine(
         if (node.depth == 0 && config.rootCutRounds && lpResult is BnbNodeLpResult.Optimal &&
             !lpResult.isFallback
         ) {
+            publishRootBound(node, lpResult, syncDualBoundCap)
             if (sliceStop() && !stop()) {
                 if (adapter.deferRootCutsForNextSlice()) return null
             } else if (!stop()) {
-                val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
+                val tightened = adapter.separateRootCuts(node, lpResult, stop, sliceStop)
                 if (tightened !== lpResult) {
                     lpResult = tightened
                     stats.totalLpIterations += tightened.iterations

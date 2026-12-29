@@ -416,29 +416,32 @@ class NeighborhoodAlnsTest {
     }
 
     @Test
-    fun `invocation cancellation should reach an atomic repair without the segment deadline`() {
-        val allowance = NeighborhoodAllowance(10, 100, null)
-        var cancelled = false
-        var reached = false
-        val invocation = ExecutionControl { cancelled }
+    fun `a paused repair should finish after it has spent the last of the allowance`() {
+        var nativeWork = 0L
+        var steps = 0
         val cursor = NeighborhoodAlns(
             boolCount = 0,
             centers = emptyList(),
-            repair = NeighborhoodRepair { _, stop ->
-                assertFalse(stop())
-                cancelled = true
-                reached = stop()
-                NeighborhoodResult.Undecided
-            },
+            repair = NeighborhoodRepair { _, _ -> error("the repair runs within its work grant") },
             seed = 1,
-            allowance = allowance,
+            maximumInstructions = 5,
+            nativeWork = { nativeWork },
             coordinateCount = 1,
             releaseProposal = { _, _, _ -> NeighborhoodCondition(emptyMap(), emptyMap(), emptyMap()) },
             acceptWitness = { false },
+            repairWithinWork = { _, _, _ ->
+                nativeWork += 100
+                if (++steps < 3) NeighborhoodResult.Paused else NeighborhoodResult.Undecided
+            },
+            finishesStartedRepairs = true,
         )
 
-        cursor.use { it.advance(ExecutionControl.Never, 100, repairCancellation = invocation) }
+        cursor.use {
+            assertFalse(it.advance(ExecutionControl.Never, 1))
+            assertFalse(it.advance(ExecutionControl.Never, 1))
+            assertTrue(it.advance(ExecutionControl.Never, 1))
+        }
 
-        assertTrue(reached)
+        assertEquals(3, steps)
     }
 }

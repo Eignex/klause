@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.stats.LocalSearchStats
+import com.eignex.klause.stats.SolveStats
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,6 +91,78 @@ class RewardSettlementTest {
         val next = checkNotNull(scheduler.claim(0))
 
         assertTrue(next.sliceMillis <= limits.probeMillis)
+    }
+
+    @Test
+    fun `only the closest challenger should earn a longer turn without shared credit`() {
+        val contenders = List(3) { SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS) }
+        val snapshots = Array(3) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val walks = SchedulingRoster(contenders, snapshots, BooleanArray(3), BooleanArray(3))
+        val durations = listOf(100.0, 75.0, 50.0).map { lastViolation ->
+            val scheduler = PortfolioScheduler(walks, timed, fixedBandit(3, 2))
+            val turns = listOf(0 to 10.0, 1 to 65.0, 2 to 100.0, 0 to 10.0, 0 to 10.0, 2 to lastViolation)
+            for ((arm, violation) in turns) {
+                val claim = checkNotNull(scheduler.claim(0) { it == arm })
+                clock += claim.sliceMillis.milliseconds
+                val stats = SolveStats(ls = LocalSearchStats(incumbentViolation = violation))
+                val work = if (arm == 0) limits.baseWork else 30L
+                val result = scheduler.settle(claim, stats, newSearch = claim.probing, work = work,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(claim, claim.started.elapsedNow().inWholeNanoseconds)
+                assertEquals(0.0, result.reward)
+            }
+            checkNotNull(scheduler.claim(0)).sliceMillis
+        }
+
+        assertEquals(durations.first(), durations[1])
+        assertTrue(durations.last() > durations.first())
+    }
+
+    @Test
+    fun `a walk that removed as much violation as remains should get one follow up turn`() {
+        val snapshots = Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val walks = SchedulingRoster(arms, snapshots, BooleanArray(2), BooleanArray(2))
+        val scheduler = PortfolioScheduler(walks, timed, fixedBandit(2, 0))
+        for ((arm, violation) in listOf(0 to 10.0, 1 to 100.0, 0 to 10.0, 0 to 10.0, 1 to 50.0)) {
+            val claim = checkNotNull(scheduler.claim(0) { it == arm })
+            clock += claim.sliceMillis.milliseconds
+            val stats = SolveStats(ls = LocalSearchStats(incumbentViolation = violation))
+            scheduler.settle(claim, stats, newSearch = claim.probing, work = 30,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(claim, claim.started.elapsedNow().inWholeNanoseconds)
+        }
+
+        val followUp = checkNotNull(scheduler.claim(0))
+        assertEquals(1, followUp.arm)
+        clock += followUp.sliceMillis.milliseconds
+        val stalled = SolveStats(ls = LocalSearchStats(incumbentViolation = 50.0))
+        scheduler.settle(followUp, stalled, newSearch = false, work = 30,
+            failed = false, initializationCancelled = false)
+        scheduler.finish(followUp, followUp.started.elapsedNow().inWholeNanoseconds)
+
+        assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `a large shared violation reduction should still leave time for faster walks`() {
+        val snapshots = Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val walks = SchedulingRoster(arms, snapshots, BooleanArray(2), BooleanArray(2))
+        val scheduler = PortfolioScheduler(walks, timed, fixedBandit(2, 1))
+        var fastMillis = 0L
+        for ((arm, violation) in listOf(0 to 10.0, 1 to 100.0, 0 to 10.0, 0 to 10.0, 1 to 1.0)) {
+            val claim = checkNotNull(scheduler.claim(0) { it == arm })
+            clock += claim.sliceMillis.milliseconds
+            if (arm == 0) fastMillis += claim.sliceMillis
+            val stats = SolveStats(ls = LocalSearchStats(incumbentViolation = violation))
+            val work = if (arm == 0) limits.baseWork else 30L
+            scheduler.settle(claim, stats, newSearch = claim.probing, work = work,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(claim, claim.started.elapsedNow().inWholeNanoseconds)
+        }
+
+        val leader = checkNotNull(scheduler.claim(0))
+
+        assertTrue(leader.sliceMillis <= fastMillis)
     }
 
     @Test

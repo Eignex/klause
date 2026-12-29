@@ -274,10 +274,13 @@ public final class com/eignex/klause/backtrack/SearchTier {
 }
 
 public final class com/eignex/klause/backtrack/TierVarSelect : java/lang/Enum {
+	public static final field DomWdeg Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field InputOrder Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field LargestDomain Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field LargestUpperBound Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field MaxRegret Lcom/eignex/klause/backtrack/TierVarSelect;
+	public static final field MostConstrained Lcom/eignex/klause/backtrack/TierVarSelect;
+	public static final field Occurrence Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field RandomOrder Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field SmallestDomain Lcom/eignex/klause/backtrack/TierVarSelect;
 	public static final field SmallestLowerBound Lcom/eignex/klause/backtrack/TierVarSelect;
@@ -3984,8 +3987,7 @@ public final class com/eignex/klause/formats/smtlib/SmtCheckObserver$None : com/
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
-	public static final fun smtAlgebraicTerm (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
-	public static synthetic fun smtAlgebraicTerm$default (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun smtObjectiveText (Lcom/eignex/klause/util/AlgebraicReal;)Ljava/lang/String;
 	public static final fun smtRealTerm (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solution/Sample;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solver/open/OpenTheoryAssignment;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
@@ -4070,8 +4072,10 @@ public final class com/eignex/klause/formats/smtlib/SmtLibSession : java/lang/Au
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtLibSession$Companion {
-	public final fun forIncremental (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ZZ)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
-	public static synthetic fun forIncremental$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ZZILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public final fun forIncremental (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;Z)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public static synthetic fun forIncremental$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ZILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public final fun forSingleQuery (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;Z)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
+	public static synthetic fun forSingleQuery$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ZILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 	public final fun forSnapshots (Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 	public static synthetic fun forSnapshots$default (Lcom/eignex/klause/formats/smtlib/SmtLibSession$Companion;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Lcom/eignex/klause/util/ExecutionControl;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function1;Ljava/lang/String;Ljava/lang/String;Lcom/eignex/klause/formats/smtlib/SmtCheckObserver;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibSession;
 	public final fun getIncrementalLogics ()Ljava/util/Set;
@@ -4185,6 +4189,8 @@ public abstract interface class com/eignex/klause/formats/smtlib/SmtSessionSink 
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtSessionSnapshot {
+	public final fun getOpeningStatistics ()Ljava/util/List;
+	public final fun getSettled ()Lcom/eignex/klause/util/Cancellation;
 	public final fun nodeBudget (Lcom/eignex/klause/backtrack/NodeBudget;)Lcom/eignex/klause/backtrack/NodeBudget;
 	public final fun parse (Lcom/eignex/klause/ir/SemanticOverrides;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
 	public static synthetic fun parse$default (Lcom/eignex/klause/formats/smtlib/SmtSessionSnapshot;Lcom/eignex/klause/ir/SemanticOverrides;ILjava/lang/Object;)Lcom/eignex/klause/formats/smtlib/SmtLibDocument;
@@ -5842,6 +5848,8 @@ public final class com/eignex/klause/ir/VariableSelection : java/lang/Enum {
 	public static final field LargestDomain Lcom/eignex/klause/ir/VariableSelection;
 	public static final field LargestUpperBound Lcom/eignex/klause/ir/VariableSelection;
 	public static final field MaxRegret Lcom/eignex/klause/ir/VariableSelection;
+	public static final field MostConstrained Lcom/eignex/klause/ir/VariableSelection;
+	public static final field Occurrence Lcom/eignex/klause/ir/VariableSelection;
 	public static final field RandomOrder Lcom/eignex/klause/ir/VariableSelection;
 	public static final field SmallestDomain Lcom/eignex/klause/ir/VariableSelection;
 	public static final field SmallestLowerBound Lcom/eignex/klause/ir/VariableSelection;
@@ -14910,6 +14918,7 @@ public final class com/eignex/klause/solver/source/ExecutionOption$Companion {
 	public final fun getSmoothFactor ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSmoothProb ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSolutionPhasing ()Lcom/eignex/klause/solver/source/ExecutionOption;
+	public final fun getSourceArm ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpAllocationLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSourceLpWorkLimit ()Lcom/eignex/klause/solver/source/ExecutionOption;
 	public final fun getSources ()Lcom/eignex/klause/solver/source/ExecutionOption;

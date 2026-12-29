@@ -10,7 +10,10 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.DerivedSourceArm
+import com.eignex.klause.solver.execution.placesOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
@@ -27,6 +30,7 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.solver.source.workingLinearObjective
@@ -66,6 +70,7 @@ internal fun executePolynomialRoute(
     onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
@@ -136,23 +141,40 @@ internal fun executePolynomialRoute(
         original.afterSourcePreparation(source, params.cancellation.includingStop(params.timeout))
             ?: return PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, source.stats)
     }
+    val arms = if (source == null) sourceArms else sourceArms.beside(source, params)
     val engine = invocation.request.engine
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
             prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning,
+            tuning, arms,
         )
         affine != null -> OpenTheoryPipeline.optimize(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning,
+            tuning, arms,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(prepared, params, engine, cores, tuning),
+            executePolynomialWithBlocks(
+                prepared, params, engine, cores, tuning, arms,
+            ),
             source?.stats,
         )
     }
     return PolynomialRouteExecution.Optimization(optimization, source?.stats)
+}
+
+// These arms beside the problem that [prepared] derives from their source.
+private fun List<SourceSolveArm>.beside(
+    prepared: PreparedSource,
+    params: PolynomialTheoryParams,
+): List<SourceSolveArm> {
+    if (!prepared.changed) return this
+    val stop = params.cancellation.includingStop(params.timeout)
+    return map { arm ->
+        DerivedSourceArm(arm, prepared.source) {
+            prepared.mapping.retainedCoordinates(stop)?.placesOf(prepared.source)
+        }
+    }
 }
 
 internal fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation): PolynomialTheoryParams = copy(

@@ -2,14 +2,22 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.boolOccurrenceCount
 import com.eignex.klause.backtrack.selector.firstOpenVariable
+import com.eignex.klause.backtrack.selector.forEachFactorVariable
+import com.eignex.klause.backtrack.selector.forEachOpenVariable
 import com.eignex.klause.backtrack.selector.highestOpenVariable
+import com.eignex.klause.backtrack.selector.intOccurrenceCount
+import com.eignex.klause.backtrack.selector.mostConstrainedOpenVariable
 import com.eignex.klause.backtrack.selector.randomOpenVariable
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.saturatedSub
 import kotlin.random.Random
 
@@ -25,6 +33,15 @@ enum class TierVarSelect {
 
     /** Smallest current domain (`first_fail`). */
     SmallestDomain,
+
+    /** Smallest current domain, breaking ties by most attached constraints (`most_constrained`). */
+    MostConstrained,
+
+    /** Largest number of attached constraints (`occurrence`). */
+    Occurrence,
+
+    /** Highest conflict-weighted degree per remaining domain value (`dom_w_deg`). */
+    DomWdeg,
 
     /** Largest current domain (`anti_first_fail`). */
     LargestDomain,
@@ -72,8 +89,19 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
-    // Built per problem from its search annotations, then used for one search; not reused.
-    override fun fresh() = this
+    private val hasDomWdegTier = tiers.any { it.varSelect == TierVarSelect.DomWdeg }
+    private var problemRef: Problem? = null
+    private var boolWeights: LongArray? = null
+    private var intWeights: LongArray? = null
+    private val pendingBumps = if (hasDomWdegTier) IntArrayList(8) else null
+
+    override fun fresh(): TieredVariableSelector {
+        val freshFallback = fallback.fresh()
+        return if (!hasDomWdegTier && freshFallback === fallback) this
+        else TieredVariableSelector(tiers, freshFallback)
+    }
+
+    override fun onSessionCreated(session: PropagationSession) = fallback.onSessionCreated(session)
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         for (tier in tiers) {
@@ -87,13 +115,86 @@ class TieredVariableSelector(
             TierVarSelect.InputOrder -> session.firstOpenVariable(tier.boolVars, tier.intVars)
             TierVarSelect.RandomOrder -> session.randomOpenVariable(rng, tier.boolVars, tier.intVars)
             TierVarSelect.SmallestDomain -> bestOpen(tier, session, boolScore = 2L.inv()) { it.valueCount.inv() }
+            TierVarSelect.MostConstrained -> session.mostConstrainedOpenVariable(tier.boolVars, tier.intVars)
+
+            TierVarSelect.Occurrence -> session.highestOpenVariable(
+                tier.boolVars,
+                tier.intVars,
+                boolScore = { session.boolOccurrenceCount(it).toLong() },
+                intScore = { session.intOccurrenceCount(it).toLong() },
+            )
+
+            TierVarSelect.DomWdeg -> pickDomWdeg(tier, session)
             TierVarSelect.LargestDomain -> bestOpen(tier, session, boolScore = 2L) { it.valueCount }
             TierVarSelect.SmallestLowerBound -> bestOpen(tier, session, boolScore = 0L.inv()) { it.min.inv() }
             TierVarSelect.LargestUpperBound -> bestOpen(tier, session, boolScore = 1L) { it.max }
+
             TierVarSelect.MaxRegret -> bestOpen(tier, session, boolScore = 1L) {
                 saturatedSub(it.higher(it.min), it.min)
             }
         }
+
+    private fun pickDomWdeg(tier: SearchTier, session: PropagationSession): VarRef? {
+        ensureWeights(session)
+        val bWeights = checkNotNull(boolWeights)
+        val iWeights = checkNotNull(intWeights)
+        var best: VarRef? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestDom = Long.MAX_VALUE
+        session.forEachOpenVariable(
+            tier.boolVars,
+            tier.intVars,
+            onBool = { v ->
+                val weight = if (v in bWeights.indices) bWeights[v] else 0L
+                val dom = 2L
+                val score = weight.toDouble() / dom.toDouble()
+                if (score > bestScore || (score == 0.0 && bestScore == 0.0 && dom < bestDom)) {
+                    best = VarRef.Bool(v)
+                    bestScore = score
+                    bestDom = dom
+                }
+            },
+            onInt = { v ->
+                val weight = if (v in iWeights.indices) iWeights[v] else 0L
+                val dom = session.intDomain(v).valueCount
+                val score = weight.toDouble() / dom.toDouble()
+                if (score > bestScore || (score == 0.0 && bestScore == 0.0 && dom < bestDom)) {
+                    best = VarRef.IntVar(v)
+                    bestScore = score
+                    bestDom = dom
+                }
+            },
+        )
+        return best
+    }
+
+    private fun ensureWeights(session: PropagationSession) {
+        val problem = session.problem
+        if (problemRef === problem && boolWeights != null && intWeights != null) return
+        val projection = session.projection
+        val bWeights = LongArray(problem.numBoolVars) { projection.boolOccurrenceCount(it).toLong() }
+        val iWeights = LongArray(problem.numIntVars) { projection.intOccurrences[it].size.toLong() }
+        problemRef = problem
+        boolWeights = bWeights
+        intWeights = iWeights
+        val pending = pendingBumps
+        if (pending != null && pending.size > 0) {
+            val numFactors = problem.numFactors
+            for (i in 0 until pending.size) {
+                val fid = pending[i]
+                if (fid in 0 until numFactors) applyFactorBump(problem, fid, bWeights, iWeights)
+            }
+            pending.clear()
+        }
+    }
+
+    private fun applyFactorBump(problem: Problem, fid: Int, bWeights: LongArray, iWeights: LongArray) {
+        problem.forEachFactorVariable(
+            fid,
+            onBool = { b -> if (b in bWeights.indices) bWeights[b]++ },
+            onInt = { i -> if (i in iWeights.indices) iWeights[i]++ },
+        )
+    }
 
     // `boolScore` is what `intScore` gives the domain {0, 1}.
     private inline fun bestOpen(
@@ -109,7 +210,23 @@ class TieredVariableSelector(
     )
 
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
-    override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = fallback.onConflict(varRef, unsat)
+    override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) = fallback.onConflict(varRef, conflict)
+    override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
+        if (hasDomWdegTier) {
+            val problem = problemRef
+            val bWeights = boolWeights
+            val iWeights = intWeights
+            for (fid in unsat.conflictFactors) {
+                if (problem == null || bWeights == null || iWeights == null) {
+                    pendingBumps?.add(fid)
+                } else if (fid in 0 until problem.numFactors) {
+                    applyFactorBump(problem, fid, bWeights, iWeights)
+                }
+            }
+        }
+        fallback.onConflict(varRef, unsat)
+    }
+
     override fun onCommit(varRef: VarRef) = fallback.onCommit(varRef)
     override fun onPropagation(implied: PropagationResult.Implied) = fallback.onPropagation(implied)
     override fun onRestart() = fallback.onRestart()
@@ -133,8 +250,19 @@ class TieredValueSelector(
     numIntVars: Int,
 ) : ValueSelector {
 
-    // Built per problem (its ownership arrays are sized to the model) and used for one search; not reused.
-    override fun fresh() = this
+    override fun fresh(): TieredValueSelector {
+        val freshFallback = fallback.fresh()
+        val freshTiers = tiers.map { tier ->
+            val freshVal = tier.valueSelector.fresh()
+            if (freshVal === tier.valueSelector) tier
+            else SearchTier(tier.boolVars, tier.intVars, tier.varSelect, freshVal)
+        }
+        return if (freshFallback === fallback && freshTiers.indices.all { freshTiers[it] === tiers[it] }) {
+            this
+        } else {
+            TieredValueSelector(freshTiers, freshFallback, boolOwner.size, intOwner.size)
+        }
+    }
 
     // Owning tier index + 1, 0 for unowned; the first-listed tier wins when arrays overlap.
     private val boolOwner = IntArray(numBoolVars)

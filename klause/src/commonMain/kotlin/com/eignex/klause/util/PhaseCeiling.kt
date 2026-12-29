@@ -1,11 +1,12 @@
 package com.eignex.klause.util
 
+import kotlin.concurrent.Volatile
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 
 // Stops one phase of a run at end. Time the run spends outside the phase moves the end, so that a phase which
 // returns between other work keeps all of its time.
-internal class PhaseCeiling(private var end: ComparableTimeMark) : ExecutionControl() {
+internal class PhaseCeiling(@Volatile private var end: ComparableTimeMark) : ExecutionControl() {
     override val phaseCeiling get() = this
 
     // Negative once the end has passed.
@@ -16,5 +17,15 @@ internal class PhaseCeiling(private var end: ComparableTimeMark) : ExecutionCont
 
     fun exclude(elapsed: Duration) {
         if (elapsed > Duration.ZERO) end += elapsed
+    }
+
+    // Runs work that belongs to another phase.
+    inline fun <T> outside(work: () -> T): T {
+        val before = left
+        try {
+            return work()
+        } finally {
+            exclude(before - left)
+        }
     }
 }
