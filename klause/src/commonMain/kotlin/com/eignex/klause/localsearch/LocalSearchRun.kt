@@ -7,7 +7,6 @@ import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.RootWorkMeter
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.stats.SolveStats
@@ -111,13 +110,6 @@ internal class LocalSearchRunControl(
         override val stopPolling get() = token.stopPolling
     }
     val work: Long get() = slice.spent()
-    val lifetimeStopped: Boolean get() = lifetime.lifetimeCancellation()()
-    val lifetimeReason: TerminationReason get() =
-        if (lifetime.lifetimeCancellation().deadline()?.hasPassedNow() == true) {
-            TerminationReason.Timeout
-        } else {
-            TerminationReason.Cancelled
-        }
     override val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
     override val inspectionBudgetExhausted: Boolean get() = slice.remainingNodes() == 0L
 

@@ -16,8 +16,6 @@ internal class LocalSearchOptimizeRun(
     release: () -> Unit,
     private val semantics: EffectiveSourceSemantics,
 ) : LocalSearchRun<MinimizeResult>(sink, control, release), InstructionSlicedSearch {
-    private var best: MinimizeResult.WithSample? = null
-
     override fun runSlice(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
@@ -31,7 +29,7 @@ internal class LocalSearchOptimizeRun(
         checkOpen()
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
         val instructions = control.offer(allowance, available)
-        if (control.token() || instructions == 0L) return pauseOrStop()
+        if (control.token() || instructions == 0L) return null
         if (available == 0L) {
             if (control.preparing) {
                 sink.timedOut = true
@@ -44,31 +42,12 @@ internal class LocalSearchOptimizeRun(
         } else if (!control.hasSliceAllowance) return null
         val live = checkNotNull(cursor)
         while (live.hasNext()) {
-            val result = live.next()?.withSourceSemantics(semantics) ?: return pauseOrStop()
+            val result = live.next()?.withSourceSemantics(semantics) ?: return null
             if (control.finished) return finish(result)
-            if (result is MinimizeResult.WithSample) {
-                best = result
-                onIncumbent(result)
-            }
+            if (result is MinimizeResult.WithSample) onIncumbent(result)
         }
         check(control.finished) { "the local-search stream ended without a verdict" }
         return verdict
-    }
-
-    private fun pauseOrStop(): MinimizeResult? =
-        if (control.lifetimeStopped) stopOnLifetime() else null
-
-    private fun stopOnLifetime(): MinimizeResult {
-        val reason = control.lifetimeReason
-        sink.timedOut = reason == TerminationReason.Timeout
-        sink.stop()
-        val incumbent = best
-        val stopped = if (incumbent != null) {
-            MinimizeResult.BestFound(incumbent.sample, incumbent.objective, reason, stats)
-        } else {
-            MinimizeResult.Unknown(reason, stats)
-        }
-        return finish(stopped.withSourceSemantics(semantics))
     }
 
     override fun discardCursor() {
