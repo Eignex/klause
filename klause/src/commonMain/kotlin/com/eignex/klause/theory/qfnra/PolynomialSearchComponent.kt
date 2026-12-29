@@ -24,11 +24,13 @@ internal class PolynomialSearchComponent(
     private val service: PolynomialTheoryService,
     private val invocation: PolynomialTheoryInvocation,
     integerColumns: Map<Int, Int> = emptyMap(),
+    // Values of real columns to search under. A conflict does not name them.
+    fixed: Map<Int, BigFraction> = emptyMap(),
     private val capture: ((QfNraAssignment, SearchContext) -> Sample)? = null,
 ) : SearchComponent, PreparingSearchComponent, FiniteFactorEnforcer {
     private val integerColumns = integerColumns.toMap()
     val witnessKey = SearchModelKey(QfNraAssignment::class)
-    private val bounds = PolynomialSearchBounds(service.boolCount, invocation, this.integerColumns)
+    private val bounds = PolynomialSearchBounds(service.boolCount, invocation, this.integerColumns, fixed)
     private var signature: PolynomialSignature? = null
     private var outcome: QfNraResult? = null
 

@@ -32,6 +32,7 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
@@ -99,9 +100,11 @@ internal object OpenTheoryPipeline {
         publication: SourcePublicationObserver,
         completeOnly: Boolean = false,
         tuning: EngineTuning = EngineTuning.DEFAULT,
+        sourceArms: List<SourceSolveArm> = emptyList(),
     ): OpenTheoryExecution {
         val portfolio = OpenPortfolio(request.model, request, params, seed = params.randomSeed, lanes = cores,
-            sourceObjective = values, publication = publication, completeOnly = completeOnly, tuning = tuning)
+            sourceObjective = values, publication = publication, completeOnly = completeOnly, tuning = tuning,
+            sourceArms = sourceArms)
         val stop = params.cancellation.includingStop( params.timeout)
         val objective = request.minimizedObjective ?: return OpenTheoryExecution.Satisfy(portfolio.solve(stop))
         val optimum = portfolio.minimize(objective, integralMinimizer(request, objective, tuning.lp), stop)
@@ -161,9 +164,11 @@ internal object OpenTheoryPipeline {
         cores: Int = 1,
         onAccepted: ((SourceIncumbentPublication) -> Unit)? = null,
         tuning: EngineTuning = EngineTuning.DEFAULT,
+        sourceArms: List<SourceSolveArm> = emptyList(),
     ): OpenTheoryExecution = observed(request.preparedPlan.sourceSemantics, onAccepted) { publication ->
         executeObserved(
             request, params, engine, cores, sourceObjective(request, params), publication, tuning,
+            sourceArms,
         )
     }
 
@@ -175,6 +180,7 @@ internal object OpenTheoryPipeline {
         values: OpenSourceObjective?,
         publication: SourcePublicationObserver,
         tuning: EngineTuning = EngineTuning.DEFAULT,
+        sourceArms: List<SourceSolveArm>,
     ): OpenTheoryExecution {
         val operation = if (request.objective == null) ExecutionOperation.SATISFY else ExecutionOperation.OPTIMIZE
         if (!request.preparedPlan.capabilities.admission(engine, operation).runnable) {
@@ -184,17 +190,17 @@ internal object OpenTheoryPipeline {
         val layout = request.componentPlan.factorProjections.independentLayout(stop, request.presolveBudget)
         if (layout.groups.size > 1 && request.linearContext == null) {
             solveOpenBlocks(
-                request, layout, params, engine, cores, values, publication, tuning,
+                request, layout, params, engine, cores, values, publication, tuning, sourceArms,
             )?.let { return it }
         }
         val whole = when (engine) {
             FiniteEngine.MIXED -> portfolioExecution(
                 request, params, cores, values, publication,
-                tuning = tuning,
+                tuning = tuning, sourceArms = sourceArms,
             )
             FiniteEngine.BACKTRACK -> if (cores > 1) {
                 portfolioExecution(request, params, cores, values, publication, completeOnly = true,
-                    tuning = tuning)
+                    tuning = tuning, sourceArms = sourceArms)
             } else executeDirect(request, params, values, publication, tuning)
             FiniteEngine.FIXED -> executeDirect(request, params, values, publication, tuning)
             FiniteEngine.LOCAL_SEARCH -> heuristicExecution(

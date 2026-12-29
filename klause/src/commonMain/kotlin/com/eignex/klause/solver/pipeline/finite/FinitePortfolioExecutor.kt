@@ -80,6 +80,7 @@ internal fun FinitePipeline.portfolioExecutor(
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: ((first: Int, binding: EngineInvocation) -> List<PortfolioArmFactory>)? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -136,12 +137,13 @@ internal fun FinitePipeline.portfolioExecutor(
     val rootOnly = scenario.cores > 1 && profile.problemClass == ProblemClass.Continuous &&
         (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
         !problem.statesRealChoices() && roster.singleLpRecipe()
-    val factories = if (rootOnly) roster.take(1) else roster
+    val engines = if (rootOnly) roster.take(1) else roster
+    val sourceFactories = sourceArms?.invoke(engines.size, binding).orEmpty()
     val singleLane = rootOnly || (scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
-        factories.size == 1)
+        engines.size == 1)
     return PortfolioInvocation(
         preparedPlan,
-        factories,
+        engines + sourceFactories,
         PortfolioInvocationControls(
             parallelism = if (singleLane) 1 else scenario.cores, workerSeed = scenario.seed,
             cancellation = cancellation,

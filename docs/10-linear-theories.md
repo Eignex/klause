@@ -178,10 +178,11 @@ Incremental SMT sessions — both from Kotlin directly and from the
 persistent shared search alongside incremental linear arithmetic, sharing the same exact
 linear-integer core (including Gomory cuts, mixed-point completion and lattice reduction)
 used by standalone linear theories. Snapshot reductions expand functions and arrays into
-ordinary constraints when a script uses features outside this live ground fragment, or when
-a session has spent its limited effort on a question and leaves it to the portfolio. What is
-then left of a script over bit-vectors is lowered by the same kind of session, which hands its
-clauses over instead of searching them.
+ordinary constraints when a script uses features outside this live ground fragment. The same
+happens to a script that its session leaves open, for the workers of the
+[portfolio](13-portfolio.md) the session then goes on in. What is left of a script over
+bit-vectors is lowered by the same kind of session, which hands its clauses over instead of
+searching them.
 
 Some reasoning needs no arithmetic. If `x = y`, then `f(x) = f(y)` for any function `f`,
 even when nothing else is known about `f`. *Congruence closure* keeps terms in classes of

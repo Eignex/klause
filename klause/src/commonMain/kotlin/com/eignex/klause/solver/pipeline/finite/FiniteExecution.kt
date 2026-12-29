@@ -64,6 +64,8 @@ internal fun FinitePipeline.solve(
     lpSolveContext: LpSolveContext,
     numericalCompanions: TheoryParams? = null,
     observers: PortfolioObservers = PortfolioObservers(),
+    // Limits of the arms the source brings itself, or null to leave them out.
+    sourceArmParams: TheoryParams? = null,
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -259,6 +261,7 @@ internal fun FinitePipeline.solve(
             sourceControls = request.sourceControls,
             numericalCompanionParams = numericalCompanions,
             numericalRepairCheck = numericalRepairCheck,
+            sourceArms = sourceArmParams?.let { request.sourceArms(it, preparation) },
             optimalityGap = if (request.shape.optimize) {
                 invocation?.let { sourceOptimalityGap(it, preparation) }
             } else null,

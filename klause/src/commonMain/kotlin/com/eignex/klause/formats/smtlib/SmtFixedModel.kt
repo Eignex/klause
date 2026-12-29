@@ -133,6 +133,12 @@ internal class SmtFixedModel(
         return SmtFixedModel(source, ordinary, retained, control, originalSource)
     }
 
+    // The same interpretation under another stop.
+    fun under(control: ExecutionControl): SmtFixedModel = SmtFixedModel(
+        source, model, (retained as? SmtRetainedValues)?.under(control) ?: retained, control, originalSource,
+        allowSolverSymbols,
+    )
+
     override fun render(): String = SExprReader(model.toSmtLib()).readAll().single().smtText()
 
     override fun abstractValues(): Map<String, SmtSort> = buildMap {

@@ -58,7 +58,8 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
                 request.theory.boundTo(invocation)
             } else null,
-            request.observers)
+            request.observers,
+            if (request.sourceArm) request.theory.boundTo(invocation) else null)
         val answer = result.sourceAnswer(invocation, streamed)
         return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
     }

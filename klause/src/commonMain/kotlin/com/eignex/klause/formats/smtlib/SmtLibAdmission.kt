@@ -41,6 +41,7 @@ internal fun prepareSmtDocument(
     cancellation: ExecutionControl,
     boundCancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
+    session: SmtLiveSession? = null,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     return try {
@@ -54,7 +55,7 @@ internal fun prepareSmtDocument(
         // The instances of a polymorphic symbol are tied to it by the recipes of the ground reductions.
         val isDirect = datatypes === polymorphic && datatypes.polymorphicModel == null
         val direct = if (isDirect) exportSmtBitVectors(datatypes, settings, cancellation, semantics) else null
-        val problem = direct ?: run {
+        val lowered = direct ?: run {
             if (captured.original?.hasConstantArray == true) {
                 smtUnsupported("constant arrays need a script without datatypes, real functions, products of reals " +
                     "and sorts with arguments")
@@ -74,6 +75,7 @@ internal fun prepareSmtDocument(
                 semantics, boundCancellation,
             )
         }
+        val problem = lowered.withSessionArm(commands, session)
         val linearObjective = problem.objective?.toLinearObjective()
         val hasObjective = linearObjective != null || problem.quadraticObjective != null
         DeferredSourceOutcome.Ready(

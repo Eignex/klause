@@ -14,6 +14,7 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.pipeline.polynomial.boundTo
+import com.eignex.klause.solver.pipeline.polynomial.exactSourceArms
 import com.eignex.klause.solver.pipeline.polynomial.forwardQuadraticIncumbent
 import com.eignex.klause.solver.pipeline.polynomial.hasNoAssumptions
 import com.eignex.klause.solver.pipeline.polynomial.numericalResult
@@ -56,6 +57,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
                 route.request, params, engine, request.cores, invocation.arithmetic, request.tuning,
+                run.exactSourceArms(params.polynomial.strategy),
             )
             SourceExecutionResult(
                 invocation, result.result.sourceAnswer(),
@@ -71,6 +73,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
                 request.cores,
                 callbacks.onQuadraticIncumbent,
                 request.tuning,
+                run.exactSourceArms(params.polynomial.strategy),
             )
             SourceExecutionResult(invocation, result.result.sourceAnswer(invocation), NativeEvidence.Quadratic(result))
         }

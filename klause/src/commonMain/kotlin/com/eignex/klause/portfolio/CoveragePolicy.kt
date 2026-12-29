@@ -34,6 +34,14 @@ internal class CoveragePolicy(
         private set
     private var incumbentElapsed: DoubleArray? = null
 
+    // The searches a source brings itself have one share together, which counts what one of them spent beforehand.
+    private val leading = workers.indices.filter { workers[it].leads }
+    private val advance = leading.firstNotNullOfOrNull { workers[it].advance }
+    private val nanosBefore = advance?.elapsedNanos() ?: 0L
+
+    // Whether the best solution so far came from one of them.
+    private var leaderImproved = false
+
     private val reservedBudget = settings.continuationBudget.takeIf {
         settings.reserveByNodeBudget && (minShares.isNotEmpty() || preIncumbentShares.isNotEmpty())
     }
@@ -77,7 +85,8 @@ internal class CoveragePolicy(
         return charge
     }
 
-    fun incumbentImproved() {
+    fun incumbentImproved(arm: Int?) {
+        leaderImproved = arm != null && workers[arm].leads
         incumbentElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
     }
 
@@ -91,7 +100,25 @@ internal class CoveragePolicy(
     }
 
     fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
-        !workers[arm].auxiliaryProof && !workers[arm].improvementOnly
+        !workers[arm].auxiliaryProof && !workers[arm].improvementOnly && !workers[arm].leads
+
+    // Leaves out the searches a source brings itself while they are ahead of their share, unless nothing else can run.
+    // The share is for a search that shows nothing for its turns. One that found the best solution competes by reward.
+    fun withinShare(eligible: List<Int>): List<Int> {
+        if (leading.isEmpty() || leaderImproved || !aheadOfShare()) return eligible
+        val others = eligible.filter { !workers[it].leads }
+        return if (others.any(roster::free)) others else eligible
+    }
+
+    private fun aheadOfShare(): Boolean {
+        val own = leading.sumOf { elapsedNanos(it) }
+        return if (workScheduled) {
+            val before = advance?.work ?: 0L
+            own + before > CONTINUED_SEARCH_SHARE * (chargedWork.toDouble() + before)
+        } else {
+            own + (advance?.nanos ?: 0L) > CONTINUED_SEARCH_SHARE * (totalNanos.toDouble() + nanosBefore)
+        }
+    }
 
     fun eligibleArms(improving: Boolean, feasibilityComplete: Boolean): List<Int> {
         val available = workers.indices.filter { !workers[it].startAfterIncumbent || feasibilityComplete }
@@ -164,7 +191,7 @@ internal class CoveragePolicy(
 
     fun owedCompleteArm(eligibleArms: List<Int>, feasibilityComplete: Boolean): Int? {
         if (feasibilityComplete) return null
-        val active = eligibleArms.filter { !roster.retired(it) && !workers[it].auxiliaryProof }
+        val active = eligibleArms.filter { !roster.retired(it) && !workers[it].auxiliaryProof && !workers[it].leads }
         val complete = active.filter { workers[it].family == ArmFamily.Backtrack }
         val free = complete.filter { !roster.busy(it) }
         if (free.isEmpty()) return null
@@ -181,7 +208,7 @@ internal class CoveragePolicy(
 
     fun owedProofArm(eligibleArms: List<Int>, awaitingTrial: (Int) -> Boolean): Int? {
         val baseline = incumbentElapsed ?: return null
-        val active = eligibleArms.filter { !roster.retired(it) && !workers[it].auxiliaryProof }
+        val active = eligibleArms.filter { !roster.retired(it) && !workers[it].auxiliaryProof && !workers[it].leads }
         val complete = active.filter {
             val worker = workers[it]
             worker.family == ArmFamily.Backtrack && !worker.restartingSearch &&

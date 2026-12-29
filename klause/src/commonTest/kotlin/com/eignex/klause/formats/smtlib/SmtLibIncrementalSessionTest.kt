@@ -1,9 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -11,64 +7,13 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibIncrementalSessionTest {
-    // Four pigeons do not fit three holes, which one decision does not show.
-    private val pigeons = buildString {
-        appendLine("(declare-const n Int) (assert (< 0 n 9))")
-        for (pigeon in 0 until 4) {
-            for (hole in 0 until 3) {
-                appendLine("(declare-const p_${pigeon}_$hole Bool)")
-            }
-            appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
-        }
-        for (hole in 0 until 3) {
-            for (first in 0 until 4) {
-                for (second in first + 1 until 4) {
-                    appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
-                }
-            }
-        }
-    }
-
     @Test
-    fun `leading session should answer a single linear query without fallback`() {
+    fun `incremental session should decide linear checks without the limits of nonlinear ones`() {
         val (fallbackCalls, replies) = runSession(
-            "(set-option :produce-models true) (set-logic QF_LIA) (declare-const x Int) (assert (< 2 x 4)) " +
-                "(check-sat) (get-value (x))",
-            leads = true,
-        ) { error("snapshot fallback must not run for this script") }
-
-        assertEquals(0, fallbackCalls)
-        assertEquals(listOf("sat", "((x 3))"), replies)
-    }
-
-    @Test
-    fun `leading session should leave a query that exhausts its limits to the fallback solver`() {
-        val replies = ArrayList<String>()
-        var fallbackCalls = 0
-        SmtLibSession.forIncremental(
-            handoffLimits = SmtProbeLimits(maxDecisions = 1L),
-            fallbackSolve = { snapshot ->
-                fallbackCalls++
-                val source = snapshot.parse().admit().model
-                assertIs<SolveResult.Unsat>(BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0)))
-                SmtSessionResult("unsat")
-            },
-            respond = replies::add,
-            leads = true,
-        ).use { it.execute(SExprReader("$pigeons (check-sat)")) }
-
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("unsat"), replies)
-    }
-
-    @Test
-    fun `persistent session should decide linear checks without the limits of a leading one`() {
-        val (fallbackCalls, replies) = runSession(
-            "$pigeons (push 1) (check-sat) (pop 1) (check-sat)",
+            "${pigeonScript(pigeons = 4, holes = 3)} (push 1) (check-sat) (pop 1) (check-sat)",
             handoffLimits = SmtProbeLimits(maxDecisions = 1L),
         ) { error("snapshot fallback must not run for this script") }
 

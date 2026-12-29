@@ -67,20 +67,21 @@ internal class OpenExactNeighborhood(
                 stop.charge(units)
             }
         }
-        val retained = prepared ?: basePreparation?.takeUnless { it.decline == PreparedPlanDecline.RESOURCE }
-        val source = (retained ?: model.prepareExecutionPlan(
-            basePreparation?.factorProjections?.providers ?: model.selectedFactorProjections().providers,
-            objective, cancellation = construction,
-        )).prepareConditionedLinearQuery(construction) ?: return null
-        if (stop()) return null
-        val projection = requireNotNull(source.execution.finiteLinear)
-        val working = projection.model
-        val plan = projection.ownership
-        val selected = PreparedSearchComponents(source, plan.cpSourceDomains(working))
+        val source = prepared ?: conditionedSource(construction) ?: return null
         if (stop()) return null
         prepared = source
-        components = selected
-        return selected
+        val projection = requireNotNull(source.execution.finiteLinear)
+        val domains = projection.ownership.cpSourceDomains(projection.model)
+        return PreparedSearchComponents.within(source, domains, construction)?.also { components = it }
+    }
+
+    private fun conditionedSource(construction: ExecutionControl): PreparedSourcePlan? {
+        val source = basePreparation?.takeUnless { it.decline == PreparedPlanDecline.RESOURCE }
+            ?: model.prepareExecutionPlan(
+                basePreparation?.factorProjections?.providers ?: model.selectedFactorProjections().providers,
+                objective, cancellation = construction,
+            )
+        return source.prepareConditionedLinearQuery(construction)
     }
 
     private val queries = RetainedLinearQueries(model, params, objective, open = ::open)

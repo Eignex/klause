@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.stats.ProblemProfile
 import kotlin.time.TimeSource
 
@@ -9,6 +10,8 @@ internal class SchedulingArm(
     val signals: Set<Signal>,
     val backtrackArm: BacktrackArm? = null,
     val auxiliaryProof: Boolean = false,
+    val leads: Boolean = false,
+    val advance: SearchAdvance? = null,
     val earlyCoreTrial: Boolean = false,
     val retainInitialProofCoverage: Boolean = false,
     val firstWitnessOnly: Boolean = false,

@@ -16,6 +16,7 @@ internal sealed interface QuadraticEngineDerivation : SourceDerivation.Extension
         val condition: PolynomialCondition get() = PolynomialCondition(captured.bools, captured.lower, captured.upper)
     }
     data class Box(val bounds: QuadraticBoxBound) : QuadraticEngineDerivation
+    data class SourceSearch(val label: String) : QuadraticEngineDerivation
     class Branches(evidence: List<SourceDerivation>) : QuadraticEngineDerivation {
         private val captured = evidence.toList()
         val evidence: List<SourceDerivation> get() = captured.toList()

@@ -26,6 +26,8 @@ class SmtLibDocument internal constructor(
     private val unboundedIntHi: Long,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
+    // Ran on the same commands already, and goes on beside the lowered source.
+    private val session: SmtLiveSession? = null,
 ) : DeferredSource {
     override fun prepare(
         settings: ProblemSettings,
@@ -33,6 +35,7 @@ class SmtLibDocument internal constructor(
         boundCancellation: ExecutionControl,
     ): DeferredSourceOutcome = prepareSmtDocument(
         commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation, semantics,
+        session,
     )
 }
 
@@ -150,9 +153,10 @@ object SmtLib {
     internal fun parseCommands(
         commands: List<SExpr>,
         semanticOverrides: SemanticOverrides,
+        session: SmtLiveSession? = null,
     ): SmtLibDocument = SmtLibDocument(
         commands.toList(), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
         resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, semanticOverrides),
-        embeddedSmtObjectiveSense(commands),
+        embeddedSmtObjectiveSense(commands), session,
     )
 }
