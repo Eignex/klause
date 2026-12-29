@@ -651,8 +651,9 @@ internal class DualSimplexPhase(
         true
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
-    private fun visitEnteringCandidate(
+    // Both pivot row walks keep their pricing inputs in the loop across all columns.
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount", "NOTHING_TO_INLINE")
+    private inline fun visitEnteringCandidate(
         j: Int,
         model: LpModel,
         numerical: LpScalingView,
