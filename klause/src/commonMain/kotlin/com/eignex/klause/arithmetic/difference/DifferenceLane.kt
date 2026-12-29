@@ -116,7 +116,12 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
     abstract fun work(a: BigFraction, b: BigFraction): Long
 
     // The lane that continues from these potentials without a range, or null when this one has none.
-    abstract fun promoted(system: DifferenceSystem<*>, strict: BooleanArray = this.strict): DifferenceLane?
+    abstract fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane?
 
     abstract fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean
 
@@ -186,8 +191,18 @@ internal class LongDifferenceLane(
 
     override fun work(a: BigFraction, b: BigFraction): Long = 0L
 
-    override fun promoted(system: DifferenceSystem<*>, strict: BooleanArray): DifferenceLane = ExactDifferenceLane(
-        system, strict, potentialEps, Array(potential.size) { BigFraction.of(potential[it], denominator) },
+    override fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane = ExactDifferenceLane(
+        edgeCount,
+        exactEdgeBound,
+        exactDiseqBound,
+        strict,
+        potentialEps,
+        Array(potential.size) { BigFraction.of(potential[it], denominator) },
     )
 
     override fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean {
@@ -259,13 +274,14 @@ internal class LongDifferenceLane(
 
 // Rational values without a range; every sum is charged by the size of its operands.
 internal class ExactDifferenceLane(
-    system: DifferenceSystem<*>,
+    edgeCount: Int,
+    exactEdgeBound: (Int) -> BigFraction,
+    private val exactDiseqBound: (Int) -> BigFraction,
     strict: BooleanArray,
     potentialEps: LongArray,
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
-    private var weights = Array(system.edges.size) { system.exactBound(it) }
-    private val disequalities = system.disequalities
+    private var weights = Array(edgeCount) { exactEdgeBound(it) }
 
     // Each edge has a fixed weight. Shifts replace immutable potentials, so their identities
     // validate the rational part across path searches even when the eps parts change.
@@ -290,11 +306,16 @@ internal class ExactDifferenceLane(
     }
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
-        difference(to, from) == disequalities[index].bound
+        difference(to, from) == exactDiseqBound(index)
 
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)
-    override fun promoted(system: DifferenceSystem<*>, strict: BooleanArray): DifferenceLane? = null
+    override fun promoted(
+        edgeCount: Int,
+        strict: BooleanArray,
+        exactEdgeBound: (Int) -> BigFraction,
+        exactDiseqBound: (Int) -> BigFraction,
+    ): DifferenceLane? = null
 
     override fun appendEdge(index: Int, bound: BigFraction, newStrict: BooleanArray, room: Long): Boolean {
         strict = newStrict

@@ -136,7 +136,7 @@ class IncrementalLiraComponent : SearchComponent,
 
     private var hasLinearStructure = false
     private var lpInitialized = false
-    internal val lpUsed: Boolean get() = lpDelegate.isInitialized()
+    internal val lpUsed: Boolean get() = lpInitialized || (coreDelegate.isInitialized() && core.installed)
     private val differences = IncrementalDifferences()
     private val registeredTheoryGuards = IntHashSet()
     private val untrackedAssertionLevels = IntArrayList()

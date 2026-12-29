@@ -387,6 +387,40 @@ class IncrementalLiraComponentDifferenceTest {
         }
     }
 
+    @Test
+    fun `appending fractional real bound with new denominator should promote lane without truncation`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addRealVariable()
+            assertTrue(lira.addRow(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE))
+
+            var appended = false
+            val driver = object : SearchComponent {
+                override fun propagate(context: SearchContext): ComponentResult {
+                    if (appended) return ComponentResult.Consistent
+                    appended = true
+                    // Existing lane has denominator 1; appending 3/2 and disequality 5/4 must promote cleanly.
+                    assertTrue(lira.addRow(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.of(3L, 2L)))
+                    val eqOne = assertNotNull(lira.equalityLiteral(context, listOf(realTerm(x, 1)), BigFraction.ONE))
+                    val eqFiveQuarter = assertNotNull(
+                        lira.equalityLiteral(context, listOf(realTerm(x, 1)), BigFraction.of(5L, 4L)),
+                    )
+                    val r1 = context.addLemma(SearchExplanation(intArrayOf(eqOne xor 1)))
+                    if (r1 !is ComponentResult.Consistent) return r1
+                    return context.addLemma(SearchExplanation(intArrayOf(eqFiveQuarter xor 1)))
+                }
+            }
+
+            val session = startedSession(0, driver, lira)
+            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
+
+            assertFalse(lira.lpUsed)
+            val xv = assertNotNull(sat.model.valueOf(SearchExactRealValue(SourceRealId(x))))
+            assertTrue(xv > BigFraction.ONE && xv <= BigFraction.of(3L, 2L))
+            assertNotEquals(BigFraction.of(5L, 4L), xv)
+        }
+    }
+
     private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
         SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
 }
