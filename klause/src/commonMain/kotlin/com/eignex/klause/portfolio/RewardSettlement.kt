@@ -14,6 +14,7 @@ internal class RewardSettlement(
 ) {
     private val workers = roster.workers
     private val diagnostics = settings.diagnostics
+
     // Pool rates must compare like units even when a walk and a proof worker share a signal.
     private val timedWalks = !settings.workScheduled && workers.count { it.family == ArmFamily.LocalSearch } > 1
     private val phaseRetention = settings.phaseRetention

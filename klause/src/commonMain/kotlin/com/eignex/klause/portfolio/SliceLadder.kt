@@ -20,16 +20,20 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
     private val workScheduled = settings.workScheduled
     private val nanosPerWork = DoubleArray(roster.workers.size) { Double.POSITIVE_INFINITY }
     private val elapsedNanos = LongArray(roster.workers.size)
+    private val lastReward = DoubleArray(roster.workers.size)
     private var millis = limits.baseMillis
     private var work = limits.baseWork
     private var strideProgress = 0
     val resumptionWork: Long get() = grow(work, limits.maxWork)
+
+    fun resetRewards() = lastReward.fill(0.0)
 
     fun observe(progress: PortfolioProgress) {
         if (workScheduled || roster.workers[progress.arm].family != ArmFamily.LocalSearch) return
         if (progress.failed || progress.refuted || progress.nanos <= 0L) return
         val arm = progress.arm
         elapsedNanos[arm] = saturatedAdd(elapsedNanos[arm], progress.nanos)
+        lastReward[arm] = progress.ordinaryReward
         if (!progress.preparing && progress.work > 0L) nanosPerWork[arm] = progress.nanos.toDouble() / progress.work
     }
 
@@ -49,11 +53,13 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
             live++
         }
         if (live < 2) return millis
-        // A short early turn can be followed by a much larger work grant. Keep a single turn
-        // within the time even the least-served walk has had across all its turns.
-        val targetNanos = minOf(fastest * work, leastTime.toDouble())
-        val projected = ceil(targetNanos / 1.milliseconds.inWholeNanoseconds).toLong()
-        return minOf(millis, maxOf(limits.probeMillis, projected))
+        val projected = minOf(fastest * work, millis.milliseconds.inWholeNanoseconds.toDouble())
+        // A stalled walk gets at most the time even its least-served peer has had. A productive
+        // walk earns back a fraction of the remaining turn in proportion to its last reward.
+        val shared = minOf(projected, leastTime.toDouble())
+        val targetNanos = shared + lastReward[arm] * (projected - shared)
+        val targetMillis = ceil(targetNanos / 1.milliseconds.inWholeNanoseconds).toLong()
+        return minOf(millis, maxOf(limits.probeMillis, targetMillis))
     }
 
     fun workAllowance(base: Boolean, continuingCore: Boolean, funded: Boolean): Long = when {
