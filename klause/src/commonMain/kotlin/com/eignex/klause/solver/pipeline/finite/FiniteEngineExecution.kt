@@ -325,9 +325,12 @@ private fun executeSourceWeightedMinimum(
     }
 }
 
-// This route promises the annotation's own value order, so it drops the guidance other engines may add.
+// This route promises the annotation's own branching and value order, so it drops the guidance,
+// phase saving, and restarts that portfolio arms add.
 private fun FiniteExecutionRequest.fixedAnnotation(): BacktrackParams? =
-    searchHints?.copy(solutionGuided = false)?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+    searchHints?.copy(solutionGuided = false)
+        ?.toBacktrackParams(problem.numBoolVars, problem.numIntVars)
+        ?.copy(lubyRestartBase = null, phaseSaving = false)
 
 private fun executeFixed(request: FiniteExecutionRequest, callbacks: FiniteSolveCallbacks): FiniteExecution {
     val weighted = request.preparedPlan.weightedClauses?.let(::WeightedClauseObjective)

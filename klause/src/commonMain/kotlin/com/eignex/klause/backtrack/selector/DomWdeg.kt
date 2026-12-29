@@ -67,12 +67,24 @@ internal class DomWdeg : PerValueHeapSelector() {
 
     private fun applyFactorBump(problem: Problem, fid: Int) {
         val tier = tier ?: return
-        val factor = problem.factors[fid]
-        if (factor is Clause && !factor.tautological) {
-            for (lit in factor.literals) tier.raiseBool(Lit.variable(lit), 1.0)
-        } else {
-            for (b in factor.boolVars) tier.raiseBool(b, 1.0)
-        }
-        for (i in factor.intVars) tier.raiseInt(i, 1.0)
+        problem.forEachFactorVariable(
+            fid,
+            onBool = { tier.raiseBool(it, 1.0) },
+            onInt = { tier.raiseInt(it, 1.0) },
+        )
     }
+}
+
+internal inline fun Problem.forEachFactorVariable(
+    fid: Int,
+    onBool: (Int) -> Unit,
+    onInt: (Int) -> Unit,
+) {
+    val factor = factors[fid]
+    if (factor is Clause && !factor.tautological) {
+        for (lit in factor.literals) onBool(Lit.variable(lit))
+    } else {
+        for (b in factor.boolVars) onBool(b)
+    }
+    for (i in factor.intVars) onInt(i)
 }
