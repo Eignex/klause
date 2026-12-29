@@ -41,10 +41,6 @@ internal class ContinuationPolicy(
             }
             continuingPreparation = -1
         }
-        val probe = improvingProbe
-        if (probe != null && probe in eligible && roster.free(probe) && roster[probe].hasResumableSearch) {
-            return probe
-        }
         val continuation = numericalContinuationArm
         if (continuation != null && segmentIndex >= numericalContinuationEligibleAt &&
             continuation in eligible && roster.free(continuation)
@@ -85,8 +81,8 @@ internal class ContinuationPolicy(
     )
 
     fun recordAcceptedImprovement(claim: PortfolioClaim) {
-        // A probe that beats an existing incumbent has a promising retained tree. Give it one ordinary
-        // turn after mandatory coverage, unless another improvement supersedes its cutoff first.
+        // A probe that beats an existing incumbent has a promising retained tree. A newer improvement
+        // supersedes its cutoff and cancels its turn.
         val worker = workers[claim.arm]
         improvingProbe = claim.arm.takeIf {
             settings.lanes == 1 && claim.initialProbe && claim.hadIncumbent &&
@@ -118,6 +114,12 @@ internal class ContinuationPolicy(
     }
 
     fun reserve(eligible: List<Int>, resumptionWork: Long): DecisionReserve? {
+        // Give the retained tree a resumption slice after required coverage. It runs immediately,
+        // so no decisions need to be held back from another worker.
+        val probe = improvingProbe
+        if (probe != null && probe in eligible && roster.free(probe) && roster[probe].hasResumableSearch) {
+            return DecisionReserve(probe, demand = 0L, funded = true)
+        }
         val continuation = decisionContinuation ?: return null
         if (continuation.arm !in eligible || !roster.free(continuation.arm)) return null
         val demand = minOf(continuation.ceiling, ceil(resumptionWork * continuation.decisionsPerWork).toLong())
