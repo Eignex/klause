@@ -1,20 +1,33 @@
 package com.eignex.klause.formats.dimacs
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
+import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.SourceFiniteControls
+import com.eignex.klause.solver.execution.SourceFiniteOptions
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.execution.assertRefuted
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
@@ -27,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DimacsTest {
@@ -406,5 +420,99 @@ class DimacsTest {
         val outcome = doc.prepare(KlauseConfig.current.problemSettings())
 
         assertIs<DeferredSourceOutcome.Refuted>(outcome)
+    }
+
+    @Test
+    fun `a headerless weighted unit should retain its source number through optimization`() {
+        val weighted = prepareWcnf("1 100000000 0\n")
+        assertEquals(1, weighted.problem.numBoolVars)
+        val invocation = prepareSource(SourceAttachment(weighted), ExecutionOperation.OPTIMIZE)
+
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val sample = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(solved.outcome).bestSample)
+
+        assertEquals(100_000_000, sample.numBoolVars)
+        assertTrue(sample.boolValue(99_999_999))
+        assertEquals(BigFraction.ZERO, weighted.evaluateCost(sample))
+    }
+
+    @Test
+    fun `a sparse projected count should include only distinct unpinned gaps`() {
+        val problem = prepareCnf("p cnf 100000000 1\n100000000 0\n")
+        assertEquals(1, problem.numBoolVars)
+        val projection = ExactCountConfig(samplingSet = intArrayOf(2, 2, 3, 10, 99_999_999))
+
+        BacktrackSolver(problem.bake()).session().use { session ->
+            session.push(Assumptions.None.withBool(10, true))
+            val count = session.exactCount(projection).last()
+
+            assertTrue(count.exact)
+            assertEquals(4L, count.estimate)
+        }
+    }
+
+    @Test
+    fun `a sparse CNF should count and enumerate the same free coordinates under pins`() {
+        val problem = prepareCnf("p cnf 5 1\n1 5 0\n")
+        assertEquals(2, problem.numBoolVars)
+        val pins = Assumptions.None.withBool(4, false).withBool(2, true)
+
+        BacktrackSolver(problem.bake()).session().use { session ->
+            session.push(pins)
+            val count = session.exactCount().last()
+            val samples = session.enumerate(BacktrackParams()).toSet()
+
+            assertTrue(count.exact)
+            assertEquals(4L, count.estimate)
+            assertEquals(count.estimate, samples.size.toLong())
+            assertTrue(samples.all { it.boolValue(0) && it.boolValue(2) && !it.boolValue(4) })
+        }
+    }
+
+    @Test
+    fun `a sparse count outside the signed range should keep an unbounded interval`() {
+        val problem = prepareCnf("p cnf 1073741824 1\n1073741824 0\n")
+        assertEquals(1, problem.numBoolVars)
+
+        val count = BacktrackSolver(problem.bake()).exactCount().last()
+
+        assertEquals(false, count.exact)
+        assertEquals(Long.MAX_VALUE, count.lower)
+        assertEquals(Long.MAX_VALUE, count.upper)
+    }
+
+    @Test
+    fun `a guarded weighted objective should charge pinned source literals and preserve a pinned gap`() {
+        val document = Dimacs.parseWcnf("p wcnf 8 2 10\n2 8 0\n3 -2 0\n")
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+        assertEquals(4, invocation.finiteProblem.numBoolVars)
+        val pins = Assumptions.None.withBool(7, false).withBool(3, true)
+        val controls = SourceFiniteControls.Backtrack(BacktrackParams(assumptions = pins))
+        val request = SourceExecutionRequest(invocation, finiteRequest = { FiniteSolveRequest(it, controls) })
+
+        val solved = assertFinite(SourceSetup.execute(request))
+        val sample = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(solved.outcome).bestSample)
+
+        assertEquals(8, sample.numBoolVars)
+        assertTrue(sample.boolValue(3))
+        assertEquals(false, sample.boolValue(7))
+        assertEquals(BigFraction.of(2L, 1L), assertNotNull(invocation.exactObjectiveValue)(sample))
+    }
+
+    @Test
+    fun `a source enumeration cap should count each distinct gap assignment`() {
+        val document = Dimacs.parse("p cnf 100000000 1\n100000000 0\n")
+        val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(KlauseConfig.current.problemSettings()))
+        assertEquals(1, assertIs<Problem>(ready.attachment.originalSource).numBoolVars)
+        val invocation = prepareSource(ready.attachment, ExecutionOperation.ENUMERATE)
+        val request = SourceExecutionRequest(invocation, ExecutionOptions(), SourceFiniteOptions(solutionCap = 3))
+        val samples = mutableSetOf<Sample>()
+        val callbacks = SourceExecutionCallbacks(FiniteSolveCallbacks({ samples += it }, {}))
+
+        val solved = assertFinite(SourceSetup.execute(request, callbacks))
+
+        assertEquals(3L, assertIs<FiniteSolveOutcome.Completed>(solved.outcome).solutions)
+        assertEquals(3, samples.size)
+        assertTrue(samples.all { it.boolValue(99_999_999) })
     }
 }

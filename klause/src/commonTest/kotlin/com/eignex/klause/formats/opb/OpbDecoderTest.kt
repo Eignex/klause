@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
@@ -7,7 +9,10 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -436,5 +441,38 @@ class OpbDecoderTest {
         val problem = assertIs<Problem>(prepareReady(document).attachment.originalSource)
 
         assertEquals(listOf(Lit.make(0, true)), assertIs<Clause>(problem.factors.single()).literals.toList())
+    }
+
+    @Test
+    fun `a product at the last accepted id should leave room for its indicator`() {
+        val document = Opb.parse("+1 x1 x1073741824 >= 1;")
+        val problem = assertIs<Problem>(prepareReady(document).attachment.originalSource)
+        assertEquals(3, problem.numBoolVars)
+
+        val pins = Assumptions.None.withBool(1, false).withBool(92, true)
+        val result = BacktrackSolver(problem.bake()).solve(BacktrackParams(assumptions = pins))
+
+        val sample = assertIs<SolveResult.Sat>(result).assignment
+        assertEquals(document.numDeclaredVars, sample.numBoolVars)
+        assertTrue(sample.boolValue(0) && sample.boolValue(1_073_741_823))
+        assertEquals(false, sample.boolValue(1))
+        assertTrue(sample.boolValue(92))
+    }
+
+    @Test
+    fun `a sparse objective should price the original coordinate without a dense vector`() {
+        val document = Opb.parse("min: -7 x10000;")
+        val prepared = prepareReady(document)
+        assertEquals(1, assertIs<Problem>(prepared.attachment.originalSource).numBoolVars)
+        val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
+        val objective = assertNotNull(invocation.sourceObjective)
+        assertEquals(1, objective.boolWeightValues.size)
+
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val sample = assertNotNull(assertIs<FiniteSolveOutcome.Completed>(solved.outcome).bestSample)
+
+        assertEquals(document.numDeclaredVars, sample.numBoolVars)
+        assertTrue(sample.boolValue(9_999))
+        assertEquals(-7L, objective.evaluateLong(sample))
     }
 }
