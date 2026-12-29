@@ -96,12 +96,13 @@ in two steps. It first draws a family and then a worker within it, so a family d
 gain influence by having more members (before a first solution exists, complete-search
 workers within their family are picked by least work instead).
 
-The reward measures progress per second. A turn that uses a tenth of its time carries
-a tenth of an observation, up to one full observation so an uninterruptible overshoot
-cannot erase peer evidence. Reproducible runs use charged work for rates and arm
-observations and leave time out of slice sizing. Workers also earn credit when others
-use their learned clauses, cuts or bounds. Old evidence fades, since what helps before
-the first solution is often useless after it.
+The reward measures progress per unit of work. When several local searches compete
+in a timed run, the pool compares progress per second instead. A walk that uses a
+tenth of its time carries a tenth of an observation in the choice between walks.
+Each arm contributes at most one observation per turn so an uninterruptible overshoot
+cannot erase peer evidence. Reproducible runs keep both rates and turns in work units.
+Workers also earn credit when others use their learned clauses, cuts or bounds. Old
+evidence fades, since what helps before the first solution is often useless after it.
 
 A pure bandit has a blind spot. A complete search that is halfway through a proof shows no
 progress at all until the moment it finishes. Judged by visible results, it would be
