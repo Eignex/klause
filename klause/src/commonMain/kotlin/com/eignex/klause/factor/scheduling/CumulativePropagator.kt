@@ -291,7 +291,11 @@ internal class CumulativePropagator(
         hi: Long,
     ): View {
         val view = View(state, state.undo.size, state.currentLevel)
-        view.energyReason(i, kind, lo, hi) { funded { state.checkFiniteWork() } }
+        for (k in 0 until n) {
+            funded { state.checkFiniteWork() }
+            view.energyTask(k, i, lo, hi)
+        }
+        view.finishEnergyReason(i, kind, lo, hi)
         return view
     }
 
@@ -525,9 +529,7 @@ internal class CumulativePropagator(
                     omegaStart = longAt(payload, 4),
                     omegaEnd = longAt(payload, 6),
                 )
-                ENERGY -> energyReason(payload[1], kind = payload[2], longAt(payload, 3), longAt(payload, 5)) {
-                    state.checkFiniteWork()
-                }
+                ENERGY -> energyReason(payload[1], kind = payload[2], longAt(payload, 3), longAt(payload, 5))
                 else -> heightReason(payload[1])
             }
         }
@@ -631,18 +633,26 @@ internal class CumulativePropagator(
 
         // The tasks inside `[xMin, xMax]` carry their least energy there: it bounds `i`'s height or duration by
         // what is left (`kind`), the capacity from below, or overloads the window.
-        inline fun energyReason(i: Int, kind: Int, xMin: Long, xMax: Long, visit: () -> Unit) {
+        private fun energyReason(i: Int, kind: Int, xMin: Long, xMax: Long) {
             for (k in 0 until n) {
-                visit()
-                if (k == i || !present(k) || durMin(k) <= 0 || resMin(k) < 0) continue
-                if (est(k) < xMin || lst(k) + durMax(k) > xMax) continue
-                runs(k)
-                startGe(k, xMin)
-                startLe(k, xMax - durMax(k))
-                durLe(k, durMax(k))
-                durGe(k, durMin(k))
-                resGe(k, resMin(k))
+                state.checkFiniteWork()
+                energyTask(k, i, xMin, xMax)
             }
+            finishEnergyReason(i, kind, xMin, xMax)
+        }
+
+        fun energyTask(k: Int, i: Int, xMin: Long, xMax: Long) {
+            if (k == i || !present(k) || durMin(k) <= 0 || resMin(k) < 0) return
+            if (est(k) < xMin || lst(k) + durMax(k) > xMax) return
+            runs(k)
+            startGe(k, xMin)
+            startLe(k, xMax - durMax(k))
+            durLe(k, durMax(k))
+            durGe(k, durMin(k))
+            resGe(k, resMin(k))
+        }
+
+        fun finishEnergyReason(i: Int, kind: Int, xMin: Long, xMax: Long) {
             if (kind != CAPACITY) capLe(capMax())
             if (i < 0) return
             runs(i)
