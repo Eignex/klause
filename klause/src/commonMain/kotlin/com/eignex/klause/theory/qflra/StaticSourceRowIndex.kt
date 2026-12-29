@@ -10,6 +10,7 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Distinct indices in marking order. While `all` is set, every index is pending and `mark` records nothing.
 internal class PendingIndices(capacity: Int, var all: Boolean) {
@@ -63,8 +64,9 @@ internal class StaticSourceRowIndex(
     val boolGuardedDisjunctions: List<BoolGuardedDisjunction> =
         if (!hasSourceDisjunctions || model.numBoolVars == 0) emptyList() else collectBoolGuardedDisjunctions()
 
-    val boolGuardedByFactor: Map<Int, BoolGuardedDisjunction> =
-        if (boolGuardedDisjunctions.isEmpty()) emptyMap() else boolGuardedDisjunctions.associateBy { it.factor }
+    val boolGuardedByFactor = MutableIntObjectMap<BoolGuardedDisjunction>(boolGuardedDisjunctions.size).also { index ->
+        for (guard in boolGuardedDisjunctions) index.put(guard.factor, guard)
+    }
 
     private val boolGuardVarMask: BooleanArray =
         if (boolGuardedDisjunctions.isEmpty()) {
@@ -254,7 +256,7 @@ internal class StaticSourceRowIndex(
         action: (Int) -> Unit,
     ): Boolean {
         val prepared = preparedRows[index]
-        val lits = if (boolGuardedByFactor.isNotEmpty()) {
+        val lits = if (boolGuardedDisjunctions.isNotEmpty()) {
             boolGuardedByFactor[prepared.address.factor]?.let {
                 if (index != it.payloadPreparedIndex) return true
                 it.activeLits
@@ -308,7 +310,7 @@ internal class StaticSourceRowIndex(
     }
 
     private fun isRecurring(prepared: PreparedSourceRow): Boolean = prepared.disjunction &&
-        prepared.address.factor !in boolGuardedByFactor && prepared.address.factor !in indexGuardedByFactor
+        !boolGuardedByFactor.containsKey(prepared.address.factor) && prepared.address.factor !in indexGuardedByFactor
 
     fun sourceRowsToAssert(
         refreshRoot: Boolean,
