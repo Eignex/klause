@@ -20,6 +20,7 @@ import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
+import com.eignex.util.numbers.toLongSaturated
 import com.eignex.util.numbers.unaryMinus
 
 // Anytime exact projected counting. Independent Boolean clause components multiply their intervals; other models
@@ -242,8 +243,8 @@ internal data class ExactCountInterval(val lower: BigInt, val upper: BigInt) {
     operator fun times(other: ExactCountInterval) = ExactCountInterval(lower * other.lower, upper * other.upper)
 
     fun snapshot(problem: BakedProblem): Count {
-        val lo = clampToLong(lower)
-        val hi = clampToLong(upper)
+        val lo = lower.toLongSaturated()
+        val hi = upper.toLongSaturated()
         return Count(
             estimate = lo + (hi - lo) / 2,
             lower = lo,
@@ -253,7 +254,4 @@ internal data class ExactCountInterval(val lower: BigInt, val upper: BigInt) {
             semantics = problem.semantics,
         )
     }
-
-    private fun clampToLong(mass: BigInt): Long =
-        if (mass.fitsLong()) mass.toLongExact() else Long.MAX_VALUE
 }

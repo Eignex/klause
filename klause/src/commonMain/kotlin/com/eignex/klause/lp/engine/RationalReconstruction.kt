@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.lcmOrNull
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -9,7 +10,6 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
@@ -94,7 +94,7 @@ internal fun reconstructIntegerVector(
     for (i in values.indices) {
         val r = reconstructRational(values[i], maxDenominator, tolerance, maxTerms) ?: return null
         parts[i] = r
-        common = lcm(common, r.denominator) ?: return null
+        common = lcmOrNull(common, r.denominator) ?: return null
         if (common > maxDenominator) return null
     }
     val out = LongArray(values.size)
@@ -106,14 +106,6 @@ internal fun reconstructIntegerVector(
         out[i] = scaled.toLong()
     }
     return out
-}
-
-// Both arguments positive; null on overflow.
-private fun lcm(a: Long, b: Long): Long? {
-    val g = gcdMagnitude(a, b).toLong()
-    val acc = Int128()
-    acc.addProduct(a / g, b)
-    return if (acc.fitsLong()) acc.toLong() else null
 }
 
 // Denominator bound for rational reconstruction of a refined iterate, following Gleixner, Steffy and Wolter,
@@ -242,7 +234,7 @@ private fun reconstructLongVector(
             n = d
             d = rest
         }
-        common = lcm(common, q1) ?: throw ReconstructionOverflow()
+        common = lcmOrNull(common, q1) ?: throw ReconstructionOverflow()
         if (common > limit) {
             meter.vectorRejection = ReconstructionVectorRejection(meter.integer(bigIntOf(common)), denominator)
             return null

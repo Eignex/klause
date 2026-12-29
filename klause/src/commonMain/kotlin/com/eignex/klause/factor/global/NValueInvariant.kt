@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.saturatedDistance
 
 internal class NValueInvariant(
     private val n: Int,
@@ -279,12 +280,7 @@ internal class NValueInvariant(
 internal class NValueState(val counts: MutableLongIntMap, var distinctCount: Int)
 
 private fun nValueDistance(mode: NValue.Mode, distinct: Long, target: Long): Long = when (mode) {
-    NValue.Mode.Eq -> saturatedAbsDiff(distinct, target)
-    NValue.Mode.AtLeast -> if (target > distinct) saturatedAbsDiff(target, distinct) else 0L
-    NValue.Mode.AtMost -> if (distinct > target) saturatedAbsDiff(distinct, target) else 0L
-}
-
-private fun saturatedAbsDiff(a: Long, b: Long): Long {
-    val diff = if (a >= b) (a - b).toULong() else (b - a).toULong()
-    return if (diff >= Long.MAX_VALUE.toULong()) Long.MAX_VALUE else diff.toLong()
+    NValue.Mode.Eq -> saturatedDistance(distinct, target)
+    NValue.Mode.AtLeast -> if (target > distinct) saturatedDistance(target, distinct) else 0L
+    NValue.Mode.AtMost -> if (distinct > target) saturatedDistance(distinct, target) else 0L
 }
