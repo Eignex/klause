@@ -24,6 +24,7 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.rootPropagatedState
+import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
@@ -45,8 +46,7 @@ class TablePropagatorTest {
             hi = longArrayOf(0, 0, 1024, 1, 1025, 0),
         )
         val state = rootPropagatedState(intProblem(table, IntDomain(0, 1025), IntDomain(0, 1), IntDomain(0, 1)))
-        state.currentLevel = 1
-        check(state.setInt(2, 1))
+        check(state.setIntAsDecision(2, 1))
         val premise = Lit.make(state.atomVarGe(2, 1), false)
         check(state.restrictIntToSurvivors(0, longArrayOf(0, 1025), intArrayOf(premise)))
         assertNull(state.runToFixpoint(allFactors = false))
@@ -66,9 +66,10 @@ class TablePropagatorTest {
             hi = longArrayOf(6, 0, 4, 1),
         )
         val state = rootPropagatedState(intProblem(table, IntDomain(0, 6), IntDomain(0, 1), IntDomain(0, 1)))
+        state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         check(state.excludeIntValue(0, 2))
-        check(state.setInt(2, 1))
+        check(state.setIntAsDecision(2, 1))
         val premise = Lit.make(state.atomVarGe(2, 1), false)
         check(state.restrictIntToSurvivors(0, longArrayOf(0, 2, 5, 6), intArrayOf(premise)))
         assertNull(state.runToFixpoint(allFactors = false))

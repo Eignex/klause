@@ -63,6 +63,7 @@ class MddPropagatorTest {
             symbolHi = LongArray(edges) { 2L } + longArrayOf(1025, 1, 0),
         )
         val state = rootPropagatedState(intProblem(diagram, IntDomain(0, 1025), IntDomain(0, 1)))
+        state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         check(state.excludeIntValues(0, LongArray(512) { it + 1L }, null))
         assertNull(state.runToFixpoint(allFactors = false))
