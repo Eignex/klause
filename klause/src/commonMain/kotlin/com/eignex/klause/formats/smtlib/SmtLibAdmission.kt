@@ -50,20 +50,26 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
-        val exposed = if (needsSmtGroundExposure(datatypes, cancellation)) {
-            exposeSmtGroundFunctions(datatypes, cancellation)
-        } else datatypes
-        cancellation.polynomialSourceCheckpoint(1)
-        val arrays = reduceSmtGroundArrays(exposed, cancellation)
-        cancellation.polynomialSourceCheckpoint(1)
-        val finishedDatatypes = finishSmtGroundDatatypes(arrays, cancellation)
-        cancellation.polynomialSourceCheckpoint(1)
-        val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
-        cancellation.polynomialSourceCheckpoint(1)
-        val problem = exportSmtBitVectors(ground, settings, cancellation, semantics) ?: lowerSmtReduction(
-            eliminateSmtWords(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
-            semantics, boundCancellation,
-        )
+        val needsExposure = needsSmtGroundExposure(datatypes, cancellation)
+        // The instances of a polymorphic symbol are tied to it by the recipes of the ground reductions.
+        val isDirect = !needsExposure && datatypes.polymorphicModel == null
+        val direct = if (isDirect) exportSmtBitVectors(datatypes, settings, cancellation, semantics) else null
+        val problem = direct ?: run {
+            val exposed = if (needsExposure) exposeSmtGroundFunctions(datatypes, cancellation) else datatypes
+            cancellation.polynomialSourceCheckpoint(1)
+            val arrays = reduceSmtGroundArrays(exposed, cancellation)
+            cancellation.polynomialSourceCheckpoint(1)
+            val finishedDatatypes = finishSmtGroundDatatypes(arrays, cancellation)
+            cancellation.polynomialSourceCheckpoint(1)
+            val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
+            cancellation.polynomialSourceCheckpoint(1)
+            val isDeclined = isDirect && ground === datatypes
+            val exported = if (isDeclined) null else exportSmtBitVectors(ground, settings, cancellation, semantics)
+            exported ?: lowerSmtReduction(
+                eliminateSmtWords(ground, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
+                semantics, boundCancellation,
+            )
+        }
         val linearObjective = problem.objective?.toLinearObjective()
         val hasObjective = linearObjective != null || problem.quadraticObjective != null
         DeferredSourceOutcome.Ready(

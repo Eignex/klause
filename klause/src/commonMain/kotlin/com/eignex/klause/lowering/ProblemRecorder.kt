@@ -3,6 +3,7 @@ package com.eignex.klause.lowering
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -19,15 +20,16 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
-// Keeps what a lowering states as the factors of a problem: clauses, linear rows and products, over Booleans and
-// integer and real columns that are each numbered in the order they were asked for. A clause of one literal fixes it,
-// and later clauses are stated over what is still open. The clauses that fix literals stay, so the recorded factors
-// have the models of all that was stated.
+// Keeps what a lowering states as the factors of a problem: clauses, linear rows, distinct columns and products, over
+// Booleans and integer and real columns that are each numbered in the order they were asked for. A clause of one
+// literal fixes it, and later clauses are stated over what is still open. The clauses that fix literals stay, so the
+// recorded factors have the models of all that was stated.
 internal class ProblemRecorder(private val control: ExecutionControl) {
     // The size of each clause, then its literals. Wide words state tens of millions of clauses, and an object for each
     // takes several times the memory.
     private val clauses = IntArrayList()
     private var clauseCount = 0
+    private var lastClause = 0
 
     // The truth value of each variable that a clause fixed.
     private var truths = ByteArray(0)
@@ -45,6 +47,11 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
     private val products = IntArrayList()
     private val productColumns = MutableLongIntMap()
 
+    // Two literals after each other that two clauses in a row made equal.
+    private val equalLiterals = IntArrayList()
+
+    private val distinctColumns = ArrayList<IntArray>()
+
     private val lowerBounds = LongArrayList()
     private val upperBounds = LongArrayList()
     private val openIntegers = IntArrayList()
@@ -56,6 +63,12 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
 
     var realCount = 0
         private set
+
+    var hasRealProduct = false
+        private set
+
+    // The tagged integer columns of each group that takes different values in every model.
+    val distinctGroups: List<IntArray> get() = distinctColumns
 
     // The positive literal of a new variable.
     fun allocate(): Int {
@@ -91,6 +104,11 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return column
     }
 
+    // Moves the upper bound of a column that was asked for with two bounds within a machine word.
+    fun setUpperBound(column: Int, upper: Long) {
+        upperBounds[column] = upper
+    }
+
     // A new real column without bounds.
     fun real(): Int {
         control.polynomialSourceCheckpoint(1)
@@ -109,6 +127,7 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         val known = productColumns.getOrDefault(key, -1)
         if (known >= 0) return known
         val result = if (real) real() else integer()
+        if (real) hasRealProduct = true
         productColumns.put(key, result)
         products.addAll(intArrayOf(first, second, result, kind))
         return result
@@ -150,6 +169,12 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         strict: Boolean = false,
     ) = record(guard, bodyOf(columns, coefficients, relation, bound, strict))
 
+    // States that the tagged integer [columns] all take different values.
+    fun distinct(columns: IntArray) {
+        control.polynomialSourceCheckpoint(columns.size.toLong())
+        distinctColumns.add(columns)
+    }
+
     // The constant [literal] was fixed to, where [one] is the true literal, or [literal] itself.
     fun resolve(literal: Int, one: Int): Int = when (truth(literal)) {
         OPEN -> literal
@@ -169,6 +194,8 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         if (open == 0) return false
         val kept = if (open == literals.size) literals else openLiterals(literals, open)
         if (open == 1) truths[Lit.variable(kept[0])] = if (Lit.isPositive(kept[0])) TRUE else FALSE
+        if (open == 2 && followsConverse(kept)) equalLiterals.addAll(intArrayOf(kept[0], Lit.negate(kept[1])))
+        lastClause = clauses.size
         clauses.add(kept.size)
         clauses.addAll(kept)
         clauseCount++
@@ -179,26 +206,51 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         lowerBounds.toLongArray(), upperBounds.toLongArray(), openIntegerBits(), openIntegerBits(),
     )
 
-    // The recorded clauses in the order they were stated, then the rows and the products. A row whose sides need
-    // literals of their own allocates them here, so [variableCount] is final only afterwards.
-    fun factors(): Array<Factor> {
-        val arithmetic = ArrayList<Factor>()
-        addRowsTo(arithmetic)
-        addProductsTo(arithmetic)
+    // Pairs of literals that are equal in every model because an equality of theirs was stated.
+    fun forEachEqualLiterals(action: (left: Int, right: Int) -> Unit) {
+        for (index in 0 until equalLiterals.size step 2) action(equalLiterals[index], equalLiterals[index + 1])
+    }
+
+    fun forEachClause(action: (literals: IntArray) -> Unit) {
         var next = 0
-        return Array(clauseCount + arithmetic.size) { index ->
+        while (next < clauses.size) {
             control.polynomialSourceCheckpoint(1)
-            if (index < clauseCount) {
-                val start = next + 1
-                next = start + clauses[next]
-                Clause(IntArray(next - start) { clauses[start + it] })
-            } else {
-                arithmetic[index - clauseCount]
-            }
+            val start = next + 1
+            next = start + clauses[next]
+            action(IntArray(next - start) { clauses[start + it] })
         }
     }
 
-    private fun addRowsTo(factors: MutableList<Factor>) {
+    // The recorded clauses in the order they were stated, then the rows, the distinct columns and the products. A row
+    // whose sides need literals of their own allocates them here, so [variableCount] is final only afterwards.
+    fun factors(): Array<Factor> {
+        val arithmetic = ArrayList<Factor>()
+        forEachRow { row, guard, relation, strict -> addRow(row, guard, relation, strict, arithmetic) }
+        addDistinctTo(arithmetic)
+        addProductsTo(arithmetic)
+        val factors = arrayOfNulls<Factor>(clauseCount + arithmetic.size)
+        var size = 0
+        forEachClause { factors[size++] = Clause(it) }
+        for (factor in arithmetic) {
+            control.polynomialSourceCheckpoint(1)
+            factors[size++] = factor
+        }
+        return factors.requireNoNulls()
+    }
+
+    // Lets go of the clauses and the rows, which a caller that still reads the terms over them has no use for.
+    fun release() {
+        for (statements in listOf(clauses, rows)) {
+            statements.clear()
+            statements.trim()
+        }
+        clauseCount = 0
+        atoms.clear()
+    }
+
+    // The rows with the guard that decides them, or [Lit.NONE] for one that holds in every model. A guard that is fixed
+    // leaves the row, or its negation, without a guard. The routes that prove bounds read those.
+    fun forEachRow(action: (row: Row, guard: Int, relation: LinearOp, strict: Boolean) -> Unit) {
         var next = 0
         while (next < rows.size) {
             val size = rows[next]
@@ -209,34 +261,46 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
                 List(size) { numbers[rows[terms + 2 * it + 1]] },
                 numbers[rows[next + 3]],
             )
-            val relation = rows[next + 2]
-            addRow(row, rows[next + 1], LinearOp.entries[relation shr 1], (relation and 1) == 1, factors)
+            val guard = rows[next + 1]
+            val relation = LinearOp.entries[rows[next + 2] shr 1]
+            val strict = (rows[next + 2] and 1) == 1
             next = terms + 2 * size
+            val truth = if (guard == Lit.NONE) TRUE else truth(guard)
+            if (truth == OPEN) {
+                action(row, guard, relation, strict)
+                continue
+            }
+            val stated = if (truth == TRUE) relation else relation.complemented()
+            val ordered = stated == LinearOp.LE || stated == LinearOp.GE
+            action(row, Lit.NONE, stated, ordered && strict != (truth == FALSE))
         }
     }
 
-    // A guard that is fixed leaves the row, or its negation, without a guard. The routes that prove bounds read those.
     private fun addRow(row: Row, guard: Int, relation: LinearOp, strict: Boolean, factors: MutableList<Factor>) {
-        val truth = if (guard == Lit.NONE) TRUE else truth(guard)
-        if (truth == OPEN) {
-            if (relation == LinearOp.EQ && row.excludesBySide) {
-                val (atMost, atLeast) = addSides(row, factors)
-                factors += Clause(intArrayOf(Lit.negate(guard), atMost))
-                factors += Clause(intArrayOf(Lit.negate(guard), atLeast))
-                factors += Clause(intArrayOf(guard, Lit.negate(atMost), Lit.negate(atLeast)))
-            } else {
-                factors += row.factor(relation, strict, guard)
-            }
-            return
-        }
-        val stated = if (truth == TRUE) relation else relation.complemented()
-        if (stated == LinearOp.NE && row.excludesBySide) {
+        if (guard != Lit.NONE && relation == LinearOp.EQ && row.excludesBySide) {
+            val (atMost, atLeast) = addSides(row, factors)
+            factors += Clause(intArrayOf(Lit.negate(guard), atMost))
+            factors += Clause(intArrayOf(Lit.negate(guard), atLeast))
+            factors += Clause(intArrayOf(guard, Lit.negate(atMost), Lit.negate(atLeast)))
+        } else if (guard == Lit.NONE && relation == LinearOp.NE && row.excludesBySide) {
             val (atMost, atLeast) = addSides(row, factors)
             factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast)))
-            return
+        } else {
+            factors += row.factor(relation, strict, guard)
         }
-        val ordered = stated == LinearOp.LE || stated == LinearOp.GE
-        factors += row.factor(stated, ordered && strict != (truth == FALSE), Lit.NONE)
+    }
+
+    // A pair keeps the encoding of a difference.
+    private fun addDistinctTo(factors: MutableList<Factor>) {
+        for (columns in distinctColumns) {
+            control.polynomialSourceCheckpoint(columns.size.toLong())
+            if (columns.size > 2) {
+                factors += AllDifferent(IntArray(columns.size) { Term.intVar(columns[it]) })
+            } else {
+                val row = Row(columns, listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO)
+                addRow(row, Lit.NONE, LinearOp.NE, strict = false, factors)
+            }
+        }
     }
 
     private fun addSides(row: Row, factors: MutableList<Factor>): Pair<Int, Int> {
@@ -293,6 +357,14 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return open
     }
 
+    // Whether the last clause holds the negations of both [literals], so that together they state an equality.
+    private fun followsConverse(literals: IntArray): Boolean {
+        if (clauseCount == 0 || clauses[lastClause] != 2) return false
+        val first = Lit.negate(clauses[lastClause + 1])
+        val second = Lit.negate(clauses[lastClause + 2])
+        return (literals[0] == first && literals[1] == second) || (literals[0] == second && literals[1] == first)
+    }
+
     private fun openLiterals(literals: IntArray, count: Int): IntArray {
         val open = IntArray(count)
         var size = 0
@@ -305,7 +377,7 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return if (Lit.isPositive(literal)) truth else (-truth).toByte()
     }
 
-    private class Row(val columns: IntArray, val coefficients: List<BigFraction>, val bound: BigFraction) {
+    class Row(val columns: IntArray, val coefficients: List<BigFraction>, val bound: BigFraction) {
         // Whether a disequality has to name the side it lies on. A real one is an open set in two parts, and the
         // graph of a difference has an edge for each side but none for `≠`.
         val excludesBySide: Boolean

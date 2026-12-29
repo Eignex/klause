@@ -141,11 +141,11 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
-    fun `a division by a term that may be zero should be left to the source terms`() {
-        val declarations = "(declare-const w (_ BitVec 4)) (declare-const n Int) "
+    fun `a real division by a term that may be zero should be left to the source terms`() {
+        val declarations = "(declare-const w (_ BitVec 4)) (declare-const x Real) "
 
-        assertNull(exportOrNull("$declarations (assert (= (div n (ubv_to_int w)) 7))"))
-        assertNotNull(exportOrNull("$declarations (assert (= (div n 2) (ubv_to_int w)))"))
+        assertNull(exportOrNull("$declarations (assert (= (/ x (to_real (ubv_to_int w))) 7.0))"))
+        assertNotNull(exportOrNull("$declarations (assert (= (/ x 2.0) (to_real (ubv_to_int w))))"))
     }
 
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
