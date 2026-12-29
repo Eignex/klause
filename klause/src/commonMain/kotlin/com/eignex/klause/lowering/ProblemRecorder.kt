@@ -1,24 +1,60 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.toLongExact
 
-// Keeps the clauses a lowering states as the factors of a problem, over Booleans numbered in the order they were asked
-// for. A clause of one literal fixes it, and later clauses are stated over what is still open. The clauses that fix
-// literals stay, so the recorded ones have the models of all that were stated.
+// Keeps what a lowering states as the factors of a problem: clauses, linear rows and products, over Booleans and
+// integer and real columns that are each numbered in the order they were asked for. A clause of one literal fixes it,
+// and later clauses are stated over what is still open. The clauses that fix literals stay, so the recorded factors
+// have the models of all that was stated.
 internal class ProblemRecorder(private val control: ExecutionControl) {
     // The size of each clause, then its literals. Wide words state tens of millions of clauses, and an object for each
     // takes several times the memory.
-    private val recorded = IntArrayList()
+    private val clauses = IntArrayList()
     private var clauseCount = 0
 
     // The truth value of each variable that a clause fixed.
     private var truths = ByteArray(0)
 
+    // Each row as its number of terms, its guard and its body: the relation, the bound, and the column and coefficient
+    // of each term. A bound and a coefficient are positions in [numbers].
+    private val rows = IntArrayList()
+    private val numbers = ArrayList<BigFraction>()
+    private val numberPositions = HashMap<BigFraction, Int>()
+
+    // The literal of each atom by its body.
+    private val atoms = HashMap<List<Int>, Int>()
+
+    // The operands and the result of each product, then whether they are real.
+    private val products = IntArrayList()
+    private val productColumns = MutableLongIntMap()
+
+    private val lowerBounds = LongArrayList()
+    private val upperBounds = LongArrayList()
+    private val openIntegers = IntArrayList()
+
     var variableCount = 0
+        private set
+
+    val integerCount: Int get() = lowerBounds.size
+
+    var realCount = 0
         private set
 
     // The positive literal of a new variable.
@@ -32,6 +68,87 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         }
         return Lit.make(variableCount++, true)
     }
+
+    // A new integer column. It is open unless both of its bounds fit a machine word, and then rows state the bounds.
+    fun integer(lower: BigInt? = null, upper: BigInt? = null): Int {
+        control.polynomialSourceCheckpoint(1)
+        val column = lowerBounds.size
+        if (column > Term.MAX_COLUMN) {
+            throw PolynomialSourceRepresentationDeclined("integer variables exceed representable count")
+        }
+        if (lower != null && upper != null && lower.fitsLong() && upper.fitsLong()) {
+            lowerBounds.add(lower.toLongExact())
+            upperBounds.add(upper.toLongExact())
+            return column
+        }
+        lowerBounds.add(Long.MIN_VALUE)
+        upperBounds.add(Long.MAX_VALUE)
+        openIntegers.add(column)
+        val terms = intArrayOf(Term.ofIntVar(column))
+        val unit = listOf(BigFraction.ONE)
+        if (lower != null) row(Lit.NONE, terms, unit, LinearOp.GE, BigFraction.ofInteger(lower))
+        if (upper != null) row(Lit.NONE, terms, unit, LinearOp.LE, BigFraction.ofInteger(upper))
+        return column
+    }
+
+    // A new real column without bounds.
+    fun real(): Int {
+        control.polynomialSourceCheckpoint(1)
+        if (realCount > Term.MAX_COLUMN) {
+            throw PolynomialSourceRepresentationDeclined("real variables exceed representable count")
+        }
+        return realCount++
+    }
+
+    // The column of the product of two columns, either both integer or both real.
+    fun product(left: Int, right: Int, real: Boolean): Int {
+        val first = minOf(left, right)
+        val second = maxOf(left, right)
+        val kind = if (real) 1 else 0
+        val key = (first.toLong() shl Int.SIZE_BITS) or (second.toLong() shl 1) or kind.toLong()
+        val known = productColumns.getOrDefault(key, -1)
+        if (known >= 0) return known
+        val result = if (real) real() else integer()
+        productColumns.put(key, result)
+        products.addAll(intArrayOf(first, second, result, kind))
+        return result
+    }
+
+    // The literal that holds exactly when `Σ coefficients·columns relation bound` does, for distinct columns with
+    // coefficients other than zero. Comparisons that differ by a factor, or that negate each other, share a variable.
+    fun atom(
+        columns: IntArray,
+        coefficients: List<BigFraction>,
+        relation: LinearOp,
+        bound: BigFraction,
+        strict: Boolean = false,
+    ): Int {
+        require(relation == LinearOp.LE || relation == LinearOp.EQ) { "an atom is an upper bound or an equality" }
+        val order = columns.indices.sortedBy { columns[it] }
+        val leading = coefficients[order[0]]
+        val scale = leading.reciprocal()
+        // A negative scale turns `≤` into `≥`, which is the negation of `<`.
+        val mirrored = relation == LinearOp.LE && scale.signum() < 0
+        val body = bodyOf(
+            IntArray(order.size) { columns[order[it]] },
+            order.map { coefficients[it] * scale },
+            relation,
+            bound * scale,
+            strict != mirrored,
+        )
+        val literal = atoms.getOrPut(body.asList()) { allocate().also { record(it, body) } }
+        return if (mirrored) Lit.negate(literal) else literal
+    }
+
+    // States the row, or with a [guard] other than [Lit.NONE] that the guard holds exactly when the row does.
+    fun row(
+        guard: Int,
+        columns: IntArray,
+        coefficients: List<BigFraction>,
+        relation: LinearOp,
+        bound: BigFraction,
+        strict: Boolean = false,
+    ) = record(guard, bodyOf(columns, coefficients, relation, bound, strict))
 
     // The constant [literal] was fixed to, where [one] is the true literal, or [literal] itself.
     fun resolve(literal: Int, one: Int): Int = when (truth(literal)) {
@@ -52,21 +169,128 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         if (open == 0) return false
         val kept = if (open == literals.size) literals else openLiterals(literals, open)
         if (open == 1) truths[Lit.variable(kept[0])] = if (Lit.isPositive(kept[0])) TRUE else FALSE
-        recorded.add(kept.size)
-        recorded.addAll(kept)
+        clauses.add(kept.size)
+        clauses.addAll(kept)
         clauseCount++
         return true
     }
 
-    // The recorded clauses in the order they were stated.
+    fun integerBounds(): IntBounds = IntBounds.fromModelBounds(
+        lowerBounds.toLongArray(), upperBounds.toLongArray(), openIntegerBits(), openIntegerBits(),
+    )
+
+    // The recorded clauses in the order they were stated, then the rows and the products. A row whose sides need
+    // literals of their own allocates them here, so [variableCount] is final only afterwards.
     fun factors(): Array<Factor> {
+        val arithmetic = ArrayList<Factor>()
+        addRowsTo(arithmetic)
+        addProductsTo(arithmetic)
         var next = 0
-        return Array(clauseCount) {
+        return Array(clauseCount + arithmetic.size) { index ->
             control.polynomialSourceCheckpoint(1)
-            val start = next + 1
-            next = start + recorded[next]
-            Clause(IntArray(next - start) { recorded[start + it] })
+            if (index < clauseCount) {
+                val start = next + 1
+                next = start + clauses[next]
+                Clause(IntArray(next - start) { clauses[start + it] })
+            } else {
+                arithmetic[index - clauseCount]
+            }
         }
+    }
+
+    private fun addRowsTo(factors: MutableList<Factor>) {
+        var next = 0
+        while (next < rows.size) {
+            val size = rows[next]
+            control.polynomialSourceCheckpoint(size.toLong())
+            val terms = next + ROW_HEADER
+            val row = Row(
+                IntArray(size) { rows[terms + 2 * it] },
+                List(size) { numbers[rows[terms + 2 * it + 1]] },
+                numbers[rows[next + 3]],
+            )
+            val relation = rows[next + 2]
+            addRow(row, rows[next + 1], LinearOp.entries[relation shr 1], (relation and 1) == 1, factors)
+            next = terms + 2 * size
+        }
+    }
+
+    // A guard that is fixed leaves the row, or its negation, without a guard. The routes that prove bounds read those.
+    private fun addRow(row: Row, guard: Int, relation: LinearOp, strict: Boolean, factors: MutableList<Factor>) {
+        val truth = if (guard == Lit.NONE) TRUE else truth(guard)
+        if (truth == OPEN) {
+            if (relation == LinearOp.EQ && row.excludesBySide) {
+                val (atMost, atLeast) = addSides(row, factors)
+                factors += Clause(intArrayOf(Lit.negate(guard), atMost))
+                factors += Clause(intArrayOf(Lit.negate(guard), atLeast))
+                factors += Clause(intArrayOf(guard, Lit.negate(atMost), Lit.negate(atLeast)))
+            } else {
+                factors += row.factor(relation, strict, guard)
+            }
+            return
+        }
+        val stated = if (truth == TRUE) relation else relation.complemented()
+        if (stated == LinearOp.NE && row.excludesBySide) {
+            val (atMost, atLeast) = addSides(row, factors)
+            factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast)))
+            return
+        }
+        val ordered = stated == LinearOp.LE || stated == LinearOp.GE
+        factors += row.factor(stated, ordered && strict != (truth == FALSE), Lit.NONE)
+    }
+
+    private fun addSides(row: Row, factors: MutableList<Factor>): Pair<Int, Int> {
+        val atMost = allocate()
+        val atLeast = allocate()
+        factors += row.factor(LinearOp.LE, strict = false, guard = atMost)
+        factors += row.factor(LinearOp.GE, strict = false, guard = atLeast)
+        return atMost to atLeast
+    }
+
+    private fun addProductsTo(factors: MutableList<Factor>) {
+        for (start in 0 until products.size step PRODUCT_SIZE) {
+            control.polynomialSourceCheckpoint(1)
+            val left = products[start]
+            val right = products[start + 1]
+            val result = products[start + 2]
+            factors += if (products[start + 3] == 1) Product.real(left, right, result) else Product(left, right, result)
+        }
+    }
+
+    private fun bodyOf(
+        columns: IntArray,
+        coefficients: List<BigFraction>,
+        relation: LinearOp,
+        bound: BigFraction,
+        strict: Boolean,
+    ): IntArray {
+        control.polynomialSourceCheckpoint(columns.size.toLong())
+        val body = IntArray(2 + 2 * columns.size)
+        body[0] = (relation.ordinal shl 1) or (if (strict) 1 else 0)
+        body[1] = positionOf(bound)
+        for (index in columns.indices) {
+            body[2 + 2 * index] = columns[index]
+            body[3 + 2 * index] = positionOf(coefficients[index])
+        }
+        return body
+    }
+
+    private fun record(guard: Int, body: IntArray) {
+        rows.add((body.size - 2) / 2)
+        rows.add(guard)
+        rows.addAll(body)
+    }
+
+    private fun positionOf(number: BigFraction): Int = numberPositions.getOrPut(number) {
+        numbers.add(number)
+        numbers.lastIndex
+    }
+
+    private fun openIntegerBits(): Bits? {
+        if (openIntegers.size == 0) return null
+        val open = Bits(lowerBounds.size)
+        for (index in 0 until openIntegers.size) open.set(openIntegers[index])
+        return open
     }
 
     private fun openLiterals(literals: IntArray, count: Int): IntArray {
@@ -81,9 +305,24 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         return if (Lit.isPositive(literal)) truth else (-truth).toByte()
     }
 
+    private class Row(val columns: IntArray, val coefficients: List<BigFraction>, val bound: BigFraction) {
+        // Whether a disequality has to name the side it lies on. A real one is an open set in two parts, and the
+        // graph of a difference has an edge for each side but none for `≠`.
+        val excludesBySide: Boolean
+            get() = columns.any(Term::isReal) ||
+                (columns.size == 2 && coefficients[0] == coefficients[1].negated())
+
+        fun factor(relation: LinearOp, strict: Boolean, guard: Int): Linear = Linear.exact(
+            columns, coefficients, relation, bound, strict,
+            if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.EQUIVALENT, guard,
+        )
+    }
+
     private companion object {
         const val OPEN: Byte = 0
         const val TRUE: Byte = 1
         const val FALSE: Byte = -1
+        const val ROW_HEADER = 4
+        const val PRODUCT_SIZE = 4
     }
 }

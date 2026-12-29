@@ -1,12 +1,20 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ProblemRecorderTest {
@@ -57,4 +65,68 @@ class ProblemRecorderTest {
 
         assertFalse(recorder.add(intArrayOf(a xor 1, b)))
     }
+
+    @Test
+    fun `a row under a literal fixed later should be stated outright`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val guard = atMost(recorder, recorder.integer(), 3)
+
+        recorder.add(intArrayOf(guard))
+
+        val row = assertIs<Linear>(recorder.factors().last())
+        assertEquals(Linear.Reification.NONE, row.reification)
+        assertEquals(listOf(1L, 3L), coefficientAndBound(row))
+    }
+
+    @Test
+    fun `a row under a literal fixed to false should be negated`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val guard = atMost(recorder, recorder.integer(), 3)
+
+        recorder.add(intArrayOf(guard xor 1))
+
+        val row = assertIs<Linear>(recorder.factors().last())
+        assertEquals(Linear.Reification.NONE, row.reification)
+        assertEquals(listOf(-1L, -4L), coefficientAndBound(row))
+    }
+
+    @Test
+    fun `comparisons that differ by a factor should share a literal`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val columns = intArrayOf(Term.ofIntVar(recorder.integer()), Term.ofIntVar(recorder.integer()))
+
+        val single = recorder.atom(columns, numbers(1, -1), LinearOp.LE, BigFraction.of(2, 1))
+        val double = recorder.atom(columns, numbers(2, -2), LinearOp.LE, BigFraction.of(4, 1))
+
+        assertEquals(single, double)
+    }
+
+    @Test
+    fun `a comparison and its negation should share a variable`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val columns = intArrayOf(Term.ofRealVar(recorder.real()))
+
+        val atMost = recorder.atom(columns, numbers(1), LinearOp.LE, BigFraction.of(3, 1))
+        val above = recorder.atom(columns, numbers(-1), LinearOp.LE, BigFraction.of(-3, 1), strict = true)
+
+        assertEquals(atMost xor 1, above)
+    }
+
+    @Test
+    fun `bounds past a machine word should be stated as rows`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+
+        recorder.integer(BIG_ZERO, BIG_ONE shl 64)
+
+        assertTrue(recorder.integerBounds().isOpenUpper(0))
+        assertEquals(2, recorder.factors().size)
+    }
+
+    private fun numbers(vararg values: Long): List<BigFraction> = values.map { BigFraction.of(it, 1) }
+
+    private fun coefficientAndBound(row: Linear): List<Long> =
+        assertNotNull(row.integerConstants).let { listOf(it.coeff(0), it.bound) }
+
+    private fun atMost(recorder: ProblemRecorder, column: Int, bound: Long): Int =
+        recorder.atom(intArrayOf(Term.ofIntVar(column)), numbers(1), LinearOp.LE, BigFraction.of(bound, 1))
 }
