@@ -281,9 +281,7 @@ internal fun leafRealFeasibility(
     encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
     sourceEncoding: Problem? = null,
 ): LeafRealResult {
-    if (problem.hasEmptyRealDomain()) {
-        return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
-    }
+    problem.emptyRealDomainLeaf()?.let { return it }
     val encoded = sourceEncoding ?: encoders.finiteLinearModel(sample, cancellation)
         ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
@@ -355,9 +353,7 @@ internal fun LpRelaxation.leafResult(
     sink: LpStatsSink?,
 ): LeafRealResult {
     certified.float?.let { sink?.observeComponentSplit(it.blocks) }
-    if (problem.hasEmptyRealDomain()) {
-        return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
-    }
+    problem.emptyRealDomainLeaf()?.let { return it }
     if (problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() } &&
         certified.verdict != LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
@@ -502,6 +498,10 @@ internal class LeafRealResult(
     val toleranceCompletion: Boolean =
         verdict == LpVerdict.TOLERANCE_OPTIMUM || (verdict == LpVerdict.UNBOUNDED && exactReals == null),
 )
+
+internal fun Problem.emptyRealDomainLeaf(): LeafRealResult? = if (hasEmptyRealDomain()) {
+    LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
+} else null
 
 internal fun LeafRealResult.checkedEncoding(
     encoded: Problem,

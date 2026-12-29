@@ -232,9 +232,7 @@ internal class LeafRealSolver(
         check(activeSolve == null) { "real leaf solver is suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         if (cancellation()) return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-        if (problem.hasEmptyRealDomain()) {
-            return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
-        }
+        problem.emptyRealDomainLeaf()?.let { return it }
         val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding)
             ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = relaxation(sample, cancellation)
@@ -281,13 +279,7 @@ internal class LeafRealSolver(
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         return LpSolveCursor<LeafRealResult>(completed = { activeSolve = null }) {
             if (cancellation()) return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            if (problem.hasEmptyRealDomain()) {
-                return@LpSolveCursor LeafRealResult(
-                    LpVerdict.INFEASIBLE,
-                    emptyDoubleArray(),
-                    refutesWithinTolerance = true,
-                )
-            }
+            problem.emptyRealDomainLeaf()?.let { return@LpSolveCursor it }
             val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding = null)
                 ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = relaxation(sample, cancellation)
