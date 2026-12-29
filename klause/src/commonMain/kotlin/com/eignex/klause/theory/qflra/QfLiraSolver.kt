@@ -339,11 +339,14 @@ class ExactLiraSearchComponent internal constructor(
         reduction.observeSearch(work)
     }
 
+    private val stableSourceMatrix: Boolean
+        get() = incrementalSourceRows && model.numIntVars == 0 && model.numRealVars > 0 && model.numBoolVars > 0
+
     private val systemDelegate = lazy {
         LiveQfLraSystem(
             source = model,
             lp = lp,
-            rowForms = exactForms,
+            rowForms = if (stableSourceMatrix) emptyList() else exactForms,
             strictMargin = model.numIntVars == 0,
             preparationStop = lpStop,
             solveContext = { solveContext },
@@ -1069,7 +1072,48 @@ class ExactLiraSearchComponent internal constructor(
 
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        return system.install().also { sourceInstalled = it }
+        sourceInstalled = if (stableSourceMatrix) installSourceTerms() else system.install()
+        return sourceInstalled
+    }
+
+    // Only bounds depend on the Boolean trail. Giving every possible source term a free slack up front
+    // lets the exact continuation rebind bounds across siblings without changing its matrix.
+    private fun installSourceTerms(): Boolean {
+        val core = system.core
+        val terms = LinkedHashSet<ExactOrderedTerms>()
+        for (prepared in preparedRows) {
+            val form = prepared.form
+            val ordered = form.ordered
+            lpStop.charge(ordered.size.toLong() + 1L)
+            if (lpStop.poll()) return false
+            if (ordered.isEmpty()) continue
+            val canonical = core.preInternTerm(ordered).ordered
+            if (canonical.size != 1) terms.add(canonical)
+            val reversible = prepared.row.activator != LinearRow.ALWAYS ||
+                (prepared.disjunction && !rowIndex.boolGuardedByFactor.containsKey(prepared.address.factor))
+            fun includeStrict(reversed: Boolean) {
+                lpStop.charge(ordered.size.toLong() + 1L)
+                val oriented = if (reversed) ordered.negated() else ordered
+                val interior = core.preInternStrictMarginTerm(oriented, ordered, reversed) ?: return
+                if (interior.ordered.size != 1) terms.add(interior.ordered)
+            }
+            when (form.relation) {
+                LinearOp.LE, LinearOp.GE -> if (form.strict || reversible) {
+                    val strictSide = if (form.strict) form.relation else form.relation.complemented()
+                    includeStrict(reversed = strictSide == LinearOp.GE)
+                }
+                LinearOp.EQ, LinearOp.NE -> if (form.relation == LinearOp.NE || reversible) {
+                    includeStrict(reversed = false)
+                    includeStrict(reversed = true)
+                }
+            }
+        }
+        return !lpStop() && core.install(terms.toList(), lpStop)
+    }
+
+    private class SourceBatch {
+        val comparisons = ArrayList<PremisedSmtComparison>()
+        val indices = IntArrayList()
     }
 
     private fun assertSource(context: SearchContext): Boolean {
@@ -1109,17 +1153,19 @@ class ExactLiraSearchComponent internal constructor(
             selected.size
         }
         val disequalities = ArrayList<PendingDisequality>()
-        val baseComparisons = ArrayList<PremisedSmtComparison>()
-        val baseIndices = IntArrayList()
-        val scopedComparisons = ArrayList<PremisedSmtComparison>()
-        val scopedIndices = IntArrayList()
-        var maxScopedLevel = baseDepth
+        val batches = MutableIntObjectMap<SourceBatch>()
+        val levels = IntArrayList()
         val splitByLevel = baseDepth < context.decisionLevel
         fun schedule(index: Int, comparison: ExactComparison, premise: SearchAtomPremise, level: Int) {
-            val scoped = level > baseDepth
-            (if (scoped) scopedComparisons else baseComparisons).add(PremisedSmtComparison(comparison, premise))
-            (if (scoped) scopedIndices else baseIndices).add(index)
-            if (level > maxScopedLevel) maxScopedLevel = level
+            // Point rechecks can defer several levels of rows. A batch belongs to the last premise
+            // it needs, so popping a descendant keeps the surviving assertions and their witnesses.
+            val depth = maxOf(baseDepth, level)
+            val batch = batches[depth] ?: SourceBatch().also {
+                batches.put(depth, it)
+                levels.add(depth)
+            }
+            batch.comparisons.add(PremisedSmtComparison(comparison, premise))
+            batch.indices.add(index)
         }
         for (position in 0 until rowCount) {
             val index = if (selected === StaticSourceRowIndex.ALL_SOURCE_ROWS_SENTINEL) position else selected[position]
@@ -1185,13 +1231,11 @@ class ExactLiraSearchComponent internal constructor(
                 }
             }
         }
-        if (baseComparisons.isNotEmpty() && !assertComparisonBatch(baseComparisons, baseIndices, baseDepth)) {
-            return false
-        }
         if (lp.state?.conflict != null) return true
-        if (scopedComparisons.isNotEmpty()) {
-            if (!lp.atLevel(maxScopedLevel, lpStop)) return false
-            if (!assertComparisonBatch(scopedComparisons, scopedIndices, maxScopedLevel)) return false
+        for (level in levels.toIntArray().apply { sort() }) {
+            val batch = checkNotNull(batches[level])
+            if (!lp.atLevel(level, lpStop)) return false
+            if (!assertComparisonBatch(batch.comparisons, batch.indices, level)) return false
             if (lp.state?.conflict != null) return true
         }
         if (node.assertedSourceBranchCount < node.sourceBranches.size) {
