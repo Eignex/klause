@@ -146,7 +146,18 @@ internal fun buildNonlinearIntegerLocalSearchModel(
     val factors = ArrayList<Factor>()
     val auxSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
     val guide = PolynomialGuide(source, columns, factors, auxSteps)
-    guide.lower()
+    // Only the source checker can choose the continuous coordinates once every discrete choice is fixed.
+    // Proxies for Boolean connectives would make the walk wait for a zero floating-point cost first.
+    val fixedSource = realCount > 0 && (0 until source.boolCount).all { it in condition.bools } &&
+        (0 until intCount).all { it in wideIntPins || (intLowers[it] != null && intLowers[it] == intUppers[it]) }
+    if (fixedSource) {
+        for (id in wideIntPins.keys) {
+            intLowers[id] = 0L
+            intUppers[id] = 0L
+        }
+    } else {
+        guide.lower()
+    }
     val linearObjective = quadraticObjective?.let { spec ->
         lowerQuadraticObjectiveToRealEpigraph(
             spec, sense, wideIntPins.keys, columns.realLowers, columns.realUppers, factors, auxSteps,
