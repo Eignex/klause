@@ -1,5 +1,7 @@
 package com.eignex.klause.portfolio
 
+import com.eignex.klause.stats.LocalSearchStats
+import com.eignex.klause.stats.SolveStats
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -89,6 +91,28 @@ class RewardSettlementTest {
         val next = checkNotNull(scheduler.claim(0))
 
         assertTrue(next.sliceMillis <= limits.probeMillis)
+    }
+
+    @Test
+    fun `a walk catching up to a better peer should earn a longer turn without shared credit`() {
+        val snapshots = Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val walks = SchedulingRoster(arms, snapshots, BooleanArray(2), BooleanArray(2))
+        val durations = listOf(100.0, 50.0).map { lastViolation ->
+            val scheduler = PortfolioScheduler(walks, timed, fixedBandit(2, 1))
+            for ((arm, violation) in listOf(0 to 10.0, 1 to 100.0, 0 to 10.0, 0 to 10.0, 1 to lastViolation)) {
+                val claim = checkNotNull(scheduler.claim(0) { it == arm })
+                clock += claim.sliceMillis.milliseconds
+                val stats = SolveStats(ls = LocalSearchStats(incumbentViolation = violation))
+                val work = if (arm == 0) limits.baseWork else 30L
+                val result = scheduler.settle(claim, stats, newSearch = claim.probing, work = work,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(claim, claim.started.elapsedNow().inWholeNanoseconds)
+                assertEquals(0.0, result.reward)
+            }
+            checkNotNull(scheduler.claim(0)).sliceMillis
+        }
+
+        assertTrue(durations.last() > durations.first())
     }
 
     @Test
