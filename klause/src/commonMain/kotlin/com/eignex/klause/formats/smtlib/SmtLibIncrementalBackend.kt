@@ -50,7 +50,8 @@ internal data class IncrementalCheckOutcome(
 internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
     private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
-    // Takes the clauses of the session, which then only lowers.
+    // Takes what the session states, which then only lowers. No recorder takes a function or a constant of a sort other
+    // than words and the scalar ones, so those fall outside the live fragment.
     recorder: ProblemRecorder? = null,
     // Whether the fallback takes over every check left open here. Otherwise only the nonlinear ones have limits.
     private val leads: Boolean = false,
@@ -134,7 +135,9 @@ internal class SmtLibIncrementalBackend(
     // The session holding every command so far, or null once one fell outside the live fragment.
     val activeSession: SmtTermSession? get() = termSession.takeIf { isActive() }
 
-    val hasObjective: Boolean get() = frames.any { it.objective != null }
+    val objective: SmtSessionObjective? get() = frames.firstNotNullOfOrNull { it.objective }
+
+    val hasObjective: Boolean get() = objective != null
 
     fun constantTerm(name: String): SmtTerm? = findConstant(smtSymbol(name))?.term
 
@@ -289,6 +292,11 @@ internal class SmtLibIncrementalBackend(
                     }
                     val resultSmtSort = resolveSmtSort(command.items[if (constant) 2 else 3], emptyMap())
                     val resultTermSort = toTermSort(resultSmtSort)
+                    val scalar = paramSmtSorts.isEmpty() && when (resultTermSort) {
+                        SmtTermSort.Bool, SmtTermSort.Int, SmtTermSort.Real, is SmtTermSort.BitVector -> true
+                        else -> false
+                    }
+                    if (termSession.recordsClauses && !scalar) bail()
                     val decl = SmtSourceDeclaration(spelling, paramSmtSorts, resultSmtSort)
                     if (paramSmtSorts.isEmpty()) {
                         val term = termSession.declareConst(spelling, resultTermSort)
@@ -422,7 +430,7 @@ internal class SmtLibIncrementalBackend(
         )
         val probe = if (handsOver) handoffLimits else SmtProbeLimits.None
         val asserted by lazy(assertions)
-        val objective = frames.firstNotNullOfOrNull { it.objective }
+        val objective = this.objective
         var model: LazySessionModel? = null
         var refutation = ""
         fun admit(found: SmtTermModel, formulas: List<SExpr>): Boolean {

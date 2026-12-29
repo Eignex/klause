@@ -10,7 +10,7 @@ import com.eignex.util.numbers.BigFraction
 internal class SmtSessionObjective(
     private val term: SExpr,
     val cost: SmtTerm,
-    private val maximize: Boolean,
+    val maximize: Boolean,
 ) {
     private fun valueAt(least: BigFraction): BigFraction = if (maximize) least.negated() else least
 
