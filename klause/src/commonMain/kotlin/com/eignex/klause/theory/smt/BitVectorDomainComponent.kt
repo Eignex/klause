@@ -21,7 +21,7 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class BitVectorDomainComponent(
     private val cc: CongruenceClosureComponent,
     private val onBoolAllocated: (Int) -> Unit,
-    private val completedValues: () -> BooleanArray,
+    private val completedTruth: CompletedTruth,
 ) : LiteralSplitComponent(SearchBranchKind.Finite) {
     private var trueLit = -1
     private val entries = ArrayList<BvEntry>()
@@ -170,7 +170,7 @@ internal class BitVectorDomainComponent(
         clearSplit()
         val published = try {
             publishAll({ entries.size }) { i ->
-                context.executionControls.cancellation.charge(1L)
+                context.executionControls.cancellation.charge(entries[i].bits.size.toLong())
                 if (context.cancelled()) return ComponentCheck.Indeterminate
                 arrange(context, entries[i])
             }
@@ -238,18 +238,17 @@ internal class BitVectorDomainComponent(
     }
 
     private fun evalBvKey(entry: BvEntry): BvKey {
-        val values = completedValues()
         val bits = entry.bits
         if (bits.size <= Long.SIZE_BITS) {
             var word = 0L
             for (i in bits.indices) {
-                if (values.truth(bits[i])) word = word or (1L shl i)
+                if (completedTruth(bits[i])) word = word or (1L shl i)
             }
             return SmallBvKey(entry.sortId, word)
         }
         val words = LongArray((bits.size + WORD_BITS_MASK) ushr WORD_BITS_SHIFT)
         for (i in bits.indices) {
-            if (!values.truth(bits[i])) continue
+            if (!completedTruth(bits[i])) continue
             words[i ushr WORD_BITS_SHIFT] = words[i ushr WORD_BITS_SHIFT] or (1L shl (i and WORD_BITS_MASK))
         }
         return LargeBvKey(entry.sortId, words)
@@ -258,6 +257,11 @@ internal class BitVectorDomainComponent(
     private companion object {
         const val WORD_BITS_SHIFT = 6
         const val WORD_BITS_MASK = Long.SIZE_BITS - 1
+    }
+
+    // Reads the completed value of a literal without boxing it.
+    fun interface CompletedTruth {
+        operator fun invoke(literal: Int): Boolean
     }
 
     private class BvEntry(val ccNode: Int, val sortId: Int, val bits: IntArray)

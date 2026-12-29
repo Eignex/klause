@@ -51,7 +51,9 @@ internal class IncrementalBitVectorOpComponent(
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
     private var rootCheckPending = false
-    var completedValues = BooleanArray(0)
+
+    // The assignment on which the last check evaluated the word operations, or null when it had none to evaluate.
+    var completedValues: BooleanArray? = null
         private set
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
@@ -143,6 +145,8 @@ internal class IncrementalBitVectorOpComponent(
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
+        completedValues = null
+        if (entries.all { it.blasted }) return ComponentCheck.Feasible
         // Registration order is topological. Each result is fresh, so a free bit can be filled once
         // and read by all later operations, including through a complemented wire.
         completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
@@ -199,7 +203,7 @@ internal class IncrementalBitVectorOpComponent(
                 else -> testBit(expected, i)
             }
             if (assigned == null) {
-                completedValues[literal ushr 1] = bit
+                checkNotNull(completedValues)[literal ushr 1] = bit
             } else if (assigned != bit && clause == null) {
                 clause = buildConflictClause(context, entry, a, b, i, bit, root)
             }
@@ -490,7 +494,7 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun truth(context: SearchContext, lit: Int, root: Boolean): Boolean {
-        if (!root) return completedValues.truth(lit)
+        if (!root) return checkNotNull(completedValues).truth(lit)
         return assignedTruth(context, lit) ?: !Lit.isPositive(lit)
     }
 

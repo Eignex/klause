@@ -120,7 +120,7 @@ class SmtTermSession(
     private lateinit var lazyBv: IncrementalBitVectorOpComponent
     private lateinit var atoms: SearchAtomRegistry
     private lateinit var relevant: SmtBranching
-    private val arithmeticLiterals = IntArrayList()
+    private val arithmeticVariables = IntHashSet()
     private lateinit var branching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
@@ -204,8 +204,8 @@ class SmtTermSession(
         sharer = EqualitySharingComponent(cc, lira)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, ::syncAllocatedBools)
-        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools, ::completeBooleans)
-        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { lazyBv.completedValues }
+        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { completeBooleans { combinedControl() } }
+        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools) { literal -> completedTruth(literal) }
 
         sortIds.clear()
         idToSort.clear()
@@ -233,7 +233,7 @@ class SmtTermSession(
 
         atoms = SearchAtomRegistry(0)
         relevant = SmtBranching()
-        arithmeticLiterals.clear()
+        arithmeticVariables.clear()
         branching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
         search = SearchComponentSet(
             listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
@@ -857,7 +857,7 @@ class SmtTermSession(
         }
         syncAllocatedBools(lit)
         when (lhs.sort) {
-            SmtTermSort.Int, SmtTermSort.Real -> arithmeticLiterals.add(lit)
+            SmtTermSort.Int, SmtTermSort.Real -> arithmeticVariables.add(lit ushr 1)
             is SmtTermSort.BitVector -> Unit
             else -> relevant.requireLiteral(lit)
         }
@@ -1286,7 +1286,9 @@ class SmtTermSession(
                 }
 
                 override fun onModel(model: AssembledSearchModel) {
-                    capturedModel = captureModelSnapshot()
+                    // An accepted leaf keeps its model even when the query is stopped now.
+                    val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                    capturedModel = captureModelSnapshot(boolVals)
                 }
             }
 
@@ -1855,25 +1857,38 @@ class SmtTermSession(
             reified = true,
         )
         check(added) { "failed to register guarded linear inequality" }
-        arithmeticLiterals.add(lit)
+        arithmeticVariables.add(lit ushr 1)
         return boolTerm(lit)
     }
 
-    private fun completeBooleans(): BooleanArray? {
+    // Completes the assignment of the current leaf. An open comparison reads the arithmetic point, and any other open
+    // Boolean is false.
+    private inline fun completeBooleans(stopped: () -> Boolean): BooleanArray? {
         combinedControl.charge(allocatedBoolCount.toLong())
-        if (combinedControl()) return null
-        val values = BooleanArray(allocatedBoolCount) { v -> search.boolValue(v) ?: false }
-        for (i in 0 until arithmeticLiterals.size) {
-            val literal = arithmeticLiterals[i]
-            val variable = literal ushr 1
-            if (search.boolValue(variable) != null) continue
-            if (combinedControl()) return null
-            values[variable] = lira.comparisonValue(literal)
+        if (stopped()) return null
+        val values = BooleanArray(allocatedBoolCount)
+        for (variable in values.indices) {
+            val assigned = search.boolValue(variable)
+            if (assigned != null) {
+                values[variable] = assigned
+            } else if (variable in arithmeticVariables) {
+                if (stopped()) return null
+                values[variable] = lira.comparisonValue(variable shl 1)
+            }
         }
         return values
     }
 
-    private fun captureModelSnapshot(): SmtTermModel {
+    // Reads one literal of the completion, so that a few words do not take every Boolean of the session.
+    private fun completedTruth(literal: Int): Boolean {
+        lazyBv.completedValues?.let { return it.truth(literal) }
+        val variable = literal ushr 1
+        val value = search.boolValue(variable)
+            ?: (variable in arithmeticVariables && lira.comparisonValue(variable shl 1))
+        return value == Lit.isPositive(literal)
+    }
+
+    private fun captureModelSnapshot(boolVals: BooleanArray): SmtTermModel {
         // Materialize any lazily introduced array selects and datatype selectors into SmtTerm handles.
         val allSelects = ArrayList<SmtArraySelectEntry>(arraySelectEntries.size)
         allSelects.addAll(arraySelectEntries)
@@ -1912,7 +1927,6 @@ class SmtTermSession(
                 )
             }
         }
-        val boolVals = lazyBv.completedValues
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()
