@@ -86,7 +86,7 @@ class CumulativePropagatorEnergyTest {
     fun `small grants should reach the overload at the end of an energetic prefix`() {
         val n = 32
         val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
-        val state = recordingState(intProblem(Array(n) { IntDomain(0, n - 2L) }, factor))
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, n - 2L - it % 2) }, factor))
         state.beginRootFixpoint().forEach { }
 
         repeat(128) {
@@ -101,7 +101,7 @@ class CumulativePropagatorEnergyTest {
     fun `undo should discard the interrupted completion order before a feasible sibling`() {
         val n = 16
         val factor = Cumulative(IntArray(n) { it }, LongArray(n) { 1 }, LongArray(n) { 2 }, 2)
-        val state = recordingState(intProblem(Array(n) { IntDomain(0, n - 1L) }, factor), level = 1)
+        val state = recordingState(intProblem(Array(n) { IntDomain(0, n.toLong()) }, factor), level = 1)
         val root = state.mark()
         for (i in 0 until n) check(state.tightenIntMax(i, n - 2L))
         state.workLimit = state.work + 2 * n + 2
@@ -109,7 +109,7 @@ class CumulativePropagatorEnergyTest {
 
         state.undoTo(root)
         state.workLimit = Long.MAX_VALUE
-        for (i in 0 until n) check(state.setInt(i, i.toLong()))
+        for (i in 0 until n) check(state.tightenIntMin(i, i + 1L))
 
         assertTrue(state.factorAt(0).propagate(state, 0))
     }
