@@ -439,6 +439,22 @@ class NonlinearFunctionTableTest {
     }
 
     @Test
+    fun `exact backward powers find whole roots exactly`() {
+        val operators = listOf(NonlinearOperator.Square to 9L, NonlinearOperator.IntPower(3) to 27L)
+
+        val roots = operators.map { (op, power) ->
+            NonlinearFunctionTable.backwardExact(
+                op,
+                listOf(ExactBox(BigFraction.ZERO, null)),
+                ExactBox.point(BigFraction.ofLong(power)),
+                TranscendentalArithmetic(),
+            )
+        }
+
+        assertEquals(List(2) { listOf(ExactBox.point(BigFraction.ofLong(3))) }, roots)
+    }
+
+    @Test
     fun `exact sqrt singleton zero and int min power estimators are sound`() {
         val arith = TranscendentalArithmetic()
         val zeroCuts = NonlinearFunctionTable.estimatorsExact(

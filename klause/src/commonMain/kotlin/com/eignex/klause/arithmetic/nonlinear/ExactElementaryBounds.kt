@@ -126,7 +126,8 @@ internal fun TranscendentalArithmetic.exactSqrtPoint(
     scaledRoot(reduced, scale, terms) { multiply(it, it) }
 }
 
-// Bisects for the root whose power `raise` computes is `reduced`, and encloses that root times `scale`.
+// Bisects for the root whose power `raise` computes is `reduced`, and encloses that root times `scale`. The scaling
+// leaves a root below two, and halving from two reaches every bit of a dyadic root, so whole roots come out as points.
 private inline fun TranscendentalArithmetic.scaledRoot(
     reduced: BigFraction,
     scale: BigFraction,
@@ -134,7 +135,7 @@ private inline fun TranscendentalArithmetic.scaledRoot(
     raise: (BigFraction) -> BigFraction,
 ): RationalEnclosure {
     var lo = BigFraction.ZERO
-    var hi = if (reduced > TWO) reduced else TWO
+    var hi = TWO
     repeat(2 * terms + 8) {
         val mid = divide(add(lo, hi), TWO)
         val raised = raise(mid)
