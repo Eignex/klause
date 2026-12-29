@@ -3,12 +3,14 @@ package com.eignex.klause.meta.coreguided
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
+import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -31,6 +33,77 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
 class CoreGuidedSearchInterruptTest {
+    @Test
+    fun `a session opening longer than every slice still reaches the optimum`() {
+        val clock = TestTimeSource()
+        val selector = object : VariableSelector by InputOrder {
+            override fun fresh(): VariableSelector = this
+
+            override fun onSessionCreated(session: PropagationSession) {
+                clock += 2.seconds
+            }
+        }
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake()
+        val objective = LinearObjective(longArrayOf(2, 1))
+        val search = CoreGuidedSearch(
+            problem, objective, inputOrderParams(selector), LpSolveContext.Production, timeSource = clock,
+        )
+        var result: MinimizeResult? = null
+
+        search.use {
+            repeat(12) {
+                if (result == null) result = search.runSlice(ExecutionControl.Never, 1_000L, 1L) {}
+            }
+        }
+
+        assertEquals(1L, objective.evaluateLong(assertIs<MinimizeResult.Optimal>(result).sample))
+    }
+
+    @Test
+    fun `a binding longer than every slice still proves the first core`() {
+        val clock = TestTimeSource()
+        val hard = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)))
+        val source = Problem(3, 0, emptyArray(), arrayOf(hard))
+        val providers = observingHard(hard) { state ->
+            if (state.numDecisions > 0) clock += 2.seconds
+        }
+        val search = CoreGuidedSearch(
+            source.bake(providers.prepare(source)), LinearObjective(longArrayOf(1, 1, 1)),
+            inputOrderParams().copy(objectiveBoundSupplier = { 1.0 }), LpSolveContext.Production,
+            timeSource = clock, coreRefinement = CoreRefinementMode.REASONS,
+        )
+
+        search.use {
+            repeat(8) {
+                if (!search.isDone) search.runSlice(ExecutionControl.Never, 1_000L, 1L) {}
+            }
+        }
+
+        assertEquals(BigFraction.ONE, search.lowerBound)
+    }
+
+    @Test
+    fun `a disjoint query can search while a core waits for relaxation`() {
+        val problem = boolProblem(
+            8,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(6, true), Lit.make(7, true))),
+        ).bake()
+        val search = CoreGuidedSearch(
+            problem, LinearObjective(longArrayOf(2, 2, 2, 1)), inputOrderParams(), LpSolveContext.Production,
+            coreRefinement = CoreRefinementMode.REASONS,
+        )
+
+        search.use {
+            assertNull(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {})
+            assertEquals(BigFraction.ofLong(2L), it.lowerBound)
+            assertTrue(it.stats.search.nodes.sum > 0)
+            assertFalse(it.preparationPending)
+        }
+    }
+
     @Test
     fun `a slice ending during a propagation probe preserves the stronger first bound`() {
         val clock = TestTimeSource()
