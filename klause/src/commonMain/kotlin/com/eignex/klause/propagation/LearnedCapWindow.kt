@@ -63,9 +63,11 @@ private fun PropagationState.generalCapPolicy(
     private var prepared = -1
     private var protected = false
     private fun retainedReason(index: Int): Boolean {
-        if (learned.store[index, GeneralLearnedRows.STAGES] and 16 != 0) {
+        val stages = learned.store[index, GeneralLearnedRows.STAGES]
+        if (stages and 16 != 0 || learned.store[index] === FlatLearnedClausePropagator) {
             return learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
-                learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0
+                stages and 4 != 0 ||
+                stages and GeneralLearnedClauses.RECHECK_QUEUED_STAGE != 0
         }
         val shared = scope?.references?.takeIf { it.storeSize == learned.size }
         val scanWork = booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
@@ -102,10 +104,13 @@ private fun PropagationState.generalCapPolicy(
         prepared = index
         return true
     }
+    private fun isUnitLearnedClause(index: Int, prop: LearnedPropagator): Boolean =
+        (prop is ClausePropagator && prop.literals.size <= 1) ||
+            (prop === FlatLearnedClausePropagator && (generalLearnedClauses?.literalCountOf(index) ?: 0) <= 1)
     override fun keep(index: Int): Boolean {
         val retained = retain(index)
         val prop = learned.store[index]
-        return retained || protected || (prop is ClausePropagator && prop.literals.size <= 1) ||
+        return retained || protected || isUnitLearnedClause(index, prop) ||
             learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
     }
     override fun visited() {
@@ -114,7 +119,7 @@ private fun PropagationState.generalCapPolicy(
     override fun retire(index: Int): Boolean {
         val prop = learned.store[index]
         val pinned = if (prepared == index) protected else retainedReason(index)
-        if (!mayDrop(index) || pinned || (prop is ClausePropagator && prop.literals.size <= 1) ||
+        if (!mayDrop(index) || pinned || isUnitLearnedClause(index, prop) ||
             learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
         ) {
             return false

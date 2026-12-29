@@ -105,6 +105,7 @@ internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPrepa
         if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
         if (nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
         sweepRetiredGeneralWatches(budget)
+        generalLearnedClauses?.sweepRetired(budget)
         generalPbRows?.sweepRetiredWatches(budget)
         true
     } catch (_: ReclamationPreparation.Deferred) {
@@ -161,6 +162,7 @@ internal fun PropagationState.prepareReclamation(
         }
     }
     learned.store.prepareRemap(budget)
+    generalLearnedClauses?.prepareRemap(budget, retained)
     generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) budget.atomicCopy(column)

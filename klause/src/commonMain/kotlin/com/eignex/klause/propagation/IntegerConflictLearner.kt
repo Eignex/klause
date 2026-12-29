@@ -642,7 +642,7 @@ private fun PropagationState.reasonFactorKind(factorId: Int): IntegerEndpointDec
     factorId < baseFactorCount -> sourceFactorKind(problem.factors[factorId])
     nativeEngine != null -> IntegerEndpointDecline.LearnedClause
     else -> when (factorAt(factorId)) {
-        is ClausePropagator -> IntegerEndpointDecline.LearnedClause
+        is ClausePropagator, FlatLearnedClausePropagator -> IntegerEndpointDecline.LearnedClause
         is PseudoBooleanPropagator, is LearnedExactPbPropagator -> IntegerEndpointDecline.PseudoBoolean
         is ObjectiveCutoffPropagator -> IntegerEndpointDecline.CutoffBooleanTerms
         is LearnedIntegerPropagator -> IntegerEndpointDecline.RetainedIneligible

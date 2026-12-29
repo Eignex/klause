@@ -128,6 +128,12 @@ Weighted MaxSAT problems qualify too. The bound on total cost is checked alongsi
 propagation and can seed pseudo-Boolean learning, so the dedicated engine also stores and
 propagates learned pseudo-Boolean rows over its compact clause store.
 
+In models with integer domains or global constraints, learned clauses over both Booleans
+and lazy integer atoms run in a flat two-watched-literal store with inline blocker literals
+alongside the domain propagators. Clauses drain along the shared trail before more expensive
+global propagators fire, and supply their explanations directly from the clause slabs without
+per-clause propagator objects.
+
 Open-theory search, incremental SMT sessions and polynomial real search run their Boolean
 layer on a unified flat-array two-watched-literal core with blocker literals, recursive
 clause minimization, tiered activity scoring (keeping original Booleans ahead of

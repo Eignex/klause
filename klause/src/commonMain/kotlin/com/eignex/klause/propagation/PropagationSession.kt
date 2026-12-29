@@ -313,8 +313,15 @@ class PropagationSession private constructor(
     internal var learnedClauseRevision: Long = 0L
         private set
 
-    internal fun learnedClauseLiteralCount(index: Int): Int = state.nativeEngine?.literalCountOf(index)
-        ?: (state.learned.store[index] as? ClausePropagator)?.literals?.size ?: 0
+    internal fun learnedClauseLiteralCount(index: Int): Int {
+        state.nativeEngine?.let { return it.literalCountOf(index) }
+        val prop = state.learned.store[index]
+        return when {
+            prop === FlatLearnedClausePropagator -> state.generalLearnedClauses?.literalCountOf(index) ?: 0
+            prop is ClausePropagator -> prop.literals.size
+            else -> 0
+        }
+    }
 
     internal fun chargeInprocessingWork(count: Long) {
         state.work += count
@@ -1762,13 +1769,23 @@ class PropagationSession private constructor(
 
     // Fails loudly on a non-clause learned constraint, naming the clause-only pass that needs a filter.
     internal fun learnedClauseAt(learnedIndex: Int): ClausePropagator =
-        state.learnedClauses[learnedIndex] as? ClausePropagator
-            ?: error(
-                "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only",
-            )
+        when (val prop = state.learnedClauses[learnedIndex]) {
+        is ClausePropagator -> prop
+        FlatLearnedClausePropagator -> ClausePropagator(
+            null, emptyIntArray(), checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex),
+        )
+        else -> error(
+            "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only",
+        )
+    }
 
-    internal fun learnedClauseLiterals(learnedIndex: Int): IntArray =
-        state.nativeEngine?.literalsOf(learnedIndex) ?: learnedClauseAt(learnedIndex).literals
+    internal fun learnedClauseLiterals(learnedIndex: Int): IntArray {
+        state.nativeEngine?.let { return it.literalsOf(learnedIndex) }
+        if (state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator) {
+            return checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex)
+        }
+        return learnedClauseAt(learnedIndex).literals
+    }
 
     internal fun retainCompletedBooleanClauses(
         maxClauses: Int,
@@ -1791,10 +1808,15 @@ class PropagationSession private constructor(
             ) continue
             val size = learnedClauseLiteralCount(index)
             if (size !in 1..scratch.size) continue
-            val generalLiterals = if (native == null) learnedClauseAt(index).literals else null
+            val flat = if (native == null && state.learnedClauses[index] === FlatLearnedClausePropagator) {
+                state.generalLearnedClauses
+            } else null
+            val generalLiterals = if (native == null && flat == null) learnedClauseAt(index).literals else null
             state.work += size
             for (offset in 0 until size) {
-                scratch[offset] = native?.literalOf(index, offset) ?: checkNotNull(generalLiterals)[offset]
+                scratch[offset] = native?.literalOf(index, offset)
+                    ?: flat?.literalOf(index, offset)
+                    ?: checkNotNull(generalLiterals)[offset]
             }
             if ((0 until size).any { Lit.variable(scratch[it]) >= numBoolVars }) continue
             scratch.sort(0, size)
@@ -1811,7 +1833,9 @@ class PropagationSession private constructor(
 
     internal fun isLearnedClause(learnedIndex: Int): Boolean =
         state.nativeEngine?.let { !it.retiredOf(learnedIndex) }
-            ?: (!state.learned.retiredOf(learnedIndex) && state.learnedClauses[learnedIndex] is ClausePropagator)
+            ?: (!state.learned.retiredOf(learnedIndex) &&
+                (state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator ||
+                    state.learnedClauses[learnedIndex] is ClausePropagator))
 
     internal fun learnedClauseTier(learnedIndex: Int): ClauseTier = state.learnedClauseTier(learnedIndex)
 
@@ -1949,6 +1973,28 @@ class PropagationSession private constructor(
         }
         if (state.learned.retiredOf(i)) return tokens
         when (val prop = state.learnedClauses[i]) {
+            FlatLearnedClausePropagator -> {
+                val flat = checkNotNull(state.generalLearnedClauses)
+                val length = flat.literalCountOf(i)
+                if (length == 0 || length > maxLen) return tokens
+                if (tokens.size < length) tokens = LongArray(length)
+                for (offset in 0 until length) {
+                    val lit = flat.literalOf(i, offset)
+                    val variable = Lit.variable(lit)
+                    tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
+                        val atom = variable - problem.numBoolVars
+                        SharedClause.atomToken(state.atoms.intVar[atom].toLong(),
+                            state.atoms.kind[atom].ordinal.toLong(),
+                            state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
+                    }
+                }
+                val key = SharedClause.contentKey(tokens, length)
+                val proceed = exportUnlessShared(key, alreadyShared, out) {
+                    asSharedClause(flat.literalsCopy(i), lbd, key)
+                }
+                if (!proceed) return null
+            }
+
             is ClausePropagator -> {
                 val literals = prop.literals
                 val length = literals.size
@@ -2132,11 +2178,12 @@ class PropagationSession private constructor(
         // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
         val learned: ConflictAnalyzer.AnalysisResult? = run {
             val nativeClause = state.nativeConflictClause
+            val generalClause = state.generalConflictClause
             val nativeReason = state.nativeConflictReason
             val nativePbRow = state.nativeConflictPbRow
             val failingFid = state.currentFactor
             val cutoffDirect = state.nativeCutoffConflict ||
-                (failingFid >= 0 && nativeReason == null && nativeClause < 0 &&
+                (failingFid >= 0 && nativeReason == null && nativeClause < 0 && generalClause < 0 &&
                     state.objectiveCutoffIndex >= 0 &&
                     failingFid == state.baseFactorCount + state.objectiveCutoffIndex)
             when {
@@ -2147,6 +2194,8 @@ class PropagationSession private constructor(
                 state.nativeCutoffConflict -> state.conflictAnalyzer.analyzeNativeCutoffConflict()
 
                 nativeClause >= 0 -> state.conflictAnalyzer.analyzeNativeClauseConflict(nativeClause)
+
+                generalClause >= 0 -> state.conflictAnalyzer.analyzeGeneralClauseConflict(generalClause)
 
                 // Native lane: the conflicting clause's literals are stashed directly (its factor id
                 // does not index the general learned store), so seed 1UIP from them.

@@ -1,6 +1,8 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.ClausePropagator
+import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
@@ -35,10 +37,25 @@ class GeneralWatchReclamationTest {
         assertEquals(generation, session.learnedRetirementGeneration)
     }
 
+    private fun addGeneralWatchClause(
+        session: PropagationSession,
+        literals: IntArray,
+        lbd: Int,
+        permanent: Boolean = false,
+    ) {
+        val state = session.explanationState
+        val fid = state.addLearnedClause(
+            ClausePropagator(literals.litVars(), IntArray(0), literals.copyOf()),
+            lbd,
+            permanent,
+        )
+        state.runToFixpoint(allFactors = false, initialFactor = fid)
+    }
+
     @Test
     fun `cancelled cleanup should resume from the same watcher generation`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+        repeat(64) { addGeneralWatchClause(session, intArrayOf(0, 2), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val state = session.explanationState
         val before = state.watches.byLit[0].size
@@ -54,8 +71,8 @@ class GeneralWatchReclamationTest {
     @Test
     fun `a moved live watch should not hide retired entries in the scanned prefix`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 2, permanent = true)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
+        addGeneralWatchClause(session, intArrayOf(0, 2, 4), 2, permanent = true)
+        repeat(64) { addGeneralWatchClause(session, intArrayOf(0, 2), 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         session.compactLearnedClauses(32L, 256L, { false }) { _, _ -> true }
 
@@ -72,7 +89,7 @@ class GeneralWatchReclamationTest {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
         val ge = session.boundGeLit(0, 5, positive = true)
         val le = session.boundLeLit(0, 7, positive = true)
-        repeat(32) { session.addLearnedClause(Clause(intArrayOf(ge, le)), 9) }
+        repeat(32) { addGeneralWatchClause(session, intArrayOf(ge, le), 9) }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         assertEquals(0, session.activeLearnedClauseCount)
 
@@ -84,8 +101,8 @@ class GeneralWatchReclamationTest {
     @Test
     fun `a missing live back pointer should leave full compaction available`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-        session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 2, permanent = true)
+        addGeneralWatchClause(session, intArrayOf(0, 2), 9)
+        addGeneralWatchClause(session, intArrayOf(0, 2, 4), 2, permanent = true)
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val state = session.explanationState
         state.watches.pos.remove(packWatch(session.problem.numFactors + 1, 0))
@@ -100,10 +117,10 @@ class GeneralWatchReclamationTest {
 
     @Test
     fun `large surviving postings should trim independently within default grants`() {
-        val base = Clause(intArrayOf(0, 2))
+        val base = intArrayOf(0, 2)
         val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
-        repeat(20_000) { session.addLearnedClause(base, 2, permanent = true) }
-        repeat(1024) { session.addLearnedClause(base, 9) }
+        repeat(20_000) { addGeneralWatchClause(session, base, 2, permanent = true) }
+        repeat(1024) { addGeneralWatchClause(session, base, 9) }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         val watches = session.explanationState.watches
         val before = watches.byLit[0].borrowBackingArray().size

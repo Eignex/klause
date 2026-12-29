@@ -372,7 +372,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         } else if (loadFactor(forcingFid, reason, forced) && reason.isNonZero(pivot)) {
             val factor = if (forcingFid in 0 until state.totalFactorCount) state.factorAt(forcingFid) else null
             return when (factor) {
-                is ClausePropagator -> LOAD_CLAUSE
+                is ClausePropagator, FlatLearnedClausePropagator -> LOAD_CLAUSE
                 is ObjectiveCutoffPropagator -> LOAD_CUTOFF_ROW
                 else -> LOAD_PB_ROW
             }
@@ -426,6 +426,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 }
             }
             is ClausePropagator -> admitSource(f.literals) && target.loadClause(f.literals)
+            FlatLearnedClausePropagator -> {
+                val lits = state.generalLearnedClauses?.literalsCopy(fid - state.baseFactorCount) ?: return false
+                admitSource(lits) && target.loadClause(lits)
+            }
             else -> false
         }
     }

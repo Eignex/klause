@@ -57,6 +57,15 @@ internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
+// Flat general-lane learned clause watch lists: start small to keep unwatched atom/Boolean footprints low, and
+// shrink a backing array after retirement cleanup when live entries drop below 1 / FLAT_WATCH_TRIM_DIVISOR.
+internal const val FLAT_WATCH_INITIAL_CAPACITY: Int = 4
+internal const val FLAT_WATCH_TRIM_DIVISOR: Int = 2
+
+// Binary and ternary flat learned clauses forcing an integer atom pass a 1- or 2-literal array directly, which is
+// smaller than a 6-int lazy marker; longer clauses record a constant-size lazy reason and materialize only on conflict.
+internal const val FLAT_CLAUSE_EAGER_ATOM_REASON_MAX_LEN: Int = 3
+
 // Learned clauses at or below this LBD already belong to the permanent glue tier, so conflict-use LBD
 // recomputation skips them to avoid redundant level scans.
 internal const val LEARNED_LBD_RECOMPUTE_FLOOR: Int = 2

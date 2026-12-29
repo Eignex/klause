@@ -208,6 +208,8 @@ class PropagationState private constructor(
     private fun enqueue(queue: PropagationQueue, fid: Int, atCurrentLevel: Boolean = false) {
         if (fid < baseFactorCount) {
             if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
+        } else if (isFlatLearnedClause(fid)) {
+            return
         } else if (retiredLearnedFactor(fid)) {
             work++
             return
@@ -853,6 +855,14 @@ class PropagationState private constructor(
     // Counter-based trailed-slack store for general-lane learned compact PB rows; null until one is admitted.
     internal var generalPbRows: GeneralPbRows? = null
 
+    // Flat two-watched-literal BCP engine for general-lane learned clauses over Booleans and integer atoms.
+    internal var generalLearnedClauses: GeneralLearnedClauses? = null
+
+    internal fun isFlatLearnedClause(fid: Int): Boolean {
+        val clauses = generalLearnedClauses ?: return false
+        return fid >= baseFactorCount && clauses.isFlatClause(fid - baseFactorCount)
+    }
+
     internal fun nativeBaseClauseAt(fid: Int): Boolean = nativeBaseClauses != null &&
         fid in 0 until baseFactorCount && baseFactors[fid] === IndexedPresolveClausePropagator
 
@@ -864,6 +874,9 @@ class PropagationState private constructor(
 
     // Clause handle stashed on a native-SAT clause conflict so analysis reads its backing slice without copying.
     internal var nativeConflictClause: Int = -1
+
+    // Learned index stashed on a flat general-lane clause conflict so analysis reads its slab slice without copying.
+    internal var generalConflictClause: Int = -1
 
     // Whether the pending native conflict came from the objective cutoff.
     internal var nativeCutoffConflict = false
@@ -1165,6 +1178,7 @@ class PropagationState private constructor(
 
     internal val rootFixpointPending: Boolean
         get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
+            generalLearnedClauses?.hasWork == true ||
             basePbRows?.hasWork == true ||
             generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
 
@@ -1180,6 +1194,13 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
+            val flatClauses = generalLearnedClauses
+            if (flatClauses != null && flatClauses.hasWork && !runCancelled) {
+                val conflict = flatClauses.propagate(cancellation, 0)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
             val native = nativeBaseClauses
             if (native != null && mixedRootWakesPending) {
                 val conflict = advanceMixedRootWakes(native, cancellation)
@@ -1308,6 +1329,13 @@ class PropagationState private constructor(
         val pbRows = generalPbRows
         val parities = attachedParities
         do {
+            val flatClauses = generalLearnedClauses
+            if (flatClauses != null && flatClauses.hasWork && !runCancelled) {
+                val conflict = flatClauses.propagate(cancellation, floor)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            }
             if (native != null && native.bcpHead < boolPinOrder.size && !runCancelled) {
                 val conflict = native.propagate(false, cancellation)
                 if (conflict != null) return conflict
@@ -1334,7 +1362,8 @@ class PropagationState private constructor(
                 if (parityConflict != null || runCancelled) return parityConflict
                 if (boolPinOrder.size > before) drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
-        } while ((native != null && native.bcpHead < boolPinOrder.size) ||
+        } while ((generalLearnedClauses?.hasWork == true) ||
+            (native != null && native.bcpHead < boolPinOrder.size) ||
             (basePb != null && basePb.hasWork) ||
             (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size)) ||
             (parities != null && (factorQueue.pending || dirtyBools.isNotEmpty())))
@@ -1454,6 +1483,15 @@ class PropagationState private constructor(
             }
             // Post-fire wakes are always in range, so the atom-factor cap is inert here.
             drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+            if (!cancelIsPause) {
+                val flatClauses = generalLearnedClauses
+                if (flatClauses != null && flatClauses.hasWork) {
+                    val flatConflict = flatClauses.propagate(cancellation, floor)
+                    if (flatConflict != null) return flatConflict
+                    if (runCancelled) return null
+                    drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
+                }
+            }
         }
         return null
     }

@@ -206,6 +206,32 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return@boundedAnalysis analyzeFromSeed(conflictClause, conflictLevelOf(conflictClause))
     }
 
+    // Seeds directly from a flat general-lane learned clause without copying its literal array.
+    fun analyzeGeneralClauseConflict(learnedIndex: Int): AnalysisResult = boundedAnalysis {
+        beginAnalysis()
+        state.analysisClauseSeeds++
+        val clauses = checkNotNull(state.generalLearnedClauses)
+        if (!clauses.fillClauseSlice(learnedIndex, seedSlice)) return@boundedAnalysis AnalysisResult.NotApplicable
+        val level = conflictLevelOfSlice(seedSlice.data, seedSlice.start, seedSlice.end)
+        if (level <= state.bindingTop) {
+            state.arithmeticLearningTrace?.record("analysis.decline.root")
+            return@boundedAnalysis AnalysisResult.NotApplicable
+        }
+        val fid = state.baseFactorCount + learnedIndex
+        state.noteLearnedUse(fid)
+        recomputeLearnedLbd(fid, seedSlice.data, seedSlice.start, seedSlice.end)
+        universe = state.numBoolVars + state.atoms.intVar.size
+        if (pbResolvent != null && state.hasPbRowSource) {
+            return@boundedAnalysis analyzeFromSeed(clauses.literalsCopy(learnedIndex), level, seedFactorId = fid)
+        }
+        lastResolvent = clauseResolvent
+        val result = runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
+        (result as? AnalysisResult.Learned)?.let {
+            state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
+        }
+        return@boundedAnalysis result
+    }
+
     // Seeds directly from a native-SAT clause handle without copying its literal array.
     fun analyzeNativeClauseConflict(handle: Int): AnalysisResult = boundedAnalysis {
         beginAnalysis()
@@ -488,6 +514,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (fid < 0) return false
             val native = state.nativeEngine
             if (native != null) return native.hasClauseAntecedent(fid)
+            if (state.generalLearnedClauses?.hasClauseAntecedent(fid) == true) return true
             return state.nativeBaseClauseAt(fid) && (state.problem.factors[fid] as Clause).literals.size > 1
         }
         return antecedentsOf(v) != null
@@ -803,6 +830,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (native != null) {
                 return native.fillAntecedentSlice(fid, out)
             }
+            if (state.generalLearnedClauses?.fillAntecedentSlice(fid, out) == true) return true
             if (state.nativeBaseClauseAt(fid)) {
                 val lits = (state.problem.factors[fid] as Clause).literals
                 return lits.size > 1 && out.cover(lits)
@@ -828,12 +856,25 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun noteResolvedClauseUse(pivot: Int, slice: ReasonSlice) {
-        if (pivot !in 0 until state.numBoolVars) return
-        val fid = booleanReasons.factorAt(pivot)
-        if (fid < state.problem.numFactors) return
-        state.noteLearnedUse(fid)
-        val extraLevel = if (booleanReasons.antecedentsAt(pivot) != null) booleanReasons.levelAt(pivot) else 0
-        recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
+        if (pivot < 0) return
+        val numBools = state.numBoolVars
+        if (pivot < numBools) {
+            val fid = booleanReasons.factorAt(pivot)
+            if (fid < state.problem.numFactors) return
+            state.noteLearnedUse(fid)
+            val extraLevel = if (booleanReasons.antecedentsAt(pivot) != null) booleanReasons.levelAt(pivot) else 0
+            recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
+            return
+        }
+        val atomId = pivot - numBools
+        if (atomId < state.atoms.lvl.size && state.atoms.lvl[atomId] >= 0) {
+            val raw = state.atoms.ant[atomId]
+            if (isFlatClauseLazyReason(raw)) {
+                val fid = state.baseFactorCount + flatClauseLazyIndex(checkNotNull(raw))
+                state.noteLearnedUse(fid)
+                recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel = levelOf(pivot))
+            }
+        }
     }
 
     private inline fun lowerLearnedLbd(fid: Int, recompute: () -> Int) {
