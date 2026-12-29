@@ -164,6 +164,18 @@ class SmtDatatypeExportTest {
     }
 
     @Test
+    fun `values with equal irrational fields should be equal`() {
+        assertUnsat("$BOXES (assert (> (content x) 0.0)) (assert (> (content y) 0.0)) (assert (distinct x y))")
+    }
+
+    @Test
+    fun `values that differ in an irrational field should be read back different`() {
+        val values = export("$BOXES (assert (distinct x y))").modelValues()
+
+        assertTrue(values.getValue("x") != values.getValue("y"))
+    }
+
+    @Test
     fun `a witness that breaks an assertion over a datatype should be rejected`() {
         val parsed = export("$LIST $CONS_Y (assert (= (head y) 5))")
         val assignment = parsed.satisfyingAssignment()
@@ -259,6 +271,9 @@ class SmtDatatypeExportTest {
             "(declare-const x Shape) (declare-const y Shape) (declare-const p Bool)"
         const val LIST = "(declare-datatype List ((nil) (cons (head Int) (tail List)))) (declare-const x List) " +
             "(declare-const y List) (declare-const z List) (declare-const i Int) (declare-const p Bool)"
+        const val BOXES = "(declare-datatype Box ((box (content Real)))) (declare-const x Box) " +
+            "(declare-const y Box) (assert (= (* (content x) (content x)) 2.0)) " +
+            "(assert (= (* (content y) (content y) (content y) (content y)) 4.0))"
         const val MEMORY = "(declare-datatype Memory ((memory (data (Array Bool Int))))) (declare-const x Memory) " +
             "(declare-const y Memory) (declare-const p Bool)"
         const val CONS_Y = "(assert ((_ is cons) y))"

@@ -167,12 +167,38 @@ class SmtCongruenceExportTest {
     }
 
     @Test
-    fun `a function beside a term without rational columns should be left to the ground reduction`() {
-        val function = "(declare-const x Real) (declare-fun f (Real) Real)"
+    fun `irrational arguments that are equal should have one result`() {
+        val parsed = export("$ROOTS (assert (distinct (f (* 2.0 x)) (f y)))")
 
-        assertNull(exportOrNull("$function (assert (= (f (* x x)) 2.0))"))
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a function should be read back at irrational arguments`() {
+        val parsed = export("$ROOTS (assert (= (f (* 2.0 x)) 1.0)) (assert (= (f y) 1.0)) (assert (= (f x) y))")
+
+        val values = parsed.modelValues()
+
+        val results = assertIs<SmtValue.Function>(values.getValue("f")).entries.map { it.second.toSmtLib() }
+        assertEquals(2, results.size)
+        assertEquals(1, results.count { it == "1.0" })
+        assertEquals(1, results.count { it.startsWith("(root-obj") })
+    }
+
+    @Test
+    fun `a real division by a product that is zero should be a division by zero`() {
+        val parsed = export(
+            "(declare-sort S 0) (declare-const x Real) (declare-const y Real) (assert (= (* y y) 0.0)) " +
+                "(assert (distinct (/ x (* y y)) (/ x 0.0)))",
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `a free sort with arguments should be left to the ground reduction`() {
         assertNull(exportOrNull("(declare-sort F 1) (declare-const a (F Int)) (assert (= a a))"))
-        assertNotNull(exportOrNull("$function (assert (= (f (* 2.0 x)) 2.0))"))
+        assertNotNull(exportOrNull("(declare-sort F 0) (declare-const a F) (assert (= a a))"))
     }
 
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
@@ -187,4 +213,10 @@ class SmtCongruenceExportTest {
         ExecutionControl.Never,
         smtLibSemantics.resolve(),
     )
+
+    private companion object {
+        // Here y is twice x, which only their squares tell.
+        const val ROOTS = "(declare-const x Real) (declare-const y Real) (declare-fun f (Real) Real) " +
+            "(assert (= (* x x) 2.0)) (assert (> x 0.0)) (assert (= (* y y) 8.0)) (assert (> y 0.0))"
+    }
 }
