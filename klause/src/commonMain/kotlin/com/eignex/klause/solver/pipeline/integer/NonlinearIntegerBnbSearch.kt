@@ -67,7 +67,6 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.theory.qfnra.QfNraWork
 import com.eignex.klause.theory.qfnra.followedBy
-import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
@@ -462,7 +461,9 @@ private class NonlinearIntegerBnbAdapter(
                 state.condition = if (node.depth == 0) {
                     source.integerBounds(state.condition, arithmetic)
                 } else {
-                    state.condition.roundIntegerBounds(source.integerCoordinates, arithmetic::step)
+                    state.condition.let {
+                        it.tightenedToIntegers(source.integerCoordinates, it.lower, it.upper, arithmetic::step)
+                    }
                 }
                 state.integerBoundsDone = true
                 if (state.condition.hasEmptyIntegerWindow(source.integerCoordinates)) {
@@ -593,32 +594,16 @@ private class NonlinearIntegerBnbAdapter(
         proved: NonlinearIntegerRefutation,
     ): BnbPropagationOutcome? {
         if (proved.infeasible) return BnbPropagationOutcome.Infeasible()
-        if (proved.lower.isEmpty() && proved.upper.isEmpty()) return null
-        val lower = state.condition.lower.toMutableMap()
-        val upper = state.condition.upper.toMutableMap()
-        var tightened = false
-        for ((coord, bound) in proved.lower) {
-            arithmetic.step()
-            if (lower.tighten(coord, bound, upper = false)) tightened = true
-        }
-        for ((coord, bound) in proved.upper) {
-            arithmetic.step()
-            if (upper.tighten(coord, bound, upper = true)) tightened = true
-        }
-        if (!tightened) return null
-        if (!adoptBounds(node, state, lower, upper)) return BnbPropagationOutcome.Infeasible()
+        val next = state.condition.tightened(proved.lower, proved.upper, arithmetic::step)
+        if (next === state.condition) return null
+        if (!adoptBounds(node, state, next)) return BnbPropagationOutcome.Infeasible()
         state.congruence.reopen()
         return null
     }
 
     // Moves the node, and the root formula when this is the root, to tighter bounds. False when nothing is left.
-    private fun adoptBounds(
-        node: BnbNode,
-        state: NonlinearBnbNode,
-        lower: Map<Int, BigFraction>,
-        upper: Map<Int, BigFraction>,
-    ): Boolean {
-        state.condition = PolynomialCondition(state.condition.bools, lower, upper)
+    private fun adoptBounds(node: BnbNode, state: NonlinearBnbNode, condition: PolynomialCondition): Boolean {
+        state.condition = condition
         if (state.condition.hasEmptyIntegerWindow(source.integerCoordinates)) return false
         if (node.depth != 0) return true
         val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
@@ -673,16 +658,11 @@ private class NonlinearIntegerBnbAdapter(
                 finishEnvelope(node, state)
                 state.envelopeDone = true
                 if (bounds.infeasible) return BnbPropagationOutcome.Infeasible()
-                val lower = state.condition.lower.toMutableMap()
-                val upper = state.condition.upper.toMutableMap()
-                var tightened = false
-                for (id in source.integerCoordinates) {
-                    arithmetic.step()
-                    bounds.lower[id]?.let { if (lower.tighten(id, it.ceil(), upper = false)) tightened = true }
-                    bounds.upper[id]?.let { if (upper.tighten(id, it.floor(), upper = true)) tightened = true }
-                }
-                if (tightened) {
-                    if (!adoptBounds(node, state, lower, upper)) return BnbPropagationOutcome.Infeasible()
+                val next = state.condition.tightenedToIntegers(
+                    source.integerCoordinates, bounds.lower, bounds.upper, arithmetic::step,
+                )
+                if (next !== state.condition) {
+                    if (!adoptBounds(node, state, next)) return BnbPropagationOutcome.Infeasible()
                     state.intervals.reopen()
                     state.congruence.reopen()
                 }
@@ -1041,11 +1021,11 @@ private class NonlinearIntegerBnbAdapter(
         val zero = state.condition.fixed(coord, BigFraction.ZERO)
         children.add(cutoffChild(zero, budget, preferred = true, column))
         if (hi == null || hi.signum() > 0) {
-            val positive = state.condition.tightenLower(coord, BigFraction.ONE)
+            val positive = state.condition.bounded(coord, BigFraction.ONE, upper = false)
             children.add(cutoffChild(positive, budget, column = column))
         }
         if (lo == null || lo.signum() < 0) {
-            val negative = state.condition.tightenUpper(coord, BigFraction.MINUS_ONE)
+            val negative = state.condition.bounded(coord, BigFraction.MINUS_ONE, upper = true)
             children.add(cutoffChild(negative, budget, column = column))
         }
         return BnbBranch(children, BnbBranchSource.ADAPTER, column)
@@ -1228,8 +1208,8 @@ private class NonlinearIntegerBnbAdapter(
     ): List<BnbBranchChild> {
         val coord = source.integerCoordinates[column]
         val fits = exactFloor.fitsLong() && exactFloor.toLongExact() < Long.MAX_VALUE
-        val down = state.condition.tightenUpper(coord, BigFraction.ofInteger(exactFloor))
-        val up = state.condition.tightenLower(coord, BigFraction.ofInteger(exactFloor + BIG_ONE))
+        val down = state.condition.bounded(coord, BigFraction.ofInteger(exactFloor), upper = true)
+        val up = state.condition.bounded(coord, BigFraction.ofInteger(exactFloor + BIG_ONE), upper = false)
         return integerBranchChildren(
             column = column,
             floorValue = if (fits) exactFloor.toLongExact() else null,
@@ -1304,50 +1284,6 @@ private fun PolynomialCondition.withBool(boolId: Int, value: Boolean): Polynomia
     val updated = bools.toMutableMap()
     updated[boolId] = value
     return PolynomialCondition(updated, lower, upper)
-}
-
-private fun PolynomialCondition.tightenUpper(coord: Int, value: BigFraction): PolynomialCondition {
-    val existing = upper[coord]
-    if (existing != null && existing <= value) return this
-    val updated = upper.toMutableMap()
-    updated[coord] = value
-    return PolynomialCondition(bools, lower, updated)
-}
-
-private fun PolynomialCondition.tightenLower(coord: Int, value: BigFraction): PolynomialCondition {
-    val existing = lower[coord]
-    if (existing != null && existing >= value) return this
-    val updated = lower.toMutableMap()
-    updated[coord] = value
-    return PolynomialCondition(bools, updated, upper)
-}
-
-private fun PolynomialCondition.fixed(coord: Int, value: BigFraction): PolynomialCondition =
-    tightenLower(coord, value).tightenUpper(coord, value)
-
-private fun PolynomialCondition.roundIntegerBounds(
-    integerCoordinates: List<Int>,
-    step: () -> Unit,
-): PolynomialCondition {
-    var nextLower: MutableMap<Int, BigFraction>? = null
-    var nextUpper: MutableMap<Int, BigFraction>? = null
-    for (id in integerCoordinates) {
-        step()
-        lower[id]?.let {
-            val rounded = it.ceil()
-            if (rounded > it) {
-                (nextLower ?: lower.toMutableMap().also { m -> nextLower = m })[id] = rounded
-            }
-        }
-        upper[id]?.let {
-            val rounded = it.floor()
-            if (rounded < it) {
-                (nextUpper ?: upper.toMutableMap().also { m -> nextUpper = m })[id] = rounded
-            }
-        }
-    }
-    return if (nextLower == null && nextUpper == null) this
-    else PolynomialCondition(bools, nextLower ?: lower, nextUpper ?: upper)
 }
 
 private fun PolynomialCondition.hasEmptyIntegerWindow(integerCoordinates: List<Int>): Boolean =

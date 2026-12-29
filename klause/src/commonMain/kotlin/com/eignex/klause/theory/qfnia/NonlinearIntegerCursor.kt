@@ -18,7 +18,6 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
-import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
@@ -219,14 +218,7 @@ internal class NonlinearIntegerCursor(
                 return null
             }
             if (bounds.infeasible) return QfNraResult.Unsatisfiable(polynomialStats())
-            val lower = condition.lower.toMutableMap()
-            val upper = condition.upper.toMutableMap()
-            for (id in coordinates) {
-                arithmetic.step()
-                bounds.lower[id]?.let { lower.tighten(id, it.ceil(), upper = false) }
-                bounds.upper[id]?.let { upper.tighten(id, it.floor(), upper = true) }
-            }
-            condition = PolynomialCondition(condition.bools, lower, upper)
+            condition = condition.tightenedToIntegers(coordinates, bounds.lower, bounds.upper, arithmetic::step)
             if (condition.lower.any { (id, value) -> condition.upper[id]?.let { it < value } == true }) {
                 return QfNraResult.Unsatisfiable(polynomialStats())
             }
