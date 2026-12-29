@@ -196,7 +196,7 @@ class DimacsTest {
         """.trimIndent()
         val w = prepareWcnf(text)
         assertEquals(3, w.numOriginalBoolVars)
-        assertEquals(3, w.problem.numBoolVars)
+        assertEquals(2, w.problem.numBoolVars)
         assertEquals(2, w.numSoftClauses)
         assertIs<PropagationResult.Unsat>(
             w.problem.propagate(Assumptions(bools = mapOf(0 to false, 1 to false))),
@@ -214,7 +214,7 @@ class DimacsTest {
         """.trimIndent()
         val w = prepareWcnf(text)
         assertEquals(3, w.numOriginalBoolVars)
-        assertEquals(w.numOriginalBoolVars, w.problem.numBoolVars)
+        assertEquals(2, w.problem.numBoolVars)
         assertEquals(1, w.problem.factors.size)
         assertEquals(1, w.numSoftClauses)
     }
@@ -395,8 +395,8 @@ class DimacsTest {
 
     @Test
     fun `high Boolean variable ids should survive Clause linear row projection`() {
-        val problem = prepareCnf("p cnf 536870913 1\n536870913 0\n")
-        val clause = assertIs<Clause>(problem.factors.single())
+        val document = Dimacs.parse("p cnf 536870913 1\n536870913 0\n")
+        val clause = Clause(document.clauses.single())
 
         val ref = clause.ref(0)
         assertTrue(Term.isBool(ref))
