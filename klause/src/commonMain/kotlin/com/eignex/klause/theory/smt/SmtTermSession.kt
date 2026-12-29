@@ -3,6 +3,7 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.ProblemRecorder
@@ -73,8 +74,9 @@ import kotlin.random.Random
  * and base-level learned clauses survive `pop`.
  *
  * @param cancellation Session-wide cancellation and work-accounting control.
- * @param recorder Takes the Booleans and clauses of the session in place of its search. Such a session only lowers
- *   terms over Booleans and words, states every word operation in full, and answers no query.
+ * @param recorder Takes the Booleans, columns, clauses, rows and products of the session in place of its search. Such a
+ *   session only lowers terms over Booleans, words and numbers, states every word operation in full, and answers no
+ *   query.
  * @param eagerWordClauses The clauses that may state words at once. Past them an operation or equality is stated when
  *   the search needs it.
  */
@@ -368,13 +370,11 @@ class SmtTermSession internal constructor(
             }
 
             SmtTermSort.Int -> {
-                val v = lira.addIntVariable()
-                linearTerm(sort, AffineForm.singleInt(v))
+                linearTerm(sort, AffineForm.singleInt(addIntColumn()))
             }
 
             SmtTermSort.Real -> {
-                val v = lira.addRealVariable()
-                linearTerm(sort, AffineForm.singleReal(v))
+                linearTerm(sort, AffineForm.singleReal(addRealColumn()))
             }
 
             is SmtTermSort.BitVector -> {
@@ -463,7 +463,8 @@ class SmtTermSession internal constructor(
     internal val falseLiteral: Int get() = trueLit xor 1
     internal fun isRootUnsat(): Boolean = rootUnsat
 
-    // Whether the clauses go to a recorder, which has no search to blast a deferred word operation later.
+    // Whether the statements go to a recorder, which has no search to blast a deferred word operation later and no
+    // congruence to take a function.
     internal val recordsClauses: Boolean get() = recorder != null
 
     internal fun resolveRootLiteral(literal: Int): Int =
@@ -607,8 +608,7 @@ class SmtTermSession internal constructor(
 
     internal fun declareBoundedIntConst(lower: BigInt? = null, upper: BigInt? = null): SmtTerm {
         checkOpen()
-        val v = lira.addIntVariable(lower = lower, upper = upper)
-        return linearTerm(SmtTermSort.Int, AffineForm.singleInt(v))
+        return linearTerm(SmtTermSort.Int, AffineForm.singleInt(addIntColumn(lower, upper)))
     }
 
     internal fun assertPermanentLinearRelation(
@@ -627,9 +627,15 @@ class SmtTermSession internal constructor(
             if (!op.holds(diff.constant.signum(), strict)) rootUnsat = true
             return
         }
-        check(lira.addRow(diff.toBoundTerms(), op, diff.constant.negated(), strict = strict)) {
-            "failed to register unconditional linear relation"
-        }
+        stateRow(diff, op, strict)
+    }
+
+    // The columns, coefficients and constant of an `Int` or `Real` term, by the numbers a recorder gave its columns.
+    internal fun recordedForm(term: SmtTerm): SmtLinearForm {
+        checkOpen()
+        check(recordsClauses) { "a searching session numbers its own columns" }
+        val affine = requireNotNull(termAffine[term.id]) { "${term.sort} term has no linear form" }
+        return SmtLinearForm(affine.columns(), affine.coefficients(), affine.constant)
     }
 
     internal fun constantRationalOrNull(term: SmtTerm): BigFraction? {
@@ -655,7 +661,7 @@ class SmtTermSession internal constructor(
             val merged = LinkedHashMap<VarKey, BigFraction>()
             for ((ka, ca) in affA.terms) {
                 for ((kb, cb) in affB.terms) {
-                    val prodVar = nonlinear.registerProduct(ka.varId, kb.varId, isReal)
+                    val prodVar = productColumn(ka.varId, kb.varId, isReal)
                     merged.addTerm(VarKey(prodVar, isReal), ca * cb)
                 }
             }
@@ -669,7 +675,7 @@ class SmtTermSession internal constructor(
         }
         val varA = materializeAffineVar(affA, isReal)
         val varB = materializeAffineVar(affB, isReal)
-        val prodVar = nonlinear.registerProduct(varA, varB, isReal)
+        val prodVar = productColumn(varA, varB, isReal)
         return linearTerm(
             lhs.sort,
             if (isReal) AffineForm.singleReal(prodVar) else AffineForm.singleInt(prodVar),
@@ -913,13 +919,18 @@ class SmtTermSession internal constructor(
     private fun indicatorColumn(variable: Int): Int {
         val known = indicators.columnOf(variable)
         if (known >= 0) return known
-        val column = lira.addIntVariable(BIG_ZERO, BIG_ONE)
-        val value = linearTerm(SmtTermSort.Int, AffineForm.singleInt(column))
-        val isOne = termBoolLit[eq(value, intConst(BIG_ONE)).id]
-        val isZero = termBoolLit[eq(value, intConst(BIG_ZERO)).id]
+        val column = addIntColumn(BIG_ZERO, BIG_ONE)
         val literal = Lit.make(variable, true)
-        addPermanentClause(intArrayOf(literal xor 1, isOne))
-        addPermanentClause(intArrayOf(literal, isZero))
+        if (recorder != null) {
+            val terms = intArrayOf(Term.ofIntVar(column))
+            recorder.row(literal, terms, listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ONE)
+        } else {
+            val value = linearTerm(SmtTermSort.Int, AffineForm.singleInt(column))
+            val isOne = termBoolLit[eq(value, intConst(BIG_ONE)).id]
+            val isZero = termBoolLit[eq(value, intConst(BIG_ZERO)).id]
+            addPermanentClause(intArrayOf(literal xor 1, isOne))
+            addPermanentClause(intArrayOf(literal, isZero))
+        }
         // Registered last, so that no row is stated for the two equalities that define the column.
         indicators.register(column, variable)
         return column
@@ -939,6 +950,7 @@ class SmtTermSession internal constructor(
                 val shared = ccA >= 0 && ccB >= 0
                 val diff = requireNotNull(termAffine[lhs.id]) - requireNotNull(termAffine[rhs.id])
                 if (!shared && diff.terms.isEmpty()) return boolConst(diff.constant == BigFraction.ZERO)
+                if (recorder != null) return boolTerm(recordedAtom(recorder, diff, LinearOp.EQ))
                 val equal = if (shared) {
                     sharer.equalityLiteral(search, ccA, ccB)
                         ?: failed("failed to allocate shared arithmetic equality literal")
@@ -1704,6 +1716,33 @@ class SmtTermSession internal constructor(
         return variable shl 1
     }
 
+    private fun addIntColumn(lower: BigInt? = null, upper: BigInt? = null): Int =
+        if (recorder != null) recorder.integer(lower, upper) else lira.addIntVariable(lower, upper)
+
+    private fun addRealColumn(): Int = if (recorder != null) recorder.real() else lira.addRealVariable()
+
+    private fun productColumn(left: Int, right: Int, isReal: Boolean): Int =
+        if (recorder != null) recorder.product(left, right, isReal) else nonlinear.registerProduct(left, right, isReal)
+
+    // States `form op 0` in every model.
+    private fun stateRow(form: AffineForm, op: LinearOp, strict: Boolean = false) {
+        val bound = form.constant.negated()
+        if (recorder != null) {
+            recorder.row(Lit.NONE, form.columns(), form.coefficients(), op, bound, strict)
+        } else {
+            check(lira.addRow(form.toBoundTerms(), op, bound, strict = strict)) { "failed to register a linear row" }
+        }
+    }
+
+    // The literal of `form op 0`. The recorded rows say everything, so the ones that [indicators] repeats over Booleans
+    // to propagate a comparison earlier are left out.
+    private fun recordedAtom(
+        recorder: ProblemRecorder,
+        form: AffineForm,
+        op: LinearOp,
+        strict: Boolean = false,
+    ): Int = recorder.atom(form.columns(), form.coefficients(), op, form.constant.negated(), strict)
+
     private fun syncAllocatedBools(literal: Int) {
         val variable = literal ushr 1
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
@@ -1767,8 +1806,8 @@ class SmtTermSession internal constructor(
         affine: AffineForm? = null,
         bits: IntArray? = null,
     ): SmtTerm {
-        check(!recordsClauses || (affine == null && (ccNode < 0 || ccNode == ccTrue || ccNode == ccFalse))) {
-            "a recording session holds only Booleans and words"
+        check(!recordsClauses || ccNode < 0 || ccNode == ccTrue || ccNode == ccFalse) {
+            "a recording session holds only Booleans, words and numbers"
         }
         val id = termSorts.size
         termSorts.add(sort)
@@ -1978,10 +2017,9 @@ class SmtTermSession internal constructor(
             val (key, coeff) = affine.terms.entries.first()
             if (coeff == BigFraction.ONE && key.isReal == isReal) return key.varId
         }
-        val fresh = if (isReal) lira.addRealVariable() else lira.addIntVariable()
-        val terms = listOf(SourceBoundTerm(VarKey(fresh, isReal).source, BigFraction.ONE)) +
-            affine.scale(BigFraction.MINUS_ONE).toBoundTerms()
-        check(lira.addRow(terms, LinearOp.EQ, affine.constant)) { "failed to materialize affine definition row" }
+        val fresh = if (isReal) addRealColumn() else addIntColumn()
+        val column = if (isReal) AffineForm.singleReal(fresh) else AffineForm.singleInt(fresh)
+        stateRow(column - affine, LinearOp.EQ)
         return fresh
     }
 
@@ -1995,6 +2033,7 @@ class SmtTermSession internal constructor(
             val holds = if (strict) diff.constant < BigFraction.ZERO else diff.constant <= BigFraction.ZERO
             return boolConst(holds)
         }
+        if (recorder != null) return boolTerm(recordedAtom(recorder, diff, LinearOp.LE, strict))
         val lit = allocateBoolLit()
         val added = lira.addGuardedRow(
             literal = lit,
@@ -2662,6 +2701,17 @@ class SmtTermSession internal constructor(
         fun toBoundTerms(): List<SourceBoundTerm> = terms.entries.map { (key, coeff) ->
             SourceBoundTerm(key.source, coeff)
         }
+
+        fun columns(): IntArray {
+            val columns = IntArray(terms.size)
+            var next = 0
+            for (key in terms.keys) {
+                columns[next++] = if (key.isReal) Term.ofRealVar(key.varId) else Term.ofIntVar(key.varId)
+            }
+            return columns
+        }
+
+        fun coefficients(): List<BigFraction> = terms.values.toList()
 
         fun evaluate(intValues: Array<BigInt?>, realValues: Array<BigFraction?>): BigFraction {
             var acc = constant
