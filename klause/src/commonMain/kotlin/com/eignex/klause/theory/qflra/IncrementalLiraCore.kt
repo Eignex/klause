@@ -7,6 +7,7 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.ExactRowTermPool
+import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.asFraction
@@ -62,15 +63,8 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
-import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.lcm
-import com.eignex.util.numbers.times
 import kotlin.math.abs
 
 internal enum class MarginPosition {
@@ -692,22 +686,9 @@ internal class IncrementalLiraCore(
         if (!relation.allInteger || relation.ordered.isEmpty() || relation.integerReduced) {
             return ReducedIntegerRelation.Relation(relation)
         }
-        val ordered = relation.ordered
-        var lcmDen = BIG_ONE
-        for (i in 0 until ordered.size) {
-            lcmDen = lcmDen.lcm(ordered.coefficientAt(i).den)
-        }
-        val intCoeffs = Array<BigInt>(ordered.size) { i ->
-            val coeff = ordered.coefficientAt(i)
-            coeff.num * (lcmDen / coeff.den)
-        }
-        var content = intCoeffs[0].abs()
-        for (i in 1 until intCoeffs.size) {
-            content = content.gcd(intCoeffs[i].abs())
-        }
-        val reducedCoeffs = List(intCoeffs.size) { (intCoeffs[it] / content).asFraction() }
-        val reducedOrdered = canonicalTerms.intern(ExactOrderedTerms(ordered.columns, reducedCoeffs))
-        val scaledRhs = relation.rhs * BigFraction.of(lcmDen, content)
+        val rounding = IntegerRowRounding(relation.ordered)
+        val reducedOrdered = canonicalTerms.intern(rounding.terms)
+        val scaledRhs = relation.rhs * rounding.scale
         val tight = when (relation.op) {
             LinearOp.EQ -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Contradiction
             LinearOp.NE -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Tautology
