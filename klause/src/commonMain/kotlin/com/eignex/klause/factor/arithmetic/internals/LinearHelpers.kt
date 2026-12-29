@@ -1,16 +1,22 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.LinearBoundReasonScratch
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.ReasonScratch
+import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.boundAt
 import com.eignex.klause.propagation.boundEstablishment
 import com.eignex.klause.propagation.boundEstablishmentLevel
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.putLong
@@ -47,47 +53,127 @@ internal fun collectHoleAndBoundAntecedents(
     val scratch = state.holeReasonScratch ?: ReasonScratch()
     state.holeReasonScratch = null
     val out = scratch.literals
-    // A single variable can cite many holes. Use the previous distinct count before clearing it.
-    val seen = scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
-    out.clear()
-    if (includeExtraLit) {
-        out.add(extraLit)
-        seen.add(extraLit)
+    val guard = if (includeExtraLit) extraLit else Lit.NONE
+    val slot = scratch.takeHoleCheckpoint(state)
+    val paused = slot?.pending?.takeIf { it.matches(state, vars, guard) }
+    slot?.pending = null
+    val seen = paused?.seen ?: scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
+    if (paused == null) {
+        out.clear()
+        if (includeExtraLit) {
+            out.add(extraLit)
+            seen.add(extraLit)
+        }
     }
-    val anyAboveRoot = anyAboveRoot(state, vars.size) { state.intLevel[vars[it]] > 0 }
-    for (v in vars) {
-        state.work++
-        if (anyAboveRoot && state.intLevel[v] <= 0) continue
-        val d = state.intDomains[v]
-        val orig = state.rootDomains[v]
-        citeBound(state, v, lower = true, seen, out)
-        citeBound(state, v, lower = false, seen, out)
-        val holes = d.holeCount
-        if (holes == 0L) continue
-        val lo = maxOf(d.min, orig.min)
-        val hi = minOf(d.max, orig.max)
-        // Enumerate the smaller side: walking the holes of a sparse root domain is O(span). Both paths visit
-        // the same values in ascending order.
-        val members = orig.spanOrNull(holes)
-        if (members != null) {
-            members.forEach { value ->
-                if (value in lo..hi && value !in d) {
-                    val lit = Lit.make(state.atomVarEq(v, value), true)
-                    if (seen.add(lit)) out.add(lit)
-                }
-            }
+    val aboveRoot = paused?.aboveRoot ?: anyAboveRoot(state, vars.size) { state.intLevel[vars[it]] > 0 }
+    for (i in (paused?.column ?: 0) until vars.size) {
+        val v = vars[i]
+        val domain = state.intDomains[v]
+        val start = if (paused != null && i == paused.column) {
+            paused.next
         } else {
-            d.forEachHoleInRange(lo, hi) { value ->
-                if (value in orig) {
+            state.work++
+            if (aboveRoot && state.intLevel[v] <= 0) continue
+            citeBound(state, v, lower = true, seen, out)
+            citeBound(state, v, lower = false, seen, out)
+            domain.min
+        }
+        if (domain.holeCount == 0L) continue
+        val root = state.rootDomains[v]
+        var next = start
+        try {
+            visitHoleCandidates(domain, root, start) { value, fromRoot ->
+                next = value
+                state.checkFiniteWork()
+                val removed = if (fromRoot) value !in domain else value in root
+                if (removed) {
                     val lit = Lit.make(state.atomVarEq(v, value), true)
                     if (seen.add(lit)) out.add(lit)
                 }
             }
+        } catch (stop: FinitePropagationInterrupted) {
+            val checkpoint = slot ?: state.holeCheckpoint()
+            val prefix = paused ?: HoleReasonPrefix(state, vars.copyOf(), guard, scratch, seen, aboveRoot)
+            prefix.column = i
+            prefix.next = next
+            checkpoint.pending = prefix
+            out.add(checkpoint.index.inv())
+            state.holeReasonScratch = scratch
+            throw stop
         }
     }
     val reason = if (out.isEmpty()) null else out.toIntArray()
     if (out.size <= RETAINED_REASON_TERMS) state.holeReasonScratch = scratch
     return reason
+}
+
+// Walk the smaller side in ascending order. Resume at the first unpaid candidate without
+// replaying the prefix of a bitset or run list to recover a member by rank.
+private inline fun visitHoleCandidates(
+    domain: IntDomain,
+    root: IntDomain,
+    start: Long,
+    crossinline visit: (Long, Boolean) -> Unit,
+) {
+    val hi = minOf(domain.max, root.max)
+    val members = root.spanOrNull(domain.holeCount)
+    if (members == null) {
+        domain.forEachHoleInRange(maxOf(start, root.min), hi) { visit(it, false) }
+    } else if (start == root.min && hi == root.max) {
+        members.forEachValue { visit(it, true) }
+    } else {
+        var value = root.ceilingOrNull(start) ?: return
+        while (value <= hi) {
+            visit(value, true)
+            if (value == hi) break
+            value = root.higher(value)
+        }
+    }
+}
+
+// Bounds and hole counts alone cannot distinguish different sets of excluded values.
+private class HoleReasonPrefix(
+    state: PropagationState,
+    private val vars: IntArray,
+    private val guard: Int,
+    val scratch: ReasonScratch,
+    val seen: IntHashSet,
+    val aboveRoot: Boolean,
+) {
+    private val domains = Array(vars.size) { state.intDomains[vars[it]] }
+    private val levels = BooleanArray(vars.size) { state.intLevel[vars[it]] > 0 }
+    var column = 0
+    var next = 0L
+
+    fun matches(state: PropagationState, request: IntArray, extra: Int): Boolean =
+        extra == guard && request.contentEquals(vars) && vars.indices.all {
+            domains[it] === state.intDomains[vars[it]] && levels[it] == (state.intLevel[vars[it]] > 0)
+        }
+}
+
+// A paused scan belongs to this trail. The scratch is private until completion, so a negative
+// suffix (never a literal) can name its reversible cell even if another cell is trailed meanwhile.
+private class HoleReasonCheckpoint(val index: Int) : Trailed {
+    var pending: HoleReasonPrefix? = null
+
+    override fun restore() {
+        pending?.scratch?.literals?.clear()
+        pending = null
+    }
+}
+
+private fun PropagationState.holeCheckpoint(): HoleReasonCheckpoint {
+    val last = undo.revTrail.lastOrNull() as? HoleReasonCheckpoint
+    if (last != null && last.pending == null) return last
+    return HoleReasonCheckpoint(undo.revTrail.size).also { logReversible(it) }
+}
+
+private fun ReasonScratch.takeHoleCheckpoint(state: PropagationState): HoleReasonCheckpoint? {
+    if (literals.isEmpty() || literals.last() >= 0) return null
+    val index = literals.last().inv()
+    literals.truncateTo(literals.size - 1)
+    val slot = state.undo.revTrail.getOrNull(index) as? HoleReasonCheckpoint
+    return slot?.takeIf { it.pending?.scratch === this }
 }
 
 // Whether any of `n` terms other than `excludeIdx` sits above the root.
