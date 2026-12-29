@@ -1,6 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.engine.SearchAdvance
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
@@ -50,6 +51,79 @@ class PortfolioSchedulerTest {
             val next = checkNotNull(scheduler.claim(0))
 
             assertEquals(if (pruned) 0 else 1, next.arm)
+        }
+    }
+
+    @Test
+    fun `a leading arm should take the first turn`() {
+        val arms = listOf(complete, SchedulingArm(ArmFamily.Backtrack, emptySet(), leads = true))
+        val leading = SchedulingRoster(arms, snapshots, busy, retired)
+        val scheduler = PortfolioScheduler(leading, settings, fixedBandit(2, 0))
+
+        assertEquals(1, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `a leading arm should wait while it is ahead of its share`() {
+        val turns = turnsOf(leading(advance = null), count = 40)
+
+        val own = turns.filter { it.arm == 1 }
+        val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
+        assertTrue(own.isNotEmpty())
+        assertTrue(own.sumOf { it.sliceWork } <= share + own.maxOf { it.sliceWork })
+    }
+
+    @Test
+    fun `a leading arm should run past its share while the best solution is its own`() {
+        val turns = turnsOf(leading(advance = null), count = 40, improvedBy = 1)
+
+        val own = turns.filter { it.arm == 1 }
+        val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
+        assertTrue(own.sumOf { it.sliceWork } > share + own.maxOf { it.sliceWork })
+    }
+
+    @Test
+    fun `a leading arm should be held to its share while the best solution is from a peer`() {
+        val turns = turnsOf(leading(advance = null), count = 40, improvedBy = 0)
+
+        val own = turns.filter { it.arm == 1 }
+        val share = CONTINUED_SEARCH_SHARE * turns.sumOf { it.sliceWork }
+        assertTrue(own.sumOf { it.sliceWork } <= share + own.maxOf { it.sliceWork })
+    }
+
+    @Test
+    fun `what a leading arm spent beforehand should count against its share`() {
+        val advance = SearchAdvance(nanos = 0L, work = 1_000L, TestTimeSource().markNow())
+
+        assertTrue(turnsOf(leading(advance), count = 5).all { it.arm == 0 })
+    }
+
+    @Test
+    fun `a leading arm ahead of its share should run once its peers are over`() {
+        val advance = SearchAdvance(nanos = 0L, work = 1_000L, TestTimeSource().markNow())
+        retired[0] = true
+
+        assertEquals(1, turnsOf(leading(advance), count = 1).single().arm)
+    }
+
+    private fun leading(advance: SearchAdvance?): SchedulingRoster {
+        val arm = SchedulingArm(ArmFamily.Backtrack, emptySet(), leads = true, advance = advance)
+        return SchedulingRoster(listOf(complete, arm), snapshots, busy, retired)
+    }
+
+    // The turns of a scheduler that prefers the second arm, each of which spends its whole slice.
+    private fun turnsOf(roster: SchedulingRoster, count: Int, improvedBy: Int? = null): List<PortfolioClaim> {
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
+        if (improvedBy != null) {
+            scheduler.endFeasibilityCoverage()
+            scheduler.incumbentImproved(improvedBy)
+        }
+        return List(count) {
+            checkNotNull(scheduler.claim(0)).also { claim ->
+                scheduler.settle(claim, null, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(claim, 0L)
+            }
         }
     }
 

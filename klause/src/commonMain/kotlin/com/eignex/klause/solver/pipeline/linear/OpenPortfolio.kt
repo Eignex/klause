@@ -51,9 +51,14 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
+import com.eignex.klause.solver.execution.forWorker
+import com.eignex.klause.solver.execution.minimizingSourceArmWorker
 import com.eignex.klause.solver.execution.openResult
+import com.eignex.klause.solver.execution.sourceArmWorker
+import com.eignex.klause.solver.execution.sourcePool
 import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
@@ -80,6 +85,8 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceMinimization
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -120,11 +127,13 @@ internal class OpenPortfolio(
     preparedSource: PreparedSourcePlan? = null,
     private val completeOnly: Boolean = false,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
+    private val sourceArms: List<SourceSolveArm> = emptyList(),
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val rationalLimit = AtomicReference<BigFraction?>(null)
     val provedLimit: BigFraction? get() = rationalLimit.load()
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
+    private val presolve = request?.presolveCancellation?.phaseCeiling
     private val preparedPlan = preparedSource ?: request?.preparedPlan
         ?: model.prepareExecutionPlan(cancellation = lifetime)
     private val sourceModel = preparedPlan.originalSource as? Problem ?: model
@@ -135,17 +144,13 @@ internal class OpenPortfolio(
         )
     }
 
-    private fun workerParams(slot: PortfolioWorkerSlot): TheoryParams = theoryParams.within(slot).copy(
-        randomSeed = slot.seed,
-        sourceLpWorkLimit = slot.nativeAllowance(theoryParams.sourceLpWorkLimit),
-        sourceLpAllocationLimit = slot.nativeAllowance(theoryParams.sourceLpAllocationLimit),
-        cancellation = theoryParams.cancellation.includingStop( slot.cancellation),
-    )
+    private fun workerParams(slot: PortfolioWorkerSlot): TheoryParams = theoryParams.forWorker(slot)
 
     fun solve(cancellation: ExecutionControl): OpenTheoryResult {
         val stop = lifetime.includingStop( cancellation)
         theoryParams.startRefusal(preparedPlan, stop)?.let { return OpenTheoryResult.Unknown(it, SolveStats.EMPTY) }
-        val firstLocalArm = if (request != null) 1 else 0
+        val firstSourceArm = if (request != null) 1 else 0
+        val firstLocalArm = firstSourceArm + sourceArms.size
         val localSearch = localSearchFactories(firstLocalArm, lifetime.includingStop( cancellation), objective = null)
         val clausePool = if (request != null && model.numBoolVars > 0) {
             SharedClausePool(lock = Mutex(concurrent = lanes > 1), booleanOnly = true)
@@ -157,6 +162,16 @@ internal class OpenPortfolio(
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
                         theoryWorker(source, slot, clausePool).bindEvidence(ModelIdentity.of(sourceModel))
+                    },
+                )
+            }
+            sourceArms.forEachIndexed { i, arm ->
+                add(
+                    PortfolioArmFactory(preparedPlan, firstSourceArm + i, ArmFamily.Backtrack) { slot ->
+                        val params = workerParams(slot)
+                        sourceArmWorker(arm, firstSourceArm + i, params, presolve) { invocation ->
+                            OpenPointCompletion(sourceModel, params, preparedPlan, tuning.lp, invocation = invocation)
+                        }.bindEvidence(ModelIdentity.of(sourceModel))
                     },
                 )
             }
@@ -214,7 +229,8 @@ internal class OpenPortfolio(
         val context = sourceValues.context
         val integral = minimizer.takeIf { context == null }
         val rational = request != null && integral == null
-        val firstLocalArm = if (integral != null || rational) 1 else 0
+        val firstSourceArm = if (integral != null || rational) 1 else 0
+        val firstLocalArm = firstSourceArm + sourceArms.size
         val localSearch = localSearchFactories(firstLocalArm, stop, objective)
         val incumbents = sourceValues.incumbents()
         val identity = ModelIdentity.of(sourceModel, objective)
@@ -280,6 +296,20 @@ internal class OpenPortfolio(
                     },
                 )
             }
+            sourceArms.forEachIndexed { i, arm ->
+                add(
+                    PortfolioArmFactory(preparedPlan, firstSourceArm + i, ArmFamily.Backtrack) { slot ->
+                        val params = workerParams(slot)
+                        minimizingSourceArmWorker(arm, firstSourceArm + i, params, pool = { pooled ->
+                            sourcePool(pooled, objective) { sample ->
+                                sourceValues.value(sample)?.let { sourceValues.minimizedSource(it.source) }
+                            }
+                        }, presolve = presolve) { invocation ->
+                            OpenPointCompletion(sourceModel, params, preparedPlan, tuning.lp, objective, invocation)
+                        }.bindEvidence(identity)
+                    },
+                )
+            }
             addAll(localSearch)
             alnsFactory(firstLocalArm + localSearch.size, objective, identity, stop)?.let(::add)
         }
@@ -311,23 +341,29 @@ internal class OpenPortfolio(
             val value = SourceValue.Rational(point.objective.source)
             publication?.accepted(point.assignment, value, point.version)
         }
-        val rationalTerminal = if (linear == null && rational) {
-            PortfolioTerminalCheck { _, search ->
-                val limit = (search as? UnboundedRationalSearch)?.descent?.provedLimit
-                    ?: return@PortfolioTerminalCheck null
-                val standing = incumbents.exchange.current()?.objective?.execution
-                if (standing == null || standing <= limit) return@PortfolioTerminalCheck null
-                PortfolioTerminalPublication(Verification.Accepted(Candidate(Unit, Unit))) {
-                    rationalLimit.store(limit)
-                }
+        // Nothing attains a limit, so a run that proves one ends without an optimum.
+        val terminal = PortfolioTerminalCheck { worker, search ->
+            val limit = when (search) {
+                is UnboundedRationalSearch -> search.descent.provedLimit
+                is SourceMinimization -> search.provedLimit
+                else -> null
+            } ?: return@PortfolioTerminalCheck linear?.check(worker, search)
+            val standing = incumbents.exchange.current()?.objective?.execution
+            if (standing == null || standing <= limit) return@PortfolioTerminalCheck null
+            PortfolioTerminalPublication(Verification.Accepted(Candidate(Unit, Unit))) {
+                rationalLimit.store(limit)
             }
-        } else null
-        val result = portfolio.use { it.minimize(cancellation, null, incumbents, linear ?: rationalTerminal, accepted) }
-        return linear?.fold(result) ?: optimumOf(result, incumbents)
+        }
+        val result = portfolio.use { it.minimize(cancellation, null, incumbents, terminal, accepted) }
+        // Beside a linear descent only a search of the source ends the run without a linear terminal.
+        val decidedBySource = result.incompleteReason == null || rationalLimit.load() != null
+        return if (linear == null || (decidedBySource && !linear.settled)) optimumOf(result, objective, incumbents)
+        else linear.fold(result)
     }
 
     private fun optimumOf(
         result: MinimizeResult,
+        objective: LinearObjective,
         incumbents: PortfolioIncumbents<OpenIncumbentValue>,
     ): OpenTheoryOptimum {
         if (result !is MinimizeResult.BestFound) rationalLimit.store(null)
@@ -353,10 +389,12 @@ internal class OpenPortfolio(
                 )
             }
 
-            // Only the descent finds a ray.
-            is MinimizeResult.Unbounded -> checkNotNull(descentVerdict.load()) {
-                "an unbounded verdict no descent reached"
-            }.copy(stats = result.stats)
+            is MinimizeResult.Unbounded -> descentVerdict.load()?.copy(stats = result.stats)
+                ?: OpenTheoryOptimum.Unbounded(
+                    assignmentOf(result.sample),
+                    objective.evaluateExact(result.sample),
+                    result.stats,
+                )
 
             is MinimizeResult.Infeasible -> OpenTheoryOptimum.Infeasible(result.stats)
 
@@ -823,15 +861,6 @@ internal class OpenPortfolio(
         ): MinimizeResult? = latch.advance { delegate.runSlice(allowance, onIncumbent) }
     }
 }
-
-internal fun TheoryParams.within(slot: PortfolioWorkerSlot): TheoryParams = copy(
-    openWorkLimit = slot.nativeAllowance(openWorkLimit),
-    maxLeaves = slot.nativeAllowance(maxLeaves),
-    maxDecisions = slot.nativeAllowance(maxDecisions),
-    maxFlips = slot.heuristicAllowance(maxFlips),
-    maxInstructions = maxInstructions?.let(slot::heuristicAllowance),
-    nodeBudget = slot.nodeBudget,
-)
 
 internal fun openWitnessVerifier(
     model: Problem,

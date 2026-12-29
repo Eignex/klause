@@ -30,6 +30,7 @@ import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceArithmetic
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
@@ -43,6 +44,7 @@ internal fun executeNonlinearIntegerWithBlocks(
     cores: Int,
     arithmetic: SourceArithmetic,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): PolynomialTheoryExecution {
     require(cores > 0)
     val projection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -59,24 +61,26 @@ internal fun executeNonlinearIntegerWithBlocks(
             params.polynomial.maximumWork != 0L &&
             params.polynomial.strategy.supportsBlockDecomposition
         ) {
-            solveNonlinearIntegerBlocks(layout, params, engine, cores, tuning)?.let {
+            solveNonlinearIntegerBlocks(layout, params, engine, cores, tuning, sourceArms)?.let {
                 return it.withSourceSemantics(semantics)
             }
         }
     }
     val whole = OpenTheoryPipeline.execute(
-        request, params, engine, cores, arithmetic, tuning,
+        request, params, engine, cores, arithmetic, tuning, sourceArms,
     )
     if (layoutStats == null) return whole
     return whole.copy(result = whole.result.withStats(whole.result.stats.withComponents(layoutStats)))
 }
 
+@Suppress("LongParameterList")
 private fun solveNonlinearIntegerBlocks(
     layout: IndependentLayout,
     params: NonlinearIntegerTheoryParams,
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
 ): PolynomialTheoryExecution? {
     val polynomial = params.polynomial
     return solveIndependentBlocks(
@@ -88,7 +92,10 @@ private fun solveNonlinearIntegerBlocks(
         else minOf(params.maximumCandidates, polynomial.strategy.backtrack.decisionLimit),
         if (engine.usesLocalSearch) minOf(params.maximumMoves, polynomial.strategy.localSearch.moveLimit)
         else Long.MAX_VALUE,
-        solveBlock = { block, share -> solveNonlinearIntegerBlock(block, params, share, engine, cores, tuning) },
+        sourceArms = sourceArms,
+        solveBlock = { block, share, arms ->
+            solveNonlinearIntegerBlock(block, params, share, engine, cores, tuning, arms)
+        },
         assembleWitness = { witness, _ ->
             assembleNonlinearIntegerWitness(layout.selection.problem, witness) to PolynomialTheoryStats()
         },
@@ -103,10 +110,12 @@ private fun solveNonlinearIntegerBlock(
     engine: FiniteEngine,
     cores: Int,
     tuning: EngineTuning,
+    sourceArms: List<SourceSolveArm>,
 ): PolynomialTheoryExecution {
     val blockModel = block.selection.problem
     val blockStop = share.timeout.withAccounting(share.cancellation) or share.cancellation
-    tryLinearOrFiniteBlock(block, params.polynomial, share, engine, cores, blockStop, tuning)?.let { return it }
+    tryLinearOrFiniteBlock(block, params.polynomial, share, engine, cores, blockStop, tuning, sourceArms)
+        ?.let { return it }
     val blockPoly = params.polynomial.forBlock(share)
     val blockNia = params.copy(
         polynomial = blockPoly,
@@ -118,7 +127,7 @@ private fun solveNonlinearIntegerBlock(
         val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
         if (plan.execution is PreparedExecution.Polynomial) {
             return OpenTheoryPipeline.execute(
-                plan.polynomialRequest(), blockPoly, engine, cores, tuning,
+                plan.polynomialRequest(), blockPoly, engine, cores, tuning, sourceArms,
             )
         }
     }
@@ -139,6 +148,7 @@ private fun solveNonlinearIntegerBlock(
             cores,
             SourceArithmetic.EXACT,
             tuning,
+            sourceArms,
         )
 
         is PreparedExecution.Polynomial -> OpenTheoryPipeline.execute(
@@ -147,10 +157,11 @@ private fun solveNonlinearIntegerBlock(
             engine,
             cores,
             tuning,
+            sourceArms,
         )
 
         is PreparedExecution.FiniteLinear -> solveLinearBlock(
-            block, execution.ownership, params.polynomial, share, engine, cores, tuning,
+            block, execution.ownership, params.polynomial, share, engine, cores, tuning, sourceArms,
         ) { plan } ?: unsupportedBlock(share, blockStop)
 
         is PreparedExecution.Declined, is PreparedExecution.Transcendental -> unsupportedBlock(share, blockStop)

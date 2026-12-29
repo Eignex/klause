@@ -15,6 +15,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -28,6 +29,7 @@ internal fun OpenTheoryPipeline.minimize(
     cores: Int = 1,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val native = QuadraticNativeScope(params, concurrent = cores > 1 && engine != FiniteEngine.FIXED)
@@ -57,7 +59,7 @@ internal fun OpenTheoryPipeline.minimize(
             }
             result = try {
                 QuadraticStrategyAdapters(request, model, objective, sense, params, native, engine, cores,
-                    publication, tuning).execute()
+                    publication, tuning, sourceArms).execute()
             } catch (_: CancellationException) {
                 QuadraticOptimizationResult.Unknown(null, native.reason(), sense, SolveStats.EMPTY)
             }

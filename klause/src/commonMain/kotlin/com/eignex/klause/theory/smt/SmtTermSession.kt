@@ -10,6 +10,7 @@ import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
+import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -87,6 +88,7 @@ class SmtTermSession internal constructor(
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
 
     private var queryStop: ExecutionControl = ExecutionControl.Never
+    private var hasOpenQuery: Boolean = false
     private var hasQueryStop: Boolean = false
     private var hasDistinctQueryStop: Boolean = false
     private var hasQueryAccounting: Boolean = false
@@ -138,7 +140,7 @@ class SmtTermSession internal constructor(
     private lateinit var relevant: SmtBranching
     private val arithmeticVariables = IntHashSet()
     private lateinit var focusedBranching: HeuristicBooleanBranching
-    private lateinit var probeBranching: HeuristicBooleanBranching
+    private lateinit var comparisonBranching: HeuristicBooleanBranching
     private lateinit var search: SearchSession
 
     internal val gateClauses = GateClauses(::allocateBoolLit, ::addPermanentClause)
@@ -222,6 +224,9 @@ class SmtTermSession internal constructor(
     internal var lastCheckRefinements: Int = 0
         private set
 
+    // The refinements of the open check, or of the last one.
+    internal val checkRefinements: Int get() = if (hasOpenQuery) nonlinear.queryRefinements else lastCheckRefinements
+
     // How far the cost of the last check falls among the points that keep the choices of its model.
     internal var lastCheckOptimum: BranchCell.Optimum? = null
         private set
@@ -274,7 +279,7 @@ class SmtTermSession internal constructor(
         relevant = SmtBranching()
         arithmeticVariables.clear()
         focusedBranching = HeuristicBooleanBranching(relevant, 0, Random(0), ByteArray(0), atoms)
-        probeBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
+        comparisonBranching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchComponentSet(
             listOf(cc, pseudoBoolean, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
@@ -1477,7 +1482,23 @@ class SmtTermSession internal constructor(
         minimizeCore: Boolean = true,
         probe: SmtProbeLimits = SmtProbeLimits.None,
         cost: SmtTerm? = null,
-    ): SmtTermCheckResult {
+    ): SmtTermCheckResult = openCheck(assumptions, controls, minimizeCore, probe, cost).use { check ->
+        check.next() ?: unknownWithProbeStatus(controls, probe)
+    }
+
+    // The resumable form of [checkSat]. While it is open the session takes no terms, assertions or other checks. An
+    // arithmetic [cost] changes no verdict and asks for [lastCheckOptimum]. The check asks
+    // [pauseBeforeDecision] before each refinement of products as well. A step that [cut] stops pauses the check too,
+    // which starts anew when advanced: its decisions are gone, and what the session learned stays.
+    internal fun openCheck(
+        assumptions: List<SmtTerm> = emptyList(),
+        controls: SmtIncrementalQueryControls = SmtIncrementalQueryControls(),
+        minimizeCore: Boolean = true,
+        probe: SmtProbeLimits = SmtProbeLimits.None,
+        cost: SmtTerm? = null,
+        pauseBeforeDecision: () -> Boolean = { false },
+        cut: ExecutionControl = ExecutionControl.Never,
+    ): SmtTermCheck {
         checkOpen()
         check(!recordsClauses) { "a recording session answers no query" }
         for (assumption in assumptions) {
@@ -1491,57 +1512,176 @@ class SmtTermSession internal constructor(
         lastCheckWork = 0L
         lastCheckRefinements = 0
         lastCheckOptimum = null
-        if (rootUnsat) {
-            return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+        return SmtTermCheck(assumptions, controls, minimizeCore, probe, cost, pauseBeforeDecision, cut)
+    }
+
+    // One satisfiability check, advanced until it pauses or reaches a verdict.
+    internal inner class SmtTermCheck(
+        private val assumptions: List<SmtTerm>,
+        private val controls: SmtIncrementalQueryControls,
+        private val minimizeCore: Boolean,
+        private val probe: SmtProbeLimits,
+        private val cost: SmtTerm?,
+        private val pauseBeforeDecision: () -> Boolean,
+        private val cut: ExecutionControl,
+    ) : AutoCloseable {
+        private val namedLitToName = HashMap<Int, String>()
+        private val assumptionLitToIndex = MutableIntIntMap()
+        private var capturedModel: SmtTermModel? = null
+        private var capturedCell: BranchCell? = null
+        private var query: AssumptionQuery? = null
+        private var verdict: SmtTermCheckResult? = null
+        private var closed = false
+
+        // Product refinement depends on the relaxation point. Decide comparisons and check the full relaxation
+        // along the trail before refining spurious points.
+        private val refinesProducts = nonlinear.hasProducts
+        private val branching = if (refinesProducts) comparisonBranching else focusedBranching
+        private val decisionBudget = controls.nodeBudget?.let { budget ->
+            SearchDecisionBudget {
+                val available = !budget.allowance.exhausted()
+                budget.allowance.spend()
+                available
+            }
+        } ?: SearchDecisionBudget.Unlimited
+        private val maxDecisions = minOf(
+            controls.maxDecisions, controls.nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE, probe.maxDecisions,
+        )
+
+        private val observer = object : SearchRunObserver {
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                lastCheckDecisions++
+            }
+
+            override fun onConflict(decision: SearchDecision?) {
+                lastCheckConflicts++
+                branching.onConflict(decision)
+            }
+
+            override fun onLearnedConflict(conflict: SearchLearnedConflict) {
+                lastCheckLearned++
+                branching.onLearnedConflict(conflict)
+            }
+
+            override fun onRestart(decisions: Long) {
+                lastCheckRestarts++
+                branching.onRestart(decisions)
+            }
+
+            override fun onModel(model: AssembledSearchModel) {
+                // An accepted leaf keeps its model even when the query is stopped now.
+                val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                // The snapshot may add arithmetic columns, which the point does not cover.
+                capturedCell = cost?.let { captureCell(it, boolVals) }
+                capturedModel = captureModelSnapshot(boolVals)
+            }
         }
-        val queryCancellation = controls.cancellation
-        val maxDecisions = controls.maxDecisions
-        val workLimit = controls.workLimit
-        val nodeBudget = controls.nodeBudget
-        queryStop = queryCancellation
-        hasQueryStop = queryCancellation !== ExecutionControl.Never
-        hasDistinctQueryStop = hasQueryStop &&
-            queryCancellation.unboundStopControl() !== cancellation.unboundStopControl()
-        hasQueryAccounting = queryCancellation.accounting != null
-        queryWorkLimit = when {
-            workLimit > 0L && probe.workLimit > 0L -> minOf(workLimit, probe.workLimit)
-            workLimit > 0L -> workLimit
-            else -> probe.workLimit
+
+        // Null when the check paused before a decision or a refinement of products, or was cut.
+        fun next(): SmtTermCheckResult? {
+            verdict?.let { return it }
+            check(!closed) { "SMT check is closed" }
+            var paused = false
+            try {
+                verdict = advanceUncut()
+                paused = verdict == null
+                return verdict
+            } finally {
+                if (!paused) close()
+            }
         }
-        queryWorkUsed = 0L
-        nonlinear.beginQuery(probe.maxRefinements)
-        lazyBv.beginQuery()
-        try {
+
+        override fun close() {
+            if (closed) return
+            closed = true
+            release()
+        }
+
+        private fun advanceUncut(): SmtTermCheckResult? {
+            val result = try {
+                advance()
+            } catch (stopped: CancellationException) {
+                if (!wasCut()) throw stopped
+                release()
+                return null
+            }
+            if (result !is SmtTermCheckResult.Unknown || !wasCut()) return result
+            release()
+            return null
+        }
+
+        private fun wasCut(): Boolean = cut() && !cancellation() && !controls.cancellation()
+
+        private fun release() {
+            query?.close()
+            query = null
+            if (!hasOpenQuery) return
+            hasOpenQuery = false
+            lastCheckWork = queryWorkUsed
+            lastCheckRefinements = nonlinear.queryRefinements
+            nonlinear.endQuery()
+            queryStop = ExecutionControl.Never
+            hasQueryStop = false
+            hasDistinctQueryStop = false
+            hasQueryAccounting = false
+            queryWorkLimit = 0L
+            queryWorkUsed = 0L
+        }
+
+        private fun advance(): SmtTermCheckResult? {
+            if (query == null) prepare()?.let { return it }
+            return checkNotNull(query).next()?.let(::verdictOf)
+        }
+
+        private fun prepare(): SmtTermCheckResult? {
+            if (rootUnsat) return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            beginQuery()
             // The model of a query reads every Boolean of the session, the bits of an unused word included.
             combinedControl.charge(allocatedBoolCount.toLong())
-            if (combinedControl()) return unknownWithProbeStatus(controls, probe)
-            if (!flushPendingPermanentClauses()) {
-                return unknownWithProbeStatus(controls, probe)
-            }
+            if (combinedControl()) return unknown()
+            if (!flushPendingPermanentClauses()) return unknown()
             when (flushComponentClauses()) {
                 ComponentResult.Consistent -> Unit
-                is ComponentResult.Conflict -> {
-                    rootUnsat = true
-                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
-                }
-                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
+                is ComponentResult.Conflict -> rootUnsat = true
+                ComponentResult.Indeterminate -> return unknown()
             }
-            if (rootUnsat) {
-                return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            if (rootUnsat) return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) return unknown()
+            if (!lira.beginQuery(search, combinedControl, useDifferences = !refinesProducts)) return unknown()
+            relevant.beginQuery()
+            query = search.openAssumptionQuery(
+                assumptions = activeLiterals(),
+                numBoolVars = 0,
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                booleanBranching = branching,
+                observer = observer,
+                decisionBudget = decisionBudget,
+                pauseBeforeDecision = pauseBeforeDecision,
+            )
+            return null
+        }
+
+        private fun beginQuery() {
+            check(!recordsClauses) { "a recording session answers no query" }
+            check(!hasOpenQuery) { "another SMT check is open" }
+            hasOpenQuery = true
+            queryStop = controls.cancellation or cut
+            hasQueryStop = queryStop !== ExecutionControl.Never
+            hasDistinctQueryStop = hasQueryStop &&
+                queryStop.unboundStopControl() !== cancellation.unboundStopControl()
+            hasQueryAccounting = queryStop.accounting != null
+            queryWorkLimit = when {
+                controls.workLimit > 0L && probe.workLimit > 0L -> minOf(controls.workLimit, probe.workLimit)
+                controls.workLimit > 0L -> controls.workLimit
+                else -> probe.workLimit
             }
-            if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
-                return unknownWithProbeStatus(controls, probe)
-            }
-            // Product refinement depends on the relaxation point. Decide comparisons and check
-            // the full relaxation along the trail before spending the probe on spurious points.
-            val probing = probe != SmtProbeLimits.None && nonlinear.hasProducts
-            val branching = if (probing) probeBranching else focusedBranching
-            if (!lira.beginQuery(search, combinedControl, useDifferences = !probing)) {
-                return unknownWithProbeStatus(controls, probe)
-            }
+            queryWorkUsed = 0L
+            nonlinear.beginQuery(probe.maxRefinements, pauseBeforeDecision)
+            lazyBv.beginQuery()
+        }
+
+        private fun activeLiterals(): IntArray {
             val activeLits = IntArrayList()
-            val namedLitToName = HashMap<Int, String>()
-            val assumptionLitToIndex = MutableIntIntMap()
             for (frame in scopes) {
                 if (frame.activationLit >= 0) activeLits.add(frame.activationLit)
                 for (named in frame.namedAssertions) {
@@ -1556,115 +1696,53 @@ class SmtTermSession internal constructor(
                     activeLits.add(lit)
                 }
             }
-
-            var capturedModel: SmtTermModel? = null
-            var capturedCell: BranchCell? = null
-            val observer = object : SearchRunObserver {
-                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                    lastCheckDecisions++
-                }
-
-                override fun onConflict(decision: SearchDecision?) {
-                    lastCheckConflicts++
-                    branching.onConflict(decision)
-                }
-
-                override fun onLearnedConflict(conflict: SearchLearnedConflict) {
-                    lastCheckLearned++
-                    branching.onLearnedConflict(conflict)
-                }
-
-                override fun onRestart(decisions: Long) {
-                    lastCheckRestarts++
-                    branching.onRestart(decisions)
-                }
-
-                override fun onModel(model: AssembledSearchModel) {
-                    // An accepted leaf keeps its model even when the query is stopped now.
-                    val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
-                    // The snapshot may add arithmetic columns, which the point does not cover.
-                    capturedCell = cost?.let { captureCell(it, boolVals) }
-                    capturedModel = captureModelSnapshot(boolVals)
-                }
-            }
-
-            val decisionBudget = nodeBudget?.let { budget ->
-                SearchDecisionBudget {
-                    val available = !budget.allowance.exhausted()
-                    budget.allowance.spend()
-                    available
-                }
-            } ?: SearchDecisionBudget.Unlimited
-            val callerMaxDecisions = minOf(maxDecisions, nodeBudget?.decisionsLeft() ?: Long.MAX_VALUE)
-            val effectiveMaxDecisions = minOf(callerMaxDecisions, probe.maxDecisions)
-
-            relevant.beginQuery()
-            val result = search.solveWithAssumptions(
-                assumptions = activeLits.toIntArray(),
-                numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = effectiveMaxDecisions, restart = EmaSearchRestart()),
-                booleanBranching = branching,
-                observer = observer,
-                decisionBudget = decisionBudget,
-            )
-            return when (result) {
-                is AssumptionSearchResult.Satisfied -> {
-                    if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
-                        bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses() ||
-                        lazyBv.hasPendingClauses()
-                    ) {
-                        unknownWithProbeStatus(controls, probe)
-                    } else {
-                        val model = capturedModel ?: error("model observer did not capture satisfying leaf")
-                        lastCheckOptimum = capturedCell?.optimum(combinedControl) { spent ->
-                            combinedControl.charge(spent.preparationWork + spent.floatWork + spent.continuationWork)
-                        }
-                        SmtTermCheckResult.Satisfiable(model)
-                    }
-                }
-
-                is AssumptionSearchResult.Unsatisfiable -> {
-                    val finalCore = if (minimizeCore) {
-                        minimizeAssumptionCore(
-                            branching = branching,
-                            initialCore = result.unsatCore,
-                            scopeActivationLits = scopeActivationSet(scopes),
-                            maxDecisions = effectiveMaxDecisions,
-                            decisionBudget = decisionBudget,
-                        )
-                    } else {
-                        result.unsatCore
-                    }
-                    val coreNames = ArrayList<String>()
-                    val coreAssumptions = ArrayList<Int>()
-                    val seenNames = HashSet<String>()
-                    val seenAssumptionIndices = IntHashSet()
-                    for (lit in finalCore) {
-                        namedLitToName[lit]?.let { label ->
-                            if (seenNames.add(label)) coreNames.add(label)
-                        }
-                        val aIdx = assumptionLitToIndex.getOrDefault(lit, -1)
-                        if (aIdx >= 0 && seenAssumptionIndices.add(aIdx)) {
-                            coreAssumptions.add(aIdx)
-                        }
-                    }
-                    coreAssumptions.sort()
-                    SmtTermCheckResult.Unsatisfiable(coreNames, coreAssumptions)
-                }
-
-                AssumptionSearchResult.Indeterminate -> unknownWithProbeStatus(controls, probe)
-            }
-        } finally {
-            lastCheckWork = queryWorkUsed
-            lastCheckRefinements = nonlinear.queryRefinements
-            nonlinear.endQuery()
-            queryStop = ExecutionControl.Never
-            hasQueryStop = false
-            hasDistinctQueryStop = false
-            hasQueryAccounting = false
-            queryWorkLimit = 0L
-            queryWorkUsed = 0L
+            return activeLits.toIntArray()
         }
+
+        private fun verdictOf(result: AssumptionSearchResult): SmtTermCheckResult = when (result) {
+            is AssumptionSearchResult.Satisfied -> {
+                if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 ||
+                    bvDomain.hasPendingClauses() || nonlinear.hasPendingClauses() ||
+                    lazyBv.hasPendingClauses()
+                ) {
+                    unknown()
+                } else {
+                    lastCheckOptimum = capturedCell?.optimum(combinedControl) { spent ->
+                        combinedControl.charge(spent.preparationWork + spent.floatWork + spent.continuationWork)
+                    }
+                    SmtTermCheckResult.Satisfiable(
+                        capturedModel ?: error("model observer did not capture satisfying leaf"),
+                    )
+                }
+            }
+            is AssumptionSearchResult.Unsatisfiable -> namedCore(
+                if (minimizeCore) {
+                    minimizeAssumptionCore(
+                        branching = branching,
+                        initialCore = result.unsatCore,
+                        scopeActivationLits = scopeActivationSet(scopes),
+                        maxDecisions = maxDecisions,
+                        decisionBudget = decisionBudget,
+                    )
+                } else {
+                    result.unsatCore
+                },
+            )
+            AssumptionSearchResult.Indeterminate -> unknown()
+        }
+
+        private fun namedCore(core: IntArray): SmtTermCheckResult.Unsatisfiable {
+            val coreNames = LinkedHashSet<String>()
+            val coreAssumptions = IntHashSet()
+            for (lit in core) {
+                namedLitToName[lit]?.let(coreNames::add)
+                val index = assumptionLitToIndex.getOrDefault(lit, -1)
+                if (index >= 0) coreAssumptions.add(index)
+            }
+            return SmtTermCheckResult.Unsatisfiable(coreNames.toList(), coreAssumptions.toSortedIntArray().asList())
+        }
+
+        private fun unknown(): SmtTermCheckResult.Unknown = unknownWithProbeStatus(controls, probe)
     }
 
     private fun unknownWithProbeStatus(

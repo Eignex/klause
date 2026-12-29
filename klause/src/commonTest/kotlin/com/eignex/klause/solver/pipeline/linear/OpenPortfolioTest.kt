@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boundsUpTo
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -11,9 +12,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.openBounds
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
@@ -23,6 +28,12 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source.SourceColumns
+import com.eignex.klause.solver.source.SourceMinimization
+import com.eignex.klause.solver.source.SourcePointCompletion
+import com.eignex.klause.solver.source.SourcePool
+import com.eignex.klause.solver.source.SourceSolveArm
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -32,6 +43,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class OpenPortfolioTest {
     @Test
@@ -120,6 +133,44 @@ class OpenPortfolioTest {
 
             assertIs<OpenTheoryResult.Unsat>(result, "cores=$cores")
         }
+    }
+
+    @Test
+    fun `the turns of a source search should not count against the presolve of the theory`() {
+        val clock = TestTimeSource()
+        val started = clock.markNow()
+        val slow = object : SourceSolveArm {
+            override val label get() = "slow"
+            override fun open(params: TheoryParams, completion: SourcePointCompletion) = object : ResumableSolve {
+                override val isDone get() = false
+                override val stats get() = SolveStats.EMPTY
+                override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult {
+                    clock += 2.seconds
+                    return SolveResult.Unknown(TerminationReason.BudgetExhausted, stats)
+                }
+            }
+            override fun asksFor(
+                affine: LinearObjective?,
+                quadratic: QuadraticObjectiveSpec?,
+                maximize: Boolean,
+            ) = false
+            override fun minimize(
+                params: TheoryParams,
+                completion: SourcePointCompletion,
+                pool: SourcePool,
+            ): SourceMinimization = error("satisfaction only")
+            override fun restrictedTo(blocks: List<SourceColumns>, stop: ExecutionControl) = blocks.map { null }
+        }
+        val model = openColumns(1, Linear(intArrayOf(2), intArrayOf(0), LinearOp.EQ, 1))
+        val request = OpenTheoryRequest(model).withPresolve(
+            PresolveConfig.DEFAULT,
+            cancellation = ExecutionControl.phaseUntil(clock.markNow() + 1.seconds),
+        )
+
+        OpenPortfolio(model, request, params(), localSearchArms = 0, sourceArms = listOf(slow))
+            .solve(ExecutionControl.Never)
+
+        assertTrue(clock.markNow() > started && !request.presolveCancellation())
     }
 
     @Test

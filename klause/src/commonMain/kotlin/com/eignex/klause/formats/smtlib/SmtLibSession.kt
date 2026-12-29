@@ -529,25 +529,47 @@ class SmtLibSession private constructor(
         return native
     }
 
-    private fun answerOf(fallback: () -> SmtSessionResult): SmtSessionResult? = try {
-        fallback().takeIf { it.status != "unknown" }
-    } catch (_: UnsupportedSmtException) {
-        null
-    } catch (_: PolynomialSourceRepresentationDeclined) {
-        null
-    } catch (_: PolynomialSourceInterrupted) {
-        null
-    } catch (_: CancellationException) {
-        null
+    private fun answerOf(fallback: () -> SmtSessionResult): SmtSessionResult? =
+        attempt({ true }, fallback)?.takeIf { it.status != "unknown" }
+
+    // Runs [solve], whose interruption or refusal of the source is null when [spared] and passes on otherwise.
+    private inline fun attempt(spared: () -> Boolean, solve: () -> SmtSessionResult): SmtSessionResult? = try {
+        solve()
+    } catch (failure: UnsupportedSmtException) {
+        if (spared()) null else throw failure
+    } catch (failure: PolynomialSourceRepresentationDeclined) {
+        if (spared()) null else throw failure
+    } catch (failure: PolynomialSourceInterrupted) {
+        if (spared()) null else throw failure
+    } catch (failure: CancellationException) {
+        if (spared()) null else throw failure
+    }
+
+    // Gives a session of its own the opening turn on the script. Unless that settles the query, [solve] goes on with
+    // the paused session, which may still settle it there or hold a better model than [solve] answers with.
+    private fun solveOpened(
+        snapshot: SmtSessionSnapshot,
+        solve: (SmtSessionSnapshot) -> SmtSessionResult,
+    ): SmtSessionResult {
+        val controls = queryControls()
+        val script = smtSessionScript(snapshot.commands)
+        return SmtLiveSession(script, controls.nodeBudget, idle = cancellation).use { live ->
+            live.takeOpeningTurn(controls)
+            val lowered = if (live.isSettled || controls.cancellation()) null
+            else attempt({ live.result().status != "unknown" }) {
+                solve(SmtSessionSnapshot(snapshot.commands, session = live))
+            }
+            if (lowered != null && !live.outdoes(lowered)) return lowered
+            live.result().also { onIncrementalResult?.invoke(it) }
+        }
     }
 
     // Decides one snapshot in a session of its own, or answers null when that session declines it.
     private fun solveInSession(
         snapshot: SmtSessionSnapshot,
         handoffLimits: SmtProbeLimits,
-        leads: Boolean,
     ): IncrementalCheckOutcome? {
-        return SmtLibIncrementalBackend(cancellation, handoffLimits, leads = leads).use { backend ->
+        return SmtLibIncrementalBackend(cancellation, handoffLimits).use { backend ->
             val commands = normalizeSmtSourceCommands(snapshot.commands, SmtLibScope(cancellation), cancellation)
                 .map { it as SExpr.SList }
             if (!commands.all(backend::onSourceCommand)) return null
@@ -828,9 +850,8 @@ class SmtLibSession private constructor(
          * scripts, objectives included, falling back to [fallbackSolve] for transcendental functions and products
          * the session cannot settle.
          *
-         * With [leads] the script holds a single query. The session then spends limited effort on it, whatever its
-         * theory, and leaves anything still open to [fallbackSolve]. With [enumerates] a check without an objective
-         * asks for all solutions, which only [fallbackSolve] goes through.
+         * With [enumerates] a check without an objective asks for all solutions, which only [fallbackSolve] goes
+         * through.
          */
         fun forIncremental(
             fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
@@ -845,11 +866,10 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
-            leads: Boolean = false,
             enumerates: Boolean = false,
         ): SmtLibSession = forIncremental(
             SmtProbeLimits.Handoff, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
-            queryControls, onIncrementalResult, checks, leads, enumerates,
+            queryControls, onIncrementalResult, checks, enumerates,
         )
 
         internal fun forIncremental(
@@ -866,7 +886,6 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
-            leads: Boolean = false,
             enumerates: Boolean = false,
         ): SmtLibSession = SmtLibSession(
             respond,
@@ -876,7 +895,7 @@ class SmtLibSession private constructor(
             version,
             authors,
             defaultSessionValidate,
-            SmtLibIncrementalBackend(cancellation, handoffLimits, leads = leads),
+            SmtLibIncrementalBackend(cancellation, handoffLimits),
             queryControls,
             onIncrementalResult,
             checks,
@@ -885,8 +904,41 @@ class SmtLibSession private constructor(
             // The session declined these very commands. The queries about a recursive definition are new to it.
             solveSmtRecursiveCommands(commands, { snapshot ->
                 val native = if (snapshot.commands === commands || session.enumeratesModels) null
-                else session.solveInSession(snapshot, handoffLimits, leads)
+                else session.solveInSession(snapshot, handoffLimits)
                 session.settle(native) { fallbackSolve(snapshot) }.result
+            }, cancellation)
+        }
+
+        /**
+         * Run a script that asks one question. A session takes a first turn on the commands, within a share of what
+         * [queryControls] allow, and answers what it settles there. [solve] gets every other query, with the paused
+         * session in its snapshot, whose document seats it as a portfolio worker. An answer of the session that goes
+         * further than the one from [solve] replaces it.
+         *
+         * With [enumerates] a check without an objective asks for all solutions, and [solve] takes it alone.
+         */
+        fun forSingleQuery(
+            solve: (SmtSessionSnapshot) -> SmtSessionResult,
+            respond: (String) -> Unit,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            diagnostic: (String) -> Unit = {},
+            openAppend: (String) -> SmtSessionSink = {
+                throw UnsupportedSmtException("no append destination is configured")
+            },
+            version: String = "unknown",
+            authors: String = "Eignex",
+            queryControls: (() -> SmtIncrementalQueryControls)? = null,
+            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
+            checks: SmtCheckObserver = SmtCheckObserver.None,
+            enumerates: Boolean = false,
+        ): SmtLibSession = SmtLibSession(
+            respond, cancellation, diagnostic, openAppend, version, authors, defaultSessionValidate, null,
+            queryControls, onIncrementalResult, checks, enumerates,
+        ) { session, commands ->
+            // A script limit on work holds for one solve, and each query about a recursive definition is a new script.
+            val whole = session.enumeratesModels || session.reproducibleResourceLimit > 0L
+            solveSmtRecursiveCommands(commands, { snapshot ->
+                if (whole || snapshot.commands !== commands) solve(snapshot) else session.solveOpened(snapshot, solve)
             }, cancellation)
         }
 

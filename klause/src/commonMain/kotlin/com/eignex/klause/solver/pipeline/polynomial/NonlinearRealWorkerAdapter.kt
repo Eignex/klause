@@ -5,9 +5,11 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
+import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
@@ -39,6 +41,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
+import com.eignex.klause.solver.execution.finitePins
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -62,6 +65,7 @@ import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchComponent
@@ -424,7 +428,10 @@ internal object NonlinearRealWorkerAdapter {
                 EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, it, value))
         }
 
-        private fun backtrackParams(): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
+        // Searches with the real columns of [fixed] held at their values.
+        private fun backtrackParams(
+            fixed: Map<Int, BigFraction> = emptyMap(),
+        ): BacktrackParams = params.backtrack.withAssumptions(params.assumptions).copy(
             cancellation = params.backtrack.cancellation.withAccounting(cancellation) or cancellation,
             valueSelector = params.backtrack.valueSelector.let { values ->
                 if (values is SolutionGuided) values else PolynomialWitnessValues(
@@ -439,7 +446,7 @@ internal object NonlinearRealWorkerAdapter {
             },
             componentFactory = {
                 params.backtrack.componentFactory?.invoke().orEmpty() + PolynomialSearchComponent(
-                    model.service, invocation, model.integerColumns,
+                    model.service, invocation, model.integerColumns, fixed,
                 ) { assignment, context ->
                     certified(model.capture(
                         assignment,
@@ -453,6 +460,18 @@ internal object NonlinearRealWorkerAdapter {
                 }.also { it.useFiniteEnforcement(model.finite, enforcingFactors) }
             },
         )
+
+        // A complete search for a model that keeps the values of [point], or null where this model holds none of its
+        // columns. Presolve may have bounded a real column otherwise than the point did, and then its bounds hold.
+        fun extending(point: SourcePoint, slice: ExecutionControl): ResumableSolve? {
+            val pins = point.finitePins(finite)
+            val reals = point.reals.filter { (id, value) -> model.source.admitsReal(id, value) }
+            if (pins.isEmpty && reals.isEmpty()) return null
+            return PreparingSatisfaction(
+                exactBacktrack(), backtrackParams(reals).copy(assumptions = pins, nativeSat = false),
+                containingSlice = slice,
+            )
+        }
 
         private fun localParams(): LocalSearchParams = params.localSearch.withAssumptions(params.assumptions).copy(
             cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
@@ -615,6 +634,12 @@ internal object NonlinearRealWorkerAdapter {
             }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
         }
     }
+}
+
+private fun Problem.admitsReal(id: Int, value: BigFraction): Boolean {
+    val lower = BigFraction.ofDouble(realLower[id])
+    val upper = BigFraction.ofDouble(realUpper[id])
+    return (lower == null || lower <= value) && (upper == null || value <= upper)
 }
 
 internal fun LocalSearchParams.withinInstructions(instructions: Long?): LocalSearchParams =

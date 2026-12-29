@@ -13,6 +13,7 @@ import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ComponentResponsibility
+import com.eignex.klause.solver.plan.CpProblemProjection
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.FactorOwner
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -63,17 +64,19 @@ internal fun ComponentPlan.search(
     maxChecks, cancellation, learnedDb, smtStats, theorySolveStop,
 )
 
-internal class PreparedSearchComponents(
+internal class PreparedSearchComponents private constructor(
     prepared: PreparedSourcePlan,
-    cpDomains: Map<Int, IntDomain>,
+    private val projection: CpProblemProjection?,
 ) {
+    constructor(prepared: PreparedSourcePlan, cpDomains: Map<Int, IntDomain>) :
+        this(prepared, prepared.finiteProjection(cpDomains, ExecutionControl.Never))
+
     constructor(plan: ComponentPlan, spec: Problem, cpDomains: Map<Int, IntDomain>) :
         this(spec.preparedWithComponents(plan), cpDomains)
 
     private val spec = requireNotNull(prepared.model)
     private val plan = requireNotNull(prepared.componentPlan)
     private val fragment = plan.composedTheoryFragment(spec)
-    private val projection = if (plan.hasCpComponent) plan.cpProjection(spec, cpDomains) else null
     private val propagation = projection?.takeIf { it.problem.factorProjections?.nativePropagation != false }
         ?.let { PropagationProblem(it.problem) }
     private var exactSource: PreparedExactLiraComponentFactory? = null
@@ -147,4 +150,23 @@ internal class PreparedSearchComponents(
     ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop) {
         candidateHints(it)
     }
+
+    companion object {
+        // Null once [stop] fires, which the root propagation of the finite part asks.
+        fun within(
+            prepared: PreparedSourcePlan,
+            cpDomains: Map<Int, IntDomain>,
+            stop: ExecutionControl,
+        ): PreparedSearchComponents? {
+            val projection = prepared.finiteProjection(cpDomains, stop)
+            return if (stop()) null else PreparedSearchComponents(prepared, projection)
+        }
+    }
 }
+
+// Null for a plan without a finite component, and once [stop] fires.
+private fun PreparedSourcePlan.finiteProjection(
+    cpDomains: Map<Int, IntDomain>,
+    stop: ExecutionControl,
+): CpProblemProjection? = requireNotNull(componentPlan).takeIf { it.hasCpComponent }
+    ?.cpProjection(requireNotNull(model), cpDomains, stop)

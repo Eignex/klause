@@ -89,6 +89,8 @@ internal class SmtRetainedValues(
     override val cancellation: ExecutionControl,
     private val authorities: Map<SmtValue.Real, ExactRealValue> = emptyMap(),
 ) : SmtModelValues, SmtSortCardinalities {
+    fun under(control: ExecutionControl) = SmtRetainedValues(captured, freeSorts, datatypes, control, authorities)
+
     override fun checkpoint(units: Long) {
         cancellation.charge(units)
         if (cancellation()) throw CancellationException("SMT retained interpretation interrupted")

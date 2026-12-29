@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.search.DecisionSlice
 import com.eignex.klause.solver.search.SearchClauseExchange
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchNodeDisposition
@@ -11,18 +12,12 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.followStopControl
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeSource
 
 // Advanced a slice at a time, its decision stack, learned clauses and theory state kept between slices.
 //
 // Setup (preparation, bound closing and the root) runs whole in the first slice: cut short it would decide nothing
-// and have to start over. After it a slice ends only at a branch, once its `openWork` share or its time is spent
-// and at least one branch was expanded, so a theory check is never cut and every slice moves the search. The
-// global token passed to each `runSlice` stops it for good. `state` is shared when several runs make up one solve.
+// and have to start over. After it a slice ends where [DecisionSlice] says, in `openWork` units. The global token
+// passed to each `runSlice` stops it for good. `state` is shared when several runs make up one solve.
 internal class ResumableOpenTheory(
     private val engine: OpenTheoryEngine,
     private val params: TheoryParams,
@@ -30,23 +25,15 @@ internal class ResumableOpenTheory(
     private val automaticRealLinearScheduling: Boolean = false,
     private val clauseExchange: SearchClauseExchange? = null,
 ) : AutoCloseable {
-    private var globalToken: ExecutionControl = ExecutionControl.Never
-    private var sliceEndWork = Long.MAX_VALUE
-    private var sliceEnd: ComparableTimeMark? = null
-    private var expandedThisSlice = false
+    private val slice = DecisionSlice { state.work.spent }
     private var run: OpenTheoryEngine.OpenTheoryRun? = null
     private var verdict: OpenTheoryResult? = null
     private var preparationStats: PresolveStats? = null
 
     private val pausing = object : SearchNodePolicy {
-        override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
-            if (expandedThisSlice && !globalToken() && sliceSpent()) return SearchNodeDisposition.Pause
-            expandedThisSlice = true
-            return SearchNodeDisposition.Expand
-        }
+        override fun beforeBranch(context: SearchContext): SearchNodeDisposition =
+            if (slice.pausesBeforeDecision()) SearchNodeDisposition.Pause else SearchNodeDisposition.Expand
     }
-
-    private fun sliceSpent(): Boolean = state.work.spent >= sliceEndWork || sliceEnd?.hasPassedNow() == true
 
     val isDone: Boolean get() = verdict != null
 
@@ -61,11 +48,7 @@ internal class ResumableOpenTheory(
     // non-negative) or `sliceMillis`. Null while the search is paused.
     fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceWork: Long): OpenTheoryResult? {
         verdict?.let { return it }
-        globalToken = global.bindStopControl()
-        sliceEndWork = if (sliceWork >= 0L) state.work.spent + sliceWork else Long.MAX_VALUE
-        sliceEnd =
-            if (sliceMillis == Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
-        expandedThisSlice = false
+        slice.begin(global, sliceMillis, sliceWork)
         val current = run ?: when (val begun = begin()) {
             is OpenTheoryStart.Decided -> return decide(begun.result)
             is OpenTheoryStart.Running -> begun.run.also {
@@ -80,16 +63,13 @@ internal class ResumableOpenTheory(
         return decide(result)
     }
 
-    private fun begin(): OpenTheoryStart {
-        val stop = followStopControl { globalToken }
-        return engine.begin(
-            params.copy(cancellation = params.cancellation or stop),
-            state,
-            pausing,
-            automaticRealLinearScheduling,
-            clauseExchange,
-        )
-    }
+    private fun begin(): OpenTheoryStart = engine.begin(
+        params.copy(cancellation = params.cancellation or slice.stop),
+        state,
+        pausing,
+        automaticRealLinearScheduling,
+        clauseExchange,
+    )
 
     private fun decide(result: OpenTheoryResult): OpenTheoryResult {
         verdict = result

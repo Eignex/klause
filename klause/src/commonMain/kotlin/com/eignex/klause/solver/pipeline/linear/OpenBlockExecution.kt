@@ -8,6 +8,7 @@ import com.eignex.klause.solver.execution.BlockComposer
 import com.eignex.klause.solver.execution.BlockTurn
 import com.eignex.klause.solver.execution.blockTurn
 import com.eignex.klause.solver.execution.joinIndependentWitnesses
+import com.eignex.klause.solver.execution.restrictedTo
 import com.eignex.klause.solver.execution.smallestFirst
 import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
@@ -34,6 +35,7 @@ import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
@@ -54,6 +56,7 @@ internal fun solveOpenBlocks(
     values: OpenSourceObjective?,
     publication: SourcePublicationObserver,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    sourceArms: List<SourceSolveArm> = emptyList(),
 ): OpenTheoryExecution? {
     val stop = params.cancellation.includingStop(params.timeout)
     // An unattained infimum needs a checked approach in the original source scope.
@@ -97,6 +100,7 @@ internal fun solveOpenBlocks(
                 presolveBudget = request.presolveBudget, solutionSetSensitive = request.solutionSetSensitive),
         )
     }
+    val blockArms = sourceArms.restrictedTo(blocks, stop)
     return composeOpenBlocks(request, layout, params, blocks, values, publication) { index, controls ->
         when (val target = targets[index]) {
             is OpenBlockTarget.Finite -> solveIndependentFinite(
@@ -104,6 +108,8 @@ internal fun solveOpenBlocks(
             )
             is OpenBlockTarget.Open -> OpenTheoryPipeline.execute(
                 target.request, controls, engine, cores, null, tuning,
+                // A block script leaves the objective of its source out.
+                if (target.request.objective == null) blockArms[index] else emptyList(),
             )
         }
     }

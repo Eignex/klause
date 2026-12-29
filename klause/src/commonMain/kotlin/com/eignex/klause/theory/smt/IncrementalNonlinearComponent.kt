@@ -43,6 +43,7 @@ internal class IncrementalNonlinearComponent(
     var queryRefinements = 0
         private set
     private var refinementLimit = Int.MAX_VALUE
+    private var pauseBeforeRefinement: () -> Boolean = { false }
 
     var stalled: Boolean = false
         private set
@@ -51,14 +52,17 @@ internal class IncrementalNonlinearComponent(
 
     fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
 
-    fun beginQuery(maxRefinements: Int = Int.MAX_VALUE) {
+    // A refinement can follow another without a decision between them, so the check pauses before one as well.
+    fun beginQuery(maxRefinements: Int, pauseBeforeRefinement: () -> Boolean) {
         queryRefinements = 0
         refinementLimit = maxRefinements
+        this.pauseBeforeRefinement = pauseBeforeRefinement
         stalled = false
     }
 
     fun endQuery() {
         refinementLimit = Int.MAX_VALUE
+        pauseBeforeRefinement = { false }
     }
 
     fun registerProduct(varA: Int, varB: Int, isReal: Boolean): Int {
@@ -153,6 +157,7 @@ internal class IncrementalNonlinearComponent(
             stalled = true
             return ComponentCheck.Indeterminate
         }
+        if (pauseBeforeRefinement()) return ComponentCheck.Paused
         if (!context.consumeCheck()) return ComponentCheck.Indeterminate
         queryRefinements++
 

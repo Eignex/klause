@@ -61,6 +61,8 @@ class SourceExecutionRequest private constructor(
     val prepareOnly: Boolean = false,
     internal val observers: PortfolioObservers = PortfolioObservers(),
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
+    // Whether the search the source brings itself runs beside the engines.
+    internal val sourceArm: Boolean = true,
 ) {
     internal fun withPortfolioRootPointObserver(
         observer: (String, LpRootPointObservation) -> Unit,
@@ -99,7 +101,7 @@ class SourceExecutionRequest private constructor(
     private fun withObservers(observers: PortfolioObservers): SourceExecutionRequest =
         SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
             presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
-            prepareOnly, observers, tuning)
+            prepareOnly, observers, tuning, sourceArm)
 
     internal fun withValidationCancellation(stop: ExecutionControl): SourceExecutionRequest {
         val boundedPolynomial = polynomial.copy(cancellation = polynomial.cancellation or stop)
@@ -110,7 +112,7 @@ class SourceExecutionRequest private constructor(
                 it.copy(polynomial = it.polynomial.copy(cancellation = it.polynomial.cancellation or stop))
             },
             transcendental?.let { it.copy(cancellation = it.cancellation or stop) }, nodeBudget, policy,
-            prepareOnly, observers, tuning)
+            prepareOnly, observers, tuning, sourceArm)
     }
 
     /**
@@ -173,6 +175,7 @@ class SourceExecutionRequest private constructor(
         controls.presolveConfig, presolveCancellation, presolveBudget,
         controls.nonlinearInteger, controls.transcendental,
         controls.nodeBudget, policy, controls.prepareOnly, tuning = controls.tuning,
+        sourceArm = controls.sourceArm,
     )
 
     // Bind native controls to their captured source.

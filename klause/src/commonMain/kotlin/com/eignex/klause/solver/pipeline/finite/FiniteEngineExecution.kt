@@ -120,6 +120,8 @@ internal class FiniteExecutionRequest(
     val optimalityGap: OptimalityGap? = null,
     // A caller's score over [problem], minimized in place of [objective].
     val scorer: ObjectiveScorer? = null,
+    // Searches the source brings itself, present only for a plain satisfaction request.
+    val sourceArms: FiniteSourceArms? = null,
 )
 
 // The terminal outcome of an engine in the terms of its working model.
@@ -560,6 +562,11 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
         tuning = request.executionOptions.tuning,
+        sourceArms = request.sourceArms?.let { arms ->
+            { first, binding ->
+                arms.factories(first, binding, { request.backtrackSolver() }, request.toleranceCheck)
+            }
+        },
     )
     return PreparedPortfolioExecution.Ready(executor)
 }

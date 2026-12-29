@@ -193,6 +193,15 @@ class PlannedSearchTest {
     }
 
     @Test
+    fun `a stop should end the finite projection of the components being built`() {
+        val source = requireNotNull(differenceHybridFixture().prepareExecutionPlan().prepareConditionedLinearQuery())
+        val domains = requireNotNull(source.componentPlan).cpSourceDomains(requireNotNull(source.model))
+        var polls = 0
+
+        assertNull(PreparedSearchComponents.within(source, domains, ExecutionControl { ++polls > 1 }))
+    }
+
+    @Test
     fun `prepared component sources should create independent mutable trails`() {
         val model = differenceHybridFixture()
         val prepared = PreparedSearchComponents(model.componentPlan(), model, differenceHybridDomains())

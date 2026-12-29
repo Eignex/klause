@@ -525,7 +525,7 @@ class Portfolio(
             if (published !is Publication.Installed) return
             claim.acceptedIncumbents++
             run.scheduler.endFeasibilityCoverage()
-            run.scheduler.incumbentImproved()
+            run.scheduler.incumbentImproved(claim.arm)
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
             try {
                 onAccepted?.invoke(published.incumbent)
@@ -1651,6 +1651,8 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     signals = signals,
     backtrackArm = backtrackArm,
     auxiliaryProof = auxiliaryProof,
+    leads = leads,
+    advance = advance,
     earlyCoreTrial = earlyCoreTrial,
     retainInitialProofCoverage = retainInitialProofCoverage,
     firstWitnessOnly = firstWitnessOnly,
