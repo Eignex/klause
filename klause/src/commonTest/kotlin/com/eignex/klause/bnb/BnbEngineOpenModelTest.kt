@@ -445,7 +445,7 @@ class BnbEngineOpenModelTest {
         lpConfig: LpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false)),
         params: BacktrackParams = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
     ): FiniteBnbAdapter {
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem.bake(),
             objective = LinearObjective(intCoefficients = intCoefficients),
             params = params,
@@ -456,7 +456,7 @@ class BnbEngineOpenModelTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = stop,
-        )
+        ).complete()
         return assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
     }
 }

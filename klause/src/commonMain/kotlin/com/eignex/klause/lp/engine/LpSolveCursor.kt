@@ -53,6 +53,14 @@ internal class LpSolveCursor<T>(
         return outcome?.let { LpSolveStep.Completed(it.getOrThrow()) } ?: LpSolveStep.Paused
     }
 
+    // Runs the solve to its end in one advance and closes the cursor.
+    fun complete(): T = use {
+        when (val step = advance()) {
+            is LpSolveStep.Completed -> step.value
+            LpSolveStep.Paused -> error("synchronous LP solve suspended")
+        }
+    }
+
     fun shouldPause(work: Long): Boolean {
         require(work >= lastWork) { "LP cursor work must be cumulative" }
         lastWork = work
@@ -95,9 +103,4 @@ internal class LpSolveCursor<T>(
 }
 
 internal fun <T> immediateLpSolve(operation: suspend () -> T): T =
-    LpSolveCursor<T> { operation() }.use { cursor ->
-        when (val step = cursor.advance()) {
-            is LpSolveStep.Completed -> step.value
-            LpSolveStep.Paused -> error("synchronous LP solve suspended")
-        }
-    }
+    LpSolveCursor<T> { operation() }.complete()

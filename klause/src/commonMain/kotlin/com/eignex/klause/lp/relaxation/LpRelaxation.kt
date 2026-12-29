@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
@@ -307,7 +306,7 @@ internal fun leafRealFeasibility(
         },
         retryInfeasible = {
             toleranceCheck.openLeafToleranceSolve({ sample }, cancellation, context, pricing, sink)
-                ?.use { return (it.advance() as LpSolveStep.Completed).value }
+                ?.let { return it.complete() }
         },
         polish = { retryRefusedFloatLeaf(relaxation, problem, sample, it, cancellation, context, pricing, sink) },
     ).also { it.observeConsumption(sink) }

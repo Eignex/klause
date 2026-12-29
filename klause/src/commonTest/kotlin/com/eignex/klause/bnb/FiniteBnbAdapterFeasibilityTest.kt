@@ -72,7 +72,7 @@ class FiniteBnbAdapterFeasibilityTest {
                     10.0 * sum - 10.0 * y >= 12.0 - 1e-6 && 10.0 * sum + 10.0 * y <= 38.0 + 1e-6
             },
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -84,7 +84,7 @@ class FiniteBnbAdapterFeasibilityTest {
             onDualBound = {},
             stop = ExecutionControl.Never,
             primalTuning = LpPrimalTuning(divingMaxSteps = 0, pumpRounds = 0),
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -136,7 +136,7 @@ class FiniteBnbAdapterFeasibilityTest {
         }
         val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
         val params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = feasibleCheck)
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -148,7 +148,7 @@ class FiniteBnbAdapterFeasibilityTest {
             onDualBound = {},
             stop = ExecutionControl.Never,
             primalTuning = LpPrimalTuning(divingMaxSteps = 0, pumpRounds = 8),
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -206,7 +206,7 @@ class FiniteBnbAdapterFeasibilityTest {
                     10.0 * sum - 10.0 * y >= 12.0 - 1e-6 && 10.0 * sum + 10.0 * y <= 38.0 + 1e-6
             },
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -218,7 +218,7 @@ class FiniteBnbAdapterFeasibilityTest {
             onDualBound = {},
             stop = ExecutionControl.Never,
             primalTuning = LpPrimalTuning(divingMaxSteps = 8, pumpRounds = 0),
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -310,7 +310,7 @@ class FiniteBnbAdapterFeasibilityTest {
             pooledIncumbents = pool,
             toleranceCheck = checkFeasible,
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -322,7 +322,7 @@ class FiniteBnbAdapterFeasibilityTest {
             onDualBound = {},
             stop = ExecutionControl.Never,
             primalTuning = LpPrimalTuning(divingMaxSteps = 4, pumpRounds = 0),
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(

@@ -258,8 +258,7 @@ internal class LeafRealSolver(
             },
             retryInfeasible = {
                 val remaining = if (workLimit == 0L) null else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
-                val retry = openToleranceRetry(sample, cancellation, toleranceCheck, remaining)
-                retry?.use { return (it.advance() as LpSolveStep.Completed).value }
+                openToleranceRetry(sample, cancellation, toleranceCheck, remaining)?.let { return it.complete() }
             },
             polish = { target ->
                 val remaining = if (workLimit == 0L) 0L else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)

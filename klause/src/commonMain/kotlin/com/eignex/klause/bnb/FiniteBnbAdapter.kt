@@ -60,7 +60,6 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -2323,28 +2322,6 @@ internal class FiniteBnbAdapter(
     companion object {
         // Attempt to open a `FiniteBnbAdapter` for `problem` + `objective`. Distinguishes proven root
         // infeasibility from models whose LP relaxation cannot be emitted.
-        @Suppress("LongParameterList")
-        fun open(
-            problem: BakedProblem,
-            objective: LinearObjective?,
-            params: BacktrackParams,
-            lpConfig: LpConfig,
-            solveContext: LpSolveContext,
-            sink: SolveStatsSink,
-            boundSupplier: () -> Double,
-            onLocalIncumbent: (Sample, Double) -> Unit,
-            onDualBound: (Double) -> Unit,
-            stop: ExecutionControl,
-            tuning: BnbTuning = BnbTuning.DEFAULT,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
-            primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
-        ): OpenOutcome = opening(
-            problem, objective, params, lpConfig, solveContext, sink, boundSupplier, onLocalIncumbent,
-            onDualBound, stop, tuning, lpTuning, primalTuning,
-        ).use { cursor ->
-            (cursor.advance() as LpSolveStep.Completed<OpenOutcome>).value
-        }
-
         @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
         fun opening(
             problem: BakedProblem,

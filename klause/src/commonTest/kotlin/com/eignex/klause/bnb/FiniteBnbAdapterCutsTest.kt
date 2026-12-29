@@ -34,7 +34,7 @@ class FiniteBnbAdapterCutsTest {
         val problem = fractionalCutProblem()
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(LpEmphasis.AGGRESSIVE)
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
@@ -45,7 +45,7 @@ class FiniteBnbAdapterCutsTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val root = BnbNode(
@@ -124,7 +124,7 @@ class FiniteBnbAdapterCutsTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))
         val lpConfig = LpConfig(LpEmphasis.AGGRESSIVE)
-        val open = FiniteBnbAdapter.open(
+        val open = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
@@ -141,7 +141,7 @@ class FiniteBnbAdapterCutsTest {
                 inRootCutRoundsPerRestart = 1,
             ),
             lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1)),
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
         adapter.use {
             val root = rootNode(id = 0L)
@@ -267,7 +267,7 @@ class FiniteBnbAdapterCutsTest {
         ).bake()
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0, 0.0, 0.0))
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
-        val open = FiniteBnbAdapter.open(
+        val open = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
@@ -278,7 +278,7 @@ class FiniteBnbAdapterCutsTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
         adapter.use {
             val root = rootNode(id = 0L)

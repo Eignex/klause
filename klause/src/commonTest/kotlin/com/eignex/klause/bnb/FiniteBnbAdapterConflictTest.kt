@@ -393,7 +393,7 @@ class FiniteBnbAdapterConflictTest {
                 y in -1e-6..1.0 + 1e-6 && 2.0 * s.ints[0] - y <= 1e-6 && 2L * s.ints[1] + 2L * s.ints[2] <= 3L
             },
         )
-        val opened = FiniteBnbAdapter.open(
+        val opened = FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -404,7 +404,7 @@ class FiniteBnbAdapterConflictTest {
             onLocalIncumbent = { _, _ -> },
             onDualBound = {},
             stop = ExecutionControl.Never,
-        )
+        ).complete()
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
         adapter.use {
             val engine = BnbEngine(

@@ -2000,9 +2000,7 @@ internal class LpEngine(
     fun leafCertify(
         session: PropagationSession,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-    ): LeafRealResult = openLeafCertify(session, toleranceCheck).use { cursor ->
-        (cursor.advance() as LpSolveStep.Completed).value
-    }
+    ): LeafRealResult = openLeafCertify(session, toleranceCheck).complete()
 
     internal fun openLeafCertify(
         session: PropagationSession,
