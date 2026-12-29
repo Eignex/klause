@@ -145,24 +145,44 @@ private fun FlatZincCompiler.emitSetInCompactSet(elem: FznExpr, set: FlatZincInt
     }
     val xVar = resolveIntVar(elem)
     val dom = intDomains[xVar]
-    val starts = LongArrayList()
-    val ends = LongArrayList()
-    val first = partitionPoint(0, set.intervalCount) { set.ends[it] < dom.min }
-    for (i in first until set.intervalCount) {
-        val lo = set.starts[i]
-        if (lo > dom.max) break
-        val hi = set.ends[i]
-        if (lo <= dom.min && hi >= dom.max) {
-            emitSetInKnownResult(true, rExpr)
-            return
-        }
-        if (dom.overlapsRange(lo, hi)) {
-            starts.add(lo)
-            ends.add(hi)
-        }
+    val reachable = set.restrictedTo(dom)
+    if (reachable.isEmpty || reachable.covers(dom)) {
+        emitSetInKnownResult(!reachable.isEmpty, rExpr)
+    } else {
+        emitSetInIntervals(xVar, dom, reachable, rExpr?.let { resolveBoolLit(it) })
     }
-    emitSetInIntervals(xVar, dom, starts, ends, rExpr)
 }
+
+// Merge runs separated only by holes in the domain, so a covered sparse domain also folds to true.
+internal fun FlatZincIntSet.restrictedTo(domain: IntDomain): FlatZincIntSet {
+    val first = partitionPoint(0, intervalCount) { ends[it] < domain.min }
+    if (first == intervalCount || starts[first] > domain.max) return FlatZincIntSet.EMPTY
+    if (starts[first] <= domain.min && ends[first] >= domain.max) {
+        return FlatZincIntSet.range(domain.min, domain.max)
+    }
+    val lows = LongArrayList()
+    val highs = LongArrayList()
+    var last = 0L
+    for (i in first until intervalCount) {
+        val lo = maxOf(starts[i], domain.min)
+        if (lo > domain.max) break
+        val hi = minOf(ends[i], domain.max)
+        if (!domain.overlapsRange(lo, hi)) continue
+        if (lows.isEmpty()) {
+            lows.add(lo)
+        } else if (domain.overlapsRange(last + 1, lo - 1)) {
+            highs.add(last)
+            lows.add(lo)
+        }
+        last = hi
+    }
+    if (lows.isEmpty()) return FlatZincIntSet.EMPTY
+    highs.add(last)
+    return FlatZincIntSet(lows.toLongArray(), highs.toLongArray())
+}
+
+internal fun FlatZincIntSet.covers(domain: IntDomain): Boolean =
+    intervalCount == 1 && starts[0] <= domain.min && ends[0] >= domain.max
 
 private fun FlatZincCompiler.emitSetInKnownResult(isMember: Boolean, rExpr: FznExpr?) {
     if (rExpr != null) {
@@ -173,30 +193,25 @@ private fun FlatZincCompiler.emitSetInKnownResult(isMember: Boolean, rExpr: FznE
     }
 }
 
-private fun FlatZincCompiler.emitSetInIntervals(
+internal fun FlatZincCompiler.emitSetInIntervals(
     xVar: Int,
     dom: IntDomain,
-    starts: LongArrayList,
-    ends: LongArrayList,
-    rExpr: FznExpr?,
+    set: FlatZincIntSet,
+    target: Int?,
 ) {
-    if (starts.isEmpty()) {
-        emitSetInKnownResult(false, rExpr)
-        return
-    }
-    if (starts.size == 1) {
-        if (rExpr == null) {
-            assertInInterval(xVar, dom, starts[0], ends[0])
+    if (set.intervalCount == 1) {
+        if (target == null) {
+            assertInInterval(xVar, dom, set.starts[0], set.ends[0])
         } else {
-            reifyInInterval(xVar, dom, starts[0], ends[0], resolveBoolLit(rExpr))
+            reifyInInterval(xVar, dom, set.starts[0], set.ends[0], target)
         }
         return
     }
-    val intervalLits = IntArray(starts.size) { i -> reifyInInterval(xVar, dom, starts[i], ends[i]) }
-    if (rExpr == null) {
+    val intervalLits = IntArray(set.intervalCount) { i -> reifyInInterval(xVar, dom, set.starts[i], set.ends[i]) }
+    if (target == null) {
         factors.add(Cardinality.atLeastOne(intervalLits))
     } else {
-        reifyOrOfLits(intervalLits, resolveBoolLit(rExpr))
+        reifyOrOfLits(intervalLits, target)
     }
 }
 

@@ -17,6 +17,7 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
@@ -30,18 +31,6 @@ internal fun FlatZincCompiler.emitAllDifferentExceptZero(c: FznConstraint) {
     expectArity(c, 1)
     val vars = evalIntVarArray(c.args[0])
     emitAllDifferentCore(vars, exceptSet = longArrayOf(0), boundsConsistent = false)
-}
-
-private fun FlatZincCompiler.intVarUnionBounds(vars: IntArray): Pair<Long, Long>? {
-    if (vars.isEmpty()) return null
-    var lo = Long.MAX_VALUE
-    var hi = Long.MIN_VALUE
-    for (v in vars) {
-        val d = intDomains[v]
-        if (d.min < lo) lo = d.min
-        if (d.max > hi) hi = d.max
-    }
-    return lo to hi
 }
 
 private fun FlatZincCompiler.emitAllDifferentCore(vars: IntArray, exceptSet: LongArray, boundsConsistent: Boolean) {
@@ -577,8 +566,7 @@ private fun FlatZincCompiler.emitCountComparison(
         postFalseFactor()
         return
     }
-    val lits = IntArray(xs.size) { reifyLinear(longArrayOf(1), intArrayOf(xs[it]), LinearOp.EQ, v) }
-    factors.add(Cardinality(lits, min = min.toInt(), max = max.toInt()))
+    postGccBounds(xs, longArrayOf(v), intArrayOf(min.toInt()), intArrayOf(max.toInt()), closed = false)
 }
 
 internal fun FlatZincCompiler.emitExactly(c: FznConstraint) = emitCountComparison(c) { n, _ -> n to n }
@@ -660,26 +648,31 @@ internal fun FlatZincCompiler.emitCountEq(c: FznConstraint) {
     }
 }
 
-// GCC counts plus a sum constraint.
 internal fun FlatZincCompiler.emitAmong(c: FznConstraint) {
     expectArity(c, 3)
     val n = resolveIntVar(c.args[0])
     val xs = evalIntVarArray(c.args[1])
-    val setValues = resolveSetLiteral(c.args[2])
-    val cover = if (xs.isEmpty()) {
-        emptyLongArray()
-    } else {
-        val (lo, hi) = checkNotNull(intVarUnionBounds(xs))
-        setValues.filter { it in lo..hi }.map { it.toLong() }.toLongArray()
+    val set = resolveCompactSet(c.args[2])
+    val vars = IntArrayList()
+    val coeffs = IntArrayList()
+    vars.add(n)
+    coeffs.add(1)
+    var fixed = 0
+    for ((x, occurrences) in xs.asIterable().groupingBy { it }.eachCount()) {
+        val domain = intDomains[x]
+        val reachable = set.restrictedTo(domain)
+        when {
+            reachable.isEmpty -> continue
+            reachable.covers(domain) -> fixed += occurrences
+            else -> {
+                val member = Lit.make(newBool(), true)
+                emitSetInIntervals(x, domain, reachable, member)
+                vars.add(booleanElementView(member))
+                coeffs.add(-occurrences)
+            }
+        }
     }
-    if (cover.isEmpty()) {
-        factors.add(Linear(intArrayOf(1), intArrayOf(n), LinearOp.EQ, 0))
-        return
-    }
-    val counts = IntArray(cover.size) { newInt(0L, xs.size.toLong()) }
-    factors.add(GlobalCardinality(xs = xs, cover = cover, countVars = counts))
-    val coeffs = IntArray(cover.size + 1) { if (it < cover.size) 1 else -1 }
-    factors.add(Linear(coeffs = coeffs, vars = counts + n, op = LinearOp.EQ, bound = 0))
+    factors.add(Linear(coeffs.toIntArray(), vars.toIntArray(), LinearOp.EQ, fixed))
 }
 
 internal fun FlatZincCompiler.emitAnnotationConstraint(c: FznConstraint) {
