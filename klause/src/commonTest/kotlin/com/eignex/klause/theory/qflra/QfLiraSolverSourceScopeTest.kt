@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -23,6 +24,28 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class QfLiraSolverSourceScopeTest {
+    @Test
+    fun `a dormant guard should leave the partial relaxation smaller than the active one`() {
+        val source = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 2.0),
+            numBoolVars = 2,
+            realLower = DoubleArray(2) { -5.0 },
+            realUpper = DoubleArray(2) { 5.0 },
+        )
+        var rows: Int? = null
+        ExactLiraSearchComponent(source).use { component ->
+            component.solveWith(LpSolveContext(onQuery = { rows = it.model.m }))
+            component.useIncrementalSourceRows()
+            val session = startedSession(2, component)
+            val dormant = assertNotNull(rows)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            assertTrue(assertNotNull(rows) > dormant)
+        }
+    }
+
     @Test
     fun `a delayed batch should retain rows supported above the popped decision`() {
         val source = realProblem(
