@@ -1,13 +1,18 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
+import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,6 +20,55 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class ExactLinearInvariantTest {
+
+    @Test
+    fun `direct integer update should score the reverse move from the repaired row`() {
+        val domain = IntDomain(0L, 1L shl 61)
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            domain, domain,
+        )
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(1, 0)
+        val row = assertIs<ExactLinearInvariant>(state.factors[0])
+
+        state.assignment.setInt(0, 0)
+        row.applyIntSet(state, 0, 0, 1)
+
+        assertEquals(1, row.deltaIfIntSet(state, 0, 0, 1))
+    }
+
+    @Test
+    fun `direct integer update should score the guard flip from the violated row`() {
+        val guard = Lit.make(0, positive = true)
+        val factor = Linear.implied(guard, longArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val problem = intProblem(arrayOf(IntDomain(0L, 1L shl 61)), factor, numBoolVars = 1)
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(0, bools = booleanArrayOf(true))
+        val row = assertIs<ExactLinearInvariant>(state.factors[0])
+
+        state.assignment.setInt(0, 1)
+        row.applyIntSet(state, 0, 0, 0)
+
+        assertEquals(-1, row.deltaIfBoolFlipped(state, 0, 0))
+    }
+
+    @Test
+    fun `direct Boolean term flip should score the reverse flip from the updated sum`() {
+        val factor = Linear.exact(
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0)),
+            listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE,
+        )
+        val problem = intProblem(arrayOf(IntDomain(0, 1)), factor, numBoolVars = 1)
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(1, bools = booleanArrayOf(false))
+        val row = assertIs<ExactLinearInvariant>(state.factors[0])
+
+        state.assignment.setBool(0, true)
+        row.applyBoolFlip(state, 0, 0)
+
+        assertEquals(-1, row.deltaIfBoolFlipped(state, 0, 0))
+    }
 
     @Test
     fun `a sum driven past 128 bits and back should keep its cost and deltas exact`() {
