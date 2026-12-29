@@ -31,7 +31,7 @@ class BnbWorkersTest {
                     return BnbNodeEvaluation.Refuted()
                 }
             }
-            BnbWorkers(BnbConfig(), scope) { _, _ -> adapter }.use { frontier ->
+            BnbWorkers<BnbTheoryAdapter>(BnbConfig(), scope) { _, _ -> adapter }.use { frontier ->
                 tree = frontier.shared
                 val result = assertIs<BnbTerminal.Stopped>(frontier.advance(ExecutionControl.Never))
                 assertEquals(TerminationReason.BudgetExhausted, result.reason)
