@@ -243,6 +243,6 @@ The first-order input scope does not include `forall`/`exists`, floating-point
 operators/sorts, String/RegLan, or higher-order `->`, `lambda` and `@` application.
 String tokens remain required for commands and attributes. The nonstandard
 constant-array input operator `(as const (Array ...))` is not an ArraysEx input
-requirement; constant/default-store array terms in model output are a separate
-representation convention. Existing optimization and transcendental extensions
+requirement. It is accepted as an extension in scripts without datatypes, and
+`SmtArrayExportTest` covers it. Existing optimization and transcendental extensions
 have their own tests and are not counted as standard SMT-LIB coverage.
