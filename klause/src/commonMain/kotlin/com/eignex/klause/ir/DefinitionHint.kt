@@ -1,5 +1,7 @@
 package com.eignex.klause.ir
 
+import com.eignex.klause.util.partitionPoint
+
 /**
  * Source orientation of an auxiliary definition. Constraints remain authoritative; a consumer may
  * decline a hint or retain its output as a searched coordinate. Represented relations must be implied
@@ -39,6 +41,7 @@ sealed interface DefinitionHint {
                 target, coefficients, inputs.remapped(mapping) ?: return null, bound, relation, strict,
             )
             is Membership -> mapping.int(input).takeIf { it >= 0 }?.let { Membership(target, it, values) }
+            is IntervalMembership -> mapping.int(input).takeIf { it >= 0 }?.let { IntervalMembership(target, it, runs) }
             is Fold -> {
                 val literals = IntArray(definition.literalValues.size)
                 for (k in literals.indices) {
@@ -179,6 +182,31 @@ sealed interface DefinitionHint {
         /** Exact source set values. */
         val values: LongArray,
     ) : Boolean
+
+    /** Constant-set membership represented by disjoint inclusive intervals. */
+    class IntervalMembership(
+        override val output: Int,
+        /** Original integer member coordinate. */
+        val input: Int,
+        /** Ascending lower and upper bound pairs with a gap between consecutive intervals. */
+        val runs: LongArray,
+    ) : Boolean {
+        init {
+            require(runs.size % 2 == 0)
+            for (i in runs.indices step 2) {
+                require(runs[i] <= runs[i + 1])
+                if (i > 0) require(runs[i - 1] < runs[i] && runs[i - 1] + 1 < runs[i])
+            }
+        }
+
+        internal fun firstRun(value: Long): Int =
+            2 * partitionPoint(0, runs.size / 2) { runs[2 * it + 1] < value }
+
+        internal operator fun contains(value: Long): kotlin.Boolean {
+            val i = firstRun(value)
+            return i < runs.size && runs[i] <= value
+        }
+    }
 
     /** Boolean fold whose source literals retain polarity and multiplicity. */
     class Fold(

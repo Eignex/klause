@@ -60,6 +60,7 @@ class DefinitionHintTest {
             DefinitionHint.BooleanValue(3, Lit.make(1, false)), DefinitionHint.Element(3, 1, null, longArrayOf(4), 1),
             DefinitionHint.Comparison(2, longArrayOf(1), arrayOf(input), 0, LinearOp.LE),
             DefinitionHint.Membership(2, 1, longArrayOf(0)),
+            DefinitionHint.IntervalMembership(2, 1, longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)),
             DefinitionHint.Fold(BoolFoldDefinition(2, intArrayOf(Lit.make(1, true)), false)),
             DefinitionHint.IntegerReference(1), DefinitionHint.BooleanReference(1),
         )

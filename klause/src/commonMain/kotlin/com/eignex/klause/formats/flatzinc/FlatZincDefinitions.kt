@@ -4,6 +4,8 @@ import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.DefinitionHint.Operand
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.intdomain.runBounds
+import com.eignex.util.collections.LongArrayList
 
 internal fun FlatZincCompiler.collectDefinitionHints(): List<DefinitionHint> {
     val hints = ArrayList<DefinitionHint>()
@@ -120,8 +122,8 @@ private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): D
     return when (c.name) {
         "set_in_reif" -> {
             val input = definitionIntId(c.args[0]) ?: return null
-            val values = runCatching { resolveSetLiteral(c.args[1]) }.getOrNull() ?: return null
-            DefinitionHint.Membership(output, input, LongArray(values.size) { values[it].toLong() })
+            val members = tryResolveCompactSet(c.args[1]) ?: return null
+            DefinitionHint.IntervalMembership(output, input, members.intersectionRuns(intDomains[input].runBounds()))
         }
 
         "array_bool_and", "array_bool_or" -> {
@@ -131,6 +133,22 @@ private fun FlatZincCompiler.booleanDefinition(c: FznConstraint, output: Int): D
 
         else -> null
     }
+}
+
+private fun FlatZincIntSet.intersectionRuns(domain: LongArray): LongArray {
+    val result = LongArrayList()
+    var i = 0
+    var j = 0
+    while (i < intervalCount && j < domain.size) {
+        val lo = maxOf(starts[i], domain[j])
+        val hi = minOf(ends[i], domain[j + 1])
+        if (lo <= hi) {
+            result.add(lo)
+            result.add(hi)
+        }
+        if (ends[i] <= domain[j + 1]) i++ else j += 2
+    }
+    return result.toLongArray()
 }
 
 private fun FlatZincCompiler.definitionIntId(e: FznExpr): Int? {
