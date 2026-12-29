@@ -88,7 +88,6 @@ internal class DisjunctivePropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         if (n == 0) return true
         if (!overloadCheck(state)) return false
         if (!guardOverloadCheck(state)) return false

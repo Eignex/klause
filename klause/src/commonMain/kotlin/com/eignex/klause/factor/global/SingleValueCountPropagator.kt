@@ -44,8 +44,7 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
     override val initialIntEventWatches = IntEvent.allEventWatches(factor.intVars)
     override val consumesIntEventDelta = true
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val counts = (state.refPayload[factorId] as? Counts) ?: Counts(state).also {
@@ -122,7 +121,7 @@ internal class SingleValueCountPropagator(factor: GlobalCardinality) : Propagato
     }
 
     private fun fail(state: PropagationState, counts: Counts, pinned: Boolean, countBound: Long): Boolean {
-        state.propagatorFailures[this] = reason(state, counts, pinned, countBound)
+        state.failureReason = reason(state, counts, pinned, countBound)
         return false
     }
 

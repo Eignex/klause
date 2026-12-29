@@ -16,8 +16,6 @@ internal class ConflictTablePropagator(
 
     override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(xs)
 
-    override fun interrupted(state: PropagationState, factorId: Int) = Unit
-
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         collectHoleAndBoundAntecedents(state, xs)
 

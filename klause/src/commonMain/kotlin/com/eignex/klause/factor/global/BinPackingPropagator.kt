@@ -22,19 +22,14 @@ internal class BinPackingPropagator(
 
     override val initialIntEventWatches: IntArray = IntEvent.fixedEventWatches(bins)
 
-    override fun interrupted(state: PropagationState, factorId: Int) {
-        state.propagatorFailures.remove(this)
-    }
-
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this] ?: collectHoleAndBoundAntecedents(state, bins)
+        state.failureReason ?: collectHoleAndBoundAntecedents(state, bins)
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         binReason(state, longAt(payload, 0), atTrail)
 
     @Suppress("ReturnCount")
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val scratch = (state.refPayload[factorId] as? Scratch) ?: Scratch().also { state.refPayload[factorId] = it }
         val binSlot = scratch.binSlot.also { it.clear() }
         val fixedBins = scratch.fixedBins.also { it.clear() }
@@ -45,7 +40,7 @@ internal class BinPackingPropagator(
             val size = sizes[i]
             if (size == 0L) continue
             if (size > capacity) {
-                state.propagatorFailures[this] = emptyIntArray()
+                state.failureReason = emptyIntArray()
                 return false
             }
             val dom = state.intDomains[bins[i]]
@@ -59,7 +54,7 @@ internal class BinPackingPropagator(
                 } else {
                     val prev = fixedLoads[slot]
                     if (size > capacity - prev) {
-                        state.propagatorFailures[this] = binReason(state, bin, state.undo.size)
+                        state.failureReason = binReason(state, bin, state.undo.size)
                         return false
                     }
                     fixedLoads[slot] = prev + size
@@ -85,7 +80,7 @@ internal class BinPackingPropagator(
                     if (bin !in state.intDomains[v]) continue
                     val ant = reasonForBin(state, slotReasons, slot, bin)
                     if (!state.excludeIntValue(v, bin, ant)) {
-                        state.propagatorFailures[this] = ReasonLiterals().apply {
+                        state.failureReason = ReasonLiterals().apply {
                             addBinFixedItems(state, bin, state.undo.size)
                             collectHoleAndBoundAntecedents(state, intArrayOf(v))?.forEach { add(it) }
                         }.literals()

@@ -46,8 +46,6 @@ internal class ReifiedPropagator(
 
     override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(bodyInts)
 
-    override fun interrupted(state: PropagationState, factorId: Int) = Unit
-
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         collectAntecedents(state, includeAux = true)
 

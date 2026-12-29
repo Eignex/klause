@@ -17,7 +17,7 @@ internal class LexLessPropagator(
     override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(intVars)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        state.propagatorFailures[this]?.let { return state.composeIntVarAtomAntecedents(it) }
+        state.failureReason?.let { return state.composeIntVarAtomAntecedents(it) }
         val combined = IntArray(xs.size + ys.size).also {
             xs.copyInto(it, 0)
             ys.copyInto(it, xs.size)
@@ -30,7 +30,6 @@ internal class LexLessPropagator(
     // value; `β` (`b`) the most significant index from which the suffix is forced `x ≥ y`, or `∞` when
     // the suffix may stay equal. `β = α + 1` forces a strict step at `α`; `α ≥ β` is a contradiction.
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val nx = xs.size
         val ny = ys.size
         val len = minOf(nx, ny)
@@ -46,7 +45,7 @@ internal class LexLessPropagator(
             }
             if (a == len) {
                 if (!tailAllowsEquality) {
-                    state.propagatorFailures[this] = if (len == 0) {
+                    state.failureReason = if (len == 0) {
                         IntArray(0)
                     } else {
                         reasonVars(len - 1, len - 1, strictHere = false)
@@ -81,7 +80,7 @@ internal class LexLessPropagator(
                 if (b == -1) b = i
             }
             if (b <= a) {
-                state.propagatorFailures[this] = reasonVars(a, i, strictHere = true)
+                state.failureReason = reasonVars(a, i, strictHere = true)
                 return false
             }
 
@@ -91,10 +90,12 @@ internal class LexLessPropagator(
             if (newXMax < dxa.max || newYMin > dya.min) {
                 val premises = reasonVars(a, i, strictHere)
                 val ant = state.composeIntVarAtomAntecedents(premises)
-                state.propagatorFailures[this] = premises
-                if (newXMax < dxa.max && !state.tightenIntMax(xs[a], newXMax, ant)) return false
-                if (newYMin > dya.min && !state.tightenIntMin(ys[a], newYMin, ant)) return false
-                state.propagatorFailures.remove(this)
+                if ((newXMax < dxa.max && !state.tightenIntMax(xs[a], newXMax, ant)) ||
+                    (newYMin > dya.min && !state.tightenIntMin(ys[a], newYMin, ant))
+                ) {
+                    state.failureReason = premises
+                    return false
+                }
             }
 
             val dxa2 = state.intDomains[xs[a]]

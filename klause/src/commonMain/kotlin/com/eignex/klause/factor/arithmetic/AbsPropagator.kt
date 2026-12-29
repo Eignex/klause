@@ -15,12 +15,10 @@ import com.eignex.util.arrays.emptyIntArray
 import kotlin.math.abs
 
 internal class AbsPropagator(private val operand: Int, private val result: Int) : Propagator {
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
 
     @Suppress("ReturnCount", "CyclomaticComplexMethod")
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         if (operand == result) {
             if (!state.tightenIntMin(operand, 0L)) {
                 return fail(state, null, state.currentBoundLiteral(operand, upper = true))
@@ -155,7 +153,7 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         fail(state, premises, if (extraLit == Lit.NONE) null else intArrayOf(extraLit))
 
     private fun fail(state: PropagationState, premises: IntArray?, extra: IntArray?): Boolean {
-        state.propagatorFailures[this] = mergeReasons(premises, extra) ?: emptyIntArray()
+        state.failureReason = mergeReasons(premises, extra) ?: emptyIntArray()
         return false
     }
 }

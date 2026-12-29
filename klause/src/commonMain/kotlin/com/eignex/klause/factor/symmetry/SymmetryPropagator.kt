@@ -100,7 +100,6 @@ internal class SymmetryPropagator(
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         val cache = (state.refPayload[factorId] as? OrbitCache)
         val resuming = cache != null && cache.parked && parkedBoundsMatch(state, cache)
         if (!resuming) {
@@ -441,12 +440,12 @@ internal class SymmetryPropagator(
         val j = supportOrder[jCompact]
         val jHi = hi(state, j)
         if (jHi < hi(state, k) && !tightenHi(state, k, jHi, orbitalBoundReason(state, prefix, j, upper = true))) {
-            state.propagatorFailures[this] = orbitalConflictReason(state, prefix, k, j)
+            state.failureReason = orbitalConflictReason(state, prefix, k, j)
             return false
         }
         val kLo = lo(state, k)
         if (kLo > lo(state, j) && !tightenLo(state, j, kLo, orbitalBoundReason(state, prefix, k, upper = false))) {
-            state.propagatorFailures[this] = orbitalConflictReason(state, prefix, k, j)
+            state.failureReason = orbitalConflictReason(state, prefix, k, j)
             return false
         }
         return true
@@ -517,7 +516,7 @@ internal class SymmetryPropagator(
     // every surviving solution has `V ≤lex σ(V)`, so the clause is entailed.
     @Suppress("ReturnCount", "NestedBlockDepth")
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        state.propagatorFailures[this]?.let { return it }
+        state.failureReason?.let { return it }
         for (g in generators) {
             val len = g.left.size
             val a = skipFixedEqual(state, g, 0)

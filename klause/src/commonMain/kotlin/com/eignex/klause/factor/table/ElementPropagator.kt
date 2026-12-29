@@ -174,7 +174,7 @@ internal class ElementPropagator(
         collectHoleAndBoundAntecedents(state, intArrayOf(v))
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        (if (arrIsVars) state.propagatorFailures[this] else constantConflictReason(state))
+        (if (arrIsVars) state.failureReason else constantConflictReason(state))
             ?: collectHoleAndBoundAntecedents(state, intVars)
 
     // Some position must be live in idx with its constant live in result, so the conflict cites, per position,
@@ -243,7 +243,7 @@ internal class ElementPropagator(
         if (prune(ant)) return true
         val failure = explained(state, payload(), state.undo.size, state.currentLevel)
         failure.own()
-        state.propagatorFailures[this] = failure.literals()
+        state.failureReason = failure.literals()
         return false
     }
 
@@ -276,7 +276,6 @@ internal class ElementPropagator(
 
     // Domains wider than the walk cap filter by bounds overlap only.
     private fun elementPropagateVarArray(state: PropagationState, cache: ElementCache): Boolean {
-        state.propagatorFailures.remove(this)
         val len = arr.size
         val resultDom = state.intDomains[result]
         val idxDom = state.intDomains[idx]
@@ -322,7 +321,7 @@ internal class ElementPropagator(
             }
         }
         if (positions.size == 0) {
-            state.propagatorFailures[this] = ownDomain(state, idx) ?: IntArray(0)
+            state.failureReason = ownDomain(state, idx) ?: IntArray(0)
             return false
         }
 

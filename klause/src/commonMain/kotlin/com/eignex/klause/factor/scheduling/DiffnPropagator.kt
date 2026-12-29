@@ -271,13 +271,12 @@ internal class DiffnPropagator(
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        state.propagatorFailures[this]?.let { return it }
+        state.failureReason?.let { return it }
         if (!varSize) pairConflictReason(state)?.let { return it }
         return collectLinearTightenAntecedents(state, intVars, excludeIdx = -1, extraLit = 0)
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
         if (n < 2) return true
         val scratch = state.schedulingBuffers().diffn(n)
         val checkPairs = varSize || hasDegenerateFixedSize
@@ -285,7 +284,7 @@ internal class DiffnPropagator(
         // Forced overlap can survive without a compulsory part. Empty strict boxes also require separation.
         if (checkPairs) {
             pairConflictReason(state, scratch)?.let {
-                state.propagatorFailures[this] = it
+                state.failureReason = it
                 return false
             }
         }
@@ -477,7 +476,7 @@ internal class DiffnPropagator(
         val movedUpper = newMax < pMaxArr[i]
         if (expanded && hasAnyExternalDiffn(state, factorId)) {
             sharedOrderConflict(state, factorId, xAxis, i, movedLower, movedUpper)?.let {
-                state.propagatorFailures[this] = it
+                state.failureReason = it
                 return false
             }
         }
@@ -608,7 +607,7 @@ internal class DiffnPropagator(
     }
 
     private fun failStuck(state: PropagationState, xAxis: Boolean, expanded: Boolean, i: Int): Boolean {
-        state.propagatorFailures[this] =
+        state.failureReason =
             Region(state, state.undo.size, state.currentLevel, xAxis, expanded).apply { stuck(i) }.literals()
         return false
     }
@@ -642,7 +641,7 @@ internal class DiffnPropagator(
         bound: Long,
     ): Boolean {
         val primary = if (xAxis) x else y
-        state.propagatorFailures[this] = Region(state, state.undo.size, state.currentLevel, xAxis, expanded).apply {
+        state.failureReason = Region(state, state.undo.size, state.currentLevel, xAxis, expanded).apply {
             moved(i, lower, bound)
             ownDomain(primary.origins[i])
         }.literals()

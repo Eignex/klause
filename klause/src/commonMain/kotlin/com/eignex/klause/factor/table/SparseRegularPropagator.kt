@@ -87,8 +87,6 @@ internal class SparseRegularPropagator(
 
     override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(seq)
 
-    override fun interrupted(state: PropagationState, factorId: Int) = Unit
-
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         collectHoleAndBoundAntecedents(state, seq)
 

@@ -7,7 +7,7 @@ import com.eignex.klause.util.pollStop
 internal class FinitePropagationInterrupted : RuntimeException()
 
 internal interface InterruptiblePropagator : Propagator {
-    fun interrupted(state: PropagationState, factorId: Int)
+    fun interrupted(state: PropagationState, factorId: Int) = Unit
 }
 
 internal class FinitePropagationWork {

@@ -47,11 +47,6 @@ internal class CumulativePropagator(
 ) : TaskPropagator(intVars, starts, durations, presents, durationVars, n, resources, resourceVars),
     InterruptiblePropagator {
 
-    override fun interrupted(state: PropagationState, factorId: Int) {
-        state.propagatorFailures.remove(this)
-        unarySubset?.clearFailure(state)
-    }
-
     override fun explain(
         state: PropagationState,
         factorId: Int,
@@ -98,7 +93,6 @@ internal class CumulativePropagator(
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.finiteWork.begin()
         state.finiteWork.checkNow()
-        state.propagatorFailures.remove(this)
         if (n == 0) return true
         val progress = state.refPayload[factorId] as? EnergyProgress
             ?: EnergyProgress().also { state.refPayload[factorId] = it }
@@ -120,10 +114,8 @@ internal class CumulativePropagator(
         if (!edgeFindingPass(state, effDur, effRes, effCap)) return false
         if (!edgeFindingPass(state, effDur, effRes, effCap, reverse = true)) return false
         val subset = unarySubset?.takeIf { state.cumulativeUnarySubsets } ?: return true
-        subset.clearFailure(state)
         if (subset.propagate(state, factorId)) return true
-        subset.conflictReason(state, factorId)?.let { state.propagatorFailures[this] = it }
-        subset.clearFailure(state)
+        subset.conflictReason(state, factorId)?.let { state.failureReason = it }
         return false
     }
 

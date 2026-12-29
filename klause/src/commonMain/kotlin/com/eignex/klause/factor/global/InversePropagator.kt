@@ -33,7 +33,7 @@ internal class InversePropagator(
     override val consumesIntEventDelta: Boolean = true
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]?.let { hallReason(state, it, emptyIntArray()) }
+        state.failureReason?.let { hallReason(state, it, emptyIntArray()) }
             ?: collectHoleAndBoundAntecedents(
                 state,
                 (state.refPayload[factorId] as? InverseCache)?.conflictVars ?: intVars,
@@ -88,7 +88,6 @@ internal class InversePropagator(
             fresh
         }
         cache.conflictVars = null
-        state.propagatorFailures.remove(this)
         val full = !cache.initialized
         val fDirty = BooleanArray(f.size)
         val gDirty = BooleanArray(g.size)
@@ -150,7 +149,7 @@ internal class InversePropagator(
         val mirror = if (singleMatching) matchingMirror(state, cache) else null
         val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0, mirror = mirror)
         if (fHall != null) {
-            if (cache.conflictVars == null) state.propagatorFailures[this] = fHall
+            if (cache.conflictVars == null) state.failureReason = fHall
             return false
         }
         // At channel closure both arrays represent the same edges of a square bipartite graph.
@@ -158,7 +157,7 @@ internal class InversePropagator(
         if (!singleMatching) {
             val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
             if (gHall != null) {
-                state.propagatorFailures[this] = gHall
+                state.failureReason = gHall
                 return false
             }
         }
