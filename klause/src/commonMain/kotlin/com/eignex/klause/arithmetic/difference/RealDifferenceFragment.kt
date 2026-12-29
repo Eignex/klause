@@ -7,8 +7,8 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.mulExactOrNull
 
 internal class RealDifferenceFragment private constructor(
-    private val mutableEdges: MutableList<RealDifferenceEdge>,
-    private val mutableDisequalities: MutableList<RealDifferenceDisequality>,
+    private val mutableEdges: ArrayList<RealDifferenceEdge>,
+    private val mutableDisequalities: ArrayList<RealDifferenceDisequality>,
     extraNodes: IntArray,
 ) : DifferenceSystem<RealDifferenceEdge>(mutableEdges, mutableDisequalities, extraNodes) {
     internal constructor(
