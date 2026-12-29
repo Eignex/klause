@@ -31,6 +31,9 @@ class FlatZincCompilerTest {
             "array [1..2] of bool: bad = [true];",
             "array [1..1] of var int: bad = 1;",
             "array [1..1] of int: bad = [true];",
+            "array [1..1] of set of {1,3}: bad = [1..3];",
+            "array [1..1] of int: p = [2]; array [1..1] of 0..1: bad = p;",
+            "array [1..0] of set of bool: bad = [];",
             "array [1..1] of int: p = [1]; array [1..2] of int: bad = p;",
             "array [1..0] of var float: p = []; array [1..0] of var int: bad = p;",
             "array [1..1] of var bool: p = [true]; array [1..1] of var int: bad = p;",
@@ -66,15 +69,14 @@ class FlatZincCompilerTest {
             var 0..2: x;
             array [1..2] of var int: a = [x,x];
             array [1..2] of var 1..2: b = a;
-            constraint int_eq(b[1],2);
             solve satisfy;
             """.trimIndent(),
         )
 
         val solutions = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-            .map { it.ints[program.intVarsByName.getValue("x")] }.toList()
+            .map { it.ints[program.intVarsByName.getValue("x")] }.sorted().toList()
 
-        assertEquals(listOf(2L), solutions)
+        assertEquals(listOf(1L, 2L), solutions)
     }
 
     @Test
@@ -98,6 +100,25 @@ class FlatZincCompilerTest {
         assertSame(tables.first().tuples, tables.last().tuples)
         assertSame(tables.first().tuples, element.arr)
         assertSame(element.arr, hint.values)
+    }
+
+    @Test
+    fun `Boolean tables and lookups share a converted parameter through a named alias`() {
+        val program = parseFlatZinc(
+            """
+            array [1..4] of bool: rows = [true,false,false,true];
+            array [1..4] of bool: alias = rows;
+            var bool: a; var bool: b; var 1..4: i;
+            constraint table_bool([a,b],rows);
+            constraint array_bool_element(i,alias,a);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val table = program.problem.factors.filterIsInstance<Table>().single()
+        val element = program.problem.factors.filterIsInstance<Element>().single()
+
+        assertSame(table.tuples, element.arr)
     }
 
     @Test

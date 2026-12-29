@@ -1,11 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.arithmetic.ArrayMinMax
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.lowering.SetLayout
@@ -14,17 +11,16 @@ import com.eignex.klause.lowering.addKnownClause
 import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
-import com.eignex.klause.lowering.forEachMember
 import com.eignex.klause.lowering.literal
 import com.eignex.klause.lowering.postEquivalence
+import com.eignex.klause.lowering.postSetMembership
 import com.eignex.klause.lowering.reifyInInterval
-import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.reifyOrOfLits
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
+import com.eignex.klause.lowering.tseitinOr
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
 internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetLayout = when (e) {
@@ -72,6 +68,11 @@ internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = tr
     else -> failHere("expected a set literal, got ${e::class.simpleName}")
 }
 
+internal fun FlatZincIntSet.containsAllRuns(other: FlatZincIntSet): Boolean = other.starts.indices.all { i ->
+    val run = partitionPoint(0, intervalCount) { ends[it] < other.starts[i] }
+    run < intervalCount && starts[run] <= other.starts[i] && ends[run] >= other.ends[i]
+}
+
 internal fun FlatZincCompiler.materializeSetElements(set: FlatZincIntSet, ownerName: String): IntArray {
     if (set.isEmpty) return IntArray(0)
     for (i in 0 until set.intervalCount) {
@@ -91,7 +92,7 @@ internal fun FlatZincCompiler.resolveSetLiteral(e: FznExpr): IntArray {
     return materializeSetElements(resolveCompactSet(e), owner)
 }
 
-private fun FlatZincCompiler.tryResolveCompactSet(e: FznExpr): FlatZincIntSet? = when (e) {
+internal fun FlatZincCompiler.tryResolveCompactSet(e: FznExpr): FlatZincIntSet? = when (e) {
     is FznExpr.IntSetLit -> FlatZincIntSet.ofValues(e.values)
 
     is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
@@ -133,8 +134,12 @@ internal fun FlatZincCompiler.emitSetIn(c: FznConstraint, reified: Boolean) {
         emitSetInConst(constant, layout, rExpr)
         return
     }
-    val xVar = resolveIntVar(elem)
-    emitSetInVarInt(xVar, layout, rExpr)
+    val x = resolveIntVar(elem)
+    postSetMembership(
+        x, intDomains[x], layout, rExpr?.let { resolveBoolLit(it) },
+        view = ::booleanElementView,
+        column = { lo, hi -> if (lo == hi) constInt(lo) else newInt(lo, hi) },
+    )
 }
 
 private fun FlatZincCompiler.emitSetInCompactSet(elem: FznExpr, set: FlatZincIntSet, rExpr: FznExpr?) {
@@ -226,30 +231,6 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rEx
     if (member == null) addClause(Lit.negate(r)) else postEquivalence(r, member)
 }
 
-private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetLayout, rExpr: FznExpr?) {
-    val membershipLits = IntArrayList()
-    val domain = intDomains[xVar]
-    layout.forEachMember { v, inSet ->
-        if (v.toLong() !in domain) return@forEachMember
-        val chosen = reifyLinear(intArrayOf(1), intArrayOf(xVar), LinearOp.EQ, v)
-        if (rExpr == null) {
-            addClause(Lit.negate(chosen), inSet)
-            membershipLits.add(chosen)
-        } else {
-            val aux = Lit.make(newBool(), true)
-            addClause(Lit.negate(aux), chosen)
-            addClause(Lit.negate(aux), inSet)
-            addClause(aux, Lit.negate(chosen), Lit.negate(inSet))
-            membershipLits.add(aux)
-        }
-    }
-    if (rExpr == null) {
-        if (membershipLits.isEmpty()) postFalseFactor() else factors.add(Clause(membershipLits.toIntArray()))
-    } else {
-        reifyOrOfLits(membershipLits.toIntArray(), resolveBoolLit(rExpr))
-    }
-}
-
 internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) {
     expectArity(c, if (reified) 3 else 2)
     val s = resolveSetVar(c.args[0])
@@ -306,37 +287,34 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
         }
         return
     }
-    if (universe.first() == Int.MIN_VALUE) {
-        unsupportedHere("set ordering requires universe elements greater than ${Int.MIN_VALUE}")
-    }
-    val lo = universe.first() - 1
-    val hi = universe.last()
-    val sMax = setMaximum(s, lo, hi)
-    val tMax = setMaximum(t, lo, hi)
-    // ordered[i]: s ≤ t on the elements from universe[i] up.
+    val last = universe.last()
+    var sLater = s.literal(last)
+    var tLater = t.literal(last)
     val ordered = IntArray(universe.size) { Lit.make(newBool(), true) }
-    postLastElementOrder(s.literal(hi), t.literal(hi), ordered.last())
+    postLastElementOrder(sLater, tLater, ordered.last())
     for (i in universe.size - 2 downTo 0) {
-        val elem = universe[i]
-        val inS = s.literal(elem)
-        val inT = t.literal(elem)
+        val inS = s.literal(universe[i])
+        val inT = t.literal(universe[i])
         val here = ordered[i]
         val next = ordered[i + 1]
         addKnownClause(inS, inT, Lit.negate(here), next)
         addKnownClause(inS, inT, here, Lit.negate(next))
+        // At the first difference the smaller element wins, unless the other sequence ended.
         if (inT != null) {
-            val sEnds = reifyLinear(intArrayOf(1), intArrayOf(sMax), LinearOp.LE, elem - 1)
-            addKnownClause(inS, Lit.negate(inT), Lit.negate(here), sEnds)
-            addKnownClause(inS, Lit.negate(inT), here, Lit.negate(sEnds))
+            addKnownClause(inS, Lit.negate(inT), here, sLater)
+            if (sLater != null) addKnownClause(inS, Lit.negate(inT), Lit.negate(here), Lit.negate(sLater))
         }
         if (inS != null) {
-            val tContinues = reifyLinear(intArrayOf(-1), intArrayOf(tMax), LinearOp.LE, -(elem + 1))
-            addKnownClause(Lit.negate(inS), inT, Lit.negate(here), tContinues)
-            addKnownClause(Lit.negate(inS), inT, here, Lit.negate(tContinues))
+            addKnownClause(Lit.negate(inS), inT, Lit.negate(here), tLater)
+            if (tLater != null) addKnownClause(Lit.negate(inS), inT, here, Lit.negate(tLater))
         }
         if (inS != null && inT != null) {
             addClause(Lit.negate(inS), Lit.negate(inT), Lit.negate(here), next)
             addClause(Lit.negate(inS), Lit.negate(inT), here, Lit.negate(next))
+        }
+        if (i > 0) {
+            sLater = suffixOr(inS, sLater)
+            tLater = suffixOr(inT, tLater)
         }
     }
     val holds = if (strict) strictOrder(s, t, ordered[0]) else ordered[0]
@@ -349,25 +327,10 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     }
 }
 
-// `lo`, below every element, stands for the maximum of the empty set.
-private fun FlatZincCompiler.setMaximum(set: SetLayout, lo: Int, hi: Int): Int {
-    val channels = IntArrayList(set.universe.size)
-    set.forEachMember { elem, present ->
-        val channel = newInt(lo.toLong(), hi.toLong())
-        channels.add(channel)
-        factors.add(Linear.reified(present, intArrayOf(1), intArrayOf(channel), LinearOp.EQ, elem))
-        val absent = Lit.make(newBool(), true)
-        addClause(present, absent)
-        addClause(Lit.negate(present), Lit.negate(absent))
-        factors.add(Linear.reified(absent, intArrayOf(1), intArrayOf(channel), LinearOp.EQ, lo))
-    }
-    val maximum = newInt(lo.toLong(), hi.toLong())
-    if (channels.isEmpty()) {
-        factors.add(Linear(intArrayOf(1), intArrayOf(maximum), LinearOp.EQ, lo))
-    } else {
-        factors.add(ArrayMinMax(maximum, channels.toIntArray(), max = true))
-    }
-    return maximum
+private fun FlatZincCompiler.suffixOr(here: Int?, later: Int?): Int? = when {
+    here == null -> later
+    later == null -> here
+    else -> tseitinOr(listOf(here, later))
 }
 
 // ordered ↔ (inS → inT).

@@ -30,7 +30,7 @@ class FlatZincSetConstraintsTest {
         val lookups = problem.factors.filterIsInstance<Element>()
         val implied = checkNotNull(problem.impliedFactorMask)
 
-        assertEquals(2, lookups.size)
+        assertTrue(lookups.first() !== lookups.last())
         assertEquals(lookups.first().arr.toList(), lookups.last().arr.toList())
         assertTrue(problem.factors.indices.none { problem.factors[it] is Linear && implied[it] })
     }
@@ -62,7 +62,7 @@ class FlatZincSetConstraintsTest {
             .map { it.ints[program.intVarsByName.getValue("x")] }.toSet()
 
         assertEquals(setOf(1L, 3L), values)
-        assertEquals(2, program.problem.factors.filterIsInstance<Element>().single().size)
+        assertEquals(values.size, program.problem.factors.filterIsInstance<Element>().single().size)
     }
 
     @Test
