@@ -71,8 +71,9 @@ internal class ProductPropagator(
         val floorLower = floorSquareRoot(output.min)
         val lowerRoot = if (floorLower * floorLower == output.min) floorLower else floorLower + 1L
         val current = state.intDomains[a]
-        val lo = if (current.min >= 0L) lowerRoot else -upperRoot
-        val hi = if (current.max <= 0L) -lowerRoot else upperRoot
+        // No root lies strictly between the two least ones, so an end in that gap moves to the far side of it.
+        val lo = if (current.min > -lowerRoot) lowerRoot else -upperRoot
+        val hi = if (current.max < lowerRoot) -lowerRoot else upperRoot
         return tightenRange(state, a, lo, hi) { state.composeIntVarAtomAntecedents(a, result) }
     }
 
