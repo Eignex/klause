@@ -2,11 +2,14 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.NumberedBooleanProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -99,6 +102,7 @@ private fun Problem.bakeSelected(
         projectionProviders = providers,
         projectionSelection = selection?.let { it::projectedOnSameFactors },
         skipFactorValidation = true,
+        booleanLayout = sourceBooleanLayout,
     )
 }
 
@@ -133,8 +137,24 @@ fun Problem.propagate(
     assumptions: Assumptions = Assumptions.None,
     cancellation: ExecutionControl = ExecutionControl.Never,
     skipExpensiveBake: Boolean = false,
-): PropagationResult = runRootPropagation(this, assumptions, cancellation, skipExpensiveBake)
-    ?: PropagationResult.Implied.EMPTY
+): PropagationResult {
+    val layout = sourceBooleanLayout
+    val pins = layout?.let { NumberedBooleanScope(it, assumptions).compact } ?: assumptions
+    val result = runRootPropagation(this, pins, cancellation, skipExpensiveBake) ?: PropagationResult.Implied.EMPTY
+    if (layout == null || result !is PropagationResult.Implied) return result
+    val active = result.boolKeys.indexOfFirst { it >= layout.active }.let { if (it < 0) result.numBools else it }
+    return PropagationResult.Implied(
+        IntArray(active) { layout.sourceId(result.boolKeys[it]) }, result.boolValues.copyOf(active),
+        result.intKeys, result.intValues, result.deductions,
+    )
+}
+
+internal val Problem.sourceBooleanLayout: BooleanSourceLayout?
+    get() = when (this) {
+        is NumberedBooleanProblem -> layout
+        is BakedProblem -> booleanLayout
+        else -> null
+    }
 
 @Suppress("ThrowsCount") // Each preparation stage must finish before the replacement root is published.
 internal fun BakedProblem.conditionedRoot(assumptions: Assumptions, token: ExecutionControl): BakedProblem {

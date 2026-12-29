@@ -57,34 +57,34 @@ class LocalSearchSession(override val solver: LocalSearchSolver) : StatelessSess
     override fun resumable(objective: Objective, params: LocalSearchParams): ResumableSearch =
         checkNotNull(super.resumable(objective, params))
 
-    internal override fun solveScoped(params: LocalSearchParams): SolveResult = solver.engine.solve(params, warm)
+    internal override fun solveScoped(params: LocalSearchParams): SolveResult = solver.solve(params, warm)
     internal override fun resumableSolveScoped(params: LocalSearchParams): ResumableSolve =
-        solver.engine.resumableSolve(params, warm)
+        solver.resumableSolve(params, warm)
     internal override fun resumableScoped(objective: Objective, params: LocalSearchParams): ResumableSearch =
-        solver.engine.resumable(objective, params, warm)
+        solver.resumable(objective, params, warm)
     internal override fun samplesScoped(params: LocalSearchParams): Sequence<Sample> =
-        solver.engine.samples(params, warm)
+        solver.samples(params, warm)
     internal override fun enumerateScoped(params: LocalSearchParams): Sequence<Sample> =
-        solver.engine.samples(params, warm)
+        solver.samples(params, warm)
     internal override fun minimizeScoped(objective: Objective, params: LocalSearchParams): MinimizeResult =
-        solver.engine.improvements(objective, params, warm).last()
+        solver.improvements(objective, params, warm).last()
     internal override fun improvementsScoped(
         objective: Objective,
         params: LocalSearchParams,
     ): Sequence<MinimizeResult> =
-        solver.engine.improvements(objective, params, warm)
+        solver.improvements(objective, params, warm)
     internal override fun openSamplesScoped(params: LocalSearchParams): SearchStream<Sample> =
-        solver.engine.openSamples(params, warm)
+        solver.openSamples(params, warm)
     internal override fun openQualitySamplesScoped(
         config: SamplingConfig,
         params: LocalSearchParams,
     ): SearchStream<Sample> =
         solver.openSamples(config, params, warm)
     internal override fun openEnumerateScoped(params: LocalSearchParams): SearchStream<Sample> =
-        solver.engine.openSamples(params, warm)
+        solver.openSamples(params, warm)
     internal override fun openImprovementsScoped(
         objective: Objective,
         params: LocalSearchParams,
     ): SearchStream<MinimizeResult> =
-        solver.engine.openImprovements(objective, params, warm)
+        solver.openImprovements(objective, params, warm)
 }

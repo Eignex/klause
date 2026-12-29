@@ -44,7 +44,7 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
 
     @Suppress("TooGenericExceptionCaught") // any search failure discards retained state so later calls start clean
     internal override fun solveScoped(params: BacktrackParams): SolveResult {
-        if (params.componentFactory != null) return solver.solve(params)
+        if (solver.problem.booleanLayout != null || params.componentFactory != null) return solver.solve(params)
         val config = RetainedSearchConfig.of(params)
         val existing = retained
         if (existing != null && existing.config != config) releaseRetained()

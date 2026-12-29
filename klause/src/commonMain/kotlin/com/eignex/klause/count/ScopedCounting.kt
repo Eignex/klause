@@ -7,10 +7,13 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.util.collections.IntArrayList
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 
 internal fun BakedProblem.countingScope(
     assumptions: Assumptions,
@@ -51,6 +54,12 @@ internal fun SamplingConfig.withEffectiveCancellation(other: ExecutionControl): 
 }
 
 internal fun BakedProblem.scopedApproximateCount(assumptions: Assumptions, config: ApproxCountConfig): Count {
+    booleanLayout?.let { layout ->
+        val scope = NumberedBooleanScope(layout, assumptions)
+        val projection = scope.projection(config.samplingSet, config.intSamplingSet)
+        val mapped = config.copy(samplingSet = projection.columns)
+        return compactRoot.scopedApproximateCount(scope.compact, mapped).withFree(projection.free)
+    }
     val scoped = countingScopeOrNull(assumptions, config.cancellation)
         ?: return undecidedApproxCount.copy(semantics = semantics)
     return if (scoped.rootDeductions is PropagationResult.Unsat) zeroCount.copy(semantics = scoped.semantics)
@@ -59,6 +68,13 @@ internal fun BakedProblem.scopedApproximateCount(assumptions: Assumptions, confi
 
 internal fun BakedProblem.scopedExactCount(assumptions: Assumptions, config: ExactCountConfig): Sequence<Count> =
     sequence {
+        booleanLayout?.let { layout ->
+            val scope = NumberedBooleanScope(layout, assumptions)
+            val projection = scope.projection(config.samplingSet, config.intSamplingSet)
+            val mapped = config.copy(samplingSet = projection.columns)
+            yieldAll(compactRoot.scopedExactCount(scope.compact, mapped).map { it.withFree(projection.free) })
+            return@sequence
+        }
         val scoped = countingScopeOrNull(assumptions, config.cancellation)
         if (scoped == null) {
             yield(
@@ -74,6 +90,12 @@ internal fun BakedProblem.scopedExactCount(assumptions: Assumptions, config: Exa
     }
 
 internal fun BakedProblem.scopedCount(assumptions: Assumptions, config: CountConfig): Count {
+    booleanLayout?.let { layout ->
+        val scope = NumberedBooleanScope(layout, assumptions)
+        val projection = scope.projection(config.samplingSet, config.intSamplingSet)
+        val mapped = config.copy(samplingSet = projection.columns)
+        return compactRoot.scopedCount(scope.compact, mapped).withFree(projection.free)
+    }
     val scoped = countingScopeOrNull(assumptions, config.cancellation)
         ?: return AnytimeCounter.traverse(this, config.toExactConfig(), CountCheckBudget(0L))
             .first()
@@ -86,6 +108,14 @@ internal fun BakedProblem.scopedCount(assumptions: Assumptions, config: CountCon
 
 internal fun BakedProblem.accurateSamples(assumptions: Assumptions, config: SamplingConfig): Sequence<Sample> =
     sequence {
+        booleanLayout?.let { layout ->
+            val scope = NumberedBooleanScope(layout, assumptions)
+            val projection = scope.projection(config.samplingSet, config.intSamplingSet)
+            val mapped = config.copy(samplingSet = projection.columns)
+            val random = config.seed?.let { Random(it) } ?: Random.Default
+            yieldAll(compactRoot.accurateSamples(scope.compact, mapped).map { scope.draw(it, random.nextLong()) })
+            return@sequence
+        }
         val scoped = countingScopeOrNull(assumptions, config.cancellation)
             ?: throw SamplingStoppedException(SamplingStopReason.CountUndecided)
         if (scoped.rootDeductions is PropagationResult.Unsat) return@sequence
@@ -119,5 +149,31 @@ internal fun combineCounts(
         exact = approx.exact,
         confidence = approx.confidence,
         semantics = semantics,
+    )
+}
+
+private class Projection(val columns: IntArray, val free: Int)
+
+private fun NumberedBooleanScope.projection(bools: IntArray?, ints: IntArray?): Projection {
+    if (bools == null && ints == null) return Projection(IntArray(layout.active) { it }, free)
+    val columns = IntArrayList()
+    var gaps = 0
+    for (id in bools?.distinct().orEmpty()) {
+        val column = layout.column(id)
+        if (column >= 0) columns.add(column) else if (isFree(id)) gaps++
+    }
+    return Projection(columns.toIntArray(), gaps)
+}
+
+private fun Count.withFree(free: Int): Count {
+    if (free == 0 || upper == 0L) return this
+    fun scale(value: Long): Long = when {
+        value == 0L -> 0L
+        free >= Long.SIZE_BITS - 1 || value > (Long.MAX_VALUE ushr free) -> Long.MAX_VALUE
+        else -> value shl free
+    }
+    val scaled = scale(upper)
+    return copy(
+        estimate = scale(estimate), lower = scale(lower), upper = scaled, exact = exact && scaled < Long.MAX_VALUE,
     )
 }
