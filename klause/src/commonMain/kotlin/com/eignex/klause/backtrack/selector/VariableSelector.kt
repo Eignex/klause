@@ -4,10 +4,8 @@ import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.search.DecisionHeap
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.VariableBranching
-import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
 
 /**
@@ -124,34 +122,4 @@ internal fun ValueSelector.configKey(): Any = when (this) {
     is SolutionGuided -> configKey()
     is SelectorConfigKeyed -> configKey()
     else -> this
-}
-
-// `argmax score(v) / dom(v)` over a tier scored without the divisor. Assigned variables are dropped; only open
-// variables popped during the scan are restored at the end of the pick.
-internal fun DecisionHeap.pickPerValue(session: PropagationSession, skip: IntArrayList): VarRef? {
-    val state = session.branchingState
-    while (true) {
-        skip.clear()
-        var best: VarRef? = null
-        var bestScore = Double.NEGATIVE_INFINITY
-        while (heap.size > 0) {
-            val slot = heap.peekMax()
-            val activity = heap.keyOf(slot)
-            // dom ≥ 2 when free, so activity / 2 bounds every remaining score.
-            if (activity / 2.0 <= bestScore) break
-            heap.extractMax()
-            val variable = openVariable(slot, state) ?: continue
-            skip.add(slot)
-            val dom = if (variable is VarRef.IntVar) session.intDomain(variable.varId).valueCount.toDouble() else 2.0
-            val score = activity / dom
-            if (score > bestScore) {
-                bestScore = score
-                best = variable
-            }
-        }
-        for (i in 0 until skip.size) heap.restore(skip[i])
-        if (best != null || heap.size > 0) return best
-        // Rescan before giving up so callers without an unassign listener still observe every open variable.
-        if (!refill(state)) return null
-    }
 }
