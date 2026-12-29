@@ -20,12 +20,11 @@ internal data class BnbTuning(
     // Root cut rounds: under aggressive emphasis, separation stops after aggressiveRootCutRounds and search
     // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice defers
     // pending root cut rounds to the next portfolio slice. At most rootCutMaxStalledDeferrals consecutive
-    // slices may defer without appending a cut round (6 matches defaultRootCutRounds and covers >10x geometric
-    // portfolio slice growth at 1.5x); exceeding it ends root cut separation and starts branching so tiny or
-    // repeatedly expired slices cannot stall at the root.
+    // slices may defer without appending a cut round (3 spans >3x geometric portfolio slice growth at 1.5x);
+    // exceeding it ends root cut separation and starts branching so tiny or slow slices cannot stall at the root.
     val aggressiveRootCutRounds: Int = 10,
     val rootCutSliceFraction: Double = 0.4,
-    val rootCutMaxStalledDeferrals: Int = 6,
+    val rootCutMaxStalledDeferrals: Int = 3,
     // Tree-node local cut separation: runs a single bounded cut round at depths 1..nodeCutMaxDepth (every node
     // up to nodeCutFullDepth, then every nodeCutCadence-th eligible node), adding at most nodeCutMaxCuts scoped
     // rows per node. Zero nodeCutMaxDepth or nodeCutMaxCuts disables tree-node cuts and proceeds directly to
