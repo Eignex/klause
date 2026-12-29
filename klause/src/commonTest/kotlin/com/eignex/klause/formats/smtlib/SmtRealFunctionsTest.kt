@@ -27,6 +27,16 @@ class SmtRealFunctionsTest {
     }
 
     @Test
+    fun `an unselected array store should not evaluate the logarithm of its element`() {
+        assertSolves<OpenTheoryResult.Sat>("$ARRAY_STORE (assert (not p))")
+    }
+
+    @Test
+    fun `a selected array store should evaluate the logarithm of its element`() {
+        assertSolves<OpenTheoryResult.Unsat>("$ARRAY_STORE (assert p)")
+    }
+
+    @Test
     fun `a function argument should evaluate its logarithm`() {
         assertSolves<OpenTheoryResult.Unsat>(
             "(declare-fun f (Real) Int) (declare-const x Real) (assert (= (f (log x)) 0)) (assert (= x (- 1.0)))",
@@ -146,6 +156,8 @@ class SmtRealFunctionsTest {
         // The conditions are open while the terms are read, so that only the solver selects a branch.
         const val ARRAY_READ = "(declare-const a (Array Real Int)) (declare-const p Bool) " +
             "(assert (= (ite p (select a (log (- 1.0))) 1) 1))"
+        const val ARRAY_STORE = "(declare-const a (Array Int Real)) (declare-const p Bool) " +
+            "(assert (= (ite p (select (store a 0 (log (- 1.0))) 0) 0.0) 0.0))"
         const val BOX_FIELD = "(declare-datatype Box ((box (field Real)))) (declare-const p Bool) " +
             "(assert (= (field (ite p (box (log (- 1.0))) (box 1.0))) 1.0))"
         const val MATCH = "(declare-datatype Box ((empty) (full (field Real)))) (declare-const b Box) " +
