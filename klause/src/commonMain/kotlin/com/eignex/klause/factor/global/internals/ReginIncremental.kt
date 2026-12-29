@@ -97,17 +97,16 @@ private fun reginDelta(
         val prev = inc.domRef[i].value ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
         val cur = state.intDomains[vars[i]]
         if (cur === prev) continue
-        cur.values.forEachValue { v ->
-            if (v !in prev) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
-        }
+        val removed = prev.values.size - valuesPerVar[i].size
+        var missing = 0
         val matchedId = inc.matchVar[i]
         if (matchedId < 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
         prev.values.forEachValue { v ->
             if (v !in cur) {
+                missing++
                 val vid = cache.idFor(i, v)
                 if (preserved) {
-                    preserved = vid != matchedId && prev.valueCount == cur.valueCount + 1 &&
-                        hasDetour(inc, valuesPerVar, i, vid)
+                    preserved = vid != matchedId && removed == 1 && hasDetour(inc, valuesPerVar, i, vid)
                 }
                 if (vid == matchedId) exposedVars.add(i)
                 if (inc.sccId[i] == inc.sccId[n + vid]) {
@@ -115,6 +114,8 @@ private fun reginDelta(
                 }
             }
         }
+        // A larger loss than the size difference means at least one edge was added.
+        if (missing != removed) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
     }
     if (preserved) return null
     var crossScc = false
@@ -123,7 +124,7 @@ private fun reginDelta(
         if (repair.hallConflict != null) return repair.hallConflict
         crossScc = repair.crossScc
     }
-    val effectiveDirty = if (crossScc) null else dirtyLabels
+    val effectiveDirty = if (crossScc || inc.labelsValid.value == 0) null else dirtyLabels
     return reginSccReachPrune(state, cache, inc, valuesPerVar, effectiveDirty, premises, mirror)
 }
 
@@ -217,7 +218,8 @@ private inline fun augment(
     holderOf: (vid: Int) -> Int,
 ): Long {
     val n = inc.n
-    var restrictScc = if (inc.sccId[u0] == inc.sccId[n + inc.matchVar[u0]]) inc.sccId[u0] else -1
+    val label = inc.sccId[u0]
+    var restrictScc = if (inc.labelsValid.value != 0 && label == inc.sccId[n + inc.matchVar[u0]]) label else -1
     while (true) {
         visited.clear()
         var head = 0
@@ -309,6 +311,31 @@ private fun commitRepairedMatching(
     return if (crossScc) REPAIR_CROSS else REPAIR_LOCAL
 }
 
+// A matched value can be freed along any alternating path to a free value.
+// If every non-singleton has such a path and singletons are isolated, every
+// remaining choice has support. A miss in either sweep leaves the proof to SCCs.
+private fun allReachFree(inc: ReginIncrementalState, rows: Array<IntArray>, state: PropagationState): Boolean {
+    val reached = state.dirtyScratch(inc.total)?.visited ?: GenerationMarks(inc.n)
+    reached.clear()
+    var lastUnknown = -1
+    for (i in rows.indices) {
+        if (rows[i].size == 1) continue
+        var live = false
+        for (v in rows[i]) {
+            val holder = inc.matchVal[v]
+            if (holder < 0 || holder in reached) live = true
+            else if (rows[holder].size == 1) return false
+        }
+        if (live) reached.add(i) else lastUnknown = i
+    }
+    for (i in lastUnknown downTo 0) {
+        if (rows[i].size == 1 || i in reached) continue
+        if (rows[i].none { v -> inc.matchVal[v] < 0 || inc.matchVal[v] in reached }) return false
+        reached.add(i)
+    }
+    return true
+}
+
 // Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
 // Null dirtyLabels relabels every SCC; otherwise only the dirty components are re-decomposed, since a
 // deletion can only split its own component. Canonical min-node labels make both paths agree.
@@ -324,6 +351,10 @@ private fun reginSccReachPrune(
 ): IntArray? {
     val total = inc.total
     val hasFreeValue = inc.valueCap > inc.n
+    if (hasFreeValue && allReachFree(inc, valuesPerVar, state)) {
+        inc.labelsValid.set(0)
+        return null
+    }
     // With no free values and dirtyLabels != null, every surviving edge stayed intra-SCC prior to this fire,
     // so only components in dirtyLabels can split or lose support; build the dirty subgraph directly from rows
     // and orient the full graph lazily only if an unsupported edge is actually pruned.
@@ -349,6 +380,7 @@ private fun reginSccReachPrune(
     // An empty dirtyLabels means no intra-component deletion, so every label is still valid.
     if (dirtyLabels == null) {
         relabelAllScc(state, adj, inc)
+        inc.labelsValid.set(1)
     } else if (!dirtyLabels.isEmpty()) {
         recomputeDirtySccFromRows(state, inc, valuesPerVar, dirtyLabels)
     }
