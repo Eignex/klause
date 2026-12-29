@@ -4,6 +4,7 @@ import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
+import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
 import com.eignex.klause.lp.bounding.RootLpPoint
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.result.MinimizeResult
@@ -16,6 +17,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -47,7 +49,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val completer: CandidateCompletion? = holding ?: completion
     // An infeasible start was never graded, so nothing is lost by moving its coordinates.
     val startCompleter = holding?.let { CandidateCompletion(it::nearest) } ?: completion
-    val progress = LocalSearchProgress(state, params, warm, sink, checkpoint)
+    val progress = LocalSearchProgress(state, params, null, sink, checkpoint)
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
     // assignment's Long evaluation would wrap.
     val wideObjective = objective is LinearObjective && objective.isWideOver(state.rootDomains)
@@ -134,11 +136,13 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         return point
     }
 
+    var partialWeights = false
     fun reportProgress() {
         progress.optimization(
             totalFlips, restartCount, stallCount, bestObj, bestSample != null,
             bestCostInfeasible, bestFoundAtMs, checkpoint,
         )
+        if (!partialWeights) warm?.captureFrom(state)
     }
 
     // A walk with a checkpoint waits a cancellation out; any other ends.
@@ -151,6 +155,23 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             reportProgress()
             yield(null)
         } while (params.cancellation())
+    }
+
+    // A suspended pass owns its smoothing draw and its partially updated weights.
+    suspend fun SequenceScope<MinimizeResult?>.pauseWeights(): Boolean {
+        partialWeights = true
+        awaitResumption()
+        if (cancelled) return false
+        partialWeights = false
+        return true
+    }
+
+    suspend fun SequenceScope<MinimizeResult?>.pickMove(strategy: SourceDrivenStrategy): Move? {
+        return timing.inPhase("selection") {
+            strategy.pickMove(state, params.cancellation) {
+                if (params.cancellation.pollStop(LOCAL_SEARCH_OPERATION_BATCH) && !pauseWeights()) return null
+            }
+        }
     }
 
     suspend fun SequenceScope<MinimizeResult?>.prepareWeightedCost(): Boolean {
@@ -371,9 +392,8 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 // wandering never loses the incumbent; a feasibility-breaking pick is reverted and retried, and
                 // misses spend the resample allowance.
                 FeasibleDescent.SelfOwned -> {
-                    val m = if (completionsSpent) null else timing.inPhase("selection") {
-                        feasibleStrategy.pickMove(state, params.cancellation)
-                    }
+                    val m = if (completionsSpent) null else pickMove(feasibleStrategy)
+                    if (cancelled) break
                     totalFlips += state.proposalWork
                     state.proposalWork = 0L
                     if (m != null) {
@@ -413,14 +433,18 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             if (!prepareWeightedCost()) break
         }
         val activeStrategy = if (unified) descentStrategy else strategy
-        val move = timing.inPhase("selection") { activeStrategy.pickMove(state, params.cancellation) }
+        val move = pickMove(activeStrategy)
+        if (cancelled) break
         if (move == null) {
             if (params.cancellation()) {
                 window.expire()
                 continue
             }
             if (unboundedEmpty) break
-            if (activeStrategy.escalateLocalMinimum(state)) {
+            val escalated = activeStrategy.escalateLocalMinimum(state) {
+                if (params.cancellation.pollStop(LOCAL_SEARCH_OPERATION_BATCH) && !pauseWeights()) break
+            }
+            if (escalated) {
                 stallCount++
                 flipsSinceRestart++
                 totalFlips++
