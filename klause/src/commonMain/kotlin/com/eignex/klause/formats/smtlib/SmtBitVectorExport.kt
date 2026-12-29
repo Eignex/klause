@@ -22,25 +22,23 @@ import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 // No source symbol starts with this.
-private const val BIT_PREFIX = "@klause.bit."
-
-private val OBJECTIVE_COMMANDS = setOf("minimize", "maximize")
+internal const val SMT_BIT_PREFIX = "@klause.bit."
 
 // The problem of a script that holds words: what an incremental session states for it, with every word operation taken
 // down to its bits and every comparison of numbers to a linear row. Null when the script holds no words, or something
 // that no factor of a problem stands for:
 //  - a real function, whose domain is a condition on the source term;
 //  - a division by a term that may be zero, whose value there is a function of the dividend;
-//  - an objective with a coefficient past the exact range of a linear objective;
-//  - whatever else the session does not hold.
+//  - a power whose exponent is not a constant within machine range;
+//  - an objective with a coefficient past the exact range of a linear objective.
+// The reduction to source terms takes those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
 ): SmtLibProblem? {
-    if (ground.original?.hasRealFunction == true || !holdsWords(ground.commands, cancellation)) return null
-    if (ground.commands.count { it.headText in OBJECTIVE_COMMANDS } > 1) return null
+    if (ground.original?.hasRealFunction == true || !holdsSmtWords(ground.commands, cancellation)) return null
     val commands = withAssumptionsAsserted(ground.commands)
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
@@ -83,8 +81,10 @@ internal fun exportSmtBitVectors(
     )
     val sense = if (maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val reduction = ground.withWordRecipes(constants.bitNames)
+    val truths = SmtAssertionTruths(commands, constants.recipes)
+    val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
     return SmtLibProblem(problem, objective, sense = sense).boundTo(
-        reduction.copy(checks = reduction.checks + assertionCheck(commands, constants.recipes)),
+        reduction.copy(checks = reduction.checks + check),
         integers = constants.integers,
         booleans = constants.booleans,
         reals = constants.reals,
@@ -92,7 +92,7 @@ internal fun exportSmtBitVectors(
     )
 }
 
-private fun holdsWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
+internal fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
     val pending = ArrayDeque<SExpr>()
     for (command in commands) {
         val head = command.headText
@@ -114,7 +114,7 @@ private fun holdsWords(commands: List<SExpr>, cancellation: ExecutionControl): B
 }
 
 // A query under assumptions ends its script, so it asks what a query after their assertion would.
-private fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
+internal fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
     if (command.headText != "check-sat-assuming") listOf(command)
     else ((command as SExpr.SList).items[1] as SExpr.SList).items.map { smtForm("assert", it) }
 }
@@ -155,7 +155,7 @@ private class ExportedConstants(private val cancellation: ExecutionControl) {
                 val names = List(bits.size) { bit ->
                     cancellation.polynomialSourceCheckpoint(1)
                     val column = Lit.variable(bits[bit])
-                    "$BIT_PREFIX$column".also { booleans[it] = column }
+                    "$SMT_BIT_PREFIX$column".also { booleans[it] = column }
                 }
                 bitNames[name] = names
                 retain(name, SmtSort.BitVector(names.size), SmtReconstruction.Bits(names))
@@ -219,19 +219,4 @@ private fun linearObjective(
         constant = sourceValue(cost.constant).toExactLongOrNull() ?: return null,
         realCoefficients = realCoefficients,
     )
-}
-
-// Evaluates every assertion on the constants of a candidate, apart from the encoding that found it.
-private fun assertionCheck(
-    commands: List<SExpr>,
-    constants: List<Pair<SmtSourceDeclaration, SmtReconstruction>>,
-): SmtSourceCheck {
-    val (assertions, others) = commands.partition { it.headText == "assert" }
-    val context = others.filter { it.headText !in OBJECTIVE_COMMANDS }
-    val formulas = assertions.map { (it as SExpr.SList).items[1] }
-    return SmtSourceCheck { values ->
-        val model = SmtSourceModel(constants.map { (declaration, recipe) -> declaration to recipe.reconstruct(values) })
-        val evaluator = SmtFixedModel(context, model, values, values.cancellation, allowSolverSymbols = true)
-        formulas.all { evaluator.truth(it) ?: throw SmtSourceCheckingUnavailable() }
-    }
 }

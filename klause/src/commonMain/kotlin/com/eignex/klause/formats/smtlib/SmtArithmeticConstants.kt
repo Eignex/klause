@@ -14,6 +14,9 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.signum
 
+internal fun smtIntegerLiteral(number: BigInt): SExpr =
+    if (number.signum() < 0) smtForm("-", SExpr.Atom(number.toString().drop(1))) else SExpr.Atom(number.toString())
+
 internal class SmtArithmeticConstants(private val control: ExecutionControl) {
     private val arithmetic = smtExactArithmetic(control)
 
@@ -35,12 +38,9 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             }
         }
 
-    fun literal(value: BigFraction): SExpr {
-        fun integer(number: BigInt): SExpr = if (number.signum() < 0) {
-            smtForm("-", SExpr.Atom(number.toString().drop(1)))
-        } else SExpr.Atom(number.toString())
-        return if (value.isInteger) integer(value.num) else smtForm("/", integer(value.num), integer(value.den))
-    }
+    fun literal(value: BigFraction): SExpr =
+        if (value.isInteger) smtIntegerLiteral(value.num)
+        else smtForm("/", smtIntegerLiteral(value.num), smtIntegerLiteral(value.den))
 
     fun fold(operator: String, arguments: List<SExpr>): SExpr? = try {
         definedOrNull { foldExact(operator, arguments) }
