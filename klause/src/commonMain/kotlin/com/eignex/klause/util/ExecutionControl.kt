@@ -24,6 +24,9 @@ open class ExecutionControl(
 
     internal open val stopPolling: StopPolling? get() = accountingOwner?.stopPolling
 
+    // The phase whose elapsed ceiling this control observes.
+    internal open val phaseCeiling: PhaseCeiling? get() = accountingOwner?.phaseCeiling
+
     internal open val containingStop: ExecutionControl? get() = null
 
     /** Retain an explicitly selected owner's accounting while adapting its stop predicate. */
@@ -93,6 +96,12 @@ open class ExecutionControl(
             else -> GenericDeadlineExecutionControl(deadline, predicate)
         }
 
+        /**
+         * Execution of one phase of a run, stopped at [deadline]. The deadline moves later by the time the run spends
+         * outside the phase, such as solving one independent block before it prepares the next.
+         */
+        fun phaseUntil(deadline: ComparableTimeMark): ExecutionControl = PhaseCeiling(deadline)
+
         /** Execution stopped after [duration]. */
         fun after(duration: Duration): ExecutionControl = until(TimeSource.Monotonic.markNow() + duration)
 
@@ -111,6 +120,7 @@ private class AccountingExecutionControl(val stop: ExecutionControl, owner: Exec
     override fun isCancelled(): Boolean = stop()
     override fun nonQuotaCancelled(): Boolean = stop.nonQuotaCancelled()
     override val stopPolling get() = stop.stopPolling
+    override val phaseCeiling get() = stop.phaseCeiling
     override val admission: ArithmeticWorkSource? get() {
         val selected = super.admission ?: return null
         val identity = selected.quotaOwner ?: return selected
@@ -152,8 +162,9 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
         return if (bound == null) selected else selected.withQuota(bound)
     }
     override val workScheduled = owner.workScheduled || other.workScheduled
-    override fun deadline() = end
+    override fun deadline() = if (phaseCeiling == null) end else earlierDeadline(super.deadline(), other.deadline())
     override val stopPolling get() = super.stopPolling ?: other.stopPolling
+    override val phaseCeiling = super.phaseCeiling ?: other.phaseCeiling
     override fun isCancelled(): Boolean {
         for (predicate in predicates) if (predicate()) return true
         return false

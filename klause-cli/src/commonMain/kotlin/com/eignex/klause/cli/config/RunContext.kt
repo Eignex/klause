@@ -133,7 +133,7 @@ internal class RunContext(
         presolveTimeCancellationOverride?.let { return it }
         val budgetMs = presolveAllowanceLazy.value.second
         if (params.reproducible || budgetMs <= 0L) return ExecutionControl.Never
-        return ExecutionControl.until(phaseTimeSource.markNow() + budgetMs.milliseconds)
+        return ExecutionControl.phaseUntil(phaseTimeSource.markNow() + budgetMs.milliseconds)
     }
 
     val presolveTimeCancellation: ExecutionControl by lazy { phaseTimeCancellation() }

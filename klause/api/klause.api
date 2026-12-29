@@ -17342,6 +17342,7 @@ public class com/eignex/klause/util/ExecutionControl {
 public final class com/eignex/klause/util/ExecutionControl$Companion {
 	public final fun after-LRDsOJo (J)Lcom/eignex/klause/util/ExecutionControl;
 	public final fun getNever ()Lcom/eignex/klause/util/ExecutionControl;
+	public final fun phaseUntil (Lkotlin/time/ComparableTimeMark;)Lcom/eignex/klause/util/ExecutionControl;
 	public final fun until (Lkotlin/time/ComparableTimeMark;)Lcom/eignex/klause/util/ExecutionControl;
 	public final fun workScheduled (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/util/ExecutionControl;
 	public static synthetic fun workScheduled$default (Lcom/eignex/klause/util/ExecutionControl$Companion;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Lcom/eignex/klause/util/ExecutionControl;
