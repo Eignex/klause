@@ -320,5 +320,6 @@ internal fun LocalSearchState.updateViolation(
     probe.recordDegreeChange(factorId, oldDegree)
     factorDegree[factorId] = newDegree
     cost += delta
-    if (newDegree > 0) violated.add(factorId) else violated.remove(factorId)
+    if (newDegree <= 0) violated.remove(factorId)
+    else if (oldDegree <= 0) violated.add(factorId)
 }
