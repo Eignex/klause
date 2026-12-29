@@ -47,6 +47,7 @@ import com.eignex.klause.localsearch.FixedCadenceRestart
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.Kind
@@ -657,8 +658,15 @@ private class NumericalPolynomialExecution(
 
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
         val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+        val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
+        val lsSelection = lsProviders.prepare(lsProblem)
+        val lsSupported = localSearchSupports(
+            LocalSearchModel.open(lsProblem, lsSelection),
+            completes = lsProblem.numRealVars > 0,
+        )
 
         fun addLsFactories() {
+            if (!lsSupported) return
             val kind = if (lsObjective != null) Kind.COP else Kind.CSP
             val ranked = LocalSearchCatalog.nonlinearArms(kind)
             val lsCount = if (bnbBuild == null) {
@@ -689,8 +697,9 @@ private class NumericalPolynomialExecution(
                     } else {
                         lsProblem to null
                     }
+                    val armSelection = if (armProblem === lsProblem) lsSelection else lsProviders.prepare(armProblem)
                     val lsEngine = LocalSearchEngine(
-                        LocalSearchModel.open(armProblem),
+                        LocalSearchModel.open(armProblem, armSelection),
                         strategy = recipe.strategy,
                         optimizeStrategy = recipe.optimizeStrategy,
                         restartPolicy = recipe.strategy.schedule.restart ?: FixedCadenceRestart(),
@@ -738,6 +747,7 @@ private class NumericalPolynomialExecution(
             addBnbFactory()
             addLsFactories()
         }
+        if (factories.isEmpty()) return false
 
         val controls = PortfolioInvocationControls(
             parallelism = cores,

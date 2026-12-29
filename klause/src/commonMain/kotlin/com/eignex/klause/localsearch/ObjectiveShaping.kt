@@ -73,7 +73,7 @@ class ObjectiveShaping {
         val linear = obj as? LinearObjective
         val realDefs = state.realDefinitions
         val realOps = state.realOperators
-        if (linear == null || (realDefs == null && realOps == null)) {
+        if (linear == null || realOps == null) {
             indirectBoolVarsCache = emptyIntArray()
             indirectIntVarsCache = emptyIntArray()
             return
@@ -92,7 +92,7 @@ class ObjectiveShaping {
             val r = queue[head++]
             if (!visitedReals.add(r)) continue
             val defFid = realDefs?.definingFactor(r) ?: -1
-            val fid = if (defFid >= 0) defFid else realOps?.definingFactor(r) ?: -1
+            val fid = if (defFid >= 0) defFid else realOps.definingFactor(r)
             if (fid < 0) continue
             val factor = state.problem.factors[fid]
             for (b in factor.boolVars) bools.add(b)

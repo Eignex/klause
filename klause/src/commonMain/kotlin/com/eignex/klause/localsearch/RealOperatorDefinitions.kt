@@ -359,6 +359,16 @@ internal class RealOperatorDefinitions private constructor(
             linearDefs: RealLinearDefinitions?,
             factors: Array<out Invariant>?,
         ): CandidateSet? {
+            var hasOperator = false
+            for (fid in 0 until problem.numFactors) {
+                val factor = problem.factors[fid]
+                if (factor is Product && factor.finiteChoices != null) continue
+                if (ComputedReal.of(factor) != null) {
+                    hasOperator = true
+                    break
+                }
+            }
+            if (!hasOperator) return null
             val realOccurrences = IntArray(problem.numRealVars)
             for (fid in 0 until problem.numFactors) {
                 for (r in problem.factors[fid].variables.reals) {
