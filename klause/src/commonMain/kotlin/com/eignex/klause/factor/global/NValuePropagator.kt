@@ -123,7 +123,11 @@ internal class NValuePropagator(
         if (mode != NValue.Mode.AtMost) {
             // The matching enumerates domains; a domain too large to walk falls back to `n ≤ |xs|`.
             if (xs.all { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }) {
-                if (!propagateMatching(state, buildMatching(state, gate))) return false
+                val matching = buildMatching(state, gate)
+                if (!propagateMatching(state, matching)) return false
+                // At the matching maximum every assignment already satisfies the upper bound.
+                // Matching has filtered the lower bound, so the windows cannot prune further.
+                if (state.intDomains[n].min == matching.size.toLong()) return true
             } else if (xs.size < state.intDomains[n].max && !state.tightenIntMax(n, xs.size.toLong(), IntArray(0))) {
                 return failOn(state, IntArray(0), n)
             }
