@@ -140,65 +140,70 @@ class ArrayTheoryComponent(
         return ComponentCheck.Feasible
     }
 
+    // Publishes every read-over-write instance the current classes violate. Lemmas add terms and assign literals, but
+    // classes only change when congruence closure propagates, so the whole pass judges one arrangement.
     private fun checkReadOverWrite(context: SearchContext): ComponentCheck? {
         if (stores.isEmpty() || selects.isEmpty()) return null
-        val selectsByRep = MutableIntObjectMap<IntArrayList>()
+        val pass = ReadOverWritePass()
+        for (i in stores.indices) {
+            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
+            pass.addStoreEnd(cc.representative(stores[i].term), 2 * i)
+            pass.addStoreEnd(cc.representative(stores[i].baseArray), 2 * i + 1)
+        }
         for (readIdx in 0 until selects.size) {
             if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
-            val rep = cc.representative(selects[readIdx].array)
-            val list = selectsByRep[rep] ?: IntArrayList(2).also { selectsByRep.put(rep, it) }
-            list.add(readIdx)
-        }
-        for (store in stores) {
-            selectsByRep[cc.representative(store.term)]?.let { storeReads ->
-                checkStoreDownwardRow(context, store, storeReads)?.let { return it }
+            val read = selects[readIdx]
+            val place = placeOf(read.array, read.index)
+            val first = pass.readAt.getOrDefault(place, -1)
+            if (first < 0) {
+                pass.readAt.put(place, readIdx)
+            } else if (cc.areEqual(selects[first].term, read.term)) {
+                continue
             }
-            selectsByRep[cc.representative(store.baseArray)]?.let { baseReads ->
-                checkStoreUpwardRow(context, store, baseReads)?.let { return it }
+            pass.reads.add(readIdx)
+        }
+        return publishAll({ pass.reads.size }) { next ->
+            val read = selects[pass.reads[next]]
+            pass.storeEnds[cc.representative(read.array)]?.let { ends ->
+                publishAll({ ends.size }) { k ->
+                    if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
+                    checkReadOverStore(context, pass, read, storeIdx = ends[k] shr 1, onResult = ends[k] and 1 == 0)
+                }
             }
         }
-        return null
     }
 
-    // Downward read-over-write: reads on the stored array propagate to store.value or store.baseArray.
-    private fun checkStoreDownwardRow(
+    // A read on the stored array takes the stored value or the read of the base array. A read on the base array also
+    // moves up to the stored array, so that extensionality witnesses on base arrays constrain equated stores.
+    private fun checkReadOverStore(
         context: SearchContext,
-        store: StoreTerm,
-        storeReads: IntArrayList,
+        pass: ReadOverWritePass,
+        read: SelectTerm,
+        storeIdx: Int,
+        onResult: Boolean,
     ): ComponentCheck? {
-        for (k in 0 until storeReads.size) {
-            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
-            val read = selects[storeReads[k]]
-            if (read.arraySort != store.arraySort) continue
-            if (cc.areEqual(store.index, read.index)) {
-                if (cc.areEqual(read.term, store.value)) continue
-                return emitRowSameLemma(context, store, read)
-            }
-            val baseRead = addSelect(store.baseArray, read.index)
-            if (cc.areEqual(read.term, baseRead)) continue
-            return emitRowDiffLemma(context, store.term, store.index, read, baseRead)
+        val store = stores[storeIdx]
+        if (read.arraySort != store.arraySort) return null
+        if (cc.areEqual(store.index, read.index)) {
+            if (!onResult || cc.areEqual(read.term, store.value)) return null
+            return emitRowSameLemma(context, store, read)
         }
-        return null
+        val here = if (onResult) store.term else store.baseArray
+        val there = if (onResult) store.baseArray else store.term
+        val place = placeOf(there, read.index)
+        val known = pass.readAt.getOrDefault(place, -1)
+        if (known >= 0 && cc.areEqual(read.term, selects[known].term)) return null
+        // The reads at both ends of a store ask for the same instance.
+        if (!pass.instances.add(CongruenceClosure.packPair(storeIdx, cc.representative(read.index)))) return null
+        if (known < 0) pass.readAt.put(place, selects.size)
+        val otherRead = addSelect(there, read.index)
+        if (cc.areEqual(read.term, otherRead)) return null
+        return emitRowDiffLemma(context, here, store.index, read, otherRead)
     }
 
-    // Upward read-over-write: reads on the base array at indices distinct from store.index propagate to the
-    // stored array so extensionality witnesses on base arrays constrain equated stores.
-    private fun checkStoreUpwardRow(
-        context: SearchContext,
-        store: StoreTerm,
-        baseReads: IntArrayList,
-    ): ComponentCheck? {
-        for (k in 0 until baseReads.size) {
-            if (context.cancelledAfterStep()) return ComponentCheck.Indeterminate
-            val read = selects[baseReads[k]]
-            if (read.arraySort != store.arraySort) continue
-            if (cc.areEqual(store.index, read.index)) continue
-            val storeRead = addSelect(store.term, read.index)
-            if (cc.areEqual(read.term, storeRead)) continue
-            return emitRowDiffLemma(context, store.baseArray, store.index, read, storeRead)
-        }
-        return null
-    }
+    // Reads whose arrays and whose indexes are equal are congruent, so they share a place.
+    private fun placeOf(array: Int, index: Int): Long =
+        CongruenceClosure.packPair(cc.representative(array), cc.representative(index))
 
     private fun emitRowSameLemma(context: SearchContext, store: StoreTerm, read: SelectTerm): ComponentCheck {
         val lits = IntHashSet()
@@ -502,6 +507,21 @@ class ArrayTheoryComponent(
             }
         }
         return 0
+    }
+
+    private class ReadOverWritePass {
+        // The stores whose stored array (`2 * store`) or base array (`2 * store + 1`) is in a class.
+        val storeEnds = MutableIntObjectMap<IntArrayList>()
+
+        // The first read of each place.
+        val readAt = MutableLongIntMap()
+        val reads = IntArrayList()
+        val instances = LongHashSet()
+
+        fun addStoreEnd(arrayRep: Int, end: Int) {
+            val ends = storeEnds[arrayRep] ?: IntArrayList(2).also { storeEnds.put(arrayRep, it) }
+            ends.add(end)
+        }
     }
 
     private class ExtensionalityCheckState {
