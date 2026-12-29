@@ -627,10 +627,12 @@ private class NonlinearIntegerBnbAdapter(
             } else null
             val tightenWork = QfNraWork(queryParams)
             val tightenArith = PolynomialArithmetic(tightenWork, limits).also { tightenWork.execution = it.execution }
+            val root = normalizedRoot
+            val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
             ExactPolynomialTighteningCursor(
-                normalized = normalizedRoot,
-                condition = state.condition.deltaFrom(rootCondition, arithmetic::step),
-                boolCount = source.boolCount,
+                forcedAtoms = {
+                    root.under(delta, source.boolCount, source.numericCount, tightenArith).forcedAtoms(tightenArith)
+                },
                 variables = source.numericCount,
                 queryVars = unfixedIntegerCoords(state.condition),
                 integerColumns = integerSet,
