@@ -4,7 +4,6 @@ import com.eignex.klause.factor.global.internals.ExceptValueIndex
 import com.eignex.klause.factor.global.internals.ReginCache
 import com.eignex.klause.factor.global.internals.boundsAllDifferentFilter
 import com.eignex.klause.factor.global.internals.explainBoundsHall
-import com.eignex.klause.factor.global.internals.filterFixedDistinctness
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
 import com.eignex.klause.ir.Lit
@@ -86,13 +85,25 @@ internal class AllDifferentPropagator(
         cache.conflictVars = null
         if (cache.fixpointHolds(state, filteredVars)) return true
         val premises = presencePremises(state)
-        if (cache.needsFixedPass(state, filteredVars)) {
-            val clash = filterFixedDistinctness(state, filteredVars, exceptValues, premises)
-            if (clash != null) {
-                cache.conflictVars = clash
-                return false
+        val singles = cache.newlyFixed(state, filteredVars)
+        for (k in 0 until singles.size) {
+            val row = singles[k]
+            val owner = filteredVars[row]
+            val value = state.intDomains[owner].min
+            if (value in exceptValues) continue
+            for (i in filteredVars.indices) {
+                val target = filteredVars[i]
+                val domain = state.intDomains[target]
+                if (i == row || value !in domain) continue
+                if (domain.isFixed ||
+                    !state.excludeIntValue(target, value, hallReason(state, intArrayOf(owner), premises))
+                ) {
+                    cache.conflictVars = intArrayOf(owner, target)
+                    return false
+                }
             }
         }
+        if (singles.size == filteredVars.size) return true
         val hall = reginFilter(state, filteredVars, exceptValues, cache, premises)
         if (hall != null) {
             cache.conflictVars = hall

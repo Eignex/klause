@@ -119,7 +119,11 @@ internal class ReginCache(
         // a different graph once each edge has been checked against its new row.
         matching?.let { seed = it.matchVar }
         matching = null
-        val fresh = ReginRows(state, vars, old)
+        if (old != null && (old.vars === vars || old.vars.contentEquals(vars))) {
+            old.refresh(state)
+            return old.advance(state, this)
+        }
+        val fresh = ReginRows(state, vars)
         rows = fresh
         return fresh.advance(state, this)
     }
@@ -129,12 +133,21 @@ internal class ReginCache(
         return checkNotNull(inc).aliased && !built.holds(state, built.vars)
     }
 
-    fun needsFixedPass(state: PropagationState, vars: IntArray): Boolean {
-        if (rows?.holds(state, vars) == true) return false
+    private val fixed = IntArrayList()
+
+    // A surviving singleton was already excluded from all its peers. Undo restores
+    // both the exclusions and the domain references that justify skipping them.
+    fun newlyFixed(state: PropagationState, vars: IntArray): IntArrayList {
+        fixed.clear()
+        if (rows?.holds(state, vars) == true) return fixed
         val prior = inc?.takeIf { it.valid.value != 0 && (it.vars === vars || it.vars.contentEquals(vars)) }
-        return vars.indices.any { i ->
-            state.intDomains[vars[i]].isFixed && prior?.domRef?.get(i)?.value?.isFixed != true
+        for (i in vars.indices) {
+            val current = state.intDomains[vars[i]]
+            if (!current.isFixed) continue
+            val old = prior?.domRef?.get(i)?.value
+            if (old == null || !old.isFixed || old.min != current.min) fixed.add(i)
         }
+        return fixed
     }
 
     fun source(i: Int, k: Int, vid: Int): Long =
@@ -175,11 +188,9 @@ internal class ReginCache(
 }
 
 // A paused row and its matching belong to this exact vector of immutable domains.
-private class ReginRows(state: PropagationState, val vars: IntArray, old: ReginRows?) {
+private class ReginRows(state: PropagationState, val vars: IntArray) {
     val domains = Array(vars.size) { state.intDomains[vars[it]] }
-    val values: Array<IntArray> = Array(vars.size) { i ->
-        if (old != null && i < old.row && old.domains[i] === domains[i]) old.values[i] else emptyIntArray()
-    }
+    val values = Array(vars.size) { emptyIntArray() }
     private var row = 0
     private var edge = 0
     private var source = 0L
@@ -188,6 +199,19 @@ private class ReginRows(state: PropagationState, val vars: IntArray, old: ReginR
     fun holds(state: PropagationState, current: IntArray): Boolean =
         (vars === current || vars.contentEquals(current)) &&
             vars.indices.all { domains[it] === state.intDomains[vars[it]] }
+
+    fun refresh(state: PropagationState) {
+        if (filling) values[row] = emptyIntArray()
+        for (i in vars.indices) {
+            val current = state.intDomains[vars[i]]
+            if (domains[i] === current) continue
+            domains[i] = current
+            values[i] = emptyIntArray()
+        }
+        row = 0
+        edge = 0
+        filling = false
+    }
 
     fun advance(state: PropagationState, cache: ReginCache): Array<IntArray> {
         while (row < vars.size) {
