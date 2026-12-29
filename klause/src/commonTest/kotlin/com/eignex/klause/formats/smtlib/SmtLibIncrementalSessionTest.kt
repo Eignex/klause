@@ -506,4 +506,22 @@ class SmtLibIncrementalSessionTest {
         val named = "(((! (= a (as @val0 U)) :named same) true))"
         assertEquals(listOf("sat", named, "((same true))", "sat", "(((= a a) true))", "sat"), replies)
     }
+
+    @Test
+    fun `value query name should outlive the model when its term only shadows a model name`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (declare-sort U 0)
+            (declare-const a U)
+            (check-sat)
+            (get-value ((! (= a (as @val0 U)) :named same)))
+            (get-value ((! (let ((same true)) same) :named independent)))
+            (check-sat)
+            (get-value (independent))
+            """.trimIndent(),
+        )
+
+        assertEquals("((independent true))", replies.last())
+    }
 }
