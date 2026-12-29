@@ -497,7 +497,7 @@ internal fun Compiler.Builder.ordered(e: XmlElement) {
     val matrices = e.children.count { it.tag == "matrix" }
     val case = e.attributes["case"]
     if (matrices > 0 || lists > 1) {
-        require(matrices == 0 || matrices == 1 && lists == 0) { "ordered: expected lists or a single matrix" }
+        require(matrices == 0 || (matrices == 1 && lists == 0)) { "ordered: expected lists or a single matrix" }
         require(lengthsEl == null && case == null) { "ordered: lengths and case require a scalar list" }
         return lex(e)
     }
