@@ -65,6 +65,11 @@ internal class DecisionHeap(
         return if (slot >= 0) heap.keyOf(slot) else Double.NEGATIVE_INFINITY
     }
 
+    fun scoreOfInt(id: Int): Double {
+        val slot = slotOfInt(id)
+        return if (slot >= 0) heap.keyOf(slot) else Double.NEGATIVE_INFINITY
+    }
+
     private fun raise(slot: Int, amount: Double) {
         if (slot >= 0) heap.updateKey(slot, heap.keyOf(slot) + amount)
     }

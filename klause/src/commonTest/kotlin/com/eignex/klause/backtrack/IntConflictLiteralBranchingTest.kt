@@ -409,7 +409,47 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `conflict literal branching should stay sound on sat unsat and optimization cp models`() {
+    fun `boolean hotter than individual integer conflict literals should win despite aggregate integer activity`() {
+        val problem = Problem(1, 1, arrayOf(IntDomain(0, 100)), emptyList())
+        val native = PropagationSession(problem)
+        val cp = CpSearchComponent(native, branching = CpBranching.None)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(1))
+        val atoms = listOf(10L, 20L, 30L, 40L).map { native.explanationState.allocAtom(0, AtomKind.LE, it) }
+        var pendingConflict: PropagationResult.Unsat? = null
+        val brancher = BacktrackBrancher(
+            native,
+            BacktrackParams(randomSeed = 0L, variableSelector = Vsids(), valueSelector = IndomainMin),
+            sink = null,
+            nativeConflict = { pendingConflict },
+        )
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+
+        // Four conflicts on distinct thresholds give x0 higher aggregate variable activity than b0, while each
+        // individual threshold remains colder than b0 after two conflicts on b0.
+        for (atom in atoms) {
+            pendingConflict = PropagationResult.Unsat(
+                conflictInts = intArrayOf(0),
+                learnedClause = ConflictAnalyzer.AnalysisResult.Learned(
+                    literals = intArrayOf(Lit.make(atom, true)),
+                    backjumpLevel = 0,
+                    lbd = 1,
+                    decisionLevels = intArrayOf(),
+                    asserting = true,
+                ),
+            )
+            brancher.onConflict(SearchDecision.IntAtLeast(0, 50L))
+        }
+        repeat(2) {
+            pendingConflict = PropagationResult.Unsat(conflictBools = intArrayOf(0))
+            brancher.onConflict(SearchDecision.Bool(Lit.make(0, true)))
+        }
+
+        val branch = assertNotNull(brancher.nextBranch(shared))
+        assertIs<SearchDecision.Bool>(branch.first())
+    }
+
+    @Test
+    fun `conflict literal branching should produce valid sat witnesses`() {
         val satProblem = constrainedCpProblem()
         val satBaked = satProblem.bake()
         for (params in listOf(
@@ -420,7 +460,10 @@ class IntConflictLiteralBranchingTest {
             assertIs<SolveResult.Sat>(res)
             assertConstrainedCpValid(res.assignment)
         }
+    }
 
+    @Test
+    fun `conflict literal branching should prove unsat on infeasible cp models`() {
         // Unsatisfiable pigeonhole over 5 variables in [0, 3] plus linear constraint.
         val unsatProblem = Problem(
             numBoolVars = 0,
@@ -438,7 +481,10 @@ class IntConflictLiteralBranchingTest {
         )) {
             assertIs<SolveResult.Unsat>(BacktrackSolver(unsatBaked).solve(params))
         }
+    }
 
+    @Test
+    fun `conflict literal branching should prove exact optimum on cp minimization models`() {
         // Optimization model: 4 distinct values in [1, 8] with sum >= 16, minimize x0 + 2*x1 + 3*x2 + 4*x3.
         // Unique optimum is (x0=8, x1=5, x2=2, x3=1) with sum 16 and objective 8 + 10 + 6 + 4 = 28.
         val optProblem = Problem(
