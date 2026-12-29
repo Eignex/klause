@@ -332,10 +332,10 @@ data class CostRegularExpr(
     val symbolOffset: Int = 1,
 ) : BoolExpr {
     init {
-        require(transitions.size == numStates * numSymbols) {
+        require(transitions.size.toLong() == numStates.toLong() * numSymbols) {
             "cost_regular: transitions must be Q×S"
         }
-        require(weights.size == numStates * numSymbols) {
+        require(weights.size == transitions.size) {
             "cost_regular: weights must be Q×S"
         }
     }

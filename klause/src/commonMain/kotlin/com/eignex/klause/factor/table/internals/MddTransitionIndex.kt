@@ -40,6 +40,11 @@ internal class MddTransitionIndex(
         var remaining = SUPPORT_INDEX_MAX_BYTES
         for (layer in fwdPtr.indices) {
             val pointers = fwdPtr[layer]
+            if (layer > 0 && pointers === fwdPtr[0]) {
+                poll()
+                columns.add(columns[0])
+                continue
+            }
             val column = ExtensionalSupportIndex.buildColumn(pointers.size, remaining, poll) { row ->
                 transitions[pointers[row] + 1]
             }
@@ -68,6 +73,19 @@ internal class MddTransitionIndex(
             symbolHi: LongArray? = null,
         ): MddTransitionIndex {
             val n = numStatesPerLayer.size - 1
+            if (layerStarts.size == 2 && n > 1) {
+                val block = build(transitions, layerStarts, numStatesPerLayer.copyOf(2), recordStride, symbolHi)
+                return MddTransitionIndex(
+                    Array(n) { block.fwdHead[0] },
+                    Array(n) { block.fwdPtr[0] },
+                    Array(n) { block.bwdHead[0] },
+                    Array(n) { block.bwdSrc[0] },
+                    Array(n) { block.bwdSym[0] },
+                    block.bwdSymHi?.let { bounds -> Array(n) { bounds[0] } },
+                    block.minSym,
+                    block.maxSym,
+                )
+            }
             val fwdHead = Array(n) { IntArray(0) }
             val fwdPtr = Array(n) { IntArray(0) }
             val bwdHead = Array(n) { IntArray(0) }
