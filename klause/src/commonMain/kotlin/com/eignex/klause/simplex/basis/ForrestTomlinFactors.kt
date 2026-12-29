@@ -229,11 +229,11 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     private fun stageRow(rowIndex: Int, pivot: Int) {
-        val replacement = transpose.readColumn(rowIndex) { indices, values, offset, count ->
-            replace(indices, values, offset, count, pivot, column.values[rowIndex])
+        transpose.readColumn(rowIndex) { indices, values, offset, count ->
+            val replacement = replace(indices, values, offset, count, pivot, column.values[rowIndex])
+            rowEdits[rowIndex] = replacement
+            if (replacement.indices !== indices) copiedEntries += replacement.count
         }
-        rowEdits[rowIndex] = replacement
-        copiedEntries += replacement.count
     }
 
     // Eliminate the pivot row past its position in `order`, visiting only reached columns in order.
@@ -278,11 +278,11 @@ internal class ForrestTomlinFactors private constructor(
 
     private fun clearRowEntry(columnIndex: Int, pivot: Int) {
         upper.readColumn(columnIndex) { indices, values, offset, count ->
-            val found = indices.binarySearchInt(pivot, offset, offset + count)
+            val found = findEntry(indices, offset, offset + count, pivot)
             if (found >= 0 && values[found] != 0.0) {
                 val replacement = removeAt(indices, values, offset, count, found)
                 columnEdits[columnIndex] = replacement
-                copiedEntries += replacement.count
+                if (replacement.indices !== indices) copiedEntries += replacement.count
             }
         }
     }
@@ -327,6 +327,13 @@ internal class ForrestTomlinFactors private constructor(
         }
     }
 
+    private fun findEntry(indices: IntArray, offset: Int, end: Int, index: Int): Int = when {
+        offset == end -> offset.inv()
+        indices[end - 1] == index -> end - 1
+        indices[offset] == index -> offset
+        else -> indices.binarySearchInt(index, offset, end)
+    }
+
     private fun removeAt(
         indices: IntArray,
         values: DoubleArray,
@@ -335,6 +342,16 @@ internal class ForrestTomlinFactors private constructor(
         found: Int,
     ): BasisSlice {
         val newCount = count - 1
+        val end = offset + count
+        if (found == offset || found == end - 1) {
+            // Base arrays live with the factors. Compact a private buffer when discarded entries outnumber
+            // live ones, so repeated trims copy geometrically less and keep at most one spare per live entry.
+            val base = indices === upper.baseIndices || indices === transpose.baseIndices
+            if (base || indices.size - newCount <= newCount) {
+                val start = if (found == offset) offset + 1 else offset
+                return BasisSlice(indices, values, start, newCount)
+            }
+        }
         val newIndices = IntArray(newCount)
         val newValues = DoubleArray(newCount)
         val prefix = found - offset
@@ -343,7 +360,6 @@ internal class ForrestTomlinFactors private constructor(
             values.copyInto(newValues, 0, offset, found)
         }
         val suffixStart = found + 1
-        val end = offset + count
         if (suffixStart < end) {
             indices.copyInto(newIndices, prefix, suffixStart, end)
             values.copyInto(newValues, prefix, suffixStart, end)
@@ -361,7 +377,7 @@ internal class ForrestTomlinFactors private constructor(
         value: Double,
     ): BasisSlice {
         val end = offset + count
-        val found = indices.binarySearchInt(index, offset, end)
+        val found = findEntry(indices, offset, end, index)
         if (found >= 0) {
             if (value == 0.0) return removeAt(indices, values, offset, count, found)
             val newIndices = indices.copyOfRange(offset, end)
