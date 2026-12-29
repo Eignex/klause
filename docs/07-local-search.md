@@ -181,9 +181,11 @@ its first solution an optimizing walk tries to complete those choices early. If 
 attempts fail, it doubles the repair interval so that the walk has time to move away.
 A lower violation at the next attempt brings the interval back to the cost of that attempt.
 
-With only real variables, every starting point poses the same LP. One walk keeps the
-simplex across portfolio turns and pays for the work done in each turn. If the LP finishes
-without deciding, the walk can try again after more moves.
+With only real variables and unconditional linear rows, every starting point poses the
+same LP. One walk keeps the simplex across portfolio turns and pays for the work done
+in each turn. If the LP finishes without deciding, the walk can try again after more
+moves. Once it publishes the point, it returns the remaining budget. Solving the same
+LP again would give the walk the same point. Only a proof can establish optimality.
 
 ## Large neighborhoods
 

@@ -126,6 +126,11 @@ internal class LeafRealCompletion(
         }
     }
 
+    // Every proposal substitutes the same LP point when no column or row depends on the proposal.
+    fun repeatsLinearLeaf(target: LinearObjective): Boolean = objective === target &&
+        problem.numIntVars == 0 && problem.numBoolVars == 0 && problem.numRealVars > 0 &&
+        encoding.independentOfCandidate
+
     // With no discrete pins the walk has one residual LP. The cursor owns its simplex until completion or close.
     fun openContinuous(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? {
         if (problem.numIntVars != 0 || problem.numBoolVars != 0 || problem.numRealVars == 0 ||

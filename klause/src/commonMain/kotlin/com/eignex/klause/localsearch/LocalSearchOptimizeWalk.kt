@@ -333,6 +333,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     reportProgress()
                     yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
                     if (unboundedEmpty) break
+                    if (scorer == null && objective is LinearObjective && completer is LeafRealCompletion &&
+                        completer.repeatsLinearLeaf(objective)
+                    ) break
                     window.expire()
                     continue
                 }
