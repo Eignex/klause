@@ -89,7 +89,6 @@ internal class FlatLearnedClauseStore(
     private var reclaimUnitCursor = 0
     private var slidingId = -1
     private var slidingEnd = 0
-    private var slidingCursor = 0
     private var reclaimClauseCursor = 0
     private var reclaimReadLit = 0
     private var reclaimWriteLit = 0
@@ -127,12 +126,8 @@ internal class FlatLearnedClauseStore(
     }
 
     // The copied prefix and the unread suffix form one mutable clause until its start can be published.
-    override fun physical(index: Int): Int =
-        if (slidingId >= 0 && index >= reclaimReadLit && index < slidingCursor) {
-            reclaimWriteLit + (index - reclaimReadLit)
-        } else {
-            index
-        }
+    override fun prefixPosition(index: Int): Int =
+        if (index >= reclaimReadLit) reclaimWriteLit + (index - reclaimReadLit) else index
 
     private var nextClauseId = 0
     private var nextSerial = 0L
@@ -388,6 +383,7 @@ internal class FlatLearnedClauseStore(
         sparseHead = null
         sparseIndex = null
         slidingId = -1
+        slidingCursor = 0
         capActive = false
         agingBucket = -1
         agingCursor = -1
@@ -932,6 +928,7 @@ internal class FlatLearnedClauseStore(
             }
             reclaimReadLit = slidingEnd
             slidingId = -1
+            slidingCursor = 0
         }
         literalSize = reclaimWriteLit
         reclaimPhase = RECLAIM_IDLE

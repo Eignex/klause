@@ -424,6 +424,14 @@ class FlatLearnedClauseStoreTest {
         while (store.shouldReclaim() && windows < 100) {
             stepReclamation(store, 32)
             windows++
+            val current = store.copyExplanation(live).literals
+            val scan = TrailWatchHost()
+            scan.assignLiteral(current[0] xor 1)
+            for (i in 2 until current.lastIndex) scan.assignLiteral(current[i] xor 1)
+            assertIs<ComponentResult.Consistent>(store.propagate(current[0], scan, scan.trail))
+            scan.assignLiteral(current[1] xor 1)
+            assertIs<ComponentResult.Consistent>(store.propagate(current[1], scan, scan.trail))
+            assertEquals(listOf(current.last()), scan.impliedLiterals)
             assertEquals(literals.toSet(), store.copyExplanation(live).literals.toSet())
         }
 

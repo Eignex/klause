@@ -53,7 +53,13 @@ internal abstract class WatchedLiteralPool(
         return sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
     }
 
-    protected open fun physical(index: Int): Int = index
+    @JvmField
+    protected var slidingCursor = 0
+
+    @Suppress("NOTHING_TO_INLINE") // Stationary clauses read directly in the watch loop.
+    protected inline fun physical(index: Int): Int = if (index < slidingCursor) prefixPosition(index) else index
+
+    protected open fun prefixPosition(index: Int): Int = index
 
     protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean) {
         val list = if (literal in 0 until denseLimit) {
