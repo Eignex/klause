@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
@@ -70,6 +71,11 @@ internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
                 // and takes the general path.
                 h == "or" && args.isNotEmpty() -> {
                     factors.add(Clause(IntArray(args.size) { compileBool(args[it]) }))
+                    continue
+                }
+
+                h == "xor" && args.size >= 2 -> {
+                    factors.add(Xor(IntArray(args.size) { compileBool(args[it]) }, targetParity = 1))
                     continue
                 }
 
@@ -177,16 +183,9 @@ private fun Compiler.Builder.assertBoolGateDefinition(gate: Int, definition: SEx
             factors.add(Clause(IntArray(count + 1) { idx -> if (idx == 0) Lit.negate(gate) else lits[idx - 1] }))
             return true
         }
-        "xor" -> if (count == 2) {
-            val a = compileBool(definition.items[1])
-            val b = compileBool(definition.items[2])
-            val negGate = Lit.negate(gate)
-            val negA = Lit.negate(a)
-            val negB = Lit.negate(b)
-            factors.add(Clause(intArrayOf(negGate, a, b)))
-            factors.add(Clause(intArrayOf(negGate, negA, negB)))
-            factors.add(Clause(intArrayOf(gate, negA, b)))
-            factors.add(Clause(intArrayOf(gate, a, negB)))
+        "xor" -> if (count >= 2) {
+            val lits = IntArray(count + 1) { i -> if (i == count) gate else compileBool(definition.items[i + 1]) }
+            factors.add(Xor(lits, targetParity = 0))
             return true
         }
         "ite" -> if (count == 3) {
