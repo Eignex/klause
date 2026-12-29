@@ -117,7 +117,7 @@ internal class SmtIncrementalArithmetic(
         termSession.constantRationalOrNull(term) ?: rootFixedConstants[term.id]
 
     fun multiply(args: List<SmtTerm>, expectedSort: SmtTermSort?): SmtTerm {
-        if (args.size < 2) bail()
+        if (args.isEmpty()) bail()
         val isReal = expectedSort == SmtTermSort.Real || args.any { it.sort == SmtTermSort.Real }
         var constFactor = BigFraction.ONE
         val nonConst = ArrayList<SmtTerm>(args.size)
@@ -266,7 +266,8 @@ internal class SmtIncrementalArithmetic(
         val isReal = base.sort == SmtTermSort.Real || expectedSort == SmtTermSort.Real
         val alignedBase = if (isReal && base.sort == SmtTermSort.Int) termSession.toReal(base) else base
         val exponent = resolveRootConstant(args[1])
-        if (exponent != null) return power(operator, alignedBase, exponent)
+        // Only an integer base has powers with a negative exponent, and the caller converts their values.
+        if (exponent != null) return power(operator, if (exponent.signum() < 0) base else alignedBase, exponent)
         if (!termSession.recordsClauses) bail()
         // An integer power stays one where a real is expected, and the caller converts its result.
         val openBase = if (operator == "**") base else alignedBase
@@ -283,7 +284,8 @@ internal class SmtIncrementalArithmetic(
         openPowers.clear()
         for (waiting in open) {
             poll()
-            val exponent = numberOf(waiting.exponent)
+            // An exponent that the rows give a fraction refutes the script, so any statement of the power is right.
+            val exponent = numberOf(waiting.exponent)?.takeIf { it.isInteger }
             if (exponent == null) {
                 openPowers.add(waiting)
             } else {
