@@ -27,10 +27,8 @@ internal class SmtTypedSource(
     val symbols: List<SmtTypedSymbol> = emptyList(),
     val obligations: List<Pair<String, Int>> = emptyList(),
     val datatypes: SmtDatatypes? = null,
-    val hasArraySortTerm: Boolean = false,
     val hasPartialLog: Boolean = false,
     val hasRealFunction: Boolean = false,
-    val hasConstantArray: Boolean = false,
 )
 
 internal data class SmtReduction(
@@ -41,7 +39,6 @@ internal data class SmtReduction(
     val original: SmtTypedSource? = null,
     val checks: List<SmtSourceCheck> = emptyList(),
     val polymorphicModel: SmtPolymorphicModel? = null,
-    val datatypes: SmtDatatypeReduction? = null,
 )
 
 // The reduction with its words read back from the Boolean columns [bitNames] lists for each constant, the least
@@ -72,10 +69,8 @@ internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionCont
         scope.symbols,
         scope.obligations,
         scope.datatypes.takeIf { it.names.isNotEmpty() }?.snapshot(ExecutionControl.Never),
-        hasArraySortTerm = scope.hasArraySortTerm,
         hasPartialLog = scope.hasPartialLog,
         hasRealFunction = scope.hasRealFunction,
-        hasConstantArray = scope.hasConstantArray,
     )
     val bindings = declarations.map {
         cancellation.polynomialSourceCheckpoint(1)

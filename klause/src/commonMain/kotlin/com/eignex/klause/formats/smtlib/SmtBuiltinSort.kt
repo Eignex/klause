@@ -1,26 +1,16 @@
 package com.eignex.klause.formats.smtlib
 
-internal fun smtBuiltinIdentifier(root: SExpr): SExpr {
-    var identifier = root
-    while (identifier is SExpr.SList && identifier.headText == "as") {
-        if (identifier.items.size != 3) return root
-        identifier = identifier.items[1]
-    }
-    return when (identifier) {
-        is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
-        is SExpr.SList -> if (identifier.headText == "_") {
-            SExpr.SList(identifier.items.mapIndexed { index, part ->
-                if (index == 1 && part is SExpr.Atom) SExpr.Atom(smtSymbol(part.text)) else part
-            })
-        } else identifier
-    }
+// The identifier with its symbol spelled without quotes.
+private fun smtBuiltinIdentifier(identifier: SExpr): SExpr = when (identifier) {
+    is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
+    is SExpr.SList -> if (identifier.headText == "_") {
+        SExpr.SList(identifier.items.mapIndexed { index, part ->
+            if (index == 1 && part is SExpr.Atom) SExpr.Atom(smtSymbol(part.text)) else part
+        })
+    } else identifier
 }
 
-internal fun smtBuiltinResultSort(
-    identifier: SExpr,
-    arguments: List<SmtSort>,
-    qualification: SmtSort? = null,
-): SmtSort? {
+internal fun smtBuiltinResultSort(identifier: SExpr, arguments: List<SmtSort>): SmtSort? {
     val resolved = smtBuiltinIdentifier(identifier)
     smtBitVectorBuiltinSort(resolved, arguments)?.let { return it }
     if (resolved is SExpr.SList) {
@@ -29,8 +19,7 @@ internal fun smtBuiltinResultSort(
             SmtSort.Bool
         } else null
     }
-    val name = (resolved as SExpr.Atom).text
-    val inferred = when (name) {
+    return when ((resolved as SExpr.Atom).text) {
         "true", "false", "=", "distinct", "and", "or", "xor", "not", "=>", "<", "<=", ">", ">=", "is_int" ->
             SmtSort.Bool
         "ite" -> arguments.getOrNull(1)?.let { first ->
@@ -45,8 +34,6 @@ internal fun smtBuiltinResultSort(
         "store" -> arguments.firstOrNull() as? SmtSort.Array
         else -> null
     }
-    return if (qualification == SmtSort.Real && inferred == SmtSort.Int &&
-        name in setOf("+", "-", "*", "abs", "^", "ite")) SmtSort.Real else inferred
 }
 
 internal fun smtBuiltinIdentifierAtRank(identifier: SExpr, arguments: List<SmtSort>, result: SmtSort): SExpr =
