@@ -60,9 +60,10 @@ The search does not have to fix all integers before it looks at the reals, and a
 a real range can rule out a whole family of integer choices. Real variables that occur
 only linearly are never split, because the LP already handles them.
 
-On several cores, numerical search can give distinct branches to idle workers from the
-same solve. With discrete choices it follows the first preferred path before distributing
-siblings. A budget of at most one ordinary plunge keeps that tree on one worker.
+On several cores, a model with real source variables can give distinct branches to idle
+workers from the same solve. With discrete choices the tree follows the first preferred
+path before distributing siblings. It stays on one worker if the budget cannot fund
+one ordinary plunge per lane. The mixed portfolio can still run local search alongside it.
 Each worker rebuilds the path in its own relaxation and propagation session.
 The workers share the open branches and the best checked point. The coordinator counts
 the work of the entire group before it starts another round.
