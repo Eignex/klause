@@ -5,7 +5,10 @@ import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.ExecutionStrategy
@@ -18,6 +21,23 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NonlinearIntegerInvocationTest {
+    @Test
+    fun `fixed source decisions should reach continuous completion despite guide Booleans`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const r Real) " +
+                "(assert (or (= (* (to_real x) r) 4.0) (= (* (to_real x) r) 6.0)))",
+        ).integerSource()
+        val strategy = PolynomialStrategyParams(assumptions = Assumptions(ints = mapOf(0 to 2L)))
+        val params = NonlinearIntegerTheoryParams(PolynomialTheoryParams(strategy = strategy), maximumMoves = 1)
+        val invocation = NonlinearIntegerInvocation(source.pipelineRequest(), params, FiniteEngine.LOCAL_SEARCH)
+
+        val result = invocation.execute().result
+
+        val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
+        assertEquals("2", witness.intValue(0))
+        assertTrue(witness.realValue(0) in setOf("2", "3"))
+    }
+
     @Test
     fun `a guide that spends its arithmetic allowance should finish the worker`() {
         val source = SmtLibPolynomial.parse("(declare-const n Int) (assert (= (* n n n) 2))").integerSource()
