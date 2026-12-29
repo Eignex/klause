@@ -2,11 +2,31 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
 
 class ConflictGraphTest {
+    @Test
+    fun `the graph cannot skip an overflowing row without funding its width check`() {
+        val literals = IntArray(128) { Lit.make(it, true) }
+        val weights = LongArray(literals.size) { 2L }.apply { this[lastIndex] = Long.MAX_VALUE }
+        val problem = boolProblem(literals.size, PseudoBoolean(weights, literals, PbOp.LE, Long.MAX_VALUE))
+        val session = PropagationSession(problem)
+        val objective = LinearObjective(boolWeights = LongArray(literals.size) { -1L })
+        val relaxation = CpToLpRelaxation(problem, objective).build(session)
+        val point = DoubleArray(relaxation.model.n)
+        val work = SeparationWork(CutContext(problem, relaxation, point, session, workLimit = 1L))
+
+        assertFailsWith<SeparationStopped> { ConflictGraph(problem, work) }
+    }
+
     @Test
     fun `a wide at most one row forms one clique`() {
         val members = IntArray(16_384) { Lit.make(it, true) }
