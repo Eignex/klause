@@ -29,6 +29,5 @@ internal const val QUOTED_SYMBOL_SHALLOW_SCAN_DEPTH: Int = 8
 internal const val QUOTED_SYMBOL_SCAN_POLL_CADENCE: Long = 64L
 
 // Bit-vector gate and complement memoization cap, matching the real-predicate cache limit: incremental lowering
-// rotates a two-generation table at half this cap so recent subcircuits keep deduplicating within bounded memory,
-// while snapshot reduction skips insertion past the cap so wide circuits do not pin unbounded cache memory.
+// rotates a two-generation table at half this cap so recent subcircuits keep deduplicating within bounded memory.
 internal const val MAX_BV_GATE_CACHE_ENTRIES: Int = 65_536

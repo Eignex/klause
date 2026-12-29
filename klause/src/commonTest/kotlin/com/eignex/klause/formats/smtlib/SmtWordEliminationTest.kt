@@ -3,8 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
 import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -13,12 +11,13 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SmtBitVectorReductionTest {
+class SmtWordEliminationTest {
     @Test
-    fun `all bitvector operators should lower through existing scalar services`() {
+    fun `every word operator should agree with its value`() {
         val examples = listOf(
             "(bvnot #b1010)" to "#b0101",
             "(bvneg #b1010)" to "#b0110",
@@ -51,15 +50,14 @@ class SmtBitVectorReductionTest {
             "(ite true #b1010 #b1100)" to "#b1010",
         )
         val source = examples.joinToString("\n") { (expression, value) -> "(assert (= $expression $value))" }
-        val (reduced, parsed) = lower(source)
 
-        val assignment = parsed.satisfyingAssignment()
+        val parsed = lower(source)
 
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertTrue(parsed.modelValues().isEmpty())
     }
 
     @Test
-    fun `bitvector predicates should retain their Boolean sort`() {
+    fun `word predicates should be truth values`() {
         val predicates = listOf(
             "(bvult #b0011 #b1010)", "(bvule #b0011 #b0011)", "(bvugt #b1010 #b0011)", "(bvuge #b0011 #b0011)",
             "(bvslt #b1010 #b0011)", "(bvsle #b1010 #b1010)", "(bvsgt #b0011 #b1010)", "(bvsge #b1010 #b1010)",
@@ -67,55 +65,60 @@ class SmtBitVectorReductionTest {
             "(bvumulo #b1000 #b0010)", "(bvsmulo #b0100 #b0010)", "(distinct #b0000 #b0001 #b0010)",
             "(bvusubo #b0000 #b0001)", "(bvssubo #b1000 #b0001)", "(bvsdivo #b1000 #b1111)",
         )
-        val (reduced, parsed) = lower(predicates.joinToString("\n") { "(assert $it)" })
+        val parsed = lower(predicates.joinToString("\n") { "(assert $it)" })
 
-        val assignment = parsed.satisfyingAssignment()
+        assertTrue(parsed.modelValues().isEmpty())
+    }
 
-        assertTrue(reduced.checksHold(parsed, assignment))
+    @Test
+    fun `a predicate over open words should hold for its model`() {
+        val parsed = lower(
+            "(declare-const x (_ BitVec 4)) (declare-const p Bool) " +
+                "(assert (= p (bvult x #b0010))) (assert p) (assert (distinct x #b0000))",
+        )
+
+        assertEquals(SmtValue.BitVector("0001"), parsed.modelValues().getValue("x"))
     }
 
     @Test
     fun `integer conversions should preserve negative modular input and signed output`() {
-        val (reduced, parsed) = lower(
-            "(declare-const x Int) (assert (= x (- 7))) " +
-                "(assert (= ((_ int_to_bv 4) x) #b1001)) " +
+        val parsed = lower(
+            "(declare-const x Int) (declare-const w (_ BitVec 4)) (assert (= x (- 7))) " +
+                "(assert (= ((_ int_to_bv 4) x) w)) " +
+                "(assert (= (ubv_to_int w) 9)) (assert (= (sbv_to_int w) (- 7))) " +
                 "(assert (= (ubv_to_int #b1001) 9)) (assert (= (sbv_to_int #b1001) (- 7)))",
         )
 
-        val assignment = parsed.satisfyingAssignment()
-
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(SmtValue.BitVector("1001"), parsed.modelValues().getValue("w"))
     }
 
     @Test
-    fun `source checks should reject a bit assignment that disagrees with an original operation`() {
-        val (reduced, parsed) = lower(
+    fun `an assertion should reject a model with a flipped bit`() {
+        val parsed = lower(
             "(declare-const x (_ BitVec 2)) (assert (= x #b01)) (assert (= (bvadd x #b01) #b10))",
         )
         val assignment = parsed.satisfyingAssignment()
-        val flipped = reduced.bitNames.getValue("x")[0]
+        val word = assertIs<SmtReconstruction.Bits>(parsed.sourceBindings.single().reconstruction)
+        val flipped = parsed.encodingBoolVarNames.getValue(word.names.first())
 
-        val valid = reduced.checks.all { check ->
-            check.check(
-                { name -> assignment.boolValue(parsed.encodingBoolVarNames.getValue(name)) != (name == flipped) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
+        assertFailsWith<SmtSourceWitnessRejected> {
+            parsed.reconstructModel(
+                { assignment.boolValue(it) != (it == flipped) },
+                { assignment.intValue(it) },
+                { error("no real") },
             )
         }
-
-        assertFalse(valid)
     }
 
     @Test
     fun `helpers and parallel lets should retain lexical bitvector bindings`() {
-        val (reduced, parsed) = lower(
+        val parsed = lower(
             "(declare-const x (_ BitVec 4)) (assert (= x #b0001)) " +
                 "(define-fun f ((a (_ BitVec 4))) (_ BitVec 4) (bvadd x a)) " +
                 "(assert (let ((x #b1000) (a x)) (= (f a) #b0010)))",
         )
 
-        val assignment = parsed.satisfyingAssignment()
-
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(SmtValue.BitVector("0001"), parsed.modelValues().getValue("x"))
     }
 
     @Test
@@ -126,17 +129,11 @@ class SmtBitVectorReductionTest {
             "(assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))"
         var work = 0L
         val meter = WorkMeter { work += it }
-        reduceSmtBitVectors(
-            SExprReader(source).readAll(),
-            ExecutionControl(Cancellation { work >= 8_000 }, meter),
-        )
-        val (reduced, parsed) = lower(source)
+        eliminateSmtWords(capture(source), ExecutionControl(Cancellation { work >= 8_000 }, meter))
 
-        val assignment = parsed.satisfyingAssignment()
+        val parsed = lower(source)
 
-        assertEquals(SmtValue.BitVector("0".repeat(61) + "111"),
-            parsed.reconstructModel(assignment).values.single().second)
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(SmtValue.BitVector("0".repeat(61) + "111"), parsed.modelValues().getValue("x"))
     }
 
     @Test
@@ -159,11 +156,10 @@ class SmtBitVectorReductionTest {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
 
-        val (reduced, parsed) = lower(source, control)
-        val assignment = parsed.satisfyingAssignment()
+        val parsed = lower(source, control)
 
         assertTrue(work < 60_000L)
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(SmtValue.BitVector("0001"), parsed.modelValues().getValue("x"))
     }
 
     @Test
@@ -183,15 +179,25 @@ class SmtBitVectorReductionTest {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
 
-        val (reduced, parsed) = lower(source, control)
-        val assignment = parsed.satisfyingAssignment()
+        val parsed = lower(source, control)
 
         assertTrue(work < 40_000L)
-        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(SmtValue.BitVector("0101"), parsed.modelValues().getValue("x"))
     }
 
     @Test
-    fun `wide indexed bitvector numerals decode in LSB order during snapshot reduction`() {
+    fun `a repeated condition of words should reuse one auxiliary variable`() {
+        val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const w (_ BitVec 1)) "
+        val selection = "(assert (= w (ite (and p q) #b1 #b0))) "
+
+        val once = lower(declarations + selection)
+        val repeated = lower(declarations + selection.repeat(30))
+
+        assertEquals(once.model.numBoolVars, repeated.model.numBoolVars)
+    }
+
+    @Test
+    fun `wide indexed bitvector numerals decode in LSB order when words are eliminated`() {
         val width = 257
         val value = (BIG_ONE shl 256) + (BIG_ONE shl 64) + BIG_ONE
         val expectedBits = CharArray(width) { idx ->
@@ -200,35 +206,23 @@ class SmtBitVectorReductionTest {
         }.concatToString()
         val source = "(declare-const x (_ BitVec $width)) (assert (= x (_ bv$value $width)))"
 
-        val (reduced, parsed) = lower(source)
-        val assignment = parsed.satisfyingAssignment()
+        val parsed = lower(source)
 
-        assertTrue(reduced.checksHold(parsed, assignment))
-        assertEquals(
-            SmtValue.BitVector(expectedBits),
-            parsed.reconstructModel(assignment).values.single().second,
-        )
+        assertEquals(SmtValue.BitVector(expectedBits), parsed.modelValues().getValue("x"))
     }
 
-    private fun SmtBitVectorReduction.checksHold(parsed: SmtLibProblem, assignment: OpenTheoryAssignment): Boolean =
-        checks.all { check ->
-            check.check(
-                { assignment.boolValue(parsed.encodingBoolVarNames.getValue(it)) },
-                { assignment.intValue(parsed.encodingIntVarNames.getValue(it)) },
-            )
-        }
+    // Solves for the source constants. Reconstruction evaluates every assertion on them.
+    private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
+        reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    // Lowers the source terms the reduction leaves, as a script with words and transcendental functions does.
-    private fun lower(
-        source: String,
-        control: ExecutionControl = ExecutionControl.Never,
-    ): Pair<SmtBitVectorReduction, SmtLibProblem> {
-        val captured = captureSmtSource(SExprReader(source).readAll(), control)
-        val problem = lowerSmtReduction(
-            lowerSmtBitVectors(captured, control), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
+    private fun capture(source: String, control: ExecutionControl = ExecutionControl.Never): SmtReduction =
+        captureSmtSource(SExprReader(source).readAll(), control)
+
+    // Lowers the source terms the elimination leaves, as a script that the export declines does.
+    private fun lower(source: String, control: ExecutionControl = ExecutionControl.Never): SmtLibProblem =
+        lowerSmtReduction(
+            eliminateSmtWords(capture(source, control), control), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
             ProblemSettings(), control,
-            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, SemanticOverrides()),
+            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI),
         )
-        return reduceSmtBitVectors(captured.commands, control) to problem
-    }
 }

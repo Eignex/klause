@@ -7,7 +7,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
@@ -16,37 +15,10 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal sealed interface SmtBitVectorCoordinate {
-    data class Bits(val names: List<String>) : SmtBitVectorCoordinate
-    data class Boolean(val name: String) : SmtBitVectorCoordinate
-    data class Integer(val name: String) : SmtBitVectorCoordinate
-}
-
 internal sealed interface SmtBitVectorValue {
     data class Bits(val bits: List<kotlin.Boolean>) : SmtBitVectorValue
     data class Boolean(val value: kotlin.Boolean) : SmtBitVectorValue
     data class Integer(val value: BigInt) : SmtBitVectorValue
-}
-
-internal class SmtBitVectorCheck(
-    private val operator: String,
-    private val indices: List<Int>,
-    private val arguments: List<SmtBitVectorCoordinate>,
-    private val result: SmtBitVectorCoordinate,
-) {
-    fun check(boolean: (String) -> Boolean, integer: (String) -> String, checkpoint: (Long) -> Unit = {}): Boolean {
-        fun bool(name: String): Boolean = when (name) {
-            "true" -> true
-            "false" -> false
-            else -> boolean(name)
-        }
-        fun value(coordinate: SmtBitVectorCoordinate): SmtBitVectorValue = when (coordinate) {
-            is SmtBitVectorCoordinate.Bits -> SmtBitVectorValue.Bits(coordinate.names.map(::bool))
-            is SmtBitVectorCoordinate.Boolean -> SmtBitVectorValue.Boolean(bool(coordinate.name))
-            is SmtBitVectorCoordinate.Integer -> SmtBitVectorValue.Integer(parseBigInt(integer(coordinate.name)))
-        }
-        return value(result) == evaluateSmtBitVector(operator, indices, arguments.map(::value), checkpoint)
-    }
 }
 
 internal fun evaluateSmtBitVector(

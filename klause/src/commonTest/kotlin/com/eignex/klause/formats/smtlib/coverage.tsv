@@ -41,34 +41,34 @@ Reals_Ints	is_int	V04; SmtArithmeticReductionTest
 FixedSizeBitVectors	(_ BitVec m)	V05; SmtLibBitVectorTest; BitVectorCircuitTest
 FixedSizeBitVectors	#bX	V05; SmtLibBitVectorTest; BitVectorCircuitTest
 FixedSizeBitVectors	#xX	V05; SmtLibBitVectorTest; BitVectorCircuitTest
-QF_BV	(_ bvX m)	V05; SmtBitVectorReductionTest
-FixedSizeBitVectors	bvnot	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvand	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvor	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvnand	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvnor	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvxor	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvxnor	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvcomp	V05; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvneg	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvadd	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvmul	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvudiv	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-FixedSizeBitVectors	bvurem	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvsub	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvsdiv	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvsrem	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvsmod	V06; SmtBitVectorReductionTest; BitVectorCircuitTest
+QF_BV	(_ bvX m)	V05; SmtWordEliminationTest
+FixedSizeBitVectors	bvnot	V05; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvand	V05; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvor	V05; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvnand	V05; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvnor	V05; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvxor	V05; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvxnor	V05; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvcomp	V05; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvneg	V06; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvadd	V06; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvmul	V06; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvudiv	V06; SmtWordEliminationTest; BitVectorCircuitTest
+FixedSizeBitVectors	bvurem	V06; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvsub	V06; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvsdiv	V06; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvsrem	V06; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvsmod	V06; SmtWordEliminationTest; BitVectorCircuitTest
 FixedSizeBitVectors	concat	V07; C13; BitVectorCircuitTest
 FixedSizeBitVectors	(_ extract i j)	V07; C13; BitVectorCircuitTest
 FixedSizeBitVectors	bvshl	V07; C13; BitVectorCircuitTest
 FixedSizeBitVectors	bvlshr	V07; C13; BitVectorCircuitTest
-QF_BV	(_ repeat i)	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	(_ zero_extend i)	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	(_ sign_extend i)	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	(_ rotate_left i)	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	(_ rotate_right i)	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
-QF_BV	bvashr	V07; SmtBitVectorReductionTest; BitVectorCircuitTest
+QF_BV	(_ repeat i)	V07; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	(_ zero_extend i)	V07; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	(_ sign_extend i)	V07; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	(_ rotate_left i)	V07; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	(_ rotate_right i)	V07; SmtWordEliminationTest; BitVectorCircuitTest
+QF_BV	bvashr	V07; SmtWordEliminationTest; BitVectorCircuitTest
 FixedSizeBitVectors	bvult	V08; BitVectorCircuitTest
 QF_BV	bvule	V08; BitVectorCircuitTest
 QF_BV	bvugt	V08; BitVectorCircuitTest
