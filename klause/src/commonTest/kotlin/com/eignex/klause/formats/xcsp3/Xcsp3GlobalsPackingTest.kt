@@ -8,7 +8,9 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.propagate
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
@@ -24,6 +26,36 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class Xcsp3GlobalsPackingTest {
+
+    @Test
+    fun `three unit cubes cannot fit in a two cell strip before branching`() {
+        val parsed = parse(
+            "<noOverlap><origins>(x,o,o)(y,o,o)(z,o,o)</origins>" +
+                "<lengths>(1,1,1)(1,1,1)(1,1,1)</lengths></noOverlap>",
+            """<var id="o">0</var><var id="x">0..1</var><var id="y">0..1</var><var id="z">0..1</var>""",
+        )
+
+        val result = parsed.problem.propagate()
+
+        assertIs<PropagationResult.Unsat>(result)
+    }
+
+    @Test
+    fun `strict box separation rejects an interior zero length on every rank`() {
+        for (dimension in listOf(2, 3)) {
+            val inner = List(dimension) { "y" }.joinToString(",")
+            val outer = List(dimension) { "x" }.joinToString(",")
+            val size = List(dimension) { "3" }.joinToString(",")
+            val thin = List(dimension) { if (it == 0) "0" else "1" }.joinToString(",")
+            val parsed = parse(
+                """<noOverlap zeroIgnored="false"><origins>($outer)($inner)</origins>""" +
+                    "<lengths>($size)($thin)</lengths></noOverlap>",
+                """<var id="x">0</var><var id="y">1</var>""",
+            )
+
+            assertTrue(solutions(parsed, 2).isEmpty())
+        }
+    }
 
     @Test
     fun `bin packing should enforce loads and limits beyond the 32-bit index range`() {
