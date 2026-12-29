@@ -4,11 +4,13 @@ import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.RealOperatorDefinitions
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
 import kotlin.test.Test
@@ -58,6 +60,23 @@ class SymbolicLocalSearchModelTest {
         assertEquals(0L, state.cost)
         state.apply(Move.IntSet(0, 3L))
         assertTrue(state.cost > 0L)
+    }
+
+    @Test
+    fun `a metered power should follow a move of its integer input`() {
+        val source = SmtLibPolynomial.parse("(declare-const x Int) (assert (> (^ x 2) 3))").integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, PolynomialCondition(), listOf(BigFraction.ONE), guideWork = WorkMeter { },
+        )
+        val state = LocalSearchState(built.model, Random(17))
+        state.realOperators = RealOperatorDefinitions.detect(state.problem, state.realDefinitions, state.factors)
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+        state.recompute()
+        assertTrue(state.cost > 0L)
+
+        state.apply(Move.IntSet(0, 2L))
+
+        assertEquals(0L, state.cost)
     }
 
     @Test
