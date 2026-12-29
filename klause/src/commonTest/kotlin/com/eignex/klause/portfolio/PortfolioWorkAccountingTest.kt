@@ -238,6 +238,8 @@ class PortfolioWorkAccountingTest {
         val params = BacktrackPresets.satOptimized(randomSeed = 0L)
         for (threshold in listOf(1, DEFAULT_RESEED_STALE_THRESHOLD)) {
             var opens = 0
+            var polls = 0
+            val budget = NodeBudget(5_000L)
             val session = object : StatelessSession<BacktrackParams>(solver) {
                 override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
                     opens++
@@ -256,7 +258,7 @@ class PortfolioWorkAccountingTest {
                 "bt/satOptimized",
                 1,
                 session,
-                params,
+                params.copy(nodeBudget = budget),
                 objective = objective,
                 withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
             ).also { it.restartingSearch = true }
@@ -268,7 +270,9 @@ class PortfolioWorkAccountingTest {
                 maxSliceWork = 2L,
                 sliceGrowth = 1.0,
                 reseedStaleThreshold = threshold,
-            ).use { it.minimize() }
+            ).apply { nodeBudget = budget }.use {
+                it.minimize(ExecutionControl { opens > 2 || budget.exhausted() || ++polls > 100_000 })
+            }
 
             val optimal = assertIs<MinimizeResult.Optimal>(result)
             assertEquals(-65.0, optimal.objective)
