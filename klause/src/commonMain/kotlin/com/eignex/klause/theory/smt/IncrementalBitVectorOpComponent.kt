@@ -26,6 +26,7 @@ import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
@@ -190,6 +191,8 @@ internal class IncrementalBitVectorOpComponent(
         val a = if (word) unsigned(context, lhs, root) else BIG_ZERO
         val b = if (word && !kind.unary) unsigned(context, rhs, root) else BIG_ZERO
         val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
+        var chunkIndex = -1
+        var chunk = 0L
         var clause: IntArray? = null
         for (i in entry.result.indices) {
             val literal = entry.result[i]
@@ -200,7 +203,15 @@ internal class IncrementalBitVectorOpComponent(
                 LazyBvOpKind.OR -> truth(context, lhs[i], root) || truth(context, rhs[i], root)
                 LazyBvOpKind.XOR -> truth(context, lhs[i], root) != truth(context, rhs[i], root)
                 LazyBvOpKind.ITE -> truth(context, selected[i], root)
-                else -> testBit(expected, i)
+                else -> {
+                    // Root checks can skip unassigned bits, including the first bit of a word.
+                    val index = i / Long.SIZE_BITS
+                    if (index != chunkIndex) {
+                        chunkIndex = index
+                        chunk = if (index == 0) expected.toLong() else (expected shr (index * Long.SIZE_BITS)).toLong()
+                    }
+                    (chunk ushr (i % Long.SIZE_BITS)) and 1L != 0L
+                }
             }
             if (assigned == null) {
                 checkNotNull(completedValues)[literal ushr 1] = bit
