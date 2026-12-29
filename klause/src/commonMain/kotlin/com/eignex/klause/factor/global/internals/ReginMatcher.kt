@@ -422,31 +422,58 @@ internal inline fun forEachMatchedArc(
     }
 }
 
+// Alternating-path DFS from a free variable, on explicit stacks so long chains stay stack-safe. On success the path is
+// flipped into the matching: each stacked variable takes the value its cursor last read.
 @Suppress("LongParameterList")
-private fun commitAugmentingPath(
-    leafVar: Int,
-    leafVal: Int,
-    leafDepth: Int,
-    varStack: IntArray,
-    iterStack: IntArray,
+private inline fun reginAugment(
+    start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
-) {
-    matchVar[leafVar] = leafVal
-    matchVal[leafVal] = leafVar
-    var depth = leafDepth
-    while (depth > 0) {
-        depth--
-        val parent = varStack[depth]
-        val chosen = valuesPerVar[parent][iterStack[depth] - 1]
-        matchVar[parent] = chosen
-        matchVal[chosen] = parent
+    varStack: IntArray,
+    iterStack: IntArray,
+    state: PropagationState?,
+    claims: (vid: Int) -> Boolean,
+    descends: (from: Int, holder: Int) -> Boolean,
+    exhausted: (Int) -> Unit,
+): Boolean {
+    var depth = 0
+    varStack[0] = start
+    iterStack[0] = 0
+    while (depth >= 0) {
+        val u = varStack[depth]
+        val vids = valuesPerVar[u]
+        var holder = -1
+        var descended = false
+        while (!descended && iterStack[depth] < vids.size) {
+            state?.checkFiniteWork()
+            val vid = vids[iterStack[depth]++]
+            if (!claims(vid)) continue
+            holder = matchVal[vid]
+            if (holder == -1) {
+                for (d in depth downTo 0) {
+                    val chosen = valuesPerVar[varStack[d]][iterStack[d] - 1]
+                    matchVar[varStack[d]] = chosen
+                    matchVal[chosen] = varStack[d]
+                }
+                return true
+            }
+            descended = descends(u, holder)
+        }
+        if (descended) {
+            depth++
+            varStack[depth] = holder
+            iterStack[depth] = 0
+        } else {
+            exhausted(u)
+            depth--
+        }
     }
+    return false
 }
 
-// Iterative layered DFS so long augmenting paths stay in O(1) call stack; marks a dead-ended variable so
-// a later free variable in the same phase skips it.
+// Follows the BFS layers in `dist` and marks a dead-ended variable, so a later free variable in the same phase
+// skips it.
 @Suppress("LongParameterList")
 private fun reginHkAugment(
     start: Int,
@@ -457,42 +484,14 @@ private fun reginHkAugment(
     varStack: IntArray,
     iterStack: IntArray,
     state: PropagationState?,
-): Boolean {
-    var depth = 0
-    varStack[0] = start
-    iterStack[0] = 0
-    while (depth >= 0) {
-        val u = varStack[depth]
-        val vids = valuesPerVar[u]
-        val nextDist = dist[u] + 1
-        var k = iterStack[depth]
-        var descended = false
-        while (k < vids.size) {
-            state?.checkFiniteWork()
-            val vid = vids[k++]
-            val holder = matchVal[vid]
-            if (holder == -1) {
-                commitAugmentingPath(u, vid, depth, varStack, iterStack, valuesPerVar, matchVar, matchVal)
-                return true
-            }
-            if (dist[holder] == nextDist) {
-                iterStack[depth] = k
-                depth++
-                varStack[depth] = holder
-                iterStack[depth] = 0
-                descended = true
-                break
-            }
-        }
-        if (!descended) {
-            dist[u] = Int.MAX_VALUE
-            depth--
-        }
-    }
-    return false
-}
+): Boolean = reginAugment(
+    start, valuesPerVar, matchVar, matchVal, varStack, iterStack, state,
+    claims = { true },
+    descends = { from, holder -> dist[holder] == dist[from] + 1 },
+    exhausted = { dist[it] = Int.MAX_VALUE },
+)
 
-// Iterative alternating-path DFS using explicit stacks and visit stamps so long chains stay stack-safe.
+// Reads each value at most once per `stamp`.
 @Suppress("LongParameterList")
 internal fun reginTryAugment(
     start: Int,
@@ -503,37 +502,13 @@ internal fun reginTryAugment(
     stamp: Int,
     state: PropagationState? = null,
 ): Boolean {
-    val varStack = scratch.varStack
-    val iterStack = scratch.iterStack
     val visited = scratch.visitedStamp
-    var depth = 0
-    varStack[0] = start
-    iterStack[0] = 0
-    while (depth >= 0) {
-        val u = varStack[depth]
-        val vids = valuesPerVar[u]
-        var k = iterStack[depth]
-        var descended = false
-        while (k < vids.size) {
-            state?.checkFiniteWork()
-            val vid = vids[k++]
-            if (visited[vid] == stamp) continue
-            visited[vid] = stamp
-            val holder = matchVal[vid]
-            if (holder == -1) {
-                commitAugmentingPath(u, vid, depth, varStack, iterStack, valuesPerVar, matchVar, matchVal)
-                return true
-            }
-            iterStack[depth] = k
-            depth++
-            varStack[depth] = holder
-            iterStack[depth] = 0
-            descended = true
-            break
-        }
-        if (!descended) depth--
-    }
-    return false
+    return reginAugment(
+        start, valuesPerVar, matchVar, matchVal, scratch.varStack, scratch.iterStack, state,
+        claims = { vid -> (visited[vid] != stamp).also { visited[vid] = stamp } },
+        descends = { _, _ -> true },
+        exhausted = {},
+    )
 }
 
 internal class ReginTarjanScratch(capacity: Int) {
