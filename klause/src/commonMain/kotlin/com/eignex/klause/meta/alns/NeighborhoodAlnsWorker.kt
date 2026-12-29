@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
@@ -13,7 +14,25 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.includingStop
-import kotlin.time.Duration.Companion.milliseconds
+
+// A pause/resume handle over a neighborhood search, which keeps the first result a slice reaches.
+private abstract class NeighborhoodHandle<R : Any>(
+    protected val search: NeighborhoodAlns,
+) : InstructionSliced, ReseedGuard {
+    private var result: R? = null
+    override val canReseed: Boolean get() = false
+    override val isDone: Boolean get() = result != null
+    override val stats get() = search.stats
+    override val work get() = search.work
+    override val chargedInstructions get() = search.work
+
+    protected fun advancing(advance: () -> Boolean, conclude: () -> R): R? {
+        if (result == null && advance()) result = conclude()
+        return result
+    }
+
+    override fun close() = search.close()
+}
 
 internal fun neighborhoodAlnsWorker(
     label: String,
@@ -27,9 +46,7 @@ internal fun neighborhoodAlnsWorker(
     open: () -> NeighborhoodAlns,
 ): PortfolioWorker {
     fun stop(global: ExecutionControl) = lifetime.includingStop(global) or ExecutionControl(exhausted)
-    fun slice(global: ExecutionControl, millis: Long) = (stop(global) or
-        if (millis == Long.MAX_VALUE) ExecutionControl.Never else ExecutionControl.after(millis.milliseconds)
-        ).bindStopControl()
+    fun slice(allowance: SliceAllowance) = (stop(allowance.global) or allowance.deadline()).bindStopControl()
     fun reason(global: ExecutionControl) = when {
         timeout() -> TerminationReason.Timeout
         lifetime.includingStop(global)() -> TerminationReason.Cancelled
@@ -41,28 +58,11 @@ internal fun neighborhoodAlnsWorker(
         armId,
         countsInstructions = true,
         resumable = {
-            object : InstructionSlicedSolve, ReseedGuard {
-                override val canReseed: Boolean get() = false
-                private val search = open()
-                private var closed = false
-                private var result: SolveResult? = null
-                override val isDone: Boolean get() = result != null
-                override val stats get() = search.stats
-                override val work get() = search.work
-                override val chargedInstructions get() = search.work
-                override fun runSlice(allowance: SliceAllowance): SolveResult? {
-                    result?.let { return it }
-                    check(!closed)
-                    val global = allowance.global
-                    val done = search.advance(slice(global, allowance.millis), allowance.units)
-                    if (done || stop(global)()) result = search.solveResult(reason(global))
-                    return result
-                }
-                override fun close() {
-                    if (closed) return
-                    closed = true
-                    search.close()
-                }
+            object : NeighborhoodHandle<SolveResult>(open()), InstructionSlicedSolve {
+                override fun runSlice(allowance: SliceAllowance): SolveResult? = advancing(
+                    { search.advance(slice(allowance), allowance.units) || stop(allowance.global)() },
+                    { search.solveResult(reason(allowance.global)) },
+                )
             }
         },
         solve = { global, budget ->
@@ -77,40 +77,25 @@ internal fun neighborhoodAlnsWorker(
         armId,
         countsInstructions = true,
         resumable = {
-            object : InstructionSlicedSearch, ReseedGuard {
-                override val canReseed: Boolean get() = false
-                private val search = open()
-                private var closed = false
-                private var result: MinimizeResult? = null
-                override val isDone: Boolean get() = result != null
-                override val stats get() = search.stats
-                override val work get() = search.work
-                override val chargedInstructions get() = search.work
+            object : NeighborhoodHandle<MinimizeResult>(open()), InstructionSlicedSearch {
                 override fun runSlice(
                     allowance: SliceAllowance,
                     onIncumbent: (MinimizeResult.WithSample) -> Unit,
-                ): MinimizeResult? {
-                    result?.let { return it }
-                    check(!closed)
-                    val global = allowance.global
-                    val done = search.advance(slice(global, allowance.millis), allowance.units) { sample, value ->
-                        onIncumbent(
-                            MinimizeResult.BestFound(
-                                sample,
-                                requireNotNull(value).toDouble(),
-                                TerminationReason.BudgetExhausted,
-                                search.stats,
-                            ),
-                        )
-                    }
-                    if (done || stop(global)()) result = search.minimizeResult(reason(global))
-                    return result
-                }
-                override fun close() {
-                    if (closed) return
-                    closed = true
-                    search.close()
-                }
+                ): MinimizeResult? = advancing(
+                    {
+                        search.advance(slice(allowance), allowance.units) { sample, value ->
+                            onIncumbent(
+                                MinimizeResult.BestFound(
+                                    sample,
+                                    requireNotNull(value).toDouble(),
+                                    TerminationReason.BudgetExhausted,
+                                    search.stats,
+                                ),
+                            )
+                        } || stop(allowance.global)()
+                    },
+                    { search.minimizeResult(reason(allowance.global)) },
+                )
             }
         },
         improvements = { _, _, global, budget ->
