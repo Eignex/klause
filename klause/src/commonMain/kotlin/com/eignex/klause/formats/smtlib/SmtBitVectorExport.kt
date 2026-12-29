@@ -48,8 +48,8 @@ private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@op
 // The problem of a script that holds words, functions, arrays, datatypes or free sorts: what an incremental session
 // states for it, with every word operation taken down to its bits, every comparison of numbers to a linear row, and the
 // theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. The real functions, which no factor
-// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first, or a power
-// whose exponent has no single value. The ground reductions and [eliminateSmtWords] take those scripts.
+// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first, or a term
+// that the session cannot state. The ground reductions and [eliminateSmtWords] take those scripts.
 internal fun exportSmtBitVectors(
     ground: SmtReduction,
     settings: ProblemSettings,
@@ -71,7 +71,8 @@ internal fun exportSmtBitVectors(
     SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
         if (!commands.all(backend::onSourceCommand)) return null
         val session = backend.activeSession ?: return null
-        // Any assertion can fix an exponent, and a power with a value can be the exponent of another.
+        // Any assertion can fix an exponent, and a power with a value can be the exponent of another. So only the
+        // powers left at the end count as unknown.
         while (backend.hasOpenPowers) {
             if (!backend.statePowers(SmtRootFacts(session, recorder, cancellation)::numberOf)) return null
         }

@@ -35,6 +35,7 @@ import com.eignex.util.numbers.unaryMinus
  */
 internal class SmtIncrementalArithmetic(
     private val termSession: SmtTermSession,
+    private val realFunctions: SmtRealFunctions,
     private val poll: () -> Unit,
     private val bail: () -> Nothing,
 ) {
@@ -63,6 +64,9 @@ internal class SmtIncrementalArithmetic(
     )
 
     private val openPowers = ArrayList<OpenPower>()
+
+    // The result of each power that got a name, by its operator and its operands.
+    private val namedPowers = HashMap<Triple<String, Int, Int>, SmtTerm>()
     val hasOpenPowers: Boolean get() = openPowers.isNotEmpty()
 
     private val rootFixedConstants = MutableIntObjectMap<BigFraction>()
@@ -86,6 +90,7 @@ internal class SmtIncrementalArithmetic(
 
     fun reset() {
         openPowers.clear()
+        namedPowers.clear()
         rootFixedConstants.clear()
         frames.clear()
         frames.add(CacheFrame())
@@ -263,13 +268,17 @@ internal class SmtIncrementalArithmetic(
         val exponent = resolveRootConstant(args[1])
         if (exponent != null) return power(operator, alignedBase, exponent)
         if (!termSession.recordsClauses) bail()
-        val result = termSession.declareConst(".power.${nextAux++}", alignedBase.sort)
-        openPowers.add(OpenPower(operator, alignedBase, args[1], result))
-        return result
+        // An integer power stays one where a real is expected, and the caller converts its result.
+        val openBase = if (operator == "**") base else alignedBase
+        return namedPowers.getOrPut(Triple(operator, openBase.id, args[1].id)) {
+            termSession.declareConst(".power.${nextAux++}", openBase.sort).also {
+                openPowers.add(OpenPower(operator, openBase, args[1], it))
+            }
+        }
     }
 
-    // States the powers whose exponent has a value by [numberOf], and answers whether there were any.
-    fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean {
+    // States the powers whose exponent has a value by [numberOf], or all that are left when none has one.
+    fun statePowers(numberOf: (SmtTerm) -> BigFraction?) {
         val open = openPowers.toList()
         openPowers.clear()
         for (waiting in open) {
@@ -282,8 +291,63 @@ internal class SmtIncrementalArithmetic(
                 termSession.assertPermanentLinearRelation(waiting.result, LinearOp.EQ, value)
             }
         }
-        return openPowers.size < open.size
+        if (openPowers.size < open.size) return
+        openPowers.clear()
+        for (waiting in open) {
+            poll()
+            stateUnknownPower(waiting)
+        }
     }
+
+    // States an integer power by the cases of its definition. The size of the result is that of the exponential of the
+    // exponent times the logarithm of the base, and its sign follows the parity of the exponent.
+    private fun stateUnknownPower(power: OpenPower) {
+        if (power.operator != "**" || power.base.sort != SmtTermSort.Int) bail()
+        val base = power.base
+        val exponent = power.exponent
+        val result = power.result
+        val zero = termSession.intConst(BIG_ZERO)
+        val one = termSession.intConst(BIG_ONE)
+        val minusOne = termSession.intConst(-BIG_ONE)
+        val isPositivePower = termSession.gt(exponent, zero)
+        val isOne = termSession.eq(base, one)
+        val isMinusOne = termSession.eq(base, minusOne)
+        fun state(conditions: List<SmtTerm>, conclusion: SmtTerm) =
+            termSession.assertRootClause(conditions.map(termSession::not) + conclusion)
+        state(listOf(termSession.eq(exponent, zero)), termSession.eq(result, one))
+        state(listOf(isOne), termSession.eq(result, one))
+        state(
+            listOf(termSession.lt(exponent, zero), termSession.not(isOne), termSession.not(isMinusOne)),
+            termSession.eq(result, zero),
+        )
+        state(listOf(isPositivePower, termSession.eq(base, zero)), termSession.eq(result, zero))
+
+        val isNegative = termSession.lt(base, zero)
+        val isNegated = if (isNever(isNegative)) {
+            isNegative
+        } else {
+            val parity = euclideanDivMod(exponent, termSession.intConst(BIG_TWO)).second
+            termSession.and(listOf(isNegative, termSession.eq(parity, one)))
+        }
+        state(listOf(isMinusOne, termSession.not(isNegated)), termSession.eq(result, one))
+        state(listOf(isMinusOne, isNegated), termSession.eq(result, minusOne))
+
+        val size = abs(listOf(base), SmtTermSort.Int)
+        val isLarge = termSession.gt(size, one)
+        if (isNever(isLarge)) return
+        // The logarithm needs a positive argument whatever the base is.
+        val magnitude = realFunctions.power(termSession.ite(isLarge, size, one), exponent)
+        val realResult = termSession.toReal(result)
+        state(
+            listOf(isPositivePower, isLarge, termSession.not(isNegated)),
+            termSession.eq(realResult, magnitude),
+        )
+        if (isNever(isNegated)) return
+        state(listOf(isPositivePower, isLarge, isNegated), termSession.eq(realResult, termSession.neg(magnitude)))
+    }
+
+    private fun isNever(condition: SmtTerm): Boolean =
+        termSession.resolveRootLiteral(termSession.boolLiteralOf(condition)) == termSession.falseLiteral
 
     private fun power(operator: String, alignedBase: SmtTerm, exact: BigFraction): SmtTerm {
         if (!exact.isInteger) bail()
