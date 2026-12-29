@@ -550,6 +550,36 @@ class CpSearchComponentTest {
     }
 
     @Test
+    fun `a retraction to a level on a peer atom should release later CP decisions`() {
+        val component = CpSearchComponent(PropagationSession(Problem(2, 0, emptyArray(), emptyArray())))
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(2))
+        session.initialize()
+        val peer = assertNotNull(session.allocateBoolean())
+        for (variable in listOf(0, peer, 1)) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
+        }
+
+        session.popTo(2)
+
+        assertEquals(listOf(true, null), List(2) { component.session.boolValue(it) })
+    }
+
+    @Test
+    fun `a retraction among levels on peer atoms should keep earlier CP decisions`() {
+        val component = CpSearchComponent(PropagationSession(Problem(1, 0, emptyArray(), emptyArray())))
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+        session.initialize()
+        val peers = List(2) { assertNotNull(session.allocateBoolean()) }
+        for (variable in listOf(0) + peers) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(variable, true))))
+        }
+
+        session.popTo(2)
+
+        assertEquals(true, component.session.boolValue(0))
+    }
+
+    @Test
     fun `a leaf on a fixpoint the deadline cut should not be feasible`() {
         var armed = false
         val propagation = PropagationSession(

@@ -664,11 +664,7 @@ class CpSearchComponent(
     }
 
     override fun retract(decisionLevel: Int) {
-        val target = if (decisionLevel < nativeLevelBySharedLevel.size) {
-            nativeLevelBySharedLevel[decisionLevel]
-        } else {
-            sharedRootLevel
-        }
+        val target = nativeLevelOf(decisionLevel)
         val rolledBack = target < session.decisionLevel
         session.popToLevel(target)
         // A failed native pin already restored its completed parent before returning its conflict.
@@ -752,9 +748,10 @@ class CpSearchComponent(
         else -> learned
     }
 
-    // Native level standing for shared level `sharedLevel`.
+    // Native level standing for shared level `sharedLevel`. A level whose decision never reached CP, such as one on a
+    // peer's atom, pins nothing and stands where the recorded level below it does.
     internal fun nativeLevelOf(sharedLevel: Int): Int =
-        if (sharedLevel < nativeLevelBySharedLevel.size) nativeLevelBySharedLevel[sharedLevel] else sharedRootLevel
+        nativeLevelBySharedLevel[minOf(sharedLevel, nativeLevelBySharedLevel.size - 1)]
 
     /** Shared level corresponding to the latest native level not above [nativeLevel]. */
     fun sharedLevelForNative(nativeLevel: Int): Int {
@@ -842,7 +839,7 @@ class CpSearchComponent(
     internal fun sourceIntId(cpIntId: Int): Int = sourceIntIds?.get(cpIntId) ?: cpIntId
 
     private fun recordNativeLevel(sharedLevel: Int) {
-        while (nativeLevelBySharedLevel.size <= sharedLevel) nativeLevelBySharedLevel.add(session.decisionLevel)
+        while (nativeLevelBySharedLevel.size <= sharedLevel) nativeLevelBySharedLevel.add(nativeLevelOf(sharedLevel))
         nativeLevelBySharedLevel[sharedLevel] = session.decisionLevel
     }
 }
