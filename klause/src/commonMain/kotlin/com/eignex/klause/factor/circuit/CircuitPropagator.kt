@@ -4,51 +4,32 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.circuit.internals.CandidateArcs
 import com.eignex.klause.factor.circuit.internals.DominatorScratch
 import com.eignex.klause.factor.circuit.internals.SuccessorReason
-import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
 import com.eignex.klause.factor.circuit.internals.reachedNodes
 import com.eignex.klause.factor.circuit.internals.shortFixedCycle
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
-import com.eignex.klause.factor.circuit.internals.withChangedArcs
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
-internal class CircuitPropagator(private val succ: IntArray, private val n: Int) : Propagator {
-
-    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(succ)
-    override val consumesIntEventDelta: Boolean = true
+internal class CircuitPropagator(succ: IntArray, n: Int) : SuccessorPropagator(succ, n) {
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.propagatorFailures[this]
-            ?: shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { explain(state).fixedOn(it).build() }
+        if (this in state.propagatorFailures) super.conflictReason(state, factorId) ?: emptyIntArray()
+        else shortFixedCycle(state, succ, limit = n, selfLoops = true)?.let { explain(state).fixedOn(it).build() }
             ?: collectHoleAndBoundAntecedents(state, succ)
 
-    private fun fail(reason: SuccessorReason): Boolean {
-        reason.state.propagatorFailures[this] = reason.build() ?: IntArray(0)
-        return false
-    }
-
-    private fun explain(state: PropagationState) = SuccessorReason(state, succ)
-
-    private fun SuccessorReason.fixed(i: Int): SuccessorReason =
+    override fun SuccessorReason.fixed(i: Int): SuccessorReason =
         add(Lit.make(state.atomVarEq(succ[i], state.intDomains[succ[i]].min), false))
 
     private fun SuccessorReason.fixedOn(nodes: IntArray): SuccessorReason = apply { for (i in nodes) fixed(i) }
 
-    private fun SuccessorReason.build(): IntArray? = if (state.currentLevel == 0) null else literals()
+    override fun SuccessorReason.build(): IntArray? = if (state.currentLevel == 0) null else literals()
 
-    override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
-        return state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
-    }
-
-    private fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
+    override fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
         if (!tightenSuccToRange(state, succ, n)) return false
         if (n == 1) {
             val v = succ[0]
@@ -105,22 +86,6 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         return true
     }
 
-    // Removes a value of i's domain; at a bound, the move also cites the bound it left.
-    private fun exclude(state: PropagationState, i: Int, value: Long, ant: IntArray?): Boolean {
-        val v = succ[i]
-        val d = state.intDomains[v]
-        if (d.min == d.max) return fail(explain(state).addAll(ant).fixed(i))
-        if (value == d.min) {
-            val own = explain(state).addAll(ant).lower(v).build()
-            return state.tightenIntMin(v, d.min + 1, own) || fail(explain(state).addAll(own).upper(v))
-        }
-        if (value == d.max) {
-            val own = explain(state).addAll(ant).upper(v).build()
-            return state.tightenIntMax(v, d.max - 1, own) || fail(explain(state).addAll(own).lower(v))
-        }
-        return state.excludeIntValue(v, value, ant) || fail(explain(state).addAll(ant).fixed(i))
-    }
-
     // The fixed edges of the chain ending at i: they claim every node on it but its head.
     private fun chainReason(state: PropagationState, pred: IntArray, i: Int): SuccessorReason {
         val chain = explain(state)
@@ -133,12 +98,6 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         }
         return chain
     }
-
-    private fun excludeClaimed(state: PropagationState, claimed: IntArray, targets: IntArrayList): Boolean =
-        excludeClaimedSuccessors(state, succ, claimed, targets) { variable, target, owner, competitor ->
-            val reason = explain(state).fixed(owner)
-            if (state.excludeIntValue(variable, target, reason.build())) true else fail(reason.fixed(competitor))
-        }
 
     // Node 0 is split into a virtual source with node 0's candidate successors. If y dominates x, then
     // succ(x) = y closes a subtour `y ⇝ x → y` bypassing the source, so y is removed from succ(x).

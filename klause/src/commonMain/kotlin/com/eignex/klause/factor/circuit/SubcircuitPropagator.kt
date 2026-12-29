@@ -2,31 +2,17 @@ package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.circuit.internals.CandidateArcs
 import com.eignex.klause.factor.circuit.internals.SuccessorReason
-import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
 import com.eignex.klause.factor.circuit.internals.shortFixedCycle
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
-import com.eignex.klause.factor.circuit.internals.withChangedArcs
-import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
 
 // Every deduction cites only the edges and bounds it rests on: a clause citing every successor describes one
 // partial tour and prunes almost nothing else.
-internal class SubcircuitPropagator(private val succ: IntArray, private val n: Int) : Propagator {
-
-    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(succ)
-    override val consumesIntEventDelta: Boolean = true
-
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.propagatorFailures[this]
+internal class SubcircuitPropagator(succ: IntArray, n: Int) : SuccessorPropagator(succ, n) {
 
     // Each pass is its own method so an on-stack replacement compile covers one loop, not the whole body.
-    override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        state.propagatorFailures.remove(this)
-        return state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
-    }
-
-    private fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
+    override fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
         if (!tightenSuccToRange(state, succ, n)) return false
         if (n == 1) return true
         val claimed = IntArray(n) { -1 }
@@ -96,7 +82,6 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
             val c = walkPredChain(pred, i, n)
             val start = c.head
             if (start == i || includedCount <= c.length) continue
-            val atMin = start.toLong() == d.min
             if (start.toLong() !in d) continue
             val index = outsiders ?: MandatoryOutsiders(state, mandatory, includedCount).also { outsiders = it }
             val reason = explain(state)
@@ -109,35 +94,14 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
                 reason.fixed(node)
             }
             index.explain(reason, i)
-            if (atMin) {
-                val ant = reason.lower(v).build()
-                if (!state.tightenIntMin(v, d.min + 1, ant)) return fail(explain(state).addAll(ant).upper(v))
-            } else if (start.toLong() == d.max) {
-                val ant = reason.upper(v).build()
-                if (!state.tightenIntMax(v, d.max - 1, ant)) return fail(explain(state).addAll(ant).lower(v))
-            } else if (!state.excludeIntValue(v, start.toLong(), reason.build())) {
-                return fail(reason.fixed(i))
-            }
+            if (!exclude(state, i, start.toLong(), reason.build())) return false
         }
         return true
     }
 
-    private fun excludeClaimed(state: PropagationState, claimed: IntArray): Boolean =
-        excludeClaimedSuccessors(state, succ, claimed) { variable, target, owner, competitor ->
-            val reason = explain(state).fixed(owner)
-            if (state.excludeIntValue(variable, target, reason.build())) true else fail(reason.fixed(competitor))
-        }
+    override fun SuccessorReason.fixed(i: Int): SuccessorReason = lower(succ[i]).upper(succ[i])
 
-    private fun fail(reason: SuccessorReason): Boolean {
-        reason.state.propagatorFailures[this] = reason.build()
-        return false
-    }
-
-    private fun explain(state: PropagationState) = SuccessorReason(state, succ)
-
-    private fun SuccessorReason.fixed(i: Int): SuccessorReason = lower(succ[i]).upper(succ[i])
-
-    private fun SuccessorReason.build(): IntArray? = literalsOrNull()
+    override fun SuccessorReason.build(): IntArray? = literalsOrNull()
 
     // The tail identifies a chain, so a new chain needs no clearing. Only its own members can be skipped
     // before the first outsider, and disjoint chains therefore cost linear work in total.
