@@ -67,6 +67,7 @@ class LocalSearchSolver(
     private fun newEngine(
         tuning: LocalSearchTuning,
         model: BakedProblem = problem,
+        sharesStrategyWith: LocalSearchEngine? = null,
     ): LocalSearchEngine = LocalSearchEngine(
         LocalSearchModel.of(model.compactRoot, tuning.scheduleWindow),
         strategy = strategy,
@@ -78,6 +79,7 @@ class LocalSearchSolver(
         seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
         tuning = tuning,
+        sharesStrategyWith = sharesStrategyWith,
     )
 
     internal fun withTuning(tuning: LocalSearchTuning): LocalSearchSolver {
@@ -93,7 +95,7 @@ class LocalSearchSolver(
             seedImplicitOnRestart = seedImplicitOnRestart,
             completion = completion,
         )
-        copy.engine = newEngine(tuning).also { it.objectiveBound = engine.objectiveBound }
+        copy.engine = newEngine(tuning, sharesStrategyWith = engine).also { it.objectiveBound = engine.objectiveBound }
         return copy
     }
 
@@ -226,7 +228,7 @@ class LocalSearchSolver(
     }
 
     private fun engineFor(query: NumberedOptimization): LocalSearchEngine =
-        if (query.problem === problem.compactRoot) engine else newEngine(engine.tuning, query.problem).also {
+        if (query.problem === problem.compactRoot) engine else newEngine(engine.tuning, query.problem, engine).also {
             it.objectiveBound = engine.objectiveBound
         }
 

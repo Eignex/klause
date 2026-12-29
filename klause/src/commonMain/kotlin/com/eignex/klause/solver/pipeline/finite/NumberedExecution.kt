@@ -40,7 +40,12 @@ internal class NumberedExecution(
 
     val controls: SourceFiniteControls? = when (val source = request.sourceControls) {
         is SourceFiniteControls.Backtrack ->
-            SourceFiniteControls.Backtrack(source.params.copy(assumptions = scope.compact))
+            SourceFiniteControls.Backtrack(source.params.copy(
+                assumptions = scope.compact,
+                improvedSolutionSink = source.params.improvedSolutionSink?.let { sink ->
+                    { point, score -> sink(scope.lift(point), score) }
+                },
+            ))
         is SourceFiniteControls.LocalSearch ->
             SourceFiniteControls.LocalSearch(source.params.copy(assumptions = scope.compact))
         null -> null
