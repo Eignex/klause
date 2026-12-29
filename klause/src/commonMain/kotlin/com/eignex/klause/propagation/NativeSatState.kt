@@ -1248,9 +1248,12 @@ internal class NativeSatState(
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
         var listSize = initialSize
         var wi = cursor?.index ?: 0
-        var remaining = cursor?.remaining ?: 0
+        var pendingScan = cursor?.remaining ?: 0
         val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
         while (wi < listSize) {
+            // The posting can become satisfied during a pause, or swap another posting into its slot.
+            val remaining = pendingScan
+            pendingScan = 0
             if (pollable && remaining == 0 && watchPollDue(polling)) {
                 state.work += work
                 work = 0L
@@ -1329,7 +1332,6 @@ internal class NativeSatState(
                 state.work += work
                 return pauseWatch(WatchResume(wi, cleaned || initialSize != listSize, remaining = replacement.inv()))
             }
-            remaining = 0
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
