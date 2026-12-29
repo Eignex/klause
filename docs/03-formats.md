@@ -239,10 +239,10 @@ every operation out, since the engines of the portfolio know nothing of what was
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
-something that no row or product can say, such as a logarithm, or divide a real by an unknown.
-The session then takes only the words out: it states the same circuits as clauses, and what is left
-is a script over Booleans and numbers for the arithmetic front ends to read. A word operation
-therefore has one meaning, whatever stands beside it.
+something that no row or product can say, such as a logarithm. The session then takes only the
+words out: it states the same circuits as clauses, and what is left is a script over Booleans and
+numbers for the arithmetic front ends to read. A word operation therefore has one meaning,
+whatever stands beside it.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
