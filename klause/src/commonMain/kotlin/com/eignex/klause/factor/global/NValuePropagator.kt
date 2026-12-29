@@ -13,15 +13,15 @@ import com.eignex.klause.factor.global.internals.reginTarjanScc
 import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
-import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
+import com.eignex.klause.propagation.PausedPass
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.RevLong
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.funded
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -37,29 +37,14 @@ internal class NValuePropagator(
     private val exceptValues: Set<Long>,
 ) : InterruptiblePropagator {
 
-    private class NValueGate(state: PropagationState) : CpGate() {
+    private class NValueGate : CpGate() {
         var scratch: MatchingScratch? = null
-        private val ticket = RevLong(state, 0)
-        private var generation = 0L
-        private var kernel: Iterator<Boolean?>? = null
+        val kernel = PausedPass()
 
-        fun resume(): Iterator<Boolean?>? {
-            if (ticket.value != generation) kernel = null
-            return kernel
-        }
-
-        fun advance(steps: Iterator<Boolean?>): Boolean {
-            val result = steps.next()
-            if (result == null) {
-                // Undo must invalidate the cursor without keeping the sort buffers on the trail.
-                if (kernel == null) ticket.set(++generation)
-                kernel = steps
-                started = false
-                throw FinitePropagationInterrupted()
-            }
-            kernel = null
-            started = true
-            return result
+        // A paused kernel pass leaves the gate unstarted, so that the next call cannot skip it.
+        fun advance(state: PropagationState, steps: Iterator<Boolean?>): Boolean {
+            started = false
+            return kernel.advance(state, steps).also { started = true }
         }
     }
 
@@ -106,11 +91,11 @@ internal class NValuePropagator(
         // kernel filtering cannot count every position as a required representative.
         if (presents.isNotEmpty() || exceptValues.isNotEmpty()) return propagateGreedy(state)
 
-        val gate = (state.refPayload[factorId] as? NValueGate) ?: NValueGate(state).also {
+        val gate = (state.refPayload[factorId] as? NValueGate) ?: NValueGate().also {
             state.refPayload[factorId] = it
         }
-        gate.resume()?.let { steps ->
-            val feasible = gate.advance(steps)
+        gate.kernel.steps?.let { steps ->
+            val feasible = gate.advance(state, steps)
             // A wake during a paused pass can narrow a position already scanned, or require fresh matching.
             if (feasible && state.hasIntEventDirtyVars(factorId)) state.propEnq(factorId)
             return feasible
@@ -133,7 +118,7 @@ internal class NValuePropagator(
             }
         }
         // atMost / eq: bound consistency over kernels of disjoint value windows.
-        return mode == NValue.Mode.AtLeast || gate.advance(iterator { yield(kernelBoundConsistency(state)) })
+        return mode == NValue.Mode.AtLeast || gate.advance(state, iterator { yield(kernelBoundConsistency(state)) })
     }
 
     private fun propagateMatching(state: PropagationState, matching: Matching): Boolean {
@@ -300,18 +285,6 @@ internal class NValuePropagator(
             }
         }
         return true
-    }
-
-    // Suspend inside the inline comparator so the sort keeps its merge cursors. A bound publication
-    // interrupted during atom wakes is safe to retry after the queue completes the committed move.
-    private suspend inline fun <T> SequenceScope<Boolean?>.funded(operation: () -> T): T {
-        while (true) {
-            try {
-                return operation()
-            } catch (_: FinitePropagationInterrupted) {
-                yield(null)
-            }
-        }
     }
 
     // N. Beldiceanu, "Pruning for the minimum constraint family and for the number of distinct values

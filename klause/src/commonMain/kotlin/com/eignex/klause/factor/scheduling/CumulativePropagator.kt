@@ -6,14 +6,14 @@ import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
 import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
 import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
-import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
+import com.eignex.klause.propagation.PausedPass
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
+import com.eignex.klause.propagation.funded
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.packed
 import com.eignex.klause.util.siftHeapDown
@@ -138,43 +138,21 @@ internal class CumulativePropagator(
         if (capacityVar < 0) capacity else state.intDomains[capacityVar].max
 
     // A queued wake can narrow an already scanned task. Undo can widen it even at the same trail depth.
-    // Trail the slot only on suspension so the trail never owns the task arrays.
-    private class EnergyProgress : Trailed {
-        private var pending: Iterator<Boolean?>? = null
+    private class EnergyProgress {
+        private val pass = PausedPass()
         private var trail = 0
         private var propagations = 0L
 
         fun resume(state: PropagationState): Iterator<Boolean?>? {
-            if (state.undo.size != trail || state.propagations != propagations) pending = null
-            return pending
+            if (state.undo.size != trail || state.propagations != propagations) pass.drop()
+            return pass.steps
         }
 
-        fun advance(state: PropagationState, steps: Iterator<Boolean?>): Boolean {
-            val result = steps.next()
-            if (result != null) {
-                pending = null
-                return result
-            }
-            if (pending == null && state.undoLogging) state.logReversible(this)
-            pending = steps
+        fun advance(state: PropagationState, steps: Iterator<Boolean?>): Boolean = try {
+            pass.advance(state, steps)
+        } finally {
             trail = state.undo.size
             propagations = state.propagations
-            throw FinitePropagationInterrupted()
-        }
-
-        override fun restore() {
-            pending = null
-        }
-    }
-
-    // Only the operation that exhausted its grant retries. A committed bound is idempotent on retry.
-    private suspend inline fun <T> SequenceScope<Boolean?>.funded(operation: () -> T): T {
-        while (true) {
-            try {
-                return operation()
-            } catch (_: FinitePropagationInterrupted) {
-                yield(null)
-            }
         }
     }
 
