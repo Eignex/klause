@@ -1,9 +1,13 @@
 package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
+import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
+import com.eignex.klause.localsearch.ElementResultDefinition
 import com.eignex.klause.localsearch.INITIALIZATION_BATCH
+import com.eignex.klause.localsearch.LiteralIntDefinition
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.probeDefinitions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.WorkMeter
 
@@ -36,19 +40,8 @@ class GreedyInit {
         eligibility.setRestrictions(state)
         val order = IntArray(varCount)
         yield(null)
-        // Before the first move, fund one trial and rollback per incident factor. A coordinate
-        // finishes atomically even if its alternatives or dependent definitions spend the remainder.
-        var refreshes = if (initial) 0L else Long.MAX_VALUE
         for (i in order.indices) {
             order[i] = i
-            if (initial) {
-                val occurrences = if (i < problem.numBoolVars) {
-                    state.projection.boolOccurrences[i]
-                } else {
-                    state.projection.intOccurrences[i - problem.numBoolVars]
-                }
-                refreshes += 2L * occurrences.size
-            }
             work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(null)
         }
@@ -61,10 +54,7 @@ class GreedyInit {
             work?.charge(1L)
             if (i % INITIALIZATION_BATCH == 0) yield(null)
         }
-        // Keep cheap passes intact: truncating them changes the starting assignment for little
-        // saved work. Allow at least one unit of charged search work per candidate value.
-        val allowance = maxOf(refreshes, PROPAGATION_WORK_PER_NODE * state.tuning.greedyInitMaxTries)
-        yield(Pass(state, order, eligibility, work, allowance))
+        yield(Pass(state, order, eligibility, work, initial))
     }
 
     internal inner class Pass(
@@ -72,29 +62,31 @@ class GreedyInit {
         private val order: IntArray,
         private val eligibility: MoveSink,
         private val work: WorkMeter?,
-        private var refreshes: Long,
+        initial: Boolean,
     ) {
         private var next = 0
-        private val refreshWork = if (refreshes == Long.MAX_VALUE) work else WorkMeter { units ->
-            refreshes -= units
+
+        // Trial rollbacks affect the order of the violated set. Preserve cheap starts and restarts.
+        // Once the first pass has spent a work unit per candidate value, save redundant refreshes.
+        private var remaining = PROPAGATION_WORK_PER_NODE * state.tuning.greedyInitMaxTries
+        private val refreshWork = if (!initial || state.problem.numRealVars != 0) work else WorkMeter { units ->
+            remaining = (remaining - units).coerceAtLeast(0L)
             work?.charge(units)
         }
 
-        private val finished: Boolean get() = next == order.size || refreshes <= 0L
-
         fun advance(stop: () -> Boolean): Boolean {
-            if (finished) return true
+            if (next == order.size) return true
             state.repairInitialization(refreshWork) {
-                while (!finished && !stop()) {
-                    repairCoordinate(state, order[next++], eligibility)
+                while (next < order.size && !stop()) {
+                    repairCoordinate(state, order[next++], eligibility, remaining == 0L)
                     work?.charge(1L)
                 }
             }
-            return finished
+            return next == order.size
         }
     }
 
-    private fun repairCoordinate(state: LocalSearchState, v: Int, eligibility: MoveSink) {
+    private fun repairCoordinate(state: LocalSearchState, v: Int, eligibility: MoveSink, incremental: Boolean) {
         val numBoolVars = state.problem.numBoolVars
         if (v < numBoolVars) {
             val boolId = v
@@ -105,24 +97,58 @@ class GreedyInit {
         } else {
             val intId = v - numBoolVars
             if (!eligibility.allowsInt(intId)) return
-            val d = state.rootDomains[intId]
-            val cur = state.assignment.intValue(intId)
-            if (d.isFixed) return
-            val maxTries = state.tuning.greedyInitMaxTries
-            var bestCost = state.cost
-            var bestVal = cur
-            val few = d.spanOrNull(maxTries.toLong())
-            repeat(few?.size ?: maxTries) { idx ->
-                val candidate = few?.valueAt(idx) ?: state.randomIntValue(intId)
-                if (candidate == cur) return@repeat
-                state.apply(Move.IntSet(intId, candidate))
-                if (state.cost < bestCost) {
-                    bestCost = state.cost
-                    bestVal = candidate
-                }
-                state.apply(Move.IntSet(intId, cur))
+            repairInteger(state, intId, incremental)
+        }
+    }
+
+    private fun repairInteger(state: LocalSearchState, intId: Int, incremental: Boolean) {
+        val domain = state.rootDomains[intId]
+        if (domain.isFixed) return
+        val cur = state.assignment.intValue(intId)
+        val maxTries = state.tuning.greedyInitMaxTries
+        val few = domain.spanOrNull(maxTries.toLong())
+        // Anchored draws read the original value. Other draws and enumeration are independent
+        // of the previous trial, so advance straight to the next value and commit the winner once.
+        val chain = incremental && (few != null || !state.model.anchoredSampling) &&
+            canChainTrials(state, intId, cur)
+        var bestCost = state.cost
+        var bestVal = cur
+        repeat(few?.size ?: maxTries) { idx ->
+            val candidate = few?.valueAt(idx) ?: state.randomIntValue(intId)
+            if (candidate == cur) return@repeat
+            state.apply(Move.IntSet(intId, candidate))
+            if (state.cost < bestCost) {
+                bestCost = state.cost
+                bestVal = candidate
             }
-            if (bestVal != cur) state.apply(Move.IntSet(intId, bestVal))
+            if (!chain) state.apply(Move.IntSet(intId, cur))
+        }
+        if (bestVal != state.assignment.intValue(intId)) state.apply(Move.IntSet(intId, bestVal))
+    }
+
+    // A partial definition can leave an earlier trial's output in place. Only chain trials
+    // when every reachable definition writes a value for every input in the search domains.
+    private fun canChainTrials(state: LocalSearchState, intId: Int, current: Long): Boolean {
+        val net = state.invariants ?: return true
+        if (!net.readsInt(intId)) return true
+        val affected = checkNotNull(state.probeDefinitions(Move.IntSet(intId, current)))
+        for (i in 0 until affected.size) {
+            state.inspectionWork?.charge(1L)
+            val node = net.node(affected[i])
+            if (!node.outIsBool && !totalIntegerOutput(state, node)) return false
+        }
+        return true
+    }
+
+    private fun totalIntegerOutput(state: LocalSearchState, node: SweepNode): Boolean {
+        if (state.rootDomains[node.out].min == Long.MIN_VALUE) return false
+        return when (node) {
+            is SweepNode.IntDef, is LiteralIntDefinition -> true
+            is ElementResultDefinition -> {
+                val index = state.rootDomains[node.factor.idx]
+                node.factor.positionOrNone(index.min) >= 0 && node.factor.positionOrNone(index.max) >= 0
+            }
+            else -> false
         }
     }
 }
