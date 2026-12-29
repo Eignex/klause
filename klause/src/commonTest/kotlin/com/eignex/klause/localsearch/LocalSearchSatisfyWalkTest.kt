@@ -11,17 +11,19 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LocalSearchSatisfyWalkTest {
     @Test
     fun `a local minimum can pause in each weight pass and resume without repeating the pick`() {
         val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = boolProblem(1, *Array<Factor>(513) { clause })
+        val problem = boolProblem(1, *Array<Factor>(2049) { clause })
         val params = LocalSearchParams(
             randomSeed = 7L,
             maxFlips = 1L,
@@ -63,7 +65,7 @@ class LocalSearchSatisfyWalkTest {
     @Test
     fun `a scheduled bump resumes before the next candidate is scored`() {
         val clause = Clause(intArrayOf(Lit.make(0, true)))
-        val problem = boolProblem(2, *Array<Factor>(513) { clause })
+        val problem = boolProblem(2, *Array<Factor>(2049) { clause })
         var live = doubleArrayOf()
         val strategy = FeasibilityJump(weightDecay = 1.0).copy(perturbation = {
             live = it.weights.factorWeights
@@ -111,5 +113,42 @@ class LocalSearchSatisfyWalkTest {
         search.solve(params, warm)
 
         assertContentEquals(seed, warm.factorWeights)
+    }
+
+    @Test
+    fun `bounded polling observes partial decay less often than a direct stop control`() {
+        val clause = Clause(intArrayOf(Lit.make(0, true)))
+        val problem = boolProblem(1, *Array<Factor>(2049) { clause })
+
+        fun polls(bounded: Boolean): Int {
+            var live = doubleArrayOf()
+            var observed = 0
+            val stop = ExecutionControl {
+                if (live.firstOrNull() == 3.0 && live.last() == 5.0) observed++
+                false
+            }
+            val strategy = FeasibilityJump(weightDecay = 0.5).copy(
+                sources = emptyList(),
+                perturbation = {
+                    live = it.weights.factorWeights
+                    null
+                },
+            )
+            val search = LocalSearchEngine(LocalSearchModel.open(problem), strategy)
+            val warm = WarmState().also { it.factorWeights = DoubleArray(problem.numFactors) { 5.0 } }
+            val params = LocalSearchParams(
+                randomSeed = 7L,
+                maxFlips = 1L,
+                initialAssignment = Sample(booleanArrayOf(false), longArrayOf()),
+                cancellation = if (bounded) stop.withBoundedPolling() else stop,
+            )
+
+            search.solve(params, warm)
+            return observed
+        }
+
+        val bounded = polls(true)
+
+        assertTrue(bounded > 0 && bounded < polls(false))
     }
 }
