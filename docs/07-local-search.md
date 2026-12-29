@@ -178,8 +178,9 @@ tolerance or [exact](08-numbers.md)).
 
 Even a walk with positive violation may have made all the right discrete choices. Before
 its first solution an optimizing walk tries to complete those choices early. If repeated
-attempts fail, it doubles the repair interval so that the walk has time to move away.
-A lower violation at the next attempt brings the interval back to the cost of that attempt.
+attempts fail on the same rows, it doubles the repair interval so that the walk has time
+to move away. A lower violation or a change in which rows fail brings the interval back
+to the cost of the latest attempt.
 
 With only real variables and unconditional linear rows, every starting point poses the
 same LP. One walk keeps the simplex across portfolio turns and pays for the work done
