@@ -144,11 +144,16 @@ is `x - y <= c - 1`, so every arrow is an ordinary one and every solution is int
 the reals a strict inequality carries an infinitesimal shift, which rejects a zero-length
 cycle with a strict arrow in it, and disequalities are resolved by moving the solution
 slightly. In a persistent session the graph also helps when only some rows are
-differences. At the start of each query it takes those rows and tracks their guards
+differences. For linear queries it takes those rows and tracks their guards
 as search proceeds. A path proving `x <= z` can rule out `z < x` before a branch.
 With the graph checking conflicts along the trail, the session can defer further
 LP solves after the root until it needs an integer split or a model. Those solves
 cover the full system, including rows added during the query.
+
+A short probe for a nonlinear query makes a different trade-off. The linear relaxation
+can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open
+comparisons and checking the full relaxation as the search proceeds can pin down the
+factors before the probe spends its budget refining such points.
 
 ## Mixed problems
 
