@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.selector.LastConflict
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.backtrack.selector.asSelector
+import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -463,23 +464,41 @@ class IntConflictLiteralBranchingTest {
     }
 
     @Test
-    fun `conflict literal branching should prove unsat on infeasible cp models`() {
-        // Unsatisfiable pigeonhole over 5 variables in [0, 3] plus linear constraint.
+    fun `conflict literal branching should prove unsat by splitting active threshold literals`() {
+        // Complete 3-literal contradiction over threshold 5_000 on [0, 10_000]^3: root propagation prunes nothing,
+        // so search must branch, learn active threshold literals, and split at 5_000 / 5_001 to prove UNSAT within
+        // a tight decision budget instead of crawling or randomly splitting wide residual domains.
+        val factors = List(8) { mask ->
+            val ops = Array(3) { bit -> if ((mask and (1 shl bit)) == 0) LinearOp.LE else LinearOp.GE }
+            val consts = LongArray(3) { bit -> if ((mask and (1 shl bit)) == 0) 5_000L else 5_001L }
+            ComparisonClause(intArrayOf(0, 1, 2), ops, consts)
+        }
         val unsatProblem = Problem(
             numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 3) },
-            factors = listOf(
-                AllDifferent(intArrayOf(0, 1, 2, 3, 4)),
-                Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 6),
-            ),
+            numIntVars = 3,
+            intDomains = Array(3) { IntDomain(0, 10_000) },
+            factors = factors,
         )
         val unsatBaked = unsatProblem.bake()
-        for (params in listOf(
+        for (base in listOf(
             BacktrackPresets.satOptimized(randomSeed = 5L),
             BacktrackPresets.conflictDriven(randomSeed = 5L),
         )) {
-            assertIs<SolveResult.Unsat>(BacktrackSolver(unsatBaked).solve(params))
+            val attempts = ArrayList<SearchDecision>()
+            val observer = object : SearchBranchAttemptObserver {
+                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                    attempts.add(decision)
+                }
+            }
+            val result = BacktrackSolver(unsatBaked).solve(base.copy(maxDecisions = 40L, branchObserver = observer))
+            assertIs<SolveResult.Unsat>(result)
+            assertTrue(
+                attempts.any {
+                    (it is SearchDecision.IntAtMost && it.upper == 5_000L) ||
+                        (it is SearchDecision.IntAtLeast && it.lower == 5_001L)
+                },
+                "expected active threshold split at 5000/5001, got $attempts",
+            )
         }
     }
 
