@@ -19,6 +19,7 @@ internal class ContinuationPolicy(
     private var numericalContinuationOffered = false
     private var numericalContinuationSatisfiedOrdinarily = false
     private var decisionContinuation: DecisionContinuation? = null
+    private var improvingProbe: Int? = null
 
     fun continuePreparation(arm: Int) {
         continuingPreparation = arm
@@ -39,6 +40,10 @@ internal class ContinuationPolicy(
                 return preparing
             }
             continuingPreparation = -1
+        }
+        val probe = improvingProbe
+        if (probe != null && probe in eligible && roster.free(probe) && roster[probe].hasResumableSearch) {
+            return probe
         }
         val continuation = numericalContinuationArm
         if (continuation != null && segmentIndex >= numericalContinuationEligibleAt &&
@@ -80,6 +85,14 @@ internal class ContinuationPolicy(
     )
 
     fun recordAcceptedImprovement(claim: PortfolioClaim) {
+        // A probe that beats an existing incumbent has a promising retained tree. Give it one ordinary
+        // turn after mandatory coverage, unless another improvement supersedes its cutoff first.
+        val worker = workers[claim.arm]
+        improvingProbe = claim.arm.takeIf {
+            settings.lanes == 1 && claim.initialProbe && claim.hadIncumbent &&
+                worker.family == ArmFamily.Backtrack && !worker.restartingSearch && worker.permitsSourceProofs &&
+                !worker.auxiliaryProof && !worker.improvementOnly
+        }
         val budget = continuationBudget ?: return
         decisionContinuation = null
         claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - IMPROVEMENT_PROOF_SHARE)).toLong()
@@ -100,6 +113,7 @@ internal class ContinuationPolicy(
 
     // Closing a handle also cancels its reservation, including before a reseed of the same arm.
     fun releaseDecisions(arm: Int) {
+        if (improvingProbe == arm) improvingProbe = null
         if (decisionContinuation?.arm == arm) decisionContinuation = null
     }
 
