@@ -15,6 +15,7 @@ import com.eignex.klause.solution.Move
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.CompensatedDoubleSum
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToLong
@@ -105,7 +106,12 @@ internal class RealOperatorDefinitions private constructor(
             val idx = heapPop()
             val r = outputs[idx]
             if (!moveSetsRealVar(move, r)) {
-                val raw = computed[idx].value(state, reader)
+                val comp = computed[idx]
+                val raw = if (comp is LinearRealDefinition) {
+                    comp.solveLive(state, factorIds[idx], reader)
+                } else {
+                    comp.value(state, reader)
+                }
                 if (raw.isFinite()) {
                     val target = raw.coerceIn(lower[r], upper[r])
                     if (target.toRawBits() != state.assignment.realValue(r).toRawBits()) {
@@ -584,11 +590,31 @@ private class LinearRealDefinition(
     private val outWeight: Double,
     private val operandWeights: DoubleArray,
 ) : ComputedReal(result, operands) {
+    private val scratch = CompensatedDoubleSum()
+
+    fun solveLive(state: LocalSearchState, factorId: Int, reals: RealReader): Double =
+        if (state.refPayload[factorId] != null) row.solveForReal(state, factorId, result) else value(state, reals)
+
     override fun value(state: LocalSearchState, reals: RealReader): Double {
-        var sum = row.discreteContribution(state)
-        if (!sum.isFinite()) return Double.NaN
-        for (k in operands.indices) sum += operandWeights[k] * reals.at(operands[k])
-        return if (sum.isFinite()) (row.rowBound - sum) / outWeight else Double.NaN
+        scratch.clear()
+        val boolLits = row.boolLiterals
+        val boolWeights = row.boolWeights
+        for (k in boolLits.indices) {
+            val lit = boolLits[k]
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) {
+                if (!scratch.add(boolWeights[k])) return Double.NaN
+            }
+        }
+        val intCols = row.intColumns
+        val intWeights = row.intWeights
+        for (i in intCols.indices) {
+            if (!scratch.add(intWeights[i] * state.assignment.intValue(intCols[i]).toDouble())) return Double.NaN
+        }
+        for (k in operands.indices) {
+            if (!scratch.add(operandWeights[k] * reals.at(operands[k]))) return Double.NaN
+        }
+        val residual = scratch.negatedResidual(row.rowBound)
+        return if (residual.isFinite()) residual / outWeight else Double.NaN
     }
 
     override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double = -operandWeights[k] / outWeight

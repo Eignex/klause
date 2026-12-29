@@ -198,13 +198,8 @@ internal data class BnbTuning(
     val frontierRefutationWorkDivisor: Long = 8L,
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
-    // Numerical polynomial portfolio slicing (when mixed mode interleaves spatial B&B with numerical LS on fewer
-    // cores than workers): `spatialPortfolioBaseSliceWork` (64 work units, growing by 1.5x up to
-    // `spatialPortfolioMaxSliceWork`) and `spatialPortfolioProbeSliceMillis` (500 ms) allow a productive LS arm
-    // to complete an initial ~50-move descent burst in one slice while letting spatial B&B complete nodes
-    // cleanly between slices.
-    val spatialPortfolioBaseSliceWork: Long = 64L,
-    val spatialPortfolioMaxSliceWork: Long = 1024L,
+    // Spatial portfolio single-core probe wall-clock cap (500 ms) allowing a productive LS arm to publish
+    // incumbents before handing off to box search while retiring unproductive probes quickly.
     val spatialPortfolioProbeSliceMillis: Long = 500L,
 ) {
     val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
@@ -295,10 +290,6 @@ internal data class BnbTuning(
         require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
         require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
-        require(spatialPortfolioBaseSliceWork > 0L) { "spatialPortfolioBaseSliceWork must be > 0" }
-        require(spatialPortfolioMaxSliceWork >= spatialPortfolioBaseSliceWork) {
-            "spatialPortfolioMaxSliceWork must be >= spatialPortfolioBaseSliceWork"
-        }
         require(spatialPortfolioProbeSliceMillis > 0L) { "spatialPortfolioProbeSliceMillis must be > 0" }
     }
 

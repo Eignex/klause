@@ -711,9 +711,14 @@ private class NumericalPolynomialExecution(
                     } else {
                         slot.heuristicAllowance(configuredMaxMoves)
                     }
+                    val lsBudget = if (bnbBuild != null && budget != null) {
+                        budget.trackedChild(slot.nativeAllowance(budget.limit))
+                    } else {
+                        budget
+                    }
                     val runParams = LocalSearchParams(
                         maxFlips = slotMaxMoves,
-                        nodeBudget = budget,
+                        nodeBudget = lsBudget,
                         randomSeed = slot.seed,
                         assumptions = lsAssumptions,
                         cancellation = stop,
@@ -754,9 +759,6 @@ private class NumericalPolynomialExecution(
             seed = baseSeed,
             cancellation = stop,
             nodeBudget = budget,
-            baseSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
-            maxSliceWork = tuning.bnb.spatialPortfolioMaxSliceWork,
-            probeSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
             probeSliceMillis = tuning.bnb.spatialPortfolioProbeSliceMillis,
             reseedStaleThreshold = 0,
         )
@@ -1174,13 +1176,22 @@ private fun buildLocalSearchProblem(
     quadraticSource: PreparedLinearSource?,
 ): Problem {
     val cols = presolvedBuild.graph.columns
+    // Spatial presolve pins eliminated alias/product placeholder columns to [0, 0] after substituting them out;
+    // never copy those placeholder pins back onto the uneliminated local-search problem.
+    val eliminated = BooleanArray(cols.size)
+    for (def in presolvedBuild.graph.eliminatedLinearDefs) {
+        if (def.targetColumn in eliminated.indices) eliminated[def.targetColumn] = true
+    }
+    for ((_, _, colW) in presolvedBuild.graph.eliminatedProducts) {
+        if (colW in eliminated.indices) eliminated[colW] = true
+    }
     var tightenedReals = false
     val realLo = reducedSource.realLower.copyOf()
     val realHi = reducedSource.realUpper.copyOf()
     val realOffset = presolvedBuild.realOffset
     for (r in 0 until reducedSource.numRealVars) {
         val colIdx = realOffset + r
-        if (colIdx !in cols.indices) continue
+        if (colIdx !in cols.indices || eliminated[colIdx]) continue
         val col = cols[colIdx]
         val nextLo = maxOf(realLo[r], col.lower)
         val nextHi = minOf(realHi[r], col.upper)
