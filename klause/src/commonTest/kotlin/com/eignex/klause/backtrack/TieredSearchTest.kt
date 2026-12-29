@@ -117,6 +117,7 @@ class TieredSearchTest {
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
+            nativeConflict = { PropagationResult.Unsat() },
         )
         val context = SearchSession(emptyList())
         session.pinBool(0, true)
@@ -144,6 +145,7 @@ class TieredSearchTest {
             session = session,
             params = BacktrackParams(variableSelector = tiered, valueSelector = IndomainMin, randomSeed = 0L),
             sink = null,
+            nativeConflict = { PropagationResult.Unsat() },
         )
         val context = SearchSession(emptyList())
         session.pinBool(0, true)
