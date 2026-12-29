@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReason
 
 internal class RootedTreePropagator(tree: RootedTree) : InterruptiblePropagator {

@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.internals.buildParityByVar
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 
 internal class XorPropagator(
     val boolVars: IntArray,

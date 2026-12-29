@@ -6,7 +6,6 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.longAt

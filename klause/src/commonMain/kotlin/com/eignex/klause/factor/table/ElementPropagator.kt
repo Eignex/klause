@@ -16,7 +16,6 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues

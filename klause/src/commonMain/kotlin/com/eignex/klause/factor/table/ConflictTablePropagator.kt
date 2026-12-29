@@ -5,7 +5,6 @@ import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.checkFiniteWork
 
 internal class ConflictTablePropagator(
     private val xs: IntArray,

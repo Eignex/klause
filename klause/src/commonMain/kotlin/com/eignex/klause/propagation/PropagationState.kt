@@ -414,6 +414,13 @@ class PropagationState private constructor(
         if (borrowedNativeWatchSeed) put("propagationBorrowedWatchSeeds", 1L)
     }
     internal val finiteWork = FinitePropagationWork()
+
+    internal fun checkFiniteWork() {
+        if (work >= workLimit) throw FinitePropagationInterrupted()
+        finiteWork.check()
+        work += 1L
+    }
+
     internal var finiteMutationInterruptible = false
     internal var finiteMaintenanceActive = false
     internal var pendingFiniteMutation: FiniteDomainCompletion? = null

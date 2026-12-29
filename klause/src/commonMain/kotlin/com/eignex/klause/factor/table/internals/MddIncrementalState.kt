@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.packed
 import com.eignex.klause.util.mergeIntervals

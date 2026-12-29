@@ -62,12 +62,6 @@ internal class FinitePropagationWork {
     }
 }
 
-internal fun PropagationState.checkFiniteWork() {
-    if (work >= workLimit) throw FinitePropagationInterrupted()
-    finiteWork.check()
-    work++
-}
-
 internal class FiniteDomainCompletion(
     private val factor: Int,
     private val level: Int,

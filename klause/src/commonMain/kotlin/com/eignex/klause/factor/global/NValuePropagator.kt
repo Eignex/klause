@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.PausedPass
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
-import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.funded
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray

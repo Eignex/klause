@@ -5,7 +5,6 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
 import com.eignex.klause.propagation.RevRef
-import com.eignex.klause.propagation.checkFiniteWork
 
 // STR2 sparse-set propagation state.
 internal class TableStr2State(

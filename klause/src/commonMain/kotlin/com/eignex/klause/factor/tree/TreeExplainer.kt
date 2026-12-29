@@ -4,7 +4,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boolPinnedAt
-import com.eignex.klause.propagation.checkFiniteWork
 
 internal class TreeExplainer(private val graph: TreeGraph) {
     private val tree = graph.tree
