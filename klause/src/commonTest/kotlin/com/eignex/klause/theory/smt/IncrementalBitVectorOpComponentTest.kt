@@ -8,10 +8,31 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
+    @Test
+    fun `a commutative operation should retain both operands when the caller reuses its buffers`() {
+        SmtTermSession().use { s ->
+            val left = s.bvLiterals(s.bvConst("0011")).copyOf()
+            val right = s.bvLiterals(s.bvConst("0101")).copyOf()
+            val sum = s.registerLazyBvOp(LazyBvOpKind.ADD, left, right)
+
+            left.fill(0)
+            right.fill(0)
+            val reversed = s.registerLazyBvOp(
+                LazyBvOpKind.ADD, s.bvLiterals(s.bvConst("0101")), s.bvLiterals(s.bvConst("0011")),
+            )
+            val word = s.bvFromLiterals(sum)
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertContentEquals(sum, reversed)
+            assertEquals("1000", sat.model.bitVectorValue(word))
+        }
+    }
+
     @Test
     fun `a root comparison treats the top bit of a full operand word as unsigned`() {
         SmtTermSession().use { s ->
