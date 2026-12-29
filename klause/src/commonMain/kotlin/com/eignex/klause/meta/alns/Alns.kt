@@ -312,10 +312,15 @@ internal class Alns(
             else -> scoreOf(objective, sample) < bestScore
         }
 
-        fun finished(params: LocalSearchParams): Boolean =
-            (maxIterations != null && iter >= maxIterations) ||
+        private val constantLinearObjective =
+            scored == null && objective is LinearObjective && objective.isConstant
+
+        fun finished(params: LocalSearchParams): Boolean {
+            if (constantLinearObjective) return true
+            return (maxIterations != null && iter >= maxIterations) ||
                 params.maxInstructions?.let { telemetry.outerAllowance >= it } == true ||
                 params.nodeBudget?.allowance?.movesLeft() == 0L
+        }
 
         fun advance(
             params: LocalSearchParams,
@@ -324,6 +329,7 @@ internal class Alns(
             instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
         ): MinimizeResult.BestFound {
             check(!closed) { "the ALNS neighborhood search is closed" }
+            if (constantLinearObjective) return result()
             currentCancellation = params.cancellation
             val instructionBudget = params.maxInstructions
             val nodeBudget = params.nodeBudget

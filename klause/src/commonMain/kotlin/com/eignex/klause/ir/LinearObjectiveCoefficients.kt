@@ -29,6 +29,11 @@ open class LinearObjectiveCoefficients internal constructor(
     /** Independent real coefficients for destructuring. */
     operator fun component4(): DoubleArray = realCoefficients
 
+    internal val isConstant: Boolean
+        get() = boolWeightValues.all { it == 0L } &&
+            intCoefficientValues.all { it == 0L } &&
+            realCoefficientValues.all { it == 0.0 }
+
     override fun toString(): String = "${this::class.simpleName}(boolWeights=${boolWeightValues.contentToString()}, " +
         "intCoefficients=${intCoefficientValues.contentToString()}, constant=$constant, " +
         "realCoefficients=${realCoefficientValues.contentToString()})"
