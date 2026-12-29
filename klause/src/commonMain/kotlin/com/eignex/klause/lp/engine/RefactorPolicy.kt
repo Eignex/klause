@@ -70,7 +70,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var acceptedUpdates = 0L
     private var updatesSinceFactorization = 0
     private var carriedUpdates = 0
-    private var wideSolve = false
+    private var singleSolveUpdateLimit = Int.MAX_VALUE
     private var qualitySamples = 0L
     private var residualTriggers = 0L
     private var boundUpdateFtranWork = 0L
@@ -204,7 +204,11 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     }
 
     fun startSolve(rows: Int, columns: Int) {
-        wideSolve = rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR
+        singleSolveUpdateLimit = when {
+            rows > 0 && columns - rows >= MIN_NONBASIC_COLUMNS_FOR_SHORT_REFACTOR -> SINGLE_SOLVE_REFACTOR_UPDATES
+            columns > 0 && rows / TALL_REFACTOR_ROWS_PER_COLUMN >= columns -> TALL_SOLVE_REFACTOR_UPDATES
+            else -> Int.MAX_VALUE
+        }
         carriedUpdates = updatesSinceFactorization
     }
 
@@ -274,7 +278,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
             updateCount >= config.hardUpdateCap ||
-                (wideSolve && updatesSinceFactorization - carriedUpdates >= SINGLE_SOLVE_REFACTOR_UPDATES) ->
+                updatesSinceFactorization - carriedUpdates >= singleSolveUpdateLimit ->
                 EngineRefactorTrigger.HARD_UPDATE_CAP
 
             backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED
