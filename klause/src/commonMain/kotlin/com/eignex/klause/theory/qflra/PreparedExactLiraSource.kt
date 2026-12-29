@@ -55,35 +55,11 @@ internal class PreparedExactLiraSource(
     val preparedRows: List<PreparedSourceRow>,
     val arithmeticRows: List<LinearRow>,
     val arithmeticVariables: BooleanArray,
-    val validated: Boolean,
 )
 
-internal fun legacyExactLiraSource(model: Problem): PreparedExactLiraSource {
-    val terms = ExactRowTermPool()
-    val exactForms = model.factors.map { factor -> factor.linearRows.map { it.exactForm(model.numRealVars, terms) } }
-    val preparedRows = model.factors.flatMapIndexed { factorIndex, factor ->
-        factor.linearRows.mapIndexed { index, row ->
-            PreparedSourceRow(
-                RowAddress(factorIndex, index),
-                row,
-                exactForms[factorIndex][index],
-                row.booleanVariables().toIntArray(),
-                factor.linearForm is LinearForm.Disjunction,
-            )
-        }
-    }
-    val arithmeticRows = model.factors.flatMap { it.linearRows }.filter { row ->
-        (0 until row.size).any { !Term.isBool(row.ref(it)) }
-    }
-    val arithmeticVariables = BooleanArray(model.numBoolVars)
-    for (row in arithmeticRows) {
-        for (variable in row.booleanVariables()) {
-            if (variable in arithmeticVariables.indices) arithmeticVariables[variable] = true
-        }
-    }
-    return PreparedExactLiraSource(
-        model, exactForms, preparedRows, arithmeticRows, arithmeticVariables, validated = false,
-    )
+internal fun exactLiraSource(model: Problem): PreparedExactLiraSource {
+    require(model.supportsExactLira() || model.supportsExactLra()) { "unsupported exact linear component" }
+    return checkNotNull(sharedExactLiraSource(model, ExecutionControl.Never))
 }
 
 private fun sharedExactLiraSource(
@@ -210,7 +186,7 @@ private fun sharedExactLiraSourceWithin(
         prefix?.let { it.exactForms + exactForms } ?: exactForms,
         prefix?.let { it.preparedRows + preparedRows } ?: preparedRows,
         prefix?.let { it.arithmeticRows + arithmeticRows } ?: arithmeticRows,
-        arithmeticVariables, validated = true,
+        arithmeticVariables,
     )
     return source.takeUnless { stop() }
 }
