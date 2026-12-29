@@ -116,7 +116,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val window = CancellationWindow(sink)
     var nextMoveCompletion = 0L
     var lastCompletionCost = Long.MAX_VALUE
-    var lastViolations = IntArray(0)
     var completionDelay = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
@@ -176,6 +175,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         val anchor = restartAnchor()
         restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
         checkInitialCompletion = bestSample == null && completesStarts
+        completionDelay = 0L
         restartCount++
         flipsSinceRestart = 0
         totalFlips++
@@ -235,13 +235,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 if (decided !is Completion.Witness) {
                     val work = totalFlips - before
-                    // Repeated failures on the same rows earn more repair time. A different set may admit a point.
-                    val violated = state.violated
-                    val sameRows = lastViolations.size == violated.size && lastViolations.all { violated.contains(it) }
-                    completionDelay = if (sameRows && state.cost >= lastCompletionCost) {
+                    // Only back-to-back probes on a plateau compete with repair. A restart breaks the streak.
+                    completionDelay = if (before == nextMoveCompletion && state.cost >= lastCompletionCost) {
                         maxOf(work, saturatedAdd(completionDelay, completionDelay))
                     } else work
-                    if (!sameRows) lastViolations = IntArray(violated.size) { violated[it] }
                     lastCompletionCost = state.cost
                     nextMoveCompletion = saturatedAdd(totalFlips, completionDelay)
                 }
