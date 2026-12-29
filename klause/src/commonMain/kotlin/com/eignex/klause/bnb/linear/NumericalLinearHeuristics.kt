@@ -12,7 +12,11 @@ import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.binaryValue
+import com.eignex.klause.lp.primal.diveRounds
 import com.eignex.klause.lp.primal.hammingBallRow
+import com.eignex.klause.lp.primal.nearestInteger
+import com.eignex.klause.lp.primal.neighborhood
 import com.eignex.klause.lp.primal.pumpFlips
 import com.eignex.klause.lp.primal.pumpRounds
 import com.eignex.klause.lp.primal.resultBelow
@@ -23,8 +27,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.ceil
-import kotlin.math.floor
 import kotlin.math.round
 import kotlin.random.Random
 
@@ -131,44 +133,32 @@ internal class NumericalLinearHeuristics(
 
         // Fix the integer columns the relaxation already leaves integral and dive on the fractional ones.
         fun runRens(guide: Sample?, cutoff: Double): NumericalLinearWitness? {
-            var unfixed = 0
-            var fractional = 0
-            val fixed = IntArrayList()
+            var fractional = false
             val targets = LongArray(nInt)
-            for (id in 0 until nInt) {
-                if (isFixedInBox(id, box)) continue
-                val v = primal.getOrElse(nReal + id) { continue }
-                if (!v.isFinite()) continue
-                unfixed++
-                if (abs(v - round(v)) <= integralityTol) {
-                    targets[id] = clampToBox(id, round(v).toLong(), box) ?: continue
-                    fixed.add(id)
-                } else {
-                    fractional++
+            val fixed = neighborhood(nInt, tuning.rensMinIntegralFraction) { id ->
+                val v = openValue(primal, id)
+                if (v.isNaN()) return@neighborhood null
+                if (abs(v - round(v)) > integralityTol) {
+                    fractional = true
+                    return@neighborhood false
                 }
+                targets[id] = clampToBox(id, round(v).toLong(), box) ?: return@neighborhood false
+                true
             }
-            if (fractional == 0 || fixed.size.toDouble() / unfixed.toDouble() < tuning.rensMinIntegralFraction) {
-                return null
-            }
+            if (!fractional || fixed == null) return null
             return diveFixed(fixed, targets, tuning.rensMaxSubLpIterations, guide, cutoff)
         }
 
         // Fix the integer columns on which the relaxation agrees with `guide` and dive on the others.
         fun runRins(guide: Sample, cutoff: Double): NumericalLinearWitness? {
-            var unfixed = 0
-            val agreed = IntArrayList()
-            for (id in 0 until nInt) {
-                if (isFixedInBox(id, box) || id !in guide.ints.indices) continue
-                val v = primal.getOrElse(nReal + id) { continue }
-                if (!v.isFinite()) continue
-                val g = guide.ints[id]
-                unfixed++
-                if (clampToBox(id, g, box) == g && abs(v - g.toDouble()) <= rinsTol) agreed.add(id)
-            }
-            if (agreed.size == unfixed || agreed.size.toDouble() / unfixed.toDouble() < tuning.rinsMinAgreeFraction) {
-                return null
-            }
-            return diveFixed(agreed, guide.ints, tuning.rinsMaxSubLpIterations, guide, cutoff)
+            val targets = guide.ints
+            val agreed = neighborhood(nInt, tuning.rinsMinAgreeFraction) { id ->
+                val v = openValue(primal, id)
+                if (v.isNaN() || id !in targets.indices) return@neighborhood null
+                val g = targets[id]
+                clampToBox(id, g, box) == g && abs(v - g.toDouble()) <= rinsTol
+            } ?: return null
+            return diveFixed(agreed, targets, tuning.rinsMaxSubLpIterations, guide, cutoff)
         }
 
         private fun diveFixed(
@@ -177,13 +167,15 @@ internal class NumericalLinearHeuristics(
             iterationLimit: Int,
             guide: Sample?,
             cutoff: Double,
-        ): NumericalLinearWitness? = if (ids.size == 0) {
-            null
-        } else {
-            inScope { scope ->
-                val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), iterationLimit, stop)
-                diveBelow(scope, step, cutoff, guide, tuning.divingMaxSteps)
-            }
+        ): NumericalLinearWitness? = inScope { scope ->
+            val step = scope.assertBoundsAndSolve(pins(scope, ids, targets), iterationLimit, stop)
+            diveBelow(scope, step, cutoff, guide, tuning.divingMaxSteps)
+        }
+
+        // The point's value on an integer the box leaves open; NaN on every other id.
+        private fun openValue(point: DoubleArray, id: Int): Double {
+            if (isFixedInBox(id, box)) return Double.NaN
+            return point.getOrElse(nReal + id) { Double.NaN }.takeIf { it.isFinite() } ?: Double.NaN
         }
 
         private fun diveBelow(
@@ -199,28 +191,15 @@ internal class NumericalLinearHeuristics(
 
         fun runLocalBranching(guide: Sample, cutoff: Double): NumericalLinearWitness? {
             if (tuning.localBranchingMaxDiveSteps <= 0) return null
-            val cols = IntArrayList()
-            val coeffs = IntArrayList()
-            var onesCount = 0L
-            for (id in 0 until nInt) {
-                if (id !in guide.ints.indices) continue
-                val lo = box.lower[id] ?: continue
-                val hi = box.upper[id] ?: continue
-                if (!lo.isZero || hi != BigFraction.ONE) continue
-                val g = guide.ints[id]
-                if (g != 0L && g != 1L) continue
-                cols.add(nReal + id)
-                if (g == 1L) {
-                    coeffs.add(-1)
-                    onesCount++
-                } else {
-                    coeffs.add(1)
-                }
-            }
-            if (cols.size < tuning.localBranchingMinBinaryCount) return null
+            val center = guide.ints
+            val ball = hammingBallRow(0L, nReal until nReal + nInt, tuning) { col ->
+                val id = col - nReal
+                val binary = id in center.indices && box.lower[id]?.isZero == true &&
+                    box.upper[id] == BigFraction.ONE
+                if (binary) binaryValue(center[id]) else null
+            } ?: return null
             return inScope { scope ->
-                val rhs = tuning.localBranchingRadius.toLong() - onesCount
-                val row = hammingBallRow(scope.takeRowId(), cols, coeffs, rhs)
+                val row = ball.withId(scope.takeRowId())
                 val step = scope.appendRowAndSolve(row, emptyList(), tuning.localBranchingMaxSubLpIterations, stop)
                 diveBelow(scope, step, cutoff, guide, tuning.localBranchingMaxDiveSteps)
             }
@@ -281,49 +260,28 @@ internal class NumericalLinearHeuristics(
             guide: Sample?,
             maxSteps: Int,
         ): NumericalLinearWitness? {
-            var curPrimal = initialPrimal
             val pinned = BooleanArray(nInt) { isFixedInBox(it, box) }
-            var steps = 0
-            while (steps < maxSteps && !stop()) {
-                var bestId = -1
-                var bestDist = Double.POSITIVE_INFINITY
-                for (id in 0 until nInt) {
-                    if (pinned[id]) continue
-                    val v = curPrimal.getOrElse(nReal + id) { continue }
-                    if (!v.isFinite()) continue
-                    val dist = abs(v - round(v))
-                    if (dist <= integralityTol) continue
-                    if (dist < bestDist) {
-                        bestDist = dist
-                        bestId = id
-                    }
-                }
-                if (bestId < 0) break
-                val v = curPrimal[nReal + bestId]
-                val targetRaw = if (guide != null && bestId in guide.ints.indices &&
-                    abs((v - floor(v)) - 0.5) <= integralityTol
-                ) {
-                    if (guide.ints[bestId] <= floor(v).toLong()) floor(v).toLong() else floor(v).toLong() + 1L
-                } else {
-                    round(v).toLong()
-                }
-                val target = clampToBox(bestId, targetRaw, box) ?: return null
-                pinned[bestId] = true
+            val guided = guide?.ints
+            val last = diveRounds(
+                initialPrimal, maxSteps, nInt, integralityTol,
+                halted = { stop() },
+                valueOf = { point, id ->
+                    if (pinned[id]) Double.NaN else point.getOrElse(nReal + id) { Double.NaN }
+                },
+            ) { id, value ->
+                val near = nearestInteger(value, guided?.getOrNull(id), integralityTol)
+                val target = clampToBox(id, near, box) ?: return null
+                pinned[id] = true
                 val bounds = ArrayList<LpBoundAssertion>(2)
-                addPin(bounds, scope, bestId, target)
-                steps++
-                when (val step = scope.assertBoundsAndSolve(bounds, tuning.divingStepIterations, stop)) {
-                    is LpDiveStep.Optimal -> {
-                        curPrimal = step.result.primal
-                        if (isAllIntegral(curPrimal)) offer(curPrimal)?.let { return it }
-                    }
-                    LpDiveStep.Infeasible -> return null
-                    LpDiveStep.Stopped -> break
+                addPin(bounds, scope, id, target)
+                val step = scope.assertBoundsAndSolve(bounds, tuning.divingStepIterations, stop)
+                if (step is LpDiveStep.Optimal && isAllIntegral(step.result.primal)) {
+                    offer(step.result.primal)?.let { return it }
                 }
-            }
-            if (stop()) return null
-            val rounded = roundIntegerTargets(curPrimal, box, LpRoundingMode.NEAREST) ?: return null
-            offerRounded(curPrimal, rounded)?.let { return it }
+                step
+            } ?: return null
+            val rounded = roundIntegerTargets(last, box, LpRoundingMode.NEAREST) ?: return null
+            offerRounded(last, rounded)?.let { return it }
             if (nReal == 0 || stop()) return null
             val remaining = IntArrayList()
             for (id in 0 until nInt) if (!pinned[id]) remaining.add(id)
@@ -366,11 +324,7 @@ internal class NumericalLinearHeuristics(
         return LongArray(nInt) { id ->
             val v = primal.getOrElse(nReal + id) { return null }
             if (!v.isFinite()) return null
-            val raw = when (mode) {
-                LpRoundingMode.NEAREST -> round(v)
-                LpRoundingMode.UP -> ceil(v)
-                LpRoundingMode.DOWN -> floor(v)
-            }
+            val raw = mode.integerNear(v)
             if (!raw.isFinite() || abs(raw) > Long.MAX_VALUE.toDouble() / 2.0) return null
             clampToBox(id, raw.toLong(), box) ?: return null
         }

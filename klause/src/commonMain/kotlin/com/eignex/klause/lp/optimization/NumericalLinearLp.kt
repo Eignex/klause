@@ -35,6 +35,7 @@ import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
+import com.eignex.klause.lp.primal.LpDiveScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -256,7 +257,7 @@ internal class NumericalLinearLp(
         budget.observe(floatWork = owner.lastMetrics.workOps)
         return when (owner.lastFloatTermination) {
             LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
-            LpFloatTermination.OPTIMAL_CANDIDATE -> solved.finiteOptimum()?.toOptimal(owner.lastMetrics.pivots)
+            LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second.finiteOptimum()?.toOptimal(owner.lastMetrics.pivots)
             else -> null
         }
     }
@@ -360,9 +361,8 @@ internal class NumericalLinearLp(
                 observePreparation(owner, preparation)
                 return@resumeSparse null
             }
-            var appendedRow = false
             var replacedObjective = false
-            var liveFactors = true
+            val dive = LpDiveScope(owner, parentBasis, liveFactors = true)
             fun sideWork(): Long? {
                 val available = budget.funding?.availableWork
                 if (available != null && available <= 0L) return null
@@ -382,34 +382,20 @@ internal class NumericalLinearLp(
                     bounds: List<LpBoundAssertion>,
                     iterationLimit: Int,
                     stepStop: ExecutionControl,
-                ): LpDiveStep {
-                    if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
-                    if (bounds.isNotEmpty()) {
+                ): LpDiveStep = dive.solve(
+                    iterationLimit, stepStop,
+                    assertions = {
                         val depth = owner.state.depth
-                        val stamped = bounds.map { it.copy(depth = depth) }
-                        when (owner.assertBounds(stamped, stepStop)) {
-                            is LpBoundBatchResult.Declined -> return LpDiveStep.Stopped
-                            is LpBoundBatchResult.Conflict -> return LpDiveStep.Infeasible
-                            is LpBoundBatchResult.Applied -> if (owner.state.conflict != null) {
-                                return LpDiveStep.Infeasible
-                            }
-                        }
-                    }
-                    val work = sideWork() ?: return LpDiveStep.Stopped
-                    val warm = if (liveFactors) null else parentBasis?.adaptedTo(owner.state.model)
-                    liveFactors = false
-                    val attempt = owner.solveRefinementFloat(warm, stepStop, LpFloatAllowance(work, iterationLimit))
-                    budget.observe(floatWork = owner.lastMetrics.workOps)
-                    val term = owner.lastFloatTermination
-                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                        term == LpFloatTermination.INFEASIBLE_CANDIDATE
-                    return when (term) {
-                        LpFloatTermination.OPTIMAL_CANDIDATE ->
-                            attempt.finiteOptimum()?.let(LpDiveStep::Optimal) ?: LpDiveStep.Stopped
-                        LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
-                        else -> LpDiveStep.Stopped
-                    }
-                }
+                        bounds.map { it.copy(depth = depth) }
+                    },
+                    workLimit = { sideWork() },
+                    settle = {
+                        budget.observe(floatWork = owner.lastMetrics.workOps)
+                        val term = owner.lastFloatTermination
+                        term == LpFloatTermination.OPTIMAL_CANDIDATE || term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                    },
+                    optimum = { it.finiteOptimum() },
+                )
 
                 override fun appendRowAndSolve(
                     row: LpScopedRow,
@@ -417,17 +403,11 @@ internal class NumericalLinearLp(
                     iterationLimit: Int,
                     stepStop: ExecutionControl,
                 ): LpDiveStep {
-                    if (stepStop() || iterationLimit <= 0) return LpDiveStep.Stopped
-                    val stampedRow = if (row.id > owner.state.rows.lastId) {
-                        row
-                    } else {
-                        row.withId(maxOf(owner.state.rows.lastId + 1L, nextCutRowId++))
+                    val appended = dive.append(iterationLimit, stepStop) {
+                        val fresh = row.id > owner.state.rows.lastId
+                        listOf(if (fresh) row else row.withId(maxOf(owner.state.rows.lastId + 1L, nextCutRowId++)))
                     }
-                    if (!owner.append(emptyList(), listOf(stampedRow), scoped = true, token = stepStop)) {
-                        return LpDiveStep.Stopped
-                    }
-                    appendedRow = true
-                    liveFactors = false
+                    if (!appended) return LpDiveStep.Stopped
                     return assertBoundsAndSolve(bounds, iterationLimit, stepStop)
                 }
 
@@ -444,12 +424,12 @@ internal class NumericalLinearLp(
                     val obj = ExactLpObjective(fullCosts)
                     if (!owner.replaceObjective(obj, stepStop)) return null
                     replacedObjective = true
-                    liveFactors = false
+                    dive.liveFactors = false
                     val work = sideWork() ?: return null
                     val attempt = owner.solveRefinementFloat(null, stepStop, LpFloatAllowance(work, iterationLimit))
                     budget.observe(floatWork = owner.lastMetrics.workOps)
                     return if (owner.lastFloatTermination == LpFloatTermination.OPTIMAL_CANDIDATE) {
-                        attempt.finiteOptimum()
+                        attempt?.second.finiteOptimum()
                     } else {
                         null
                     }
@@ -465,7 +445,7 @@ internal class NumericalLinearLp(
                     }
                     owner.replaceObjective(ExactLpObjective(restoredCosts), ExecutionControl.Never)
                 }
-                if (appendedRow && owner.state.rows.retiredCount > 0) {
+                if (dive.appendedRow && owner.state.rows.retiredCount > 0) {
                     owner.compact(ExecutionControl.Never)
                 }
                 observePreparation(owner, preparation)
@@ -507,11 +487,7 @@ internal class NumericalLinearLp(
                 },
                 onSolved = { metrics ->
                     budget.observe(floatWork = metrics.workOps)
-                    val term = retained.solver.lastFloatTermination
-                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                        term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
-                        ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
-                            retained.solver.hasRetainedFactors)
+                    liveFactors = retained.solver.lastFloatKeptFactors
                 },
             )
         }
@@ -756,7 +732,7 @@ internal class NumericalLinearLp(
                 val termination = owner.lastFloatTermination
                 when (termination) {
                     LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
-                    LpFloatTermination.OPTIMAL_CANDIDATE -> solved.finiteOptimum()?.toOptimal(pivots)
+                    LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second.finiteOptimum()?.toOptimal(pivots)
                     LpFloatTermination.UNBOUNDED_CANDIDATE -> solved?.first?.floatRecession
                         ?.let { NumericalLinearLpResult.Unbounded(it.point.primal, it.direction, pivots) }
                     else -> NumericalLinearLpResult.Stopped(termination)
@@ -808,8 +784,8 @@ private fun LpScopedSolver.solveFrom(
     solveFloat(warm = null, token = token, allowance = allowance)
 }
 
-private fun Pair<LpSolver, FloatLpResult?>?.finiteOptimum(): FloatLpResult? =
-    this?.second?.takeIf { it.optimal && it.objective.isFinite() }
+private fun FloatLpResult?.finiteOptimum(): FloatLpResult? =
+    this?.takeIf { it.optimal && it.objective.isFinite() }
 
 private fun FloatLpResult.toOptimal(pivots: Int) =
     NumericalLinearLpResult.Optimal(objective, primal, duals, basis, pivots)

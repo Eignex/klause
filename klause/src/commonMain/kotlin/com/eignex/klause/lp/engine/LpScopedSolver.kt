@@ -69,6 +69,14 @@ internal class LpScopedSolver(
         }?.coerceAtLeast(0L) ?: 0L
     val floatFundingStopped: Boolean get() = floatPaused &&
         (lastFloatTermination == LpFloatTermination.WORK || lastFloatTermination == LpFloatTermination.PIVOTS)
+
+    // Whether the last float solve left factors the next one can start from.
+    val lastFloatKeptFactors: Boolean get() = when (lastFloatTermination) {
+        LpFloatTermination.OPTIMAL_CANDIDATE, LpFloatTermination.INFEASIBLE_CANDIDATE -> true
+        LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> hasRetainedFactors
+        else -> false
+    }
+
     private class PartialResult(
         val model: ExactLpModel,
         val strictMarginColumn: Int,
