@@ -46,7 +46,13 @@ import kotlin.math.nextUp
 // feasibility tolerance envelopes.
 internal class MatrixParallelRows {
     private val cursor = MatrixChangeCursor()
+    private var owner: MatrixChangeLog? = null
+    private var pending: Batch? = null
     private var needsRebuild = false
+    private val edits = ArrayList<Edit>()
+    private val additions = ArrayList<MatrixRow>()
+    private val floatingRewrites = ArrayList<Edit>()
+    private var editWork = 0L
     private val workWeight = DEFAULT_PASS_WORK_WEIGHT
 
     // Discrete integral buckets (all Bool/Int, no Reals).
@@ -76,6 +82,54 @@ internal class MatrixParallelRows {
         shallowSingle.clear()
         shallowMulti.clear()
         indexedSlots.clear()
+        cursor.reset()
+        clearBatch()
+    }
+
+    private fun clearBatch() {
+        pending = null
+        edits.clear()
+        additions.clear()
+        floatingRewrites.clear()
+        editWork = 0L
+        needsRebuild = false
+    }
+
+    private class Batch(val slots: IntArray, firstVisit: Boolean) {
+        var retract = if (firstVisit) slots.size else 0
+        var next = 0
+        var folded = false
+        var reindexed = 0
+    }
+
+    // The indexes see the proposed reductions, but the matrix stays at the drained revision between grants.
+    // A replacement never folds a singleton. Appended rows therefore have predictable, stable slot ids.
+    private class Edit(val slot: Int, val row: MatrixRow? = null, val implied: Boolean = false)
+
+    private fun remove(matrix: PresolveMatrix, slot: Int) {
+        val row = if (slot < matrix.slotCount) matrix.rowOrNull(slot) else additions[slot - matrix.slotCount]
+        val terms = if (row != null) row.size.toLong() else {
+            val factor = checkNotNull(matrix.factorOrNull(slot))
+            factor.boolVars.size.toLong() + factor.intVars.size + factor.variables.reals.size
+        }
+        editWork += 1L + terms
+        edits.add(Edit(slot))
+    }
+
+    private fun publish(matrix: PresolveMatrix, scan: PresolveScan): Boolean {
+        editWork = payTowards(scan, editWork)
+        if (editWork > 0L || scan.poll()) return false
+        needsRebuild = true
+        // Commit work was charged across grants. A containing stop still rolls the whole transaction back.
+        for (edit in edits) {
+            if (scan.poll()) return false
+            when {
+                edit.row == null -> matrix.tombstone(edit.slot)
+                edit.slot == matrix.slotCount -> matrix.addRow(edit.row, implied = edit.implied, foldSingleVar = false)
+                else -> matrix.replaceRow(edit.slot, edit.row, foldSingleVar = false)
+            }
+        }
+        return true
     }
 
     fun reconcile(
@@ -88,44 +142,71 @@ internal class MatrixParallelRows {
         val slotLogStart = matrix.changeLog.slotLogSize
         PresolveScan(control).use { scan ->
             if (scan.poll()) return MatrixPassResult.INTERRUPTED
-            if (needsRebuild) {
+            val log = matrix.changeLog
+            if (owner !== log || needsRebuild || (pending != null && log.hasPendingSlots(cursor))) {
                 clearIndices()
-                cursor.reset()
-                needsRebuild = false
+                owner = log
             }
-
-            val firstVisit = !cursor.hasVisitedSlots
-            val changedSlots = matrix.drainChangedSlotIds(cursor, scan) ?: return MatrixPassResult.INTERRUPTED
-            val txResult = matrix.runTransaction(scan) {
-                for (slot in changedSlots) {
-                    if (scan.poll()) return@runTransaction null
-                    if (!firstVisit) {
-                        retractSlot(slot)
-                    }
-                    if (!matrix.isLive(slot)) continue
-                    val ok = indexLiveSlot(matrix, slot, scan)
-                    if (matrix.infeasible) return@runTransaction true
-                    if (!ok) return@runTransaction null
+            val batch = pending ?: run {
+                val first = !cursor.hasVisitedSlots
+                val slots = matrix.drainChangedSlotIds(cursor, scan) ?: return MatrixPassResult.INTERRUPTED
+                Batch(slots, first).also { pending = it }
+            }
+            val committed = matrix.runTransaction(scan) {
+                if (!indexBatch(matrix, batch, scan)) return@runTransaction null
+                val reconciled = reconcileBuckets(matrix, batch, scan)
+                if (matrix.infeasible) {
+                    needsRebuild = true
+                    return@runTransaction true
                 }
-
-                // Merging floating rows can promote the result into an exact or integral bucket, so those run again.
-                val reconciled = reconcileIntegralBuckets(matrix, scan) && reconcileExactRealBuckets(matrix, scan) &&
-                    doubleBuckets.reconcileTouched(matrix, scan) { key, entries ->
-                        reconcileDoubleBucket(matrix, key, entries, scan)
-                    } &&
-                    reconcileExactRealBuckets(matrix, scan) && reconcileIntegralBuckets(matrix, scan) &&
-                    (matrix.infeasible || !scan.poll())
-                if (reconciled) true else null
+                if (reconciled && publish(matrix, scan)) true else null
             }
-
-            if (txResult != true) {
-                needsRebuild = true
-                return MatrixPassResult.INTERRUPTED
-            }
+            if (committed != true) return MatrixPassResult.INTERRUPTED
+            clearBatch()
             matrix.syncCursor(cursor)
             val changed = matrix.infeasible || matrix.changeLog.slotLogSize > slotLogStart
             return MatrixPassResult(changed = changed, infeasible = matrix.infeasible)
         }
+    }
+
+    private fun indexBatch(matrix: PresolveMatrix, batch: Batch, scan: PresolveScan): Boolean {
+        // Remove all obsolete duplicate keys before a replacement can match one of them.
+        while (batch.retract < batch.slots.size) {
+            if (scan.poll()) return false
+            retractSlot(batch.slots[batch.retract++])
+        }
+        while (batch.next < batch.slots.size) {
+            if (scan.poll()) return false
+            val slot = batch.slots[batch.next]
+            if (matrix.isLive(slot) && !indexLiveSlot(matrix, slot, scan)) {
+                retractSlot(slot)
+                return false
+            }
+            if (matrix.infeasible) return true
+            batch.next++
+        }
+        return true
+    }
+
+    private fun reconcileBuckets(matrix: PresolveMatrix, batch: Batch, scan: PresolveScan): Boolean {
+        if (!batch.folded) {
+            if (!reconcileIntegralBuckets(matrix, scan) || !reconcileExactRealBuckets(matrix, scan)) return false
+            batch.folded = doubleBuckets.reconcileTouched(matrix, scan) { key, entries ->
+                reconcileDoubleBucket(matrix, key, entries)
+            }
+            if (!batch.folded) return false
+        }
+        // A floating merge can promote a row into an exact or integral bucket. Reindex each survivor once.
+        while (!matrix.infeasible && batch.reindexed < floatingRewrites.size) {
+            if (scan.poll()) return false
+            val edit = floatingRewrites[batch.reindexed]
+            val row = checkNotNull(edit.row)
+            val record = bucketRow(matrix, row, edit.slot, droppable = true, scan, reconciled = true)
+            if (scan.stopped) return false
+            if (record != null) indexedSlots.put(edit.slot, record)
+            batch.reindexed++
+        }
+        return reconcileExactRealBuckets(matrix, scan) && reconcileIntegralBuckets(matrix, scan)
     }
 
     private fun reconcileIntegralBuckets(matrix: PresolveMatrix, scan: PresolveScan): Boolean =
@@ -148,17 +229,22 @@ internal class MatrixParallelRows {
     private class RowBuckets<K : Any, E : BucketEntry> {
         private val buckets = HashMap<K, ArrayList<E>>()
         private var touched = HashSet<K>()
+        private var keys: Iterator<K>? = null
+        private var current: K? = null
+        private var remaining = 0L
 
         fun clear() {
             buckets.clear()
             touched = HashSet()
+            keys = null
+            current = null
         }
 
-        fun add(row: Pair<K, E>): SlotRecord.Bucketed<K, E> {
+        fun add(row: Pair<K, E>, reconciled: Boolean = false): SlotRecord.Bucketed<K, E> {
             val (key, entry) = row
             val entries = buckets.getOrPut(key) { ArrayList(2) }
             entries.add(entry)
-            if (entries.size >= 2) touched.add(key)
+            if (!reconciled && entries.size >= 2) touched.add(key)
             return SlotRecord.Bucketed(this, key, entry)
         }
 
@@ -175,15 +261,26 @@ internal class MatrixParallelRows {
             reconcile: (key: K, entries: ArrayList<E>) -> Boolean,
         ): Boolean {
             if (matrix.infeasible) return true
-            val keys = touched
-            touched = HashSet()
-            for (key in keys) {
+            if (keys == null && touched.isEmpty()) return true
+            val iterator = keys ?: touched.iterator().also {
+                keys = it
+                touched = HashSet()
+            }
+            while (current != null || iterator.hasNext()) {
                 if (scan.poll()) return false
+                val key = current ?: iterator.next().also {
+                    current = it
+                    remaining = DEFAULT_PASS_WORK_WEIGHT * (buckets[it]?.size ?: 0)
+                }
+                remaining = payTowards(scan, remaining)
+                if (remaining > 0L || scan.poll()) return false
+                current = null
                 val entries = buckets[key] ?: continue
                 if (!reconcile(key, entries)) return false
                 if (matrix.infeasible) return true
                 if (entries.isEmpty()) buckets.remove(key)
             }
+            keys = null
             return true
         }
     }
@@ -192,39 +289,32 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         entries: MutableList<E>,
         entry: E,
-        scan: PresolveScan,
     ) {
         entries.remove(entry)
         indexedSlots.remove(entry.slot)
-        matrix.tombstone(entry.slot, scan)
+        remove(matrix, entry.slot)
     }
 
     private inline fun <E : BucketEntry> dropRows(
         matrix: PresolveMatrix,
         entries: MutableList<E>,
-        scan: PresolveScan,
         drop: (E) -> Boolean,
     ) {
         for (idx in entries.indices.reversed()) {
             if (!drop(entries[idx])) continue
             val dropped = entries.removeAt(idx)
             indexedSlots.remove(dropped.slot)
-            matrix.tombstone(dropped.slot, scan)
+            remove(matrix, dropped.slot)
         }
     }
 
-    // Rewrites the matrix row of [keep] and removes its entry. False when the row folded away.
-    private fun <E : BucketEntry> replaceRow(
-        matrix: PresolveMatrix,
-        entries: MutableList<E>,
-        keep: E,
-        row: MatrixRow,
-        scan: PresolveScan,
-    ): Boolean {
-        val live = matrix.replaceRow(keep.slot, row, foldSingleVar = false, control = scan)
+    private fun <E : BucketEntry> replaceRow(entries: MutableList<E>, keep: E, row: MatrixRow) {
+        val edit = Edit(keep.slot, row)
+        edits.add(edit)
+        if (keep is DoubleEntry) floatingRewrites.add(edit)
+        editWork += 1L + row.size
         entries.remove(keep)
         indexedSlots.remove(keep.slot)
-        return live
     }
 
     // Folds the droppable intervals of a bucket into one row that states the merged bounds, or into none when rows
@@ -241,7 +331,7 @@ internal class MatrixParallelRows {
         if (rows.isEmpty()) return true
         val exact = rows.filter(matches).minByOrNull { it.slot }
         val keep = if (stated) null else exact ?: rows.minBy { it.slot }
-        dropRows(matrix, entries, scan) { it.droppable && !it.excluded && it !== keep }
+        dropRows(matrix, entries) { it.droppable && !it.excluded && it !== keep }
         if (keep == null) return true
         if (exact == null) rewrite(keep)
         return !scan.stopped
@@ -308,7 +398,7 @@ internal class MatrixParallelRows {
             val rKey = ReifiedRowKey(row)
             val existing = reifiedRows[rKey]
             if (existing != null && existing != slot && matrix.isLive(existing)) {
-                matrix.tombstone(slot, scan)
+                remove(matrix, slot)
                 return !scan.stopped
             }
             reifiedRows[rKey] = slot
@@ -316,7 +406,7 @@ internal class MatrixParallelRows {
             return true
         }
 
-        val record = bucketRow(matrix, row, slot, discreteDroppable = true, realDroppable = true, scan)
+        val record = bucketRow(matrix, row, slot, droppable = true, scan)
         if (matrix.infeasible) return true
         if (record == null) return !scan.stopped
         indexedSlots.put(slot, record)
@@ -328,19 +418,21 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         row: MatrixRow,
         slot: Int,
-        discreteDroppable: Boolean,
-        realDroppable: Boolean,
+        droppable: Boolean,
         scan: PresolveScan,
+        reconciled: Boolean = false,
     ): SlotRecord.Bucketed<*, *>? {
         val columns = matrix.columns
-        // A DoubleRow, or any tolerance-relaxed row, belongs in the max-abs floating bucket.
+        // Only a discrete singleton conjunction can be dropped on the strength of an implied row.
         val floating = row is MatrixRow.DoubleRow || columns.semantics.relaxesRows(row.realCount)
         return when {
             !floating && !row.hasReals ->
-                canonicalizeDiscreteIntegralRow(matrix, row, slot, discreteDroppable, scan)?.let(integralBuckets::add)
+                canonicalizeDiscreteIntegralRow(matrix, row, slot, droppable, scan)
+                    ?.let { integralBuckets.add(it) }
             row.excluded -> null
-            floating -> canonicalizeDoubleRow(row, slot, realDroppable, columns, scan)?.let(doubleBuckets::add)
-            else -> canonicalizeExactRealRow(row, slot, realDroppable, scan)?.let(exactRealBuckets::add)
+            floating -> canonicalizeDoubleRow(row, slot, matrix.isRow(slot), columns, scan)
+                ?.let { doubleBuckets.add(it, reconciled) }
+            else -> canonicalizeExactRealRow(row, slot, matrix.isRow(slot), scan)?.let { exactRealBuckets.add(it) }
         }
     }
 
@@ -354,15 +446,16 @@ internal class MatrixParallelRows {
         if (scan.poll()) return false
         if (!registerNonLinearP1(matrix, slot, factor, sk, scan)) {
             if (scan.stopped) return false
-            matrix.tombstone(slot, scan)
+            remove(matrix, slot)
             return !scan.stopped
         }
 
         // Pure Clauses stay out of linear buckets; LinearForm.Disjunction has empty impliedLinearRows.
-        val offers: List<SlotRecord.Bucketed<*, *>> = if (factor is Clause) {
-            emptyList()
+        if (factor is Clause) {
+            indexedSlots.put(slot, SlotRecord.NonLinearRec(factor, sk, emptyList()))
         } else {
             val list = ArrayList<SlotRecord.Bucketed<*, *>>(1)
+            indexedSlots.put(slot, SlotRecord.NonLinearRec(factor, sk, list))
             val implied = factor.impliedLinearRows
             if (implied.isNotEmpty()) {
                 val droppable = factor.linearForm is LinearForm.Conjunction && implied.size == 1
@@ -373,15 +466,12 @@ internal class MatrixParallelRows {
                     if (row.activator != LinearRow.ALWAYS || row.size == 0) continue
                     val mRow = rowFromLinearRowMetered(row, scan) ?: return false
                     if (mRow.size == 0) continue
-                    val offer = bucketRow(matrix, mRow, slot, droppable, realDroppable = false, scan)
+                    val offer = bucketRow(matrix, mRow, slot, droppable, scan)
                     if (matrix.infeasible) return true
                     if (offer != null) list.add(offer) else if (scan.stopped) return false
                 }
             }
-            list
         }
-
-        indexedSlots.put(slot, SlotRecord.NonLinearRec(factor, sk, offers))
         return true
     }
 
@@ -613,7 +703,7 @@ internal class MatrixParallelRows {
             if (scan.poll()) return null
             if (row.excluded) {
                 if (equalityIsIndivisible(row.lower, g)) {
-                    if (droppable) matrix.tombstone(slot, scan)
+                    if (droppable) remove(matrix, slot)
                     return null
                 }
             } else if (row.hasLower && row.hasUpper && row.lower == row.upper) {
@@ -703,7 +793,7 @@ internal class MatrixParallelRows {
         if (row.excluded) {
             val pt = row.lower ?: return null
             if (equalityIsIndivisible(pt, g)) {
-                if (droppable) matrix.tombstone(slot, scan)
+                if (droppable) remove(matrix, slot)
                 return null
             }
         } else if (row.lower != null && row.upper != null && row.lower == row.upper) {
@@ -738,17 +828,20 @@ internal class MatrixParallelRows {
         entries: MutableList<IntegralEntry>,
         keep: IntegralEntry,
         row: MatrixRow,
-        scan: PresolveScan,
         entryAt: (slot: Int) -> IntegralEntry,
     ) {
         val slot = if (keep.fromMatrixRow) {
-            if (replaceRow(matrix, entries, keep, row, scan)) keep.slot else -1
+            replaceRow(entries, keep, row)
+            keep.slot
         } else {
             val wasImplied = matrix.isImplied(keep.slot)
-            dropRow(matrix, entries, keep, scan)
-            matrix.addRow(row = row, implied = wasImplied, origin = null, foldSingleVar = false, control = scan)
+            dropRow(matrix, entries, keep)
+            val next = matrix.slotCount + additions.size
+            additions.add(row)
+            edits.add(Edit(next, row, wasImplied))
+            editWork += 1L + row.size
+            next
         }
-        if (slot < 0) return
         val updated = entryAt(slot)
         entries.add(updated)
         indexedSlots.put(slot, SlotRecord.Bucketed(integralBuckets, key, updated))
@@ -761,8 +854,6 @@ internal class MatrixParallelRows {
         scan: PresolveScan,
     ): Boolean {
         if (entries.isEmpty()) return true
-        scan.charge(workWeight * entries.size)
-        if (scan.poll()) return false
 
         var bestLo: BigInt? = null
         var bestHi: BigInt? = null
@@ -815,7 +906,7 @@ internal class MatrixParallelRows {
 
         if (hasExcluded) {
             val seen = HashSet<BigInt>()
-            dropRows(matrix, entries, scan) { e ->
+            dropRows(matrix, entries) { e ->
                 if (!e.excluded) return@dropRows false
                 val pt = checkNotNull(e.lowerAsBig())
                 val implied = (lower != null && pt < lower) || (upper != null && pt > upper)
@@ -835,7 +926,7 @@ internal class MatrixParallelRows {
                 upper = upper,
                 activator = LinearRow.ALWAYS,
             )
-            rewriteIntegral(matrix, key, entries, keep, mergedRow, scan) { slot ->
+            rewriteIntegral(matrix, key, entries, keep, mergedRow) { slot ->
                 IntegralEntry(slot, droppable = true, fromMatrixRow = true, lower, upper)
             }
         }
@@ -908,8 +999,6 @@ internal class MatrixParallelRows {
         scan: PresolveScan,
     ): Boolean {
         if (entries.isEmpty()) return true
-        scan.charge(workWeight * entries.size)
-        if (scan.poll()) return false
 
         val best = entries.fold(ExactBounds.All) { bounds, e -> bounds.intersect(e.bounds) }
         if (best.isEmpty) {
@@ -921,11 +1010,10 @@ internal class MatrixParallelRows {
         }
         return foldIntervals(matrix, entries, scan, stated = offered == best, matches = { it.bounds == best }) { keep ->
             val coeffs = List(key.refs.size) { BigFraction.ofInteger(key.coefficient(it)) }
-            if (replaceRow(matrix, entries, keep, best.toRow(key.refs, coeffs), scan)) {
-                val updated = ExactRealEntry(keep.slot, droppable = true, best)
-                entries.add(updated)
-                indexedSlots.put(keep.slot, SlotRecord.Bucketed(exactRealBuckets, key, updated))
-            }
+            replaceRow(entries, keep, best.toRow(key.refs, coeffs))
+            val updated = ExactRealEntry(keep.slot, droppable = true, best)
+            entries.add(updated)
+            indexedSlots.put(keep.slot, SlotRecord.Bucketed(exactRealBuckets, key, updated))
         }
     }
 
@@ -1056,16 +1144,13 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         key: DoubleKey,
         entries: MutableList<DoubleEntry>,
-        scan: PresolveScan,
     ): Boolean {
         if (entries.size < 2) return true
-        scan.charge(workWeight * entries.size)
-        if (scan.poll()) return false
 
         return if (matrix.columns.relaxesRows) {
-            reconcileDoubleBucketNumerical(matrix, key, entries, scan)
+            reconcileDoubleBucketNumerical(matrix, key, entries)
         } else {
-            reconcileDoubleBucketExact(matrix, key, entries, scan)
+            reconcileDoubleBucketExact(matrix, key, entries)
         }
     }
 
@@ -1075,7 +1160,6 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         key: DoubleKey,
         entries: MutableList<DoubleEntry>,
-        scan: PresolveScan,
     ): Boolean {
         val columns = matrix.columns
         val relTolZero = columns.relTolerance == 0.0
@@ -1138,9 +1222,9 @@ internal class MatrixParallelRows {
         }
 
         for (idx in entries.indices.reversed()) {
-            if (dropFlags[idx]) dropRow(matrix, entries, entries[idx], scan)
+            if (dropFlags[idx]) dropRow(matrix, entries, entries[idx])
         }
-        if (entries.size < 2) return !scan.stopped
+        if (entries.size < 2) return true
 
         // Step 3: Fuse surviving droppable rows that share the exact same absScale. Rescaling a side into another row
         // would change the slack it is read with.
@@ -1212,16 +1296,10 @@ internal class MatrixParallelRows {
                 activator = LinearRow.ALWAYS,
             )
 
-            for (e in group) if (e !== survivor) dropRow(matrix, entries, e, scan)
-            if (replaceRow(matrix, entries, survivor, mergedRow, scan)) {
-                val updated = canonicalizeDoubleRow(mergedRow, survivor.slot, droppable = true, columns, scan)
-                if (updated != null) {
-                    entries.add(updated.second)
-                    indexedSlots.put(survivor.slot, SlotRecord.Bucketed(doubleBuckets, key, updated.second))
-                }
-            }
+            for (e in group) if (e !== survivor) dropRow(matrix, entries, e)
+            replaceRow(entries, survivor, mergedRow)
         }
-        return !scan.stopped
+        return true
     }
 
     @Suppress("LongParameterList")
@@ -1346,7 +1424,6 @@ internal class MatrixParallelRows {
         matrix: PresolveMatrix,
         key: DoubleKey,
         entries: MutableList<DoubleEntry>,
-        scan: PresolveScan,
     ): Boolean {
         // Partition entries by exact normalized BigFraction direction (divided by leading oriented coeff c_0 > 0).
         val exactGroups = LinkedHashMap<List<BigFraction>, MutableList<Pair<DoubleEntry, BigFraction>>>()
@@ -1382,7 +1459,7 @@ internal class MatrixParallelRows {
                 return true
             }
             if (offered == best) {
-                for ((e, _) in droppable) dropRow(matrix, entries, e, scan)
+                for ((e, _) in droppable) dropRow(matrix, entries, e)
                 continue
             }
 
@@ -1406,30 +1483,10 @@ internal class MatrixParallelRows {
             }
             val mergedRow: MatrixRow = exactDoubleMerged ?: best.toRow(key.refs, ratios)
 
-            for ((e, _) in droppable) if (e !== keep) dropRow(matrix, entries, e, scan)
-            if (replaceRow(matrix, entries, keep, mergedRow, scan)) {
-                when {
-                    mergedRow is MatrixRow.DoubleRow -> {
-                        val updated =
-                            canonicalizeDoubleRow(mergedRow, keep.slot, droppable = true, matrix.columns, scan)
-                        if (updated != null) {
-                            entries.add(updated.second)
-                            indexedSlots.put(keep.slot, SlotRecord.Bucketed(doubleBuckets, key, updated.second))
-                        }
-                    }
-                    mergedRow.hasReals ->
-                        canonicalizeExactRealRow(mergedRow, keep.slot, droppable = true, scan)
-                            ?.let { indexedSlots.put(keep.slot, exactRealBuckets.add(it)) }
-                    else -> {
-                        val updated =
-                            canonicalizeDiscreteIntegralRow(matrix, mergedRow, keep.slot, droppable = true, scan)
-                        if (matrix.infeasible) return true
-                        if (updated != null) indexedSlots.put(keep.slot, integralBuckets.add(updated))
-                    }
-                }
-            }
+            for ((e, _) in droppable) if (e !== keep) dropRow(matrix, entries, e)
+            replaceRow(entries, keep, mergedRow)
         }
-        return !scan.stopped
+        return true
     }
 
     // --- Reified MatrixRow duplicate key ---
@@ -1478,6 +1535,14 @@ internal class MatrixParallelRows {
         private const val ABSENT_SLOT = -1
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
+
+        // A bucket or its atomic publication can cost more than a single grant.
+        private fun payTowards(scan: PresolveScan, work: Long): Long {
+            val available = scan.admission?.quotaAvailable ?: scan.presolveBudget()?.remaining() ?: Long.MAX_VALUE
+            val paid = minOf(work, available)
+            scan.charge(paid)
+            return work - paid
+        }
 
         private fun addUp(a: Double, b: Double): Double {
             if (a == 0.0) return MatrixColumns.normalizeZero(b)
