@@ -288,36 +288,24 @@ internal class HyperSparseSolve(
     }
 }
 
-internal sealed interface BasisColumn {
-    val count: Int
-    val height: Int
-    val lastIndex: Int
-}
+internal sealed class BasisColumn(val count: Int, val height: Int, val lastIndex: Int)
 
 internal class BasisSlice(
     val indices: IntArray,
     val values: DoubleArray,
     val offset: Int = 0,
-    override val count: Int = indices.size,
-) : BasisColumn {
-    override val height: Int get() = 0
-    override val lastIndex: Int get() = indices[offset + count - 1]
-}
+    count: Int = indices.size,
+) : BasisColumn(count, 0, if (count == 0) -1 else indices[offset + count - 1])
 
 // Both children are nonempty. Subtree sizes let a suspended reach resume at its next entry.
-internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) : BasisColumn {
-    override val count = left.count + right.count
-    override val height = 1 + maxOf(left.height, right.height)
-    override val lastIndex = right.lastIndex
+internal class JoinedBasisColumn(val left: BasisColumn, val right: BasisColumn) :
+    BasisColumn(left.count + right.count, 1 + maxOf(left.height, right.height), right.lastIndex)
+
+internal class BasisCoefficient(index: Int, val value: Double) : BasisColumn(1, 0, index) {
+    val index: Int get() = lastIndex
 }
 
-internal class BasisCoefficient(val index: Int, val value: Double) : BasisColumn {
-    override val count: Int get() = 1
-    override val height: Int get() = 0
-    override val lastIndex: Int get() = index
-}
-
-internal fun BasisColumn.entry(index: Int): Double = when (this) {
+internal tailrec fun BasisColumn.entry(index: Int): Double = when (this) {
     is JoinedBasisColumn -> if (index <= left.lastIndex) left.entry(index) else right.entry(index)
     is BasisCoefficient -> if (index == this.index) value else 0.0
     is BasisSlice -> {
