@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
@@ -158,16 +157,8 @@ internal class NValueEliminationMoves(
         representatives: List<Int>,
         sink: MoveSink,
     ): Long? {
-        val occurrences = state.projection.intOccurrences[variable]
-        if (occurrences.size > NVALUE_MAX_INDEX_OCCURRENCES) return null
-        val elements = ArrayList<Element>()
-        for (fid in occurrences) {
-            val element = (state.problem.factors[fid] as? Element)?.takeIf { !it.isReal } ?: continue
-            if (element.idx == variable && element.arrIsVars &&
-                state.invariants?.elementResultDefinition(element.result)?.factor === element
-            ) {
-                elements += element
-            }
+        val elements = (elementsIndexedBy(state, variable) ?: return null).filter {
+            it.arrIsVars && state.invariants?.elementResultDefinition(it.result)?.factor === it
         }
         val candidates = if (representatives.size <= NVALUE_ELIMINATION_MAX_SPLIT_TARGETS) {
             representatives
@@ -179,7 +170,7 @@ internal class NValueEliminationMoves(
         for (representative in candidates) {
             val value = state.assignment.intValue(representative)
             if (value == old || value !in state.rootDomains[variable] ||
-                elements.any { !admitsSelectedValue(state, it, value, sink) }
+                elements.any { !admitsIndex(state, state.assignment, it, value, sink) }
             ) {
                 continue
             }
@@ -187,15 +178,6 @@ internal class NValueEliminationMoves(
             if (state.rng.nextInt(eligible) == 0) target = value
         }
         return target
-    }
-
-    private fun admitsSelectedValue(state: LocalSearchState, element: Element, index: Long, sink: MoveSink): Boolean {
-        val position = element.positionOrNone(index)
-        if (position < 0) return false
-        val value = state.assignment.intValue(element.arr[position].toInt())
-        if (value !in state.rootDomains[element.result]) return false
-        return (state.moveSink.allowsDefinedInt(element.result) && sink.allowsDefinedInt(element.result)) ||
-            value == state.assignment.intValue(element.result)
     }
 
     private fun queue(

@@ -48,22 +48,10 @@ internal class IncreasingInvariant(private val xs: IntArray, private val gap: In
         if (k < 0) return
         val a = state.assignment.intValue(xs[k])
         val b = state.assignment.intValue(xs[k + 1])
-        step(b, raise = false)?.let { snap(state, sink, xs[k], target = it, lowering = true) }
-        step(a, raise = true)?.let { snap(state, sink, xs[k + 1], target = it, lowering = false) }
+        step(b, raise = false)?.let { sink.proposeWithin(state, xs[k], limit = it, lowering = true) }
+        step(a, raise = true)?.let { sink.proposeWithin(state, xs[k + 1], limit = it, lowering = false) }
         proposeCascade(state, sink, raise = true)
         proposeCascade(state, sink, raise = false)
-    }
-
-    private fun snap(state: LocalSearchState, sink: MoveSink, v: Int, target: Long, lowering: Boolean) {
-        val d = state.rootDomains[v]
-        val cur = state.assignment.intValue(v)
-        val pick = when {
-            target in d -> target
-            lowering && d.min <= target -> d.min
-            !lowering && d.max >= target -> d.max
-            else -> return
-        }
-        if (pick != cur) sink.addChannelingIntSet(state, v, pick)
     }
 
     // Aborts when the running bound leaves a domain: no monotone completion exists in that direction.

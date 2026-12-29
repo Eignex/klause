@@ -263,21 +263,31 @@ internal class CumulativeInvariant(
     ) {
         // Substitute every role from the same before/after assignment; role precedence would strand aliases.
         for (task in tasks) {
-            if (!OptionalPresence.isPresentInAssignment(presents, task, state)) continue
-            val start = state.assignment.intValue(starts[task])
-            val duration = curDur(state, task)
-            val resource = curRes(state, task)
-            val oldStart = if (starts[task] == intVar) oldValue else start
-            val newStart = if (starts[task] == intVar) newValue else start
-            val changesDuration = durationVars.isNotEmpty() && durationVars[task] == intVar
-            val oldDuration = if (changesDuration) oldValue else duration
-            val newDuration = if (changesDuration) newValue else duration
-            val changesResource = resourceVars.isNotEmpty() && resourceVars[task] == intVar
-            val oldResource = if (changesResource) oldValue else resource
-            val newResource = if (changesResource) newValue else resource
-            applyCumulativeFootprintMove(ls, oldStart, newStart, oldDuration, newDuration, oldResource, newResource)
+            moveFootprint(
+                state, ls, task,
+                before = { if (it == intVar) oldValue else state.assignment.intValue(it) },
+                after = { if (it == intVar) newValue else state.assignment.intValue(it) },
+            )
         }
         if (intVar == capacityVar) applyCumulativeCapacityDelta(ls, newValue)
+    }
+
+    // Moves the load of [task] from the variable values [before] reads to those [after] reads.
+    private inline fun moveFootprint(
+        state: LocalSearchState,
+        ls: CumulativeLsState,
+        task: Int,
+        before: (Int) -> Long,
+        after: (Int) -> Long,
+    ) {
+        if (!OptionalPresence.isPresentInAssignment(presents, task, state)) return
+        applyCumulativeFootprintMove(
+            ls, before(starts[task]), after(starts[task]),
+            oldDuration = if (durationVars.isEmpty()) durations[task] else before(durationVars[task]),
+            newDuration = if (durationVars.isEmpty()) durations[task] else after(durationVars[task]),
+            oldResource = if (resourceVars.isEmpty()) resources[task] else before(resourceVars[task]),
+            newResource = if (resourceVars.isEmpty()) resources[task] else after(resourceVars[task]),
+        )
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -588,31 +598,16 @@ internal class CumulativeInvariant(
     private fun applyStartSwap(state: LocalSearchState, ls: CumulativeLsState, i: Int, j: Int, reverse: Boolean) {
         val iV = starts[i]
         val jV = starts[j]
-        val iCur = state.assignment.intValue(iV)
-        val jCur = state.assignment.intValue(jV)
-        fun swapped(variable: Int, value: Long): Long = when (variable) {
-            iV -> jCur
-            jV -> iCur
-            else -> value
-        }
-        fun applyTask(task: Int) {
-            if (!OptionalPresence.isPresentInAssignment(presents, task, state)) return
-            val start = state.assignment.intValue(starts[task])
-            val duration = curDur(state, task)
-            val resource = curRes(state, task)
-            val swappedStart = swapped(starts[task], start)
-            val swappedDuration = if (durationVars.isEmpty()) duration else swapped(durationVars[task], duration)
-            val swappedResource = if (resourceVars.isEmpty()) resource else swapped(resourceVars[task], resource)
-            val oldStart = if (reverse) swappedStart else start
-            val newStart = if (reverse) start else swappedStart
-            applyCumulativeFootprintMove(
-                ls, oldStart, newStart,
-                oldDuration = if (reverse) swappedDuration else duration,
-                newDuration = if (reverse) duration else swappedDuration,
-                oldResource = if (reverse) swappedResource else resource,
-                newResource = if (reverse) resource else swappedResource,
-            )
-        }
+        fun valueOf(variable: Int, swapped: Boolean): Long = state.assignment.intValue(
+            when {
+                !swapped -> variable
+                variable == iV -> jV
+                variable == jV -> iV
+                else -> variable
+            },
+        )
+        fun applyTask(task: Int) =
+            moveFootprint(state, ls, task, before = { valueOf(it, reverse) }, after = { valueOf(it, !reverse) })
         // Grade every affected footprint against the combined load without copying the timeline.
         val iAlias = aliasIndex[iV]
         if (iAlias < 0) applyTask(i) else for (task in aliasPositions[iAlias]) applyTask(task)
@@ -626,10 +621,7 @@ internal class CumulativeInvariant(
         } else {
             for (task in aliasPositions[jAlias]) applyPartner(task)
         }
-        if (capacityVar == iV || capacityVar == jV) {
-            val cap = curCap(state)
-            applyCumulativeCapacityDelta(ls, if (reverse) cap else swapped(capacityVar, cap))
-        }
+        if (capacityVar == iV || capacityVar == jV) applyCumulativeCapacityDelta(ls, valueOf(capacityVar, !reverse))
     }
 
     private fun emitConditionalChoiceSwaps(
