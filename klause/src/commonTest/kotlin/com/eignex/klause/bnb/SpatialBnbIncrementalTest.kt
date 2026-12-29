@@ -82,6 +82,27 @@ class SpatialBnbIncrementalTest {
     }
 
     @Test
+    fun `a separated square tangent contributes to the reported LP cuts`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(real("x", -2.0, 2.0), real("y", 0.0, 4.0)),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(-2.0, 1.0)),
+        )
+        val sink = SolveStatsSink("spatial-bnb", LpRoute.STANDALONE)
+        val config = SpatialBnbConfig(numericalMode = true)
+        val root = rootNode(id = 0L)
+        val relaxed = relaxationOptimum(objective = -2.0, primal = doubleArrayOf(1.0, 0.0))
+
+        assertNotNull(SpatialBnbAdapter.open(graph, config, rejecting, sink = sink)).use {
+            it.syncToNode(root, ExecutionControl.Never)
+            it.separateNodeCuts(root, relaxed, ExecutionControl.Never)
+        }
+
+        assertTrue(sink.snapshot().lp.cuts.sum > 0.0)
+    }
+
+    @Test
     fun `global convex square tangent tightens sibling LP bound after backtrack`() {
         // min w - 2*x s.t. w = x^2, x in [-2, 2], b in {0, 1}.
         // A tangent separated on the left child (b = 0) must stay active on the right sibling (b = 1)
