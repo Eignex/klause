@@ -77,6 +77,28 @@ class SourceDefinitionProjectionTest {
     }
 
     @Test
+    fun `membership repairs cross a wide run in both directions`() {
+        val program = parseFlatZinc(
+            "var 0..1000000: x; var bool: b; " +
+                "constraint set_in_reif(x,-2147483648..999999,b) :: defines_var(b); solve satisfy;",
+        )
+        val sweep = assertNotNull(DefinitionalSweep.fromSource(program.problem, program.definitionHints))
+        val x = program.intVarsByName.getValue("x")
+        val b = program.boolVarsByName.getValue("b")
+        for (initial in listOf(500000L, 1000000L)) {
+            val state = sweep.maintainedState(program.problem, initial)
+            val proposals = MoveSink().also { it.setInvariants(state.invariants) }
+
+            proposals.addChannelingBoolFlip(state, b)
+            state.apply(proposals.list.single())
+
+            val expected = initial == 1000000L
+            assertEquals(expected, state.assignment.boolValue(b))
+            assertEquals(expected, state.assignment.intValue(x) in 0L..999999L)
+        }
+    }
+
+    @Test
     fun `membership objective gradients should follow the source integer coordinate`() {
         val source = "var 0..2: x; var bool: b; " +
             "constraint set_in_reif(x, {0, 2}, b) :: defines_var(b); solve minimize b;"

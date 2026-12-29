@@ -52,6 +52,16 @@ class FlatZincDefinitionsTest {
     }
 
     @Test
+    fun `wide constant membership retains a functional Boolean definition`() {
+        val source = "var {-3,0,4}: x; var bool: b; " +
+            "constraint set_in_reif(x,-2147483648..2147483647,b) :: defines_var(b); solve satisfy;"
+
+        val hint = parseFlatZinc(source).definitionHints.single()
+
+        assertTrue(hint is DefinitionHint.Boolean && hint !is DefinitionHint.BooleanReference)
+    }
+
+    @Test
     fun `element definition hints should retain wide source values`() {
         val source = "var 1..2: index; var 0..${Long.MAX_VALUE}: result; " +
             "constraint array_int_element(index, [0, ${Long.MAX_VALUE}], result) :: defines_var(result); " +
