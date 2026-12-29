@@ -222,6 +222,29 @@ class LocalSearchEngineCompletionTest {
         assertTrue(attemptedAt.last() >= 4)
     }
 
+    @Test
+    fun `consecutive refutations should leave more repair steps for reaching a feasible integer`() {
+        var steps = 0
+        val source = repairSource("repeated-refutations") {
+            steps++
+            when (steps) {
+                1 -> 0L
+                2 -> 1L
+                else -> 2L
+            }
+        }
+        val search = mixedSearch(mixedProblem(), source, acceptance = AcceptanceRule.WalkSatNoise(1.0)) { sample, _ ->
+            if (sample.intValue(0) == 2L) Completion.Witness(sample.copy(reals = doubleArrayOf(0.5)), work = 1)
+            else Completion.Refuted(work = 1)
+        }
+
+        val result = search.improvements(realObjective, startingAt(1, maxInstructions = 6), null).last()
+
+        val point = assertIs<MinimizeResult.BestFound>(result).sample
+        assertEquals(2L, point.intValue(0))
+        assertEquals(0.5, point.approximateRealValue(0))
+    }
+
     private fun tripledColumn(op: LinearOp) = realProblem(
         Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofLong(3)), op, BigFraction.ONE),
         realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
