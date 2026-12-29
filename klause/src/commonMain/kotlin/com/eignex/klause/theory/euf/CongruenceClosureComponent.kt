@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -50,6 +51,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val diseqsByRep = ArrayList<IntArrayList>()
 
     private val eqWatches = ArrayList<EqualityWatch>()
+    internal var watchedBooleans: DynamicBits? = null
     private val eqWatchesByBoolVar = MutableIntObjectMap<ArrayList<Int>>()
     private val canonicalEqLiterals = MutableLongIntMap()
     private val lateEqWatches = ArrayList<LateEqWatch>()
@@ -174,7 +176,10 @@ class CongruenceClosureComponent : SearchComponent {
         eqWatches.add(watch)
         val boolVar = literal ushr 1
         val bucket = eqWatchesByBoolVar[boolVar]
-            ?: ArrayList<Int>().also { eqWatchesByBoolVar.put(boolVar, it) }
+            ?: ArrayList<Int>().also {
+                eqWatchesByBoolVar.put(boolVar, it)
+                watchedBooleans?.set(boolVar)
+            }
         bucket.add(index)
         val level = context?.decisionLevel ?: 0
         if (reified) {

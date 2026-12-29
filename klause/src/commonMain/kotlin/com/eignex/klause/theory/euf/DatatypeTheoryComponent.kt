@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.pollStop
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -108,6 +109,7 @@ class DatatypeTheoryComponent(
     private val termTesters = MutableIntObjectMap<IntArray>()
     private val allocatedTesterCount = MutableIntIntMap()
     private val termsWithTesters = IntArrayList()
+    internal var watchedBooleans: DynamicBits? = null
     private val testerWatchesByBoolVar = MutableIntObjectMap<ArrayList<TesterWatch>>()
     private val exhaustivenessEmitted = IntHashSet()
 
@@ -1258,7 +1260,10 @@ class DatatypeTheoryComponent(
         allocatedTesterCount.put(term, allocatedTesterCount.getOrDefault(term, 0) + 1)
         val boolVar = lit ushr 1
         val bucket = testerWatchesByBoolVar[boolVar]
-            ?: ArrayList<TesterWatch>(1).also { testerWatchesByBoolVar.put(boolVar, it) }
+            ?: ArrayList<TesterWatch>(1).also {
+                testerWatchesByBoolVar.put(boolVar, it)
+                watchedBooleans?.set(boolVar)
+            }
         bucket.add(TesterWatch(term, ctorIndex, lit))
         val level = context?.decisionLevel ?: 0
         val rep = cc.representative(term)

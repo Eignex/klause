@@ -40,6 +40,7 @@ import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -133,6 +134,7 @@ class IncrementalLiraComponent : SearchComponent,
     private var hasLinearStructure = false
     private var lpInitialized = false
     private val differences = IncrementalDifferences()
+    internal var watchedBooleans: DynamicBits? = null
     private val guardedByBoolVar = MutableIntObjectMap<ArrayList<GuardedRow>>()
     private val lateGuardedRows = ArrayList<GuardedRow>()
     private val pendingLateRecheckRows = ArrayList<GuardedRow>()
@@ -224,7 +226,10 @@ class IncrementalLiraComponent : SearchComponent,
         negative?.let { differences.register(it, literal xor 1) }
         val row = GuardedRow(literal, positive, negative, reified, minSeenLevel = currentDepth)
         val variable = literal ushr 1
-        val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also { guardedByBoolVar.put(variable, it) }
+        val bucket = guardedByBoolVar[variable] ?: ArrayList<GuardedRow>().also {
+            guardedByBoolVar.put(variable, it)
+            watchedBooleans?.set(variable)
+        }
         bucket.add(row)
         if (currentDepth > 0) lateGuardedRows.add(row)
         val ctx = context

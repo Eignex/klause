@@ -12,6 +12,26 @@ import kotlin.test.assertTrue
 
 class SearchSessionTest {
     @Test
+    fun `a watch registered after publication should receive the queued assertion across a pause`() {
+        val received = mutableListOf<SearchDecision>()
+        val peer = onAssertion { decision, _ ->
+            received.add(decision)
+            if (received.size == 1) ComponentResult.Indeterminate else ComponentResult.Consistent
+        }
+        val session = SearchSession(listOf(peer))
+        val watches = session.indexBooleanWatches(peer)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        session.publish(0)
+        session.publish(131)
+
+        watches.set(65)
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertEquals(listOf<SearchDecision>(SearchDecision.Bool(131), SearchDecision.Bool(131)), received)
+    }
+
+    @Test
     fun `an interrupted publication should resume at its first unfinished peer`() {
         var blocked = true
         var accepted = 0

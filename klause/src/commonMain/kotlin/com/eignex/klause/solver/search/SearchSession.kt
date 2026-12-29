@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -68,6 +69,16 @@ class SearchSession(
             this.components = components
             assertionRecipients = components
         }
+    }
+
+    private var watchedBooleans: DynamicBits? = null
+
+    // Only a fixed installation where every recipient registers its watches can skip delivery.
+    internal fun indexBooleanWatches(vararg recipients: SearchComponent): DynamicBits {
+        check(assertionRecipients.size == recipients.size)
+        check(recipients.indices.all { recipients[it] === assertionRecipients[it] })
+        check(!initializationStarted && watchedBooleans == null)
+        return DynamicBits().also { watchedBooleans = it }
     }
 
     private val singleComponent = this.components.singleOrNull()
@@ -613,7 +624,17 @@ class SearchSession(
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
                 val pending = trail.pendingAssertions.first()
-                val registered = (pending.decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
+                val decision = pending.decision
+                val watches = watchedBooleans
+                // A watch can be registered after the assignment was queued.
+                if (watches != null && decision is SearchDecision.Bool) {
+                    val variable = decision.literal ushr 1
+                    if (variable >= watches.size || !watches[variable]) {
+                        trail.pendingAssertions.removeFirst()
+                        continue
+                    }
+                }
+                val registered = (decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
                 val integer = (registered?.payload as? SearchIntegerBound)?.decision()
                 val asserted = integer ?: pending.decision
                 if (integer != null) {
