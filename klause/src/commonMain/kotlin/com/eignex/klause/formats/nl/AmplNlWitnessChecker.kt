@@ -14,6 +14,7 @@ import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.ir.children
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.PolynomialQuadraticLifting
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.constant
@@ -26,6 +27,7 @@ import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.foldTree
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.io.ByteSource
@@ -275,15 +277,15 @@ internal object AmplNlWitnessChecker {
                 if (index in header.variables until commonLimit) required[index - header.variables] = true
             }
             for ((i, body) in bodies) {
-                if (!rBounds[i].isFree) body.visitVariables(::mark)
+                if (!rBounds[i].isFree) body.visitVariables(::checkpoint, ::mark)
             }
-            for (expr in logicals.values) expr.visitVariables(::mark)
-            objectiveExpr?.visitVariables(::mark)
+            for (expr in logicals.values) expr.visitVariables(::checkpoint, ::mark)
+            objectiveExpr?.visitVariables(::checkpoint, ::mark)
             // Definitions refer to earlier coordinates, so one reverse pass includes transitive uses.
             for (idx in commonLimit - 1 downTo header.variables) {
                 if (!required[idx - header.variables]) continue
                 val def = commonExprs[idx] ?: continue
-                def.expr.visitVariables(::mark)
+                def.expr.visitVariables(::checkpoint, ::mark)
                 for ((col, coefficient) in def.linear) if (!coefficient.isZero) mark(col)
             }
         }
@@ -538,49 +540,124 @@ internal object AmplNlWitnessChecker {
         ): PolynomialQuadraticLifting.Affine =
             lifting.capture(combineNlTerms(expression(expr), linear.map(::linearTerm))) { columns[it] ?: it }
 
-        private fun expression(expr: DirectExpr): PolynomialExpression = when (expr) {
-            is DirectExpr.Const -> constant(expr.value)
-            is DirectExpr.Var -> PolynomialExpression.Variable(SourceRealId(expr.index))
-            is DirectExpr.Piecewise -> piecewise(expr)
-            is DirectExpr.Op -> operation(expr)
+        private class FormFrame(val expr: DirectExpr, val inputs: List<DirectExpr>) {
+            val values = ArrayList<PolynomialExpression>(inputs.size)
+            var fixedFirst: BigFraction? = null
+            var selected: Int? = null
         }
 
-        private fun operation(expr: DirectExpr.Op): PolynomialExpression {
+        private fun expression(root: DirectExpr): PolynomialExpression {
+            val stack = ArrayDeque<FormFrame>()
+            stack.addLast(frame(root))
+            while (true) {
+                stop.polynomialSourceCheckpoint(1L)
+                val top = stack.last()
+                val next = nextInput(top)
+                if (next != null) {
+                    stack.addLast(frame(next))
+                    continue
+                }
+                stack.removeLast()
+                val value = when (val expr = top.expr) {
+                    is DirectExpr.Const -> constant(expr.value)
+                    is DirectExpr.Var -> PolynomialExpression.Variable(SourceRealId(expr.index))
+                    is DirectExpr.Piecewise -> piecewise(expr, top.values.single())
+                    is DirectExpr.Op -> operation(expr, top)
+                }
+                if (stack.isEmpty()) return value
+                stack.last().values.add(value)
+            }
+        }
+
+        private fun frame(expr: DirectExpr): FormFrame {
+            val inputs = when (expr) {
+                is DirectExpr.Piecewise -> listOf(expr.operand)
+                is DirectExpr.Op -> when (expr.opcode) {
+                    0, 1, 2, 3, 5, 16, 39, 48, 54, 82 -> expr.args
+                    11, 12 -> if (expr.args.size == 1) expr.args else emptyList()
+                    35 -> when (fixedTruth(expr.args[0])) {
+                        true -> listOf(expr.args[1])
+                        false -> listOf(expr.args[2])
+                        null -> expr.args.subList(1, 3)
+                    }
+                    else -> emptyList()
+                }
+                else -> emptyList()
+            }
+            return FormFrame(expr, inputs)
+        }
+
+        // A fixed first operand can make the second irrelevant. For an open selection, capture each
+        // branch before visiting the next so that function columns keep their source order.
+        private fun nextInput(frame: FormFrame): DirectExpr? {
+            val index = frame.values.size
+            val next = frame.inputs.getOrNull(index)
+            if (next != null && index == 1 && frame.expr is DirectExpr.Op) {
+                val first = frame.values[0]
+                when (frame.expr.opcode) {
+                    5 -> {
+                        frame.fixedFirst = fixed(first)
+                        if (frame.fixedFirst == BigFraction.ONE) return null
+                    }
+                    35 -> frame.selected = branchColumn(first)
+                    48 -> if (fixed(first)?.isZero != true) return null
+                }
+            }
+            return next
+        }
+
+        private fun branchColumn(value: PolynomialExpression): Int =
+            lifting.coordinate(lifting.capture(value) { columns[it] ?: it })
+
+        private fun operation(expr: DirectExpr.Op, frame: FormFrame): PolynomialExpression {
             val args = expr.args
+            val values = frame.values
             return when (expr.opcode) {
-                0, 54 -> sum(args.map(::expression))
-                1 -> sum(listOf(expression(args[0]), negate(expression(args[1]))))
-                2 -> product(listOf(expression(args[0]), expression(args[1])))
-                3 -> quotient(expression(args[0]), expression(args[1]), expr)
-                5 -> power(expr)
-                11, 12 -> if (args.size == 1) expression(args[0]) else function(expr)
-                16 -> negate(expression(args[0]))
-                35 -> selection(expr)
-                39 -> if (fixed(expression(args[0]))?.isZero == true) ZERO else function(expr)
+                0, 54 -> sum(values, stop)
+                1 -> sum(listOf(values[0], negate(values[1], stop)), stop)
+                2 -> product(values, stop)
+                3 -> quotient(values[0], values[1], expr)
+                5 -> if (values.size == 1) ONE else power(expr, values[0], frame.fixedFirst, values[1])
+                11, 12 -> values.singleOrNull() ?: function(expr)
+                16 -> negate(values[0], stop)
+                35 -> {
+                    val selected = frame.selected
+                    when {
+                        selected == null -> values.single()
+                        selected == branchColumn(values[1]) -> coordinate(selected)
+                        else -> function(expr)
+                    }
+                }
+                39 -> if (fixed(values[0])?.isZero == true) ZERO else function(expr)
                 47 -> {
                     val above = function(DirectExpr.Op(LOG, listOf(DirectExpr.Op(0, listOf(UNIT, args[0])))))
                     val below = function(DirectExpr.Op(LOG, listOf(DirectExpr.Op(1, listOf(UNIT, args[0])))))
                     product(listOf(HALF, sum(listOf(above, negate(below)))))
                 }
-                48 -> if (isZeroAngle(args[0], args[1])) ZERO else function(expr)
+                48 -> if (values.size == 2 && fixed(values[1]) != null && evaluate(args[1])?.signNegative() == false) {
+                    ZERO
+                } else function(expr)
                 59 -> sum(args.map { condition ->
                     when (fixedTruth(condition)) {
                         true -> ONE
                         false -> ZERO
                         null -> function(DirectExpr.Op(59, listOf(condition)))
                     }
-                })
-                60 -> sum(args.drop(1).map { function(DirectExpr.Op(60, listOf(args[0], it))) })
-                82 -> raised(expression(args[0]), 2)
+                }, stop)
+                60 -> sum(args.drop(1).map {
+                    stop.polynomialSourceCheckpoint(1L)
+                    function(DirectExpr.Op(60, listOf(args[0], it)))
+                }, stop)
+                82 -> raised(values[0], 2)
                 else -> function(expr)
             }
         }
 
-        private fun piecewise(expr: DirectExpr.Piecewise): PolynomialExpression {
-            val operand = expression(expr.operand)
+        private fun piecewise(expr: DirectExpr.Piecewise, operand: PolynomialExpression): PolynomialExpression {
             val slopes = expr.slopes
             val terms = arrayListOf(product(listOf(constant(slopes[0]), operand)))
             for (i in expr.breaks.indices) {
+                stop.polynomialSourceCheckpoint(1L)
                 val shift = DirectExpr.Const(expr.breaks[i], negZero = false)
                 val hinge = function(DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift)))
                 val anchored = sum(listOf(hinge, constant(minOf(expr.breaks[i], BigFraction.ZERO))))
@@ -599,11 +676,13 @@ internal object AmplNlWitnessChecker {
             else product(listOf(numerator, constant(divisor.reciprocal())))
         }
 
-        private fun power(expr: DirectExpr.Op): PolynomialExpression {
-            val base = expression(expr.args[0])
-            val fixedBase = fixed(base)
-            if (fixedBase == BigFraction.ONE) return ONE
-            val exponent = fixed(expression(expr.args[1])) ?: return function(expr)
+        private fun power(
+            expr: DirectExpr.Op,
+            base: PolynomialExpression,
+            fixedBase: BigFraction?,
+            exponentForm: PolynomialExpression,
+        ): PolynomialExpression {
+            val exponent = fixed(exponentForm) ?: return function(expr)
             val degree = exponent.abs()
             return when {
                 exponent.isZero -> ONE
@@ -630,33 +709,29 @@ internal object AmplNlWitnessChecker {
             else -> PolynomialExpression.Power(base, degree)
         }
 
-        private fun selection(expr: DirectExpr.Op): PolynomialExpression {
-            val (condition, whenTrue, whenFalse) = expr.args
-            fixedTruth(condition)?.let { return expression(if (it) whenTrue else whenFalse) }
-            val selected = lifting.coordinate(capture(whenTrue))
-            return if (selected == lifting.coordinate(capture(whenFalse))) coordinate(selected) else function(expr)
-        }
-
         // Only the shape of a condition fixes it. A comparison stays open even between constants, as in source capture.
-        private fun fixedTruth(expr: DirectExpr): Boolean? {
-            if (expr !is DirectExpr.Op) return null
-            return when (expr.opcode) {
-                20, 71 -> fixedJunction(expr.args, absorbing = true)
-                21, 70 -> fixedJunction(expr.args, absorbing = false)
-                34 -> fixedTruth(expr.args[0])?.not()
-                74 -> true.takeIf { expr.args.size < 2 }
+        private fun fixedTruth(expr: DirectExpr): Boolean? = foldTree<DirectExpr, Boolean?>(
+            expr,
+            { stop.polynomialSourceCheckpoint(1L) },
+            { node ->
+                if (node !is DirectExpr.Op) emptyList() else when (node.opcode) {
+                    20, 21, 34, 70, 71 -> node.args
+                    else -> emptyList()
+                }
+            },
+        ) { node, truths ->
+            if (node !is DirectExpr.Op) return@foldTree null
+            when (node.opcode) {
+                20, 71 -> fixedJunction(truths, absorbing = true)
+                21, 70 -> fixedJunction(truths, absorbing = false)
+                34 -> truths.single()?.not()
+                74 -> true.takeIf { node.args.size < 2 }
                 else -> null
             }
         }
 
-        private fun fixedJunction(args: List<DirectExpr>, absorbing: Boolean): Boolean? {
-            val truths = args.map(::fixedTruth)
-            return if (absorbing in truths) absorbing else (!absorbing).takeIf { null !in truths }
-        }
-
-        private fun isZeroAngle(ordinate: DirectExpr, abscissa: DirectExpr): Boolean =
-            fixed(expression(ordinate))?.isZero == true && fixed(expression(abscissa)) != null &&
-                evaluate(abscissa)?.signNegative() == false
+        private fun fixedJunction(truths: List<Boolean?>, absorbing: Boolean): Boolean? =
+            if (absorbing in truths) absorbing else (!absorbing).takeIf { null !in truths }
 
         private fun function(expr: DirectExpr): PolynomialExpression {
             val column = graph.realColumn()
@@ -673,12 +748,16 @@ internal object AmplNlWitnessChecker {
         private fun fixed(expr: PolynomialExpression): BigFraction? =
             if (expr.isFixed()) lifting.capture(expr) { it }.constant else null
 
-        private fun PolynomialExpression.isFixed(): Boolean = when (this) {
-            is PolynomialExpression.Constant -> true
-            is PolynomialExpression.Variable -> false
-            is PolynomialExpression.Power -> base.isFixed()
-            is PolynomialExpression.Sum -> operands.all { it.isFixed() }
-            is PolynomialExpression.Product -> operands.all { it.isFixed() }
+        private fun PolynomialExpression.isFixed(): Boolean {
+            val pending = ArrayDeque<PolynomialExpression>()
+            pending.addLast(this)
+            while (pending.isNotEmpty()) {
+                stop.polynomialSourceCheckpoint(1L)
+                val node = pending.removeLast()
+                if (node is PolynomialExpression.Variable) return false
+                pending.addAll(node.children().asReversed())
+            }
+            return true
         }
     }
 
@@ -745,12 +824,17 @@ internal object AmplNlWitnessChecker {
         ) : DirectExpr
     }
 
-    private fun DirectExpr.visitVariables(visit: (Int) -> Unit) {
-        when (this) {
-            is DirectExpr.Const -> Unit
-            is DirectExpr.Var -> visit(index)
-            is DirectExpr.Op -> args.forEach { it.visitVariables(visit) }
-            is DirectExpr.Piecewise -> operand.visitVariables(visit)
+    private fun DirectExpr.visitVariables(checkpoint: (Long) -> Unit, visit: (Int) -> Unit) {
+        val pending = ArrayDeque<DirectExpr>()
+        pending.addLast(this)
+        while (pending.isNotEmpty()) {
+            checkpoint(1L)
+            when (val expr = pending.removeLast()) {
+                is DirectExpr.Const -> Unit
+                is DirectExpr.Var -> visit(expr.index)
+                is DirectExpr.Op -> pending.addAll(expr.args.asReversed())
+                is DirectExpr.Piecewise -> pending.addLast(expr.operand)
+            }
         }
     }
 
