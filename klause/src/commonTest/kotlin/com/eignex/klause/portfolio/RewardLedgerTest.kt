@@ -131,7 +131,22 @@ class RewardLedgerTest {
         progress.observe(ledger, 2, stats(violation = 2.0))
 
         assertEquals(0.0, ledger.settle(1, 100))
-        assertEquals(1.0, ledger.settle(2, 100))
+        assertTrue(ledger.settle(2, 100) > 0.0)
+    }
+
+    @Test
+    fun `a small violation reduction should earn less than a large one even without competing reductions`() {
+        val ledger = RewardLedger(2)
+        val progress = ProgressCredit(2)
+        progress.observe(ledger, 0, stats(violation = 100.0))
+        ledger.settle(0, 100)
+
+        progress.observe(ledger, 1, stats(violation = 99.0))
+        val small = ledger.settle(1, 100)
+        progress.observe(ledger, 1, stats(violation = 9.0))
+        val large = ledger.settle(1, 100)
+
+        assertTrue(small > 0.0 && small < large)
     }
 
     @Test
