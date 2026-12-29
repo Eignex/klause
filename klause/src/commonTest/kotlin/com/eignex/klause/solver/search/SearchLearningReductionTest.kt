@@ -327,4 +327,32 @@ class SearchLearningReductionTest {
         assertEquals(1, learning.size)
         assertTrue(learning.usedLiteralInts < 2000)
     }
+
+    @Test
+    fun `reclaiming pending rechecks should fund the queue before reusing its ids`() {
+        val work = ArrayList<Long>()
+        for (relearn in listOf(false, true)) {
+            val params = SearchLearnedDbParams(
+                maxClauses = 0, glueLbd = 0, reclamationWork = 64, reclamationScratchBytes = 64,
+            )
+            val learning = SearchLearning(params)
+            val host = SearchSession(emptyList())
+            val trail = SearchTrail()
+            repeat(LEARNED_COMPACTION_MIN_RETIRED) { learning.learn(intArrayOf(0, 2 * it + 2), host) }
+            learning.propagate(host, trail)
+            if (relearn) {
+                repeat(LEARNED_COMPACTION_MIN_RETIRED) { learning.learn(intArrayOf(0, 2 * it + 2), host) }
+            }
+
+            var charged = 0L
+            repeat(500) { learning.onRestart { charged++ } }
+
+            work.add(charged)
+            assertEquals(0, learning.usedLiteralInts)
+            learning.learn(intArrayOf(0, 2), host)
+            assertIs<ComponentResult.Consistent>(learning.propagate(host, trail))
+            assertEquals(LEARNED_COMPACTION_MIN_RETIRED, learning.allocatedClauseSlots)
+        }
+        assertTrue(work.last() > work.first())
+    }
 }
