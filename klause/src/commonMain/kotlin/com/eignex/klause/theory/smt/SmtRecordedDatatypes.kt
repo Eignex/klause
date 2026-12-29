@@ -7,8 +7,13 @@ import com.eignex.util.collections.MutableIntObjectMap
 // A sort whose constructors all lack fields is an enumeration, and its terms are numbers. A term of any other sort is
 // a node, which knows its constructor and the fields that some term stands for. Only a node that is compared or tested
 // has a number: nodes with equal numbers are equal, and the number tells the constructor.
-internal class SmtRecordedDatatypes {
+//
+// Fields can share a sort, so whatever is worked out over the fields of a sort is kept: walking them each time takes
+// exponential work. Every sort worked out runs [checkpoint].
+internal class SmtRecordedDatatypes(private val checkpoint: () -> Unit) {
     class Comparison(val left: SmtDatatypeNode, val right: SmtDatatypeNode, val truth: SmtTerm)
+
+    private data class CountKey(val sort: SmtTermSort.Datatype, val limit: Int, val freeCount: Int)
 
     // The [result] is [whenTrue] or [whenFalse].
     class Choice(val result: SmtTerm, val condition: SmtTerm, val whenTrue: SmtTerm, val whenFalse: SmtTerm)
@@ -35,6 +40,8 @@ internal class SmtRecordedDatatypes {
     private val nodeByTerm = MutableIntObjectMap<SmtDatatypeNode>()
     private val built = HashMap<List<Any>, SmtTerm>()
     private val compared = HashMap<Pair<Int, Int>, SmtTerm>()
+    private val counts = HashMap<CountKey, Int>()
+    private val finite = HashMap<SmtTermSort.Datatype, Boolean>()
 
     val isDeclared: Boolean get() = layouts.isNotEmpty()
 
@@ -105,7 +112,8 @@ internal class SmtRecordedDatatypes {
             minOf(count, limit.toLong()).toInt()
         }
         is SmtTermSort.Uninterpreted -> minOf(freeCount, limit)
-        is SmtTermSort.Datatype -> {
+        is SmtTermSort.Datatype -> counts.getOrPut(CountKey(sort, limit, freeCount)) {
+            checkpoint()
             val layout = layoutOf(sort)
             if (layout.isRecursive) limit else layout.constructors.fold(0L) { sum, constructor ->
                 val values = constructor.fields.fold(1L) { product, field ->
@@ -119,7 +127,9 @@ internal class SmtRecordedDatatypes {
     fun isFinite(sort: SmtTermSort): Boolean = when (sort) {
         SmtTermSort.Bool, is SmtTermSort.BitVector -> true
         is SmtTermSort.Array -> isFinite(sort.index) && isFinite(sort.element)
-        is SmtTermSort.Datatype -> layoutOf(sort).let { layout ->
+        is SmtTermSort.Datatype -> finite.getOrPut(sort) {
+            checkpoint()
+            val layout = layoutOf(sort)
             !layout.isRecursive &&
                 layout.constructors.all { constructor -> constructor.fields.all { isFinite(it.sort) } }
         }
@@ -202,6 +212,8 @@ internal class SmtRecordedDatatypes {
         nodeByTerm.clear()
         built.clear()
         compared.clear()
+        counts.clear()
+        finite.clear()
     }
 }
 
