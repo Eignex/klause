@@ -1,7 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -130,6 +133,25 @@ class SmtCongruenceExportTest {
                 { id -> assignment.intValue(id).let { if (it == "5") "6" else it } },
                 assignment::realValue,
             )
+        }
+    }
+
+    @Test
+    fun `divisions of equal operands should have equal results`() {
+        val script = "(declare-const a Int) (declare-const b Int) (declare-const k Int) (declare-const m Int) " +
+            "(declare-fun f (Int) Int) (assert (> k (f 0) 0)) "
+        val operands = listOf("(assert (= a b)) (assert (= k m))", "(assert (and (<= a b) (<= b a) (<= k m) (<= m k)))")
+
+        for (equalities in operands) {
+            for (operation in listOf("div", "mod")) {
+                val parsed = export("$script $equalities (assert (distinct ($operation a k) ($operation b m)))")
+                var polls = 0
+                val params = BacktrackParams(randomSeed = 0L, cancellation = ExecutionControl { ++polls > 50_000 })
+
+                val result = BacktrackSolver.source(parsed.model).solve(params)
+
+                assertIs<OpenTheoryResult.Unsat>(result, "$equalities $operation")
+            }
         }
     }
 
