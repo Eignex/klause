@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.portfolio.ResumableBlock
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
@@ -26,6 +27,7 @@ import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -33,8 +35,12 @@ import com.eignex.klause.solver.plan.GroupCoordinates
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.ProjectedWeightedClauses
+import com.eignex.klause.solver.plan.WeightedGroupCoordinates
+import com.eignex.klause.solver.plan.WeightedIndependentLayout
 import com.eignex.klause.solver.plan.compactGroups
 import com.eignex.klause.solver.plan.extractGroupLayout
+import com.eignex.klause.solver.plan.mergeWeightedGroups
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.projectGroup
@@ -59,6 +65,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
@@ -69,16 +76,22 @@ internal fun FinitePipeline.executeIndependent(
     layout: IndependentLayout?,
     request: FiniteExecutionRequest,
     callbacks: FiniteSolveCallbacks,
+    weightedLayout: WeightedIndependentLayout? = null,
 ): FiniteExecution {
-    if (layout == null || layout.groups.size < 2 || !request.separable()) return execute(request, callbacks)
+    val weighted = request.preparedPlan.weightedClauses
+    val activeLayout = if (weighted != null) null else layout
+    val activeWeightedLayout = if (weighted != null && weightedLayout?.weighted === weighted) weightedLayout else null
+    val hasMultiBlock = (activeLayout != null && activeLayout.groups.size >= 2) ||
+        (activeWeightedLayout != null && activeWeightedLayout.groups.size >= 2)
+    if (!hasMultiBlock || !request.separable()) return execute(request, callbacks)
     val started = TimeSource.Monotonic.markNow()
     val stop = request.cancellation
     val root = request.problem.rootDeductions as? PropagationResult.Implied ?: return execute(request, callbacks)
-    val groupLayout = layout.selection.extractGroupLayout(layout.groups, stop)
-        ?: return execute(request, callbacks)
 
     val problem = request.problem
     val objective = request.objective
+    val weightedObjective = weighted?.let(::WeightedClauseObjective)
+    val componentStats = activeLayout?.stats ?: requireNotNull(activeWeightedLayout).stats
     val joined = BlockPoint(problem)
     val outcomes = ArrayList<String>()
     var stats = SolveStats.EMPTY
@@ -86,6 +99,7 @@ internal fun FinitePipeline.executeIndependent(
     var reason: TerminationReason? = null
     var direction: List<BigFraction>? = null
     var bound: BigFraction? = objective?.let { BigFraction.ofLong(it.constant) }
+        ?: weighted?.let { BigFraction.ofLong(it.fixedCost) }
     var baseBound: BigFraction? = bound
     var activeOptStates: List<ActiveBlockState> = emptyList()
     var retainedSample: Sample? = null
@@ -93,7 +107,9 @@ internal fun FinitePipeline.executeIndependent(
     var publishedCount = 0L
     var toleranceDeclined = false
     var allBlocksDecided = true
-    val detailedOutcomes = groupLayout.groups.size <= MAX_INDIVIDUAL_OUTCOMES
+
+    fun evaluateParentExact(sample: Sample): BigFraction? =
+        objective?.evaluateExact(sample) ?: weightedObjective?.evaluateExact(sample)
 
     fun optBool(id: Int): Boolean =
         root.boolValueOrNull(id) ?: (request.optimize && objective != null &&
@@ -121,16 +137,24 @@ internal fun FinitePipeline.executeIndependent(
         val run = stats.run.copy(backend = stats.run.backend.ifEmpty { "components" }, wallMs = elapsed)
         val coreGuided = if (stats.coreGuided.lowerBound != null) {
             stats.coreGuided.copy(
-                lowerBound = composeCoreGuidedLowerBound(baseBound, problem, root, objective, activeOptStates),
+                lowerBound = composeCoreGuidedLowerBound(
+                    baseBound, problem, root, objective, weighted != null, activeOptStates,
+                ),
             )
         } else {
             stats.coreGuided
         }
         val report = stats.copy(
             run = run,
-            presolve = PresolveStats(components = layout.stats.copy(outcomes = outcomes.toList())),
+            presolve = PresolveStats(components = componentStats.copy(outcomes = outcomes.toList())),
             coreGuided = coreGuided,
         )
+        val composedBound = when {
+            verdict == FiniteSolveVerdict.UNSAT -> null
+            allBlocksDecided -> bound
+            weighted != null -> composeWeightedDualBound(baseBound, activeOptStates)
+            else -> null
+        }
         return FiniteExecution(
             FiniteSolveOutcome.Completed(
                 verdict, report, publishedCount, sample, elapsed,
@@ -140,7 +164,7 @@ internal fun FinitePipeline.executeIndependent(
             }),
             FiniteRunEvidence(
                 completeSearchAdmitted = complete,
-                componentBound = bound.takeIf { allBlocksDecided && verdict != FiniteSolveVerdict.UNSAT },
+                componentBound = composedBound,
             ),
         )
     }
@@ -156,104 +180,138 @@ internal fun FinitePipeline.executeIndependent(
         return finish(FiniteSolveVerdict.UNKNOWN)
     }
 
-    // Partition groups into root-fixed, optimistic-clause-satisfied, and active search groups before projecting.
-    val fixedGroups = ArrayList<GroupCoordinates>()
-    val optimisticGroups = ArrayList<GroupCoordinates>()
-    val activeGroups = ArrayList<GroupCoordinates>()
-    for (group in groupLayout.groups) {
-        if (stop()) return finishInterrupted()
-        val fixed = group.reals.isEmpty() &&
-            group.bools.all { root.boolValueOrNull(it) != null } &&
-            group.ints.all { problem.rootIntDomain(it).let { d -> d.min == d.max } }
-        if (fixed) {
-            fixedGroups.add(group)
-        } else if (group.reals.isEmpty() && group.ints.isEmpty() && group.factors.all { fi ->
-                val factor = problem.factors[fi]
-                factor is Clause && factor.literals.any { lit -> Lit.evaluate(lit, optBool(Lit.variable(lit))) }
+    val activeBlocks: List<IndependentSourceProjection>
+    val blockHasObjective: BooleanArray
+    val blockWeighted: Array<ProjectedWeightedClauses?>
+    if (activeWeightedLayout != null) {
+        when (val prepared = prepareWeightedActiveBlocks(
+            activeWeightedLayout, problem, root, stop, joined, outcomes, requireNotNull(bound),
+        )) {
+            PreparedActiveBlocks.Refuted -> {
+                allBlocksDecided = false
+                return finishRefuted()
             }
-        ) {
-            optimisticGroups.add(group)
-        } else {
-            activeGroups.add(group)
+            PreparedActiveBlocks.Interrupted -> return finishInterrupted()
+            PreparedActiveBlocks.Fallback -> return execute(request, callbacks)
+            is PreparedActiveBlocks.Ready -> {
+                bound = prepared.settledBound
+                baseBound = bound
+                activeBlocks = prepared.blocks
+                blockHasObjective = prepared.hasObjective
+                blockWeighted = prepared.weighted
+            }
         }
-    }
+    } else {
+        val standardLayout = requireNotNull(activeLayout)
+        val groupLayout = standardLayout.selection.extractGroupLayout(standardLayout.groups, stop)
+            ?: return execute(request, callbacks)
+        val detailedOutcomes = groupLayout.groups.size <= MAX_INDIVIDUAL_OUTCOMES
 
-    fun recordBatchOutcome(verdict: String, count: Int) {
-        if (detailedOutcomes) repeat(count) { outcomes.add(verdict) } else outcomes.add(verdict)
-    }
-
-    // Joins the groups whose chosen values hold and sends the others to search. A rejection of values the root fixed
-    // refutes the model, which like an interruption gives the final result.
-    fun settleBatch(groups: List<GroupCoordinates>, rootFixed: Boolean): FiniteExecution? {
-        if (groups.isEmpty()) return null
-        val checked = verifyDiscreteBatch(layout.selection, problem, root, groups, stop, ::optBool, ::optInt)
-        if (checked is BatchCheck.Accepted) {
-            joined.add(checked.projection, checked.sample)
-            if (objective != null) {
-                bound = bound?.plus(checked.projection.objective(objective).evaluateExact(checked.sample))
+        // Partition groups into root-fixed, optimistic-clause-satisfied, and active search groups before projecting.
+        val fixedGroups = ArrayList<GroupCoordinates>()
+        val optimisticGroups = ArrayList<GroupCoordinates>()
+        val activeGroups = ArrayList<GroupCoordinates>()
+        for (group in groupLayout.groups) {
+            if (stop()) return finishInterrupted()
+            val fixed = group.reals.isEmpty() &&
+                group.bools.all { root.boolValueOrNull(it) != null } &&
+                group.ints.all { problem.rootIntDomain(it).let { d -> d.min == d.max } }
+            if (fixed) {
+                fixedGroups.add(group)
+            } else if (group.reals.isEmpty() && group.ints.isEmpty() && group.factors.all { fi ->
+                    val factor = problem.factors[fi]
+                    factor is Clause && factor.literals.any { lit -> Lit.evaluate(lit, optBool(Lit.variable(lit))) }
+                }
+            ) {
+                optimisticGroups.add(group)
+            } else {
+                activeGroups.add(group)
             }
-            recordBatchOutcome(if (request.optimize) FiniteSolveVerdict.OPTIMAL.name else
-                FiniteSolveVerdict.SAT.name, groups.size)
+        }
+
+        fun recordBatchOutcome(verdict: String, count: Int) {
+            if (detailedOutcomes) repeat(count) { outcomes.add(verdict) } else outcomes.add(verdict)
+        }
+
+        // Joins groups whose chosen values hold and sends the others to search. A rejection of root-fixed values
+        // refutes the model, which like an interruption gives the final result.
+        fun settleBatch(groups: List<GroupCoordinates>, rootFixed: Boolean): FiniteExecution? {
+            if (groups.isEmpty()) return null
+            val checked = verifyDiscreteBatch(
+                standardLayout.selection, problem, root, groups, stop, ::optBool, ::optInt,
+            )
+            if (checked is BatchCheck.Accepted) {
+                joined.add(checked.projection, checked.sample)
+                if (objective != null) {
+                    bound = bound?.plus(checked.projection.objective(objective).evaluateExact(checked.sample))
+                }
+                recordBatchOutcome(if (request.optimize) FiniteSolveVerdict.OPTIMAL.name else
+                    FiniteSolveVerdict.SAT.name, groups.size)
+                return null
+            }
+            if (rootFixed && checked == BatchCheck.Rejected) {
+                allBlocksDecided = false
+                return finishRefuted()
+            }
+            if (stop()) return finishInterrupted()
+            activeGroups.addAll(groups)
             return null
         }
-        if (rootFixed && checked == BatchCheck.Rejected) {
-            allBlocksDecided = false
-            return finishRefuted()
+
+        settleBatch(fixedGroups, rootFixed = true)?.let { return it }
+        settleBatch(optimisticGroups, rootFixed = false)?.let { return it }
+
+        // Resolve unused discrete coordinates directly at their individually optimal root bounds.
+        for (id in groupLayout.unusedBools) {
+            val value = optBool(id)
+            joined.setBool(id, value)
+            if (value && objective != null) {
+                val weight = objective.boolWeightValues.getOrElse(id) { 0L }
+                if (weight != 0L) bound = bound?.plus(BigFraction.ofLong(weight))
+            }
         }
-        if (stop()) return finishInterrupted()
-        activeGroups.addAll(groups)
-        return null
-    }
-
-    settleBatch(fixedGroups, rootFixed = true)?.let { return it }
-    settleBatch(optimisticGroups, rootFixed = false)?.let { return it }
-
-    // Resolve unused discrete coordinates directly at their individually optimal root bounds.
-    for (id in groupLayout.unusedBools) {
-        val value = optBool(id)
-        joined.setBool(id, value)
-        if (value && objective != null) {
-            val weight = objective.boolWeightValues.getOrElse(id) { 0L }
-            if (weight != 0L) bound = bound?.plus(BigFraction.ofLong(weight))
+        for (id in groupLayout.unusedInts) {
+            val value = optInt(id)
+            joined.setInt(id, value)
+            if (objective != null) {
+                val coeff = objective.intCoefficientValues.getOrElse(id) { 0L }
+                if (coeff != 0L) bound = bound?.plus(BigFraction.ofLong(coeff) * BigFraction.ofLong(value))
+            }
         }
-    }
-    for (id in groupLayout.unusedInts) {
-        val value = optInt(id)
-        joined.setInt(id, value)
-        if (objective != null) {
-            val coeff = objective.intCoefficientValues.getOrElse(id) { 0L }
-            if (coeff != 0L) bound = bound?.plus(BigFraction.ofLong(coeff) * BigFraction.ofLong(value))
+        baseBound = bound
+        if (groupLayout.unusedReals.isNotEmpty()) {
+            if (activeGroups.isEmpty()) return execute(request, callbacks)
+            val first = activeGroups[0]
+            activeGroups[0] = GroupCoordinates(first.factors, first.bools, first.ints,
+                first.reals + groupLayout.unusedReals)
         }
+
+        fun groupHasObjective(group: GroupCoordinates): Boolean =
+            request.optimize && objective?.weighs(group.bools, group.ints, group.reals) == true
+
+        fun groupUnfixedVars(group: GroupCoordinates): Int {
+            var count = group.reals.size
+            for (id in group.bools) if (root.boolValueOrNull(id) == null) count++
+            for (id in group.ints) if (problem.rootIntDomain(id).let { it.min != it.max }) count++
+            return count
+        }
+
+        val compactedGroups = compactGroups(activeGroups, COMPONENT_COMPACTION_MIN_GROUPS,
+            hasObjective = if (request.optimize) ::groupHasObjective else null,
+            isTiny = { it.factors.size <= COMPONENT_TINY_MAX_FACTORS && it.reals.isEmpty() }, merge = ::mergeGroups)
+
+        // Solve feasibility-only blocks first (as satisfaction) and smallest blocks before larger ones.
+        compactedGroups.sortWith(
+            compareBy<GroupCoordinates>(
+                { if (groupHasObjective(it)) 1 else 0 }, ::groupUnfixedVars, { it.factors.size },
+            ),
+        )
+
+        activeBlocks = standardLayout.selection.projectGroups(compactedGroups, stop)
+            ?: return execute(request, callbacks)
+        blockHasObjective = BooleanArray(compactedGroups.size) { groupHasObjective(compactedGroups[it]) }
+        blockWeighted = arrayOfNulls(compactedGroups.size)
     }
-    baseBound = bound
-    if (groupLayout.unusedReals.isNotEmpty()) {
-        if (activeGroups.isEmpty()) return execute(request, callbacks)
-        val first = activeGroups[0]
-        activeGroups[0] = GroupCoordinates(first.factors, first.bools, first.ints,
-            first.reals + groupLayout.unusedReals)
-    }
-
-    fun groupHasObjective(group: GroupCoordinates): Boolean =
-        request.optimize && objective?.weighs(group.bools, group.ints, group.reals) == true
-
-    fun groupUnfixedVars(group: GroupCoordinates): Int {
-        var count = group.reals.size
-        for (id in group.bools) if (root.boolValueOrNull(id) == null) count++
-        for (id in group.ints) if (problem.rootIntDomain(id).let { it.min != it.max }) count++
-        return count
-    }
-
-    val compactedGroups = compactGroups(activeGroups, COMPONENT_COMPACTION_MIN_GROUPS,
-        hasObjective = if (request.optimize) ::groupHasObjective else null,
-        isTiny = { it.factors.size <= COMPONENT_TINY_MAX_FACTORS && it.reals.isEmpty() }, merge = ::mergeGroups)
-
-    // Solve feasibility-only blocks first (as satisfaction) and smallest blocks before larger ones.
-    compactedGroups.sortWith(
-        compareBy<GroupCoordinates>({ if (groupHasObjective(it)) 1 else 0 }, ::groupUnfixedVars, { it.factors.size }),
-    )
-
-    val activeBlocks = layout.selection.projectGroups(compactedGroups, stop)
-        ?: return execute(request, callbacks)
     val blockHints = when {
         request.sourceInvocation == null -> null
         request.sourceBlockHints != null -> request.sourceBlockHints.partitionForBlocks(
@@ -273,10 +331,11 @@ internal fun FinitePipeline.executeIndependent(
     val states = Array(activeBlocks.size) { index ->
         ActiveBlockState(
             activeBlocks[index],
-            groupHasObjective(compactedGroups[index]),
+            blockHasObjective[index],
             blockHints?.get(index),
             blockSearchHints?.get(index),
             blockArms?.get(index),
+            blockWeighted[index],
         )
     }
     var coveredCount = 0
@@ -286,7 +345,7 @@ internal fun FinitePipeline.executeIndependent(
         val stoppedNow = stop()
         if (stoppedNow && (!allowAfterStop || request.toleranceCheck != null)) return false
         val candidate = joined.sample()
-        val candidateValue = objective?.evaluateExact(candidate)
+        val candidateValue = evaluateParentExact(candidate)
         if (request.optimize && retainedValue != null && candidateValue != null &&
             candidateValue >= requireNotNull(retainedValue)
         ) return true
@@ -302,7 +361,7 @@ internal fun FinitePipeline.executeIndependent(
         val elapsed = started.elapsedNow().inWholeMilliseconds
         if (request.optimize && request.engine != FiniteEngine.FIXED) {
             callbacks.onImprovement(FiniteSolveImprovement(candidate, workerLabel, elapsed,
-                requireNotNull(objective).evaluate(candidate)))
+                requireNotNull(candidateValue).toDouble()))
         } else {
             callbacks.onSample(candidate)
         }
@@ -485,13 +544,13 @@ internal fun FinitePipeline.executeIndependent(
         mergeBlockStats(state, result.stats)
         state.completeAdmitted = state.completeAdmitted && evidence.completeSearchAdmitted == true
         if (point != null) {
-            val exact = child.objective?.evaluateExact(point)
+            val exact = child.evaluateExact(point)
             recordPoint(state, point, exact, "components", allowAfterStop = true)
             result.unboundedDirection?.let { liftRay(state.block, it) }
         }
         val lower = when {
             result.gapBound != null -> result.gapBound
-            result.verdict == FiniteSolveVerdict.OPTIMAL && point != null -> child.objective?.evaluateExact(point)
+            result.verdict == FiniteSolveVerdict.OPTIMAL && point != null -> child.evaluateExact(point)
             else -> evidence.nativeObjectiveBound?.value
         }
         if (lower != null && (state.lowerBound == null || lower > requireNotNull(state.lowerBound))) {
@@ -517,7 +576,7 @@ internal fun FinitePipeline.executeIndependent(
     ): Boolean {
         state.finished = true
         val point = (terminal as? MinimizeResult.WithSample)?.sample
-        val exact = point?.let { child.objective?.evaluateExact(it) }
+        val exact = point?.let(child::evaluateExact)
         if (point != null) recordPoint(state, point, exact, resumable.workerLabel, allowAfterStop = true)
         when (terminal) {
             is MinimizeResult.Infeasible -> {
@@ -553,13 +612,13 @@ internal fun FinitePipeline.executeIndependent(
                     FiniteSolveCallbacks(
                         onSample = { sample ->
                             lastSample = sample
-                            recordPoint(state, sample, child.objective?.evaluateExact(sample), "components",
+                            recordPoint(state, sample, child.evaluateExact(sample), "components",
                                 allowAfterStop = false)
                         },
                         onImprovement = { improvement ->
                             lastSample = improvement.sample
                             recordPoint(state, improvement.sample,
-                                child.objective?.evaluateExact(improvement.sample), improvement.workerLabel,
+                                child.evaluateExact(improvement.sample), improvement.workerLabel,
                                 allowAfterStop = false)
                         },
                     ),
@@ -606,10 +665,16 @@ internal fun FinitePipeline.executeIndependent(
                 openResumableOptimize(fullChild)?.also {
                     state.resumable = it
                     state.completeAdmitted = it.completeSearchAdmitted
+                } ?: run {
+                    state.finished = true
+                    allBlocksDecided = false
+                    null
                 }
             } catch (stopped: SearchInitializationCancelled) {
                 mergeBlockStats(state, stopped.stats)
                 reason = reason ?: interruptedReason()
+                state.finished = true
+                allBlocksDecided = false
                 null
             }
         }
@@ -625,7 +690,7 @@ internal fun FinitePipeline.executeIndependent(
             val startSpent = request.nodeBudget?.spent ?: 0L
             var yieldAfterPoint = false
             val onIncumbent: (MinimizeResult.WithSample) -> Unit = { inc ->
-                recordPoint(state, inc.sample, fullChild.objective?.evaluateExact(inc.sample),
+                recordPoint(state, inc.sample, fullChild.evaluateExact(inc.sample),
                     resumable.workerLabel, allowAfterStop = false)
                 if (yieldOnPoint) yieldAfterPoint = true
             }
@@ -730,7 +795,7 @@ internal fun FinitePipeline.executeIndependent(
     }
     if (!request.optimize) return finish(FiniteSolveVerdict.SAT, sample)
     if (direction != null) return finish(FiniteSolveVerdict.UNBOUNDED, sample)
-    val value = retainedValue ?: requireNotNull(objective).evaluateExact(sample)
+    val value = retainedValue ?: requireNotNull(evaluateParentExact(sample))
     val proved = bound.takeIf { allBlocksDecided }
     if (proved != null && (value == proved || request.optimalityGap?.closes(value, proved) == true)) {
         val gapBound = if (proved < value) BigFraction.ofDouble(proved.floorDouble()) else null
@@ -748,18 +813,216 @@ private fun composeCoreGuidedLowerBound(
     problem: BakedProblem,
     root: PropagationResult.Implied,
     objective: LinearObjective?,
+    weighted: Boolean,
     optStates: List<ActiveBlockState>,
 ): BigInt? {
-    if (objective == null || baseBound == null || baseBound.den != BIG_ONE) return null
+    if ((!weighted && objective == null) || baseBound == null || baseBound.den != BIG_ONE) return null
     var total = baseBound.num
     for (state in optStates) {
         val blockLower = state.coreGuidedLower
             ?: state.lowerBound?.floorInteger()
-            ?: trivialComponentLowerBound(state.block, problem, root, objective)
+            ?: if (weighted) BIG_ZERO
+            else trivialComponentLowerBound(state.block, problem, root, requireNotNull(objective))
             ?: return null
         total += blockLower
     }
     return total
+}
+
+private fun composeWeightedDualBound(
+    baseBound: BigFraction?,
+    optStates: List<ActiveBlockState>,
+): BigFraction? {
+    var total = baseBound ?: return null
+    for (state in optStates) {
+        val lower = state.lowerBound
+        if (lower != null && lower > BigFraction.ZERO) total += lower
+    }
+    return total
+}
+
+private sealed class PreparedActiveBlocks {
+    class Ready(
+        val blocks: List<IndependentSourceProjection>,
+        val hasObjective: BooleanArray,
+        val weighted: Array<ProjectedWeightedClauses?>,
+        val settledBound: BigFraction,
+    ) : PreparedActiveBlocks()
+
+    data object Refuted : PreparedActiveBlocks()
+    data object Interrupted : PreparedActiveBlocks()
+    data object Fallback : PreparedActiveBlocks()
+}
+
+private fun prepareWeightedActiveBlocks(
+    layout: WeightedIndependentLayout,
+    problem: BakedProblem,
+    root: PropagationResult.Implied,
+    stop: ExecutionControl,
+    joined: BlockPoint,
+    outcomes: ArrayList<String>,
+    initialBound: BigFraction,
+): PreparedActiveBlocks {
+    val groupLayout = layout.extractGroupLayout(stop) ?: return PreparedActiveBlocks.Fallback
+    val weighted = layout.weighted
+    var bound = initialBound
+    val detailedOutcomes = groupLayout.groups.size <= MAX_INDIVIDUAL_OUTCOMES
+    fun recordBatchOutcome(verdict: String, count: Int) {
+        if (detailedOutcomes) repeat(count) { outcomes.add(verdict) } else outcomes.add(verdict)
+    }
+    val fixedGroups = ArrayList<WeightedGroupCoordinates>()
+    val optimisticGroups = ArrayList<WeightedGroupCoordinates>()
+    val singleVarSoftGroups = ArrayList<WeightedGroupCoordinates>()
+    val activeGroups = ArrayList<WeightedGroupCoordinates>()
+    val polarity = ByteArray(problem.numBoolVars)
+    val optimisticValues = BooleanArray(problem.numBoolVars) { root.boolValueOrNull(it) ?: false }
+    for (group in groupLayout.groups) {
+        if (stop()) return PreparedActiveBlocks.Interrupted
+        when {
+            group.bools.all { root.boolValueOrNull(it) != null } -> fixedGroups.add(group)
+            group.factors.isEmpty() && group.bools.size == 1 -> singleVarSoftGroups.add(group)
+            isOptimisticallyZeroCost(problem, weighted, root, group, polarity, optimisticValues) ->
+                optimisticGroups.add(group)
+            else -> activeGroups.add(group)
+        }
+    }
+    if (fixedGroups.isNotEmpty()) {
+        val merged = mergeWeightedGroups(fixedGroups)
+        if (merged.factors.isNotEmpty()) {
+            val batch = listOf(GroupCoordinates(merged.factors, merged.bools, emptyIntArray(), emptyIntArray()))
+            val checked = verifyDiscreteBatch(
+                layout.selection, problem, root, batch, stop, { root.boolValueOrNull(it) ?: false }, { 0L },
+            )
+            when (checked) {
+                is BatchCheck.Accepted -> {
+                    joined.add(checked.projection, checked.sample)
+                    bound += evaluateSoftClausesExact(weighted, merged.softClauses) {
+                        root.boolValueOrNull(it) ?: false
+                    }
+                    recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, fixedGroups.size)
+                }
+                BatchCheck.Rejected -> return PreparedActiveBlocks.Refuted
+                BatchCheck.Indeterminate -> {
+                    if (stop()) return PreparedActiveBlocks.Interrupted
+                    activeGroups.addAll(fixedGroups)
+                }
+            }
+        } else {
+            for (v in merged.bools) joined.setBool(v, requireNotNull(root.boolValueOrNull(v)))
+            bound += evaluateSoftClausesExact(weighted, merged.softClauses) { requireNotNull(root.boolValueOrNull(it)) }
+            recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, fixedGroups.size)
+        }
+    }
+    if (optimisticGroups.isNotEmpty()) {
+        val merged = mergeWeightedGroups(optimisticGroups)
+        if (merged.factors.isNotEmpty()) {
+            val batch = listOf(GroupCoordinates(merged.factors, merged.bools, emptyIntArray(), emptyIntArray()))
+            val checked = verifyDiscreteBatch(
+                layout.selection, problem, root, batch, stop, { optimisticValues[it] }, { 0L },
+            )
+            if (checked is BatchCheck.Accepted) {
+                joined.add(checked.projection, checked.sample)
+                recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, optimisticGroups.size)
+            } else {
+                if (stop()) return PreparedActiveBlocks.Interrupted
+                activeGroups.addAll(optimisticGroups)
+            }
+        } else {
+            for (v in merged.bools) joined.setBool(v, optimisticValues[v])
+            recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, optimisticGroups.size)
+        }
+    }
+    for (group in singleVarSoftGroups) {
+        if (stop()) return PreparedActiveBlocks.Interrupted
+        val variable = group.bools[0]
+        val costFalse = evaluateSoftClausesExact(weighted, group.softClauses) { false }
+        val costTrue = evaluateSoftClausesExact(weighted, group.softClauses) { true }
+        val bestValue = costTrue < costFalse
+        joined.setBool(variable, bestValue)
+        bound += if (bestValue) costTrue else costFalse
+        recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, 1)
+    }
+    for (id in groupLayout.unusedBools) joined.setBool(id, root.boolValueOrNull(id) ?: false)
+    val compacted = compactGroups(
+        activeGroups,
+        COMPONENT_COMPACTION_MIN_GROUPS,
+        hasObjective = { it.softClauses.isNotEmpty() },
+        isTiny = { false },
+        merge = ::mergeWeightedGroups,
+    )
+    compacted.sortWith(
+        compareBy<WeightedGroupCoordinates>(
+            { if (it.softClauses.isNotEmpty()) 1 else 0 },
+            { group -> group.bools.count { root.boolValueOrNull(it) == null } },
+            { it.factors.size + it.softClauses.size },
+        ),
+    )
+    val projected = layout.projectGroups(compacted, stop) ?: return PreparedActiveBlocks.Fallback
+    return PreparedActiveBlocks.Ready(
+        blocks = projected.map { it.projection },
+        hasObjective = BooleanArray(projected.size) { projected[it].weighted != null },
+        weighted = Array(projected.size) { projected[it].weighted },
+        settledBound = bound,
+    )
+}
+
+private const val SEEN_POSITIVE: Int = 1
+private const val SEEN_NEGATIVE: Int = 2
+
+private fun isOptimisticallyZeroCost(
+    problem: BakedProblem,
+    weighted: WeightedClauseSource,
+    root: PropagationResult.Implied,
+    group: WeightedGroupCoordinates,
+    polarity: ByteArray,
+    values: BooleanArray,
+): Boolean {
+    for (fi in group.factors) {
+        val factor = problem.factors[fi]
+        if (factor !is Clause) return false
+        if (factor.tautological) continue
+        for (lit in factor.literals) {
+            val bit = if (Lit.isPositive(lit)) SEEN_POSITIVE else SEEN_NEGATIVE
+            polarity[Lit.variable(lit)] = (polarity[Lit.variable(lit)].toInt() or bit).toByte()
+        }
+    }
+    for (s in group.softClauses) {
+        for (lit in weighted.softLiterals[s]) {
+            val bit = if (Lit.isPositive(lit)) SEEN_POSITIVE else SEEN_NEGATIVE
+            polarity[Lit.variable(lit)] = (polarity[Lit.variable(lit)].toInt() or bit).toByte()
+        }
+    }
+    for (v in group.bools) {
+        if (root.boolValueOrNull(v) == null) values[v] = polarity[v].toInt() == SEEN_POSITIVE
+    }
+    for (fi in group.factors) {
+        val clause = problem.factors[fi] as Clause
+        if (!clause.tautological && clause.literals.none { Lit.evaluate(it, values[Lit.variable(it)]) }) return false
+    }
+    for (s in group.softClauses) {
+        if (weighted.softLiterals[s].none { Lit.evaluate(it, values[Lit.variable(it)]) }) return false
+    }
+    return true
+}
+
+private inline fun evaluateSoftClausesExact(
+    weighted: WeightedClauseSource,
+    softClauses: IntArray,
+    valueOf: (Int) -> Boolean,
+): BigFraction {
+    val sum = ExactIntSum()
+    for (s in softClauses) {
+        val lits = weighted.softLiterals[s]
+        var satisfied = false
+        for (lit in lits) {
+            if (Lit.evaluate(lit, valueOf(Lit.variable(lit)))) {
+                satisfied = true
+                break
+            }
+        }
+        if (!satisfied) sum.addDelta(weighted.softWeights[s], 0, 1)
+    }
+    return sum.toFraction()
 }
 
 private fun trivialComponentLowerBound(
@@ -888,6 +1151,7 @@ private class ActiveBlockState(
     val blockHints: ProjectedDefinitionHints? = null,
     val searchHints: SearchHints? = null,
     val sourceArms: FiniteSourceArms? = null,
+    val weighted: ProjectedWeightedClauses? = null,
 ) {
     var hasPoint: Boolean = false
     var finished: Boolean = false
@@ -902,13 +1166,22 @@ private class ActiveBlockState(
     var resumableSolve: ResumableBlock<ResumableSolve>? = null
 }
 
+private fun FiniteExecutionRequest.evaluateExact(sample: Sample): BigFraction? =
+    objective?.evaluateExact(sample)
+        ?: preparedPlan.weightedClauses?.let { WeightedClauseObjective(it).evaluateExact(sample) }
+
 private fun FiniteExecutionRequest.separable(): Boolean {
     // Leaf recovery and scoped controls use the parent's original coordinates.
     val source = toleranceCheck as? FiniteSourceAcceptance
     if (source?.leafInteriorModel != null || source?.leafToleranceModel != null) return false
     if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
-    if (sourceControls != null ||
-        preparedPlan.weightedClauses != null || (optimize && objective == null) ||
+    val weighted = preparedPlan.weightedClauses
+    val invalidObjective = if (weighted != null) {
+        !optimize || objective != null || scorer != null
+    } else {
+        optimize && objective == null
+    }
+    if (sourceControls != null || invalidObjective ||
         numericalRepairCheck != null || observers.onSession != null || observers.onRootPoint != null ||
         observers.onJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
@@ -928,8 +1201,21 @@ private fun FiniteExecutionRequest.child(
     val baked = state.block.bakeFrom(problem, root, cancellation)
     if (cancellation()) return null
     val cost = if (optimize) objective?.let(state.block::objective) else null
-    val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = cancellation)
-    if (plan.decline == PreparedPlanDecline.RESOURCE || cancellation()) return null
+    val basePlan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = cancellation)
+    if (basePlan.decline == PreparedPlanDecline.RESOURCE || cancellation()) return null
+    val plan = if (optimize && state.weighted != null) {
+        basePlan.withWeightedClauses(
+            WeightedClauseSource(
+                baked,
+                baked.numBoolVars,
+                state.weighted.softLiterals,
+                state.weighted.softWeights,
+                fixedCost = 0L,
+            ),
+        )
+    } else {
+        basePlan
+    }
     return FiniteExecutionRequest(
         baked, plan, engine, optimize, cost, state.searchHints, cores,
         executionOptions, randomSeed, defaultArms, lpConfig, cancellation,
