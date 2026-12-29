@@ -61,6 +61,24 @@ class SymbolicLocalSearchModelTest {
     }
 
     @Test
+    fun `a wide intermediate should not block a feasible integer proposal`() {
+        val x = BigFraction.ofLong(4_000_000_000L)
+        val condition = PolynomialCondition(lower = mapOf(0 to x), upper = mapOf(0 to x))
+        for (term in listOf("(^ x 2)", "(* x x)", "(* (+ (* 4000000000 x) 1) x)")) {
+            val source = SmtLibPolynomial.parse(
+                "(declare-const x Int) (assert (> $term 10000000000000000000))",
+            ).integerSource()
+            val built = buildNonlinearIntegerLocalSearchModel(source, condition, listOf(x))
+            val state = LocalSearchState(built.model, Random(17))
+            state.initialAssignmentSteps(built.initialAssignment).forEach { }
+
+            state.recompute()
+
+            assertEquals(0L, state.cost, term)
+        }
+    }
+
+    @Test
     fun `completion should rebuild mixed guide coordinates from the checked source point`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const r Real) (assert (= (+ (* (to_real x) r) (^ r 2)) 15))",
