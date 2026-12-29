@@ -229,6 +229,15 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
+    fun `caller bounds on undeclared integers should hold in a script with scopes`() {
+        val output = solveSource(
+            ".smt2", "(declare-const x Int) (push 1) (assert (> x 3)) (check-sat)", "--unbounded-int-hi", "3",
+        )
+
+        assertTrue("unsat" in output.lines(), output)
+    }
+
+    @Test
     fun `prescan marks syntax errors and respects logical cancellation`() {
         val malformed = prescanSession(SExprReader("(echo \"ok\") )"))
 
