@@ -134,6 +134,16 @@ internal class PolynomialFormula private constructor(
         return PolynomialFormula(nodes, root, replacements.toList(), booleanVariables).sharePredicates(arithmetic)
     }
 
+    // The formula under what [delta] adds to the condition it was prepared for.
+    fun under(
+        delta: PolynomialCondition,
+        boolCount: Int,
+        realCount: Int,
+        arithmetic: PolynomialArithmetic,
+        fixed: Map<Int, BigFraction> = emptyMap(),
+    ): PolynomialFormula =
+        if (delta.isEmpty) this else conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
+
     @Suppress("LongMethod", "LongParameterList")
     fun conjoinCondition(
         condition: PolynomialCondition,

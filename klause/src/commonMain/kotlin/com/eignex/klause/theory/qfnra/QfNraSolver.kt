@@ -178,39 +178,19 @@ internal class QfNraQuery(
             return QueryBase(normalized, null, normalized, fixed, recordRootStages = false)
         }
         val delta = condition.deltaFrom(preparedRoot.rootCondition, arithmetic::step)
-        val normalized = if (delta.isEmpty) {
-            preparedRoot.normalized
-        } else {
-            preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic)
-        }
+        val normalized = preparedRoot.normalized.under(delta, boolCount, realCount, arithmetic)
         val savedReduction = preparedRoot.reduction
-        if (savedReduction == null) {
-            val searchBase = if (delta.isEmpty) {
-                preparedRoot.normalized
-            } else {
-                preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
-            }
-            return QueryBase(normalized, null, searchBase, fixed, recordRootStages = delta.isEmpty)
-        }
-        val eliminated = savedReduction.eliminatedVariables
-        val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
-        val reduced = if (delta.isEmpty) {
-            savedReduction.formula
-        } else {
-            try {
-                savedReduction.formula.conjoinCondition(
-                    delta, boolCount, realCount, arithmetic, filteredFixed, savedReduction.booleanDefinitions,
-                ) { savedReduction.substituteForward(it, arithmetic) }
-            } catch (_: PolynomialResourceLimit) {
-                null
+        if (savedReduction != null) {
+            val eliminated = savedReduction.eliminatedVariables
+            val filteredFixed = if (eliminated.isEmpty()) fixed else fixed.filterKeys { it !in eliminated }
+            val reduced = savedReduction.under(delta, boolCount, realCount, arithmetic, filteredFixed)
+            if (reduced != null) {
+                return QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
             }
         }
-        return if (reduced != null) {
-            QueryBase(normalized, savedReduction, reduced, filteredFixed, recordRootStages = false)
-        } else {
-            val fallback = preparedRoot.normalized.conjoinCondition(delta, boolCount, realCount, arithmetic, fixed)
-            QueryBase(normalized, null, fallback, fixed, recordRootStages = false)
-        }
+        val searchBase = preparedRoot.normalized.under(delta, boolCount, realCount, arithmetic, fixed)
+        val recordRootStages = savedReduction == null && delta.isEmpty
+        return QueryBase(normalized, null, searchBase, fixed, recordRootStages)
     }
 
     private var preparation: Iterator<QfNraResult?>? = sequence<QfNraResult?> {

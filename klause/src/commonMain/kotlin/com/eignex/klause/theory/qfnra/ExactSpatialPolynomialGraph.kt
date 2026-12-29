@@ -679,11 +679,7 @@ internal class ExactPolynomialTighteningCursor(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private var cursor: Iterator<PolynomialLpBounds?>? = sequence<PolynomialLpBounds?> {
-        val conditioned = if (condition.isEmpty) {
-            normalized
-        } else {
-            normalized.conjoinCondition(condition, boolCount, variables, arithmetic)
-        }
+        val conditioned = normalized.under(condition, boolCount, variables, arithmetic)
         val atoms = conditioned.forcedAtoms(arithmetic)
         if (atoms == null) {
             work.envelopeRefutations++
