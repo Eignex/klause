@@ -924,7 +924,10 @@ internal object MatrixRowSweep {
         ) {
             return RowOutcome.Infeasible
         }
-        val dropsSide = hasLo && hasHi && (lowerVacuous || upperVacuous)
+        // A real equation at a box endpoint still gives the LP a fixed row. Opening one side
+        // introduces slack without saving a row and hides the equation from elimination.
+        val dropsSide = hasLo && hasHi && (lowerVacuous || upperVacuous) &&
+            !(row.hasReals && row.relation == LinearOp.EQ)
         return RowOutcome.Keep(if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row)
     }
 
