@@ -70,13 +70,6 @@ internal class SearchTrail {
 
     fun levelEnd(level: Int): Int = if (level < decisionLevel) trailStartAtLevel[level + 1] else boolTrail.size
 
-    fun contributeModel(model: SearchModel) {
-        for (position in 0 until boolTrail.size) {
-            val literal = boolTrail[position]
-            model.contribute(SearchBoolValue(literal ushr 1), (literal and 1) == 0)
-        }
-    }
-
     fun literalTruth(literal: Int): Int {
         val packed = packedAssignment(literal ushr 1)
         return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
