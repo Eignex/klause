@@ -5,11 +5,14 @@ import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.SolveCore
 import com.eignex.klause.cli.mode.SmtLibMode
 import com.eignex.klause.cli.stats.RunClock
+import com.eignex.klause.formats.smtlib.SmtLib
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.Cancellation
@@ -21,10 +24,55 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.DurationUnit
 import kotlin.time.TestTimeSource
 
 class RunContextTest {
+    @Test
+    fun `preparing a query should poll an inherited clock less often than an explicit stop`() {
+        var reads = 0
+        val time = object : AbstractLongTimeSource(DurationUnit.MILLISECONDS) {
+            override fun read(): Long {
+                reads++
+                return 0L
+            }
+        }
+        val options = CliOptions(timeLimitMs = 100L)
+        val deadline = RunContext(options, clock = RunClock(time)).invocationDeadline
+        val document = SmtLib.parse("(declare-const x Real) (assert (= x 1)) (check-sat)")
+        fun prepare(stop: Cancellation): Int {
+            val query = RunContext(options, clock = RunClock(time), deadline = stop)
+            return query.routingPreparationCancellation().use { scope ->
+                reads = 0
+                assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings(), scope.control))
+                reads
+            }
+        }
+
+        val inherited = prepare(deadline)
+        val explicit = prepare(Cancellation { deadline() })
+
+        assertTrue(inherited > 0 && inherited < explicit)
+    }
+
+    @Test
+    fun `a later query should spend only the remaining invocation time on preparation`() {
+        val time = TestTimeSource()
+        val options = CliOptions(timeLimitMs = 100L)
+        val invocation = RunContext(options, clock = RunClock(time))
+        time += 80.milliseconds
+        val query = RunContext(options, clock = RunClock(time), deadline = invocation.invocationDeadline)
+
+        query.routingPreparationCancellation().use { scope ->
+            time += 19.milliseconds
+            assertFalse(scope.control())
+            time += 1.milliseconds
+            assertTrue(scope.control())
+        }
+    }
+
     @Test
     fun `presolve should get its full time after optional routing expires`() {
         withSystemProperties(CliKnobs.presolveBudgetMs to "100") {
