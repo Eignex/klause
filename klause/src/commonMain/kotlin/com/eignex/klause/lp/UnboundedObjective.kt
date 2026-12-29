@@ -112,13 +112,26 @@ private fun Problem.solveClosedBranchSlice(
     token: ExecutionControl,
     budget: SourceLpBudget,
 ): BranchOptimum {
-    var witnessActivity = BigFraction.ZERO
+    val offset = BigFraction.ofLong(objective.constant) + boolObjectiveOffset(objective, witness)
+    return optimizeClosedRows(activity, point, rows, token, budget).shifted(offset)
+}
+
+// The least [activity] over [rows] from a [point] that satisfies them, for rows that bound it. The closure is
+// optimized, so an optimum the strict rows exclude comes back as a limit.
+internal fun optimizeClosedRows(
+    activity: Map<Int, BigFraction>,
+    point: List<BigFraction>,
+    rows: List<ExactRationalInequality>,
+    token: ExecutionControl,
+    budget: SourceLpBudget,
+): BranchOptimum {
+    var pointActivity = BigFraction.ZERO
     for ((column, coefficient) in activity) {
         if (token()) return BranchOptimum.Undecided
-        witnessActivity += coefficient * point[column]
+        pointActivity += coefficient * point[column]
     }
     val closedRows = rows.map { ExactRationalInequality(it.columns, it.coefficients, it.rhs, strict = false) } +
-        exactRow(activity, witnessActivity)
+        exactRow(activity, pointActivity)
     val solved = SourceLp(closedRows, point.size, budget).use { lp ->
         lp.solve(token, activity = rows.size)
     } ?: return BranchOptimum.Undecided
@@ -126,11 +139,10 @@ private fun Problem.solveClosedBranchSlice(
     val optActivity = solved.witness?.objective ?: return BranchOptimum.Undecided
     val lowerBound = solved.lowerBound ?: return BranchOptimum.Undecided
     if (lowerBound != optActivity) return BranchOptimum.Undecided
-    val fullValue = optActivity + BigFraction.ofLong(objective.constant) + boolObjectiveOffset(objective, witness)
     return when {
-        optPoint.satisfiesSourceRows(rows, token) -> BranchOptimum.Attained(optPoint, fullValue)
-        optActivity < witnessActivity -> BranchOptimum.Limit(fullValue)
-        else -> BranchOptimum.Attained(point, fullValue)
+        optPoint.satisfiesSourceRows(rows, token) -> BranchOptimum.Attained(optPoint, optActivity)
+        optActivity < pointActivity -> BranchOptimum.Limit(optActivity)
+        else -> BranchOptimum.Attained(point, optActivity)
     }
 }
 

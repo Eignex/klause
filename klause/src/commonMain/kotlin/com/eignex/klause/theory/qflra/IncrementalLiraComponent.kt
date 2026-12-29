@@ -270,6 +270,28 @@ class IncrementalLiraComponent : SearchComponent,
         return core.relationSatisfied(relation, checkNotNull(core.candidatePoint))
     }
 
+    // The rows that keep every linear atom at its truth in the candidate point, where [truth] completes the Boolean
+    // assignment of the leaf. An atom the leaf left open is kept too, because the completion reads it off the point.
+    internal fun modelCell(truth: (Int) -> Boolean): LiraModelCell? {
+        if (!hasLinearStructure) return LiraModelCell(0, emptyList(), ArrayList())
+        val point = core.candidatePoint ?: return null
+        val cell = core.modelCell() ?: return null
+        val settled = ArrayList<NormalizedLinearRelation>()
+        guardedByBoolVar.forEach { _, guarded ->
+            for (row in guarded) {
+                val holds = if (row.reified) {
+                    row.positive == null || core.relationSatisfied(row.positive, point)
+                } else {
+                    truth(row.literal)
+                }
+                val kept = if (holds) row.positive else row.negative
+                if (kept != null) settled.add(kept)
+            }
+        }
+        core.settle(cell, settled)
+        return cell
+    }
+
     /** Exact integer value of [variable] in the current feasible candidate, or `null` if unavailable. */
     fun currentIntValue(variable: Int): BigInt? =
         if (coreDelegate.isInitialized()) core.currentIntValue(variable) else null

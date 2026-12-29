@@ -41,6 +41,8 @@ import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.lp.engine.support
+import com.eignex.klause.lp.exactColumnLower
+import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
@@ -1679,31 +1681,63 @@ internal class IncrementalLiraCore(
 
     // The declared bounds and active relations over reals first and then integers.
     fun collectActiveCompactInequalities(): List<ExactRationalInequality> {
-        val compactColumns = IntArray(declaredBounds.size) { -1 }
-        for (r in 0 until realVarCount) compactColumns[realColumns[r]] = r
-        for (i in 0 until intVarCount) compactColumns[intColumns[i]] = realVarCount + i
+        val compactColumns = compactColumns()
         val rows = ArrayList<ExactRationalInequality>()
-        for (col in 0 until declaredBounds.size) {
-            val compact = compactColumns[col]
-            if (compact < 0) continue
-            val bounds = declaredBounds[col]
-            bounds.lower?.let { lo ->
-                rows.add(ExactRationalInequality(intArrayOf(compact), listOf(BigFraction.MINUS_ONE), lo.negated()))
-            }
-            bounds.upper?.let { hi ->
-                rows.add(ExactRationalInequality(intArrayOf(compact), listOf(BigFraction.ONE), hi))
-            }
-        }
+        appendDeclaredBounds(compactColumns, rows)
         fun appendRelation(relation: NormalizedLinearRelation) {
             if (relation.op == LinearOp.NE || relation.ordered.isEmpty()) return
-            val terms = HashMap<Int, BigFraction>()
-            relation.ordered.forEach { column, coefficient -> terms[compactColumns[column]] = coefficient }
-            ExactComparison(terms, relation.rhs, relation.op, relation.strict, hasReals = !relation.allInteger)
-                .rowsInto(rows)
+            relation.compacted(compactColumns).rowsInto(rows)
         }
         for (row in unconditionalRows) appendRelation(row.relation)
         for (entry in assertedStack) appendRelation(entry.relation)
         return rows
+    }
+
+    // The candidate point with the bounds and relations that hold in every model, over reals first and then integers.
+    // Integer branches and other theory decisions stay out, since a model does not depend on them.
+    fun modelCell(): LiraModelCell? {
+        val structural = candidatePoint ?: return null
+        if (structural.size < declaredBounds.size) return null
+        val compactColumns = compactColumns()
+        val point = MutableList(realVarCount + intVarCount) { BigFraction.ZERO }
+        for (column in 0 until declaredBounds.size) {
+            if (compactColumns[column] >= 0) point[compactColumns[column]] = structural[column]
+        }
+        val rows = ArrayList<ExactRationalInequality>()
+        appendDeclaredBounds(compactColumns, rows)
+        val cell = LiraModelCell(realVarCount, point, rows)
+        for (row in unconditionalRows) cell.add(row.relation.compacted(compactColumns))
+        return cell
+    }
+
+    // Adds relations a model has settled to a cell of its point.
+    fun settle(cell: LiraModelCell, relations: List<NormalizedLinearRelation>) {
+        val compactColumns = compactColumns()
+        for (relation in relations) cell.add(relation.compacted(compactColumns))
+    }
+
+    private fun compactColumns(): IntArray {
+        val compactColumns = IntArray(declaredBounds.size) { -1 }
+        for (r in 0 until realVarCount) compactColumns[realColumns[r]] = r
+        for (i in 0 until intVarCount) compactColumns[intColumns[i]] = realVarCount + i
+        return compactColumns
+    }
+
+    private fun appendDeclaredBounds(compactColumns: IntArray, rows: MutableList<ExactRationalInequality>) {
+        for (col in 0 until declaredBounds.size) {
+            val compact = compactColumns[col]
+            if (compact < 0) continue
+            val bounds = declaredBounds[col]
+            bounds.lower?.let { rows.add(exactColumnLower(compact, it)) }
+            bounds.upper?.let { rows.add(exactColumnUpper(compact, it)) }
+        }
+    }
+
+    // Only a relation reduced to integral terms may tighten a disequality by one.
+    private fun NormalizedLinearRelation.compacted(compactColumns: IntArray): ExactComparison {
+        val terms = HashMap<Int, BigFraction>()
+        ordered.forEach { column, coefficient -> terms[compactColumns[column]] = coefficient }
+        return ExactComparison(terms, rhs, op, strict, hasReals = !(allInteger && integerReduced))
     }
 
     private fun compactToStructuralColumn(compact: Int): Int =
