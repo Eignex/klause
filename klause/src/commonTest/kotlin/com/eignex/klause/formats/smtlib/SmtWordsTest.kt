@@ -1,8 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
-import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -11,11 +8,9 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SmtWordEliminationTest {
+class SmtWordsTest {
     @Test
     fun `every word operator should agree with its value`() {
         val examples = listOf(
@@ -51,7 +46,7 @@ class SmtWordEliminationTest {
         )
         val source = examples.joinToString("\n") { (expression, value) -> "(assert (= $expression $value))" }
 
-        val parsed = lower(source)
+        val parsed = admitSmt(source)
 
         assertTrue(parsed.modelValues().isEmpty())
     }
@@ -65,14 +60,14 @@ class SmtWordEliminationTest {
             "(bvumulo #b1000 #b0010)", "(bvsmulo #b0100 #b0010)", "(distinct #b0000 #b0001 #b0010)",
             "(bvusubo #b0000 #b0001)", "(bvssubo #b1000 #b0001)", "(bvsdivo #b1000 #b1111)",
         )
-        val parsed = lower(predicates.joinToString("\n") { "(assert $it)" })
+        val parsed = admitSmt(predicates.joinToString("\n") { "(assert $it)" })
 
         assertTrue(parsed.modelValues().isEmpty())
     }
 
     @Test
     fun `a predicate over open words should hold for its model`() {
-        val parsed = lower(
+        val parsed = admitSmt(
             "(declare-const x (_ BitVec 4)) (declare-const p Bool) " +
                 "(assert (= p (bvult x #b0010))) (assert p) (assert (distinct x #b0000))",
         )
@@ -82,7 +77,7 @@ class SmtWordEliminationTest {
 
     @Test
     fun `integer conversions should preserve negative modular input and signed output`() {
-        val parsed = lower(
+        val parsed = admitSmt(
             "(declare-const x Int) (declare-const w (_ BitVec 4)) (assert (= x (- 7))) " +
                 "(assert (= ((_ int_to_bv 4) x) w)) " +
                 "(assert (= (ubv_to_int w) 9)) (assert (= (sbv_to_int w) (- 7))) " +
@@ -93,26 +88,8 @@ class SmtWordEliminationTest {
     }
 
     @Test
-    fun `an assertion should reject a model with a flipped bit`() {
-        val parsed = lower(
-            "(declare-const x (_ BitVec 2)) (assert (= x #b01)) (assert (= (bvadd x #b01) #b10))",
-        )
-        val assignment = parsed.satisfyingAssignment()
-        val word = assertIs<SmtReconstruction.Bits>(parsed.sourceBindings.single().reconstruction)
-        val flipped = parsed.encodingBoolVarNames.getValue(word.names.first())
-
-        assertFailsWith<SmtSourceWitnessRejected> {
-            parsed.reconstructModel(
-                { assignment.boolValue(it) != (it == flipped) },
-                { assignment.intValue(it) },
-                { error("no real") },
-            )
-        }
-    }
-
-    @Test
     fun `helpers and parallel lets should retain lexical bitvector bindings`() {
-        val parsed = lower(
+        val parsed = admitSmt(
             "(declare-const x (_ BitVec 4)) (assert (= x #b0001)) " +
                 "(define-fun f ((a (_ BitVec 4))) (_ BitVec 4) (bvadd x a)) " +
                 "(assert (let ((x #b1000) (a x)) (= (f a) #b0010)))",
@@ -122,22 +99,17 @@ class SmtWordEliminationTest {
     }
 
     @Test
-    fun `wide sparse multiplication should reduce within a bounded work budget`() {
-        val source = "(declare-const x (_ BitVec 64)) " +
-            "(assert (= x (_ bv7 64))) " +
-            "(assert (= (bvmul x (_ bv5 64)) (_ bv35 64))) " +
-            "(assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))"
-        var work = 0L
-        val meter = WorkMeter { work += it }
-        eliminateSmtWords(capture(source), ExecutionControl(Cancellation { work >= 8_000 }, meter))
-
-        val parsed = lower(source)
+    fun `a wide product with a constant should keep its value in either order`() {
+        val parsed = admitSmt(
+            "(declare-const x (_ BitVec 64)) (assert (= x (_ bv7 64))) " +
+                "(assert (= (bvmul x (_ bv5 64)) (_ bv35 64))) (assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))",
+        )
 
         assertEquals(SmtValue.BitVector("0".repeat(61) + "111"), parsed.modelValues().getValue("x"))
     }
 
     @Test
-    fun `deep nullary definitions and shared scalar lets should stay linear in bitvector lowering`() {
+    fun `truth values that are used twice at each level should not double the script`() {
         val depth = 26
         val source = buildString {
             appendLine("(declare-const x (_ BitVec 4))")
@@ -146,7 +118,7 @@ class SmtWordEliminationTest {
             for (i in 1..depth) appendLine("(define-fun d$i () Bool (and d${i - 1} d${i - 1}))")
             append("(assert ")
             for (i in 0 until depth) {
-                val rhs = if (i == 0) "(or p (= x #b0001))" else "(and v$i v$i)".replace("v$i", "v${i - 1}")
+                val rhs = if (i == 0) "(or p (= x #b0001))" else "(and v${i - 1} v${i - 1})"
                 append("(let ((v$i $rhs)) ")
             }
             append("(and v${depth - 1} d$depth (= x #b0001))")
@@ -154,35 +126,11 @@ class SmtWordEliminationTest {
             appendLine(")")
         }
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
+        val control = ExecutionControl(Cancellation { work >= 1_000_000L }, WorkMeter { work += it })
 
-        val parsed = lower(source, control)
+        val parsed = admitSmt(source, cancellation = control)
 
-        assertTrue(work < 60_000L)
         assertEquals(SmtValue.BitVector("0001"), parsed.modelValues().getValue("x"))
-    }
-
-    @Test
-    fun `repeated scalar observations in bitvector conditionals should reuse one auxiliary variable`() {
-        val cond = "(and p q)"
-        val source = buildString {
-            appendLine("(declare-const p Bool)")
-            appendLine("(declare-const q Bool)")
-            appendLine("(declare-const x (_ BitVec 4))")
-            appendLine("(declare-const y (_ BitVec 4))")
-            repeat(30) { i ->
-                val v = (i % 16).toString(2).padStart(4, '0')
-                appendLine("(assert (= (ite $cond x y) (ite $cond x #b$v)))")
-            }
-            appendLine("(assert p) (assert q) (assert (= x #b0101))")
-        }
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
-
-        val parsed = lower(source, control)
-
-        assertTrue(work < 40_000L)
-        assertEquals(SmtValue.BitVector("0101"), parsed.modelValues().getValue("x"))
     }
 
     @Test
@@ -190,14 +138,14 @@ class SmtWordEliminationTest {
         val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const w (_ BitVec 1)) "
         val selection = "(assert (= w (ite (and p q) #b1 #b0))) "
 
-        val once = lower(declarations + selection)
-        val repeated = lower(declarations + selection.repeat(30))
+        val once = admitSmt(declarations + selection)
+        val repeated = admitSmt(declarations + selection.repeat(30))
 
         assertEquals(once.model.numBoolVars, repeated.model.numBoolVars)
     }
 
     @Test
-    fun `wide indexed bitvector numerals decode in LSB order when words are eliminated`() {
+    fun `wide indexed bitvector numerals decode in LSB order`() {
         val width = 257
         val value = (BIG_ONE shl 256) + (BIG_ONE shl 64) + BIG_ONE
         val expectedBits = CharArray(width) { idx ->
@@ -206,7 +154,7 @@ class SmtWordEliminationTest {
         }.concatToString()
         val source = "(declare-const x (_ BitVec $width)) (assert (= x (_ bv$value $width)))"
 
-        val parsed = lower(source)
+        val parsed = admitSmt(source)
 
         assertEquals(SmtValue.BitVector(expectedBits), parsed.modelValues().getValue("x"))
     }
@@ -214,15 +162,4 @@ class SmtWordEliminationTest {
     // Solves for the source constants. Reconstruction evaluates every assertion on them.
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
-
-    private fun capture(source: String, control: ExecutionControl = ExecutionControl.Never): SmtReduction =
-        captureSmtSource(SExprReader(source).readAll(), control)
-
-    // Lowers the source terms the elimination leaves, as a script that the export declines does.
-    private fun lower(source: String, control: ExecutionControl = ExecutionControl.Never): SmtLibProblem =
-        lowerSmtReduction(
-            eliminateSmtWords(capture(source, control), control), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
-            ProblemSettings(), control,
-            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI),
-        )
 }

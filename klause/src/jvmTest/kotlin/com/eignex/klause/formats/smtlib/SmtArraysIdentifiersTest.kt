@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertIs
 
 @RunWith(Parameterized::class)
-class SmtGroundArraysIdentifiersTest(private val source: String) {
+class SmtArraysIdentifiersTest(private val source: String) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")

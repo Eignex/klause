@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 
-class SmtSnapshotWordDefinitionsTest {
+class SmtWordsArrayReadsTest {
     @Test
     fun `a shared product defining fresh array reads should reconstruct within a small preparation budget`() {
         val script = """

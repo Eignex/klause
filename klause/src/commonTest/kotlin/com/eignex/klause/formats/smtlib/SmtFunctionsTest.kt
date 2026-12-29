@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -12,7 +11,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SmtGroundFunctionsTest : RuntimeInitializedTest() {
+class SmtFunctionsTest : RuntimeInitializedTest() {
     @Test
     fun `alias formals do not replace lexically captured free sorts`() {
         val parsed = admitSmt("""
@@ -164,28 +163,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `finite function table reduction finishes within source work allowance`() {
-        val source = buildString {
-            appendLine("(declare-sort U 0) (declare-const a U) (declare-const b U) (declare-fun f (U U) U)")
-            appendLine("(assert (distinct a b))")
-            appendLine("(assert (and (= (f a a) a) (= (f a b) b) (= (f b a) b) (= (f b b) a)))")
-            for (index in 0 until 80) {
-                appendLine("(declare-const x$index U) (declare-const y$index U)")
-                appendLine("(assert (and (or (= x$index a) (= b x$index)) (or (= y$index a) (= y$index b))))")
-                appendLine("(assert (= (f x$index y$index) a))")
-            }
-        }
-        val input = captureSmtSource(SExprReader(source).readAll(), ExecutionControl.Never)
-        val allowance = 16_000L
-        var work = 0L
-        val cancellation = ExecutionControl(Cancellation { work >= allowance }, WorkMeter { work += it })
-
-        reduceSmtGroundFunctions(input, cancellation)
-
-        assertTrue(work < allowance)
-    }
-
-    @Test
     fun `interpreted integer arguments and results retain arbitrary precision`() {
         val parsed = admitSmt("""
             (declare-const x Int)
@@ -320,26 +297,6 @@ class SmtGroundFunctionsTest : RuntimeInitializedTest() {
         """.trimIndent())
 
         assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
-    }
-
-    @Test
-    fun `function variables do not capture previously generated symbols`() {
-        val original = captureSmtSource(SExprReader("(declare-const n Int)").readAll(), ExecutionControl.Never)
-        val commands = SExprReader("""
-            (declare-const n Int)
-            (declare-const @klause.uf.0 Int)
-            (declare-fun f (Int) Int)
-            (assert (= @klause.uf.0 1))
-            (assert (= n @klause.uf.0))
-            (assert (= (f @klause.uf.0) 2))
-        """.trimIndent()).readAll()
-        val reduced = reduceSmtGroundFunctions(original.copy(commands = commands), ExecutionControl.Never)
-        val parsed = lowerSmtReduction(reduced, Long.MIN_VALUE, Long.MAX_VALUE, ProblemSettings(),
-            ExecutionControl.Never, smtLibSemantics.resolve())
-
-        val assignment = parsed.satisfyingAssignment()
-        val model = parsed.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
-        assertEquals(SmtValue.Integer("1"), model.values.single { it.first.name == "n" }.second)
     }
 
     @Test

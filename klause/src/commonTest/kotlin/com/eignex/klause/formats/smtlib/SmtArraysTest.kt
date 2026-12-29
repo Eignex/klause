@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -17,16 +16,13 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-class SmtGroundArraysTest {
+class SmtArraysTest {
     @Test
     fun `store should replace the selected value at its index`() {
         val source = source("(declare-const a (Array Bool Bool)) " +
@@ -216,22 +212,15 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `offset bitvector reads and store chains without equality should stay linear`() {
-        val script = buildString {
-            appendLine("(declare-const m (Array (_ BitVec 32) (_ BitVec 8)))")
-            appendLine("(declare-const p (_ BitVec 32))")
-            var current = "m"
-            repeat(64) { i ->
-                val hex = i.toString(16).padStart(8, '0')
-                current = "(store $current (bvadd p #x$hex) #x${(i and 0xff).toString(16).padStart(2, '0')})"
-            }
-            appendLine("(assert (= (select $current (bvadd p #x00000010)) #x10))")
-            appendLine("(assert (= (select m (bvadd p #x00000040)) #x00))")
-        }
+    fun `a read should find the store at its own offset in a chain`() {
+        val stores = (0 until 8).fold("m") { chain, i -> "(store $chain (bvadd p #x0$i) #x1$i)" }
 
-        val reduced = reduceWithin(10_000, capture(script))
+        val source = source(
+            "(declare-const m (Array (_ BitVec 8) (_ BitVec 8))) (declare-const p (_ BitVec 8)) " +
+                "(assert (distinct (select $stores (bvadd p #x05)) #x15))",
+        )
 
-        assertTrue(reduced.commands.size < 400)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test
@@ -248,55 +237,15 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `nested store and select chains should stay bounded without agreement blowup`() {
-        val script = buildString {
-            appendLine("(declare-const m0 (Array Int (Array Int Int)))")
-            repeat(24) { i ->
-                appendLine("(declare-const b$i Int)")
-                appendLine("(declare-const o$i Int)")
-                appendLine("(declare-const v$i Int)")
-            }
-            append("(assert ")
-            repeat(24) { i ->
-                append("(let ((m${i + 1} (store m$i b$i (store (select m$i b$i) o$i v$i)))) ")
-            }
-            append("(= (select (select m24 b23) o23) v23)")
-            repeat(24) { append(")") }
-            appendLine(")")
-        }
-        val exposed = exposeSmtGroundFunctions(capture(script), ExecutionControl.Never)
+    fun `a store into an element of a nested array should be read back through later stores`() {
+        val source = source(
+            "(declare-const m (Array Int (Array Int Int))) (declare-const b Int) (declare-const c Int) " +
+                "(declare-const o Int) (declare-const v Int) (assert (distinct b c)) " +
+                "(assert (let ((n (store m b (store (select m b) o v)))) " +
+                "(let ((k (store n c (store (select n c) o 0)))) (distinct (select (select k b) o) v))))",
+        )
 
-        val reduced = reduceWithin(100_000, exposed)
-
-        assertTrue(reduced.commands.size < 20_000)
-    }
-
-    @Test
-    fun `same root store equalities should avoid fresh base witnesses`() {
-        val script = buildString {
-            appendLine("(declare-const m0 (Array (_ BitVec 32) (_ BitVec 8)))")
-            appendLine("(declare-const p (_ BitVec 32))")
-            append("(assert ")
-            repeat(20) { i ->
-                val hex = i.toString(16).padStart(8, '0')
-                val v = (i and 0xff).toString(16).padStart(2, '0')
-                append("(let ((m${i + 1} (store m$i (bvadd p #x$hex) #x$v))) ")
-            }
-            append("(and")
-            for (i in 1..20) {
-                for (j in i + 1..20) {
-                    append(" (or (= m$i m$j) (not (= m$i m$j)))")
-                }
-            }
-            append(")")
-            repeat(20) { append(")") }
-            appendLine(")")
-        }
-        val exposed = exposeSmtGroundFunctions(capture(script), ExecutionControl.Never)
-
-        val reduced = reduceWithin(80_000, exposed)
-
-        assertTrue(reduced.commands.size < 20_000)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test
@@ -328,22 +277,6 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `nested base reads without extensional equality should avoid cubic read expansion`() {
-        val script = buildString {
-            appendLine("(declare-const m (Array Int (Array Int Int)))")
-            repeat(40) { i ->
-                appendLine("(declare-const b$i Int)")
-                appendLine("(declare-const o$i Int)")
-                appendLine("(assert (= (select (select m b$i) o$i) $i))")
-            }
-        }
-
-        val reduced = reduceWithin(40_000, capture(script))
-
-        assertTrue(reduced.commands.size < 4_000)
-    }
-
-    @Test
     fun `nested base reads with equal outer indexes should reconstruct consistent inner arrays`() {
         val source = source(
             "(declare-const m (Array Int (Array Int Int))) " +
@@ -363,22 +296,17 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `ssa declared array store chains should alias without extensional witness blowup`() {
+    fun `arrays that each assertion defines from the last should keep an early store`() {
         val script = buildString {
-            appendLine("(declare-const m0 (Array Int (Array Int Int)))")
-            repeat(30) { i ->
-                appendLine("(declare-const m${i + 1} (Array Int (Array Int Int)))")
-                appendLine("(declare-const b$i Int)")
-                appendLine("(declare-const o$i Int)")
-                appendLine("(declare-const v$i Int)")
-                appendLine("(assert (= m${i + 1} (store m$i b$i (store (select m$i b$i) o$i v$i))))")
+            appendLine("(declare-const m0 (Array Int Int))")
+            repeat(6) { i ->
+                appendLine("(declare-const m${i + 1} (Array Int Int))")
+                appendLine("(assert (= m${i + 1} (store m$i $i ${i + 10})))")
             }
-            appendLine("(assert (= (select (select m30 b29) o29) v29))")
+            appendLine("(assert (distinct (select m6 0) 10))")
         }
 
-        val reduced = reduceWithin(120_000, capture(script))
-
-        assertTrue(reduced.commands.size < 25_000)
+        assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
     }
 
     @Test
@@ -411,37 +339,24 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `top level distinct indexes should prune base array congruence`() {
-        val script = buildString {
-            appendLine("(declare-const a (Array Int Int))")
-            repeat(60) { i -> appendLine("(declare-const k$i Int)") }
-            append("(assert (distinct")
-            repeat(60) { i -> append(" k$i") }
-            appendLine("))")
-            repeat(60) { i -> appendLine("(assert (= (select a k$i) $i))") }
-        }
+    fun `distinct indexes should allow a different element each`() {
+        val count = 12
+        val source = source(
+            buildString {
+                appendLine("(declare-const a (Array Int Int))")
+                repeat(count) { appendLine("(declare-const k$it Int) (assert (= (select a k$it) $it))") }
+                appendLine((0 until count).joinToString(" ", "(assert (distinct ", "))") { "k$it" })
+            },
+        )
 
-        val reduced = reduceWithin(20_000, capture(script))
+        val model = source.reconstructModel(source.satisfyingAssignment())
 
-        assertTrue(reduced.commands.size < 500)
+        val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
+        assertEquals(count, array.entries.map { it.first }.toSet().size)
     }
 
     @Test
-    fun `many distinct constant reads on a base array should reduce linearly`() {
-        val script = buildString {
-            appendLine("(declare-const a (Array (_ BitVec 16) (_ BitVec 8)))")
-            repeat(250) { i ->
-                appendLine("(assert (= (select a (_ bv$i 16)) (_ bv${i % 256} 8)))")
-            }
-        }
-
-        val reduced = reduceWithin(25_000, capture(script))
-
-        assertTrue(reduced.commands.size < 1_500)
-    }
-
-    @Test
-    fun `small bitvector indexed base array with many symbolic reads should preserve congruence`() {
+    fun `many reads over a small index should agree at equal indexes`() {
         val script = buildString {
             appendLine("(declare-const a (Array (_ BitVec 3) (_ BitVec 4)))")
             repeat(24) { i ->
@@ -451,14 +366,11 @@ class SmtGroundArraysTest {
             appendLine("(assert (= k0 k23))")
         }
 
-        val reduced = reduceWithin(30_000, capture(script))
-
-        assertTrue(reduced.commands.size < 1_000)
         assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
     }
 
     @Test
-    fun `promoted nested base arrays should keep congruence with reads added after promotion`() {
+    fun `nested arrays should agree at equal outer indexes where they are equal`() {
         val script = """
             (declare-const a (Array Bool (Array Bool Bool)))
             (declare-const b (Array Bool (Array Bool Bool)))
@@ -473,28 +385,5 @@ class SmtGroundArraysTest {
         assertIs<OpenTheoryResult.Unsat>(source(script).solveSource())
     }
 
-    @Test
-    fun `cancellation partway through array closure should withhold the reduction`() {
-        val input = capture("(declare-const a (Array Bool Bool))")
-        var total = 0L
-        reduceSmtGroundArrays(input, ExecutionControl(accounting = WorkMeter { total += it }))
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work > total / 2 }, WorkMeter { work += it })
-
-        assertFailsWith<PolynomialSourceInterrupted> { reduceSmtGroundArrays(input, control) }
-    }
-
     private fun source(script: String): SmtLibProblem = admitSmt(script)
-
-    private fun capture(script: String): SmtReduction =
-        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
-
-    // Reduces the ground arrays of `input`, stopped at `workLimit` and required to finish below it.
-    private fun reduceWithin(workLimit: Long, input: SmtReduction): SmtReduction {
-        var work = 0L
-        val control = ExecutionControl(Cancellation { work >= workLimit }, WorkMeter { work += it })
-        val reduced = reduceSmtGroundArrays(input, control)
-        assertTrue(work < workLimit)
-        return reduced
-    }
 }

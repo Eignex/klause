@@ -7,7 +7,7 @@ import org.junit.runners.Parameterized
 import kotlin.test.Test
 
 @RunWith(Parameterized::class)
-class SmtGroundDatatypesGrammarTest(private val source: String) {
+class SmtDatatypesGrammarTest(private val source: String) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
