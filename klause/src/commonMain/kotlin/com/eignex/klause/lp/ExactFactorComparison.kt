@@ -10,7 +10,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
 import com.eignex.klause.simplex.exact.ExactRationalInequality
-import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.heapSort
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -429,21 +429,18 @@ private fun sortTermArrays(columns: IntArray, coefficients: Array<BigFraction>) 
         return
     }
     // Heapsort avoids recursion and extra allocations for wide unsorted rows.
-    fun swap(a: Int, b: Int) {
-        val column = columns[a]
-        columns[a] = columns[b]
-        columns[b] = column
-        val coefficient = coefficients[a]
-        coefficients[a] = coefficients[b]
-        coefficients[b] = coefficient
-    }
-    fun siftDown(start: Int, end: Int) =
-        siftHeapDown(start, end, { a, b -> columns[a] > columns[b] }, { a, b -> swap(a, b) })
-    for (start in (n ushr 1) - 1 downTo 0) siftDown(start, n)
-    for (end in n - 1 downTo 1) {
-        swap(0, end)
-        siftDown(0, end)
-    }
+    heapSort(
+        n,
+        follows = { a, b -> columns[a] > columns[b] },
+        swap = { a, b ->
+            val column = columns[a]
+            columns[a] = columns[b]
+            columns[b] = column
+            val coefficient = coefficients[a]
+            coefficients[a] = coefficients[b]
+            coefficients[b] = coefficient
+        },
+    )
 }
 
 // Shared by every row stated over the same terms. Negated coefficients are materialized lazily.

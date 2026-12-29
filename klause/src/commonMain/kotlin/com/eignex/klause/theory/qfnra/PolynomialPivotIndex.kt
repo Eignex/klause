@@ -2,6 +2,8 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
 
 // Linear pivots of the equations in one elimination table, ordered by SectionPivot and then by the order in
@@ -138,32 +140,16 @@ internal class PolynomialPivotIndex(
         siftDown(positions[moved])
     }
 
-    private fun siftUp(start: Int) {
-        val slot = heap[start]
-        var position = start
-        while (position > 0) {
-            arithmetic.step()
-            val parent = (position - 1) ushr 1
-            if (!precedes(slot, heap[parent])) break
-            place(heap[parent], position)
-            position = parent
-        }
-        place(slot, position)
-    }
+    private fun siftUp(start: Int) = siftHeapUp(start, ::ahead, ::swap) { arithmetic.step() }
 
-    private fun siftDown(start: Int) {
-        val slot = heap[start]
-        var position = start
-        while (true) {
-            arithmetic.step()
-            var child = 2 * position + 1
-            if (child >= heapSize) break
-            if (child + 1 < heapSize && precedes(heap[child + 1], heap[child])) child++
-            if (!precedes(heap[child], slot)) break
-            place(heap[child], position)
-            position = child
-        }
-        place(slot, position)
+    private fun siftDown(start: Int) = siftHeapDown(start, heapSize, ::ahead, ::swap) { arithmetic.step() }
+
+    private fun ahead(a: Int, b: Int): Boolean = precedes(heap[a], heap[b])
+
+    private fun swap(a: Int, b: Int) {
+        val slot = heap[a]
+        place(heap[b], a)
+        place(slot, b)
     }
 
     private fun place(slot: Int, position: Int) {

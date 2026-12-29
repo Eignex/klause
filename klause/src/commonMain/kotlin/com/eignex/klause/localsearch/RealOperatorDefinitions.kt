@@ -12,6 +12,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -86,7 +88,7 @@ internal class RealOperatorDefinitions private constructor(
         seedCone(probe, move, net, affected)
         while (heapSize > 0) {
             probe.checkWork()
-            val idx = heapPop()
+            val idx = heapRemoveLeast(heap, heapSize--) { it }
             val r = outputs[idx]
             action(r)
             enqueueConsumers(probe, realConsumers[r])
@@ -107,7 +109,7 @@ internal class RealOperatorDefinitions private constructor(
         val upper = state.problem.realUpper
         while (heapSize > 0) {
             probe.checkWork()
-            val idx = heapPop()
+            val idx = heapRemoveLeast(heap, heapSize--) { it }
             val r = outputs[idx]
             if (!probe.moveSetsReal(move, r)) {
                 val comp = computed[idx]
@@ -316,40 +318,9 @@ internal class RealOperatorDefinitions private constructor(
             probe.checkWork()
             if (nodeStamp[idx] != stamp) {
                 nodeStamp[idx] = stamp
-                heapPush(idx)
+                heapInsert(heap, heapSize++, idx) { it }
             }
         }
-    }
-
-    private fun heapPush(nodeIdx: Int) {
-        var pos = heapSize++
-        heap[pos] = nodeIdx
-        while (pos > 0) {
-            val parent = (pos - 1) ushr 1
-            if (heap[parent] <= nodeIdx) break
-            heap[pos] = heap[parent]
-            pos = parent
-        }
-        heap[pos] = nodeIdx
-    }
-
-    private fun heapPop(): Int {
-        val top = heap[0]
-        val last = heap[--heapSize]
-        if (heapSize > 0) {
-            var pos = 0
-            val half = heapSize ushr 1
-            while (pos < half) {
-                var child = (pos shl 1) + 1
-                val right = child + 1
-                if (right < heapSize && heap[right] < heap[child]) child = right
-                if (last <= heap[child]) break
-                heap[pos] = heap[child]
-                pos = child
-            }
-            heap[pos] = last
-        }
-        return top
     }
 
     companion object {
