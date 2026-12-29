@@ -345,7 +345,7 @@ internal class NumericalSpatialNeighborhood(
         val baseHalfWidth = if (span.isFinite() && span > 0.0) {
             span * config.tuning.spatialAlnsInitialBoxFraction
         } else {
-            maxOf(1.0, abs(value))
+            maxOf(config.tuning.spatialAlnsUnboundedBoxFloor, abs(value))
         }
         val halfWidth = baseHalfWidth * activeRadius
         val newLo = maxOf(spec.lower, value - halfWidth)

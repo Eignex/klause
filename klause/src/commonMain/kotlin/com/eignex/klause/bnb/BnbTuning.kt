@@ -208,11 +208,13 @@ internal data class BnbTuning(
     // ordinary spatial plunge) so each neighborhood repair stays cheap enough to let the bandit cycle across
     // neighborhoods without starving the main tree (exceeding it ends that repair as undecided). On
     // pure-continuous models, unselected columns tighten to +/- `spatialAlnsInitialBoxFraction` of their
-    // bounded span around the incumbent and double on stalls up to `spatialAlnsMaxRadius` (1e18, keeping
-    // `halfWidth` finite below binary64 overflow after repeated stalls, after which bounded columns fall back
-    // to their full bounds).
+    // bounded span around the incumbent (or `max(spatialAlnsUnboundedBoxFloor, |v|)` on unbounded columns,
+    // matching `NeighborhoodAlns`'s unit starting radius so points near zero still open a non-degenerate box)
+    // and double on stalls up to `spatialAlnsMaxRadius` (1e18, keeping `halfWidth` finite below binary64
+    // overflow after repeated stalls, after which bounded columns fall back to their full bounds).
     val spatialAlnsSubproblemNodes: Long = 64L,
     val spatialAlnsInitialBoxFraction: Double = 0.25,
+    val spatialAlnsUnboundedBoxFloor: Double = 1.0,
     val spatialAlnsMaxRadius: Double = 1e18,
 ) {
     val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
@@ -312,6 +314,9 @@ internal data class BnbTuning(
                 spatialAlnsInitialBoxFraction <= 1.0,
         ) {
             "spatialAlnsInitialBoxFraction must be in (0, 1]"
+        }
+        require(spatialAlnsUnboundedBoxFloor.isFinite() && spatialAlnsUnboundedBoxFloor > 0.0) {
+            "spatialAlnsUnboundedBoxFloor must be finite and > 0"
         }
         require(spatialAlnsMaxRadius.isFinite() && spatialAlnsMaxRadius >= 1.0) {
             "spatialAlnsMaxRadius must be finite and >= 1"
