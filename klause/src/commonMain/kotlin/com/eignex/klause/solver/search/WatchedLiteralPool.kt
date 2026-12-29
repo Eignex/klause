@@ -94,6 +94,7 @@ internal abstract class WatchedLiteralPool(
     // Marking those slots lets a retraction or a list edit invalidate the cursor in constant time.
     protected class WatchScan {
         var list: LongArrayList? = null
+        var steps = 0
         var source = 0
         var target = 0
         var offset = 0
@@ -134,7 +135,7 @@ internal abstract class WatchedLiteralPool(
         var target = if (resume) checkNotNull(scan).target else 0
         var offset = if (resume) checkNotNull(scan).offset else 0
         scan?.reset()
-        var steps = 0
+        var steps = scan?.steps ?: 0
         var outcome: ComponentResult = ComponentResult.Consistent
         while (source < watching.size) {
             if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
@@ -212,6 +213,7 @@ internal abstract class WatchedLiteralPool(
             }
             watching.truncateTo(target)
         }
+        scan?.steps = steps
         return outcome
     }
 

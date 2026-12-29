@@ -1381,7 +1381,9 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(learnedHost, trail, ::cancelled)
+        val stop = executionControls.cancellation
+        val bounded = !stop.workScheduled && stop.stopPolling != null
+        return learning.propagate(learnedHost, trail, bounded, ::cancelled)
     }
 
     override fun truth(literal: Int): Boolean? = trail.truth(literal)

@@ -594,6 +594,18 @@ internal class FlatLearnedClauseStore(
         return ComponentResult.Consistent
     }
 
+    // Short lists share one polling window across the trail. Include the literal itself,
+    // even when it has no watches. A fresh drain or a retry always checks the stop first.
+    fun trailPollDue(bounded: Boolean, first: Boolean): Boolean {
+        if (!bounded) {
+            watchScan.steps = 0
+            return true
+        }
+        val due = first || watchScan.steps >= CANCELLATION_POLL_MAX_INTERVAL
+        watchScan.steps = if (due) 1 else watchScan.steps + 1
+        return due
+    }
+
     fun propagate(
         falsified: Int,
         host: ClauseWatchHost,
