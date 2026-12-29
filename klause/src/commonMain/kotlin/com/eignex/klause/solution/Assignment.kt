@@ -4,6 +4,7 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.randomValue
+import com.eignex.klause.ir.requireMatchingSemantics
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.paused
@@ -200,12 +201,7 @@ class Sample private constructor(
     val semantics: EffectiveSourceSemantics? get() = capturedSemantics ?: certificateSlot?.semantics
 
     internal fun withSourceSemantics(semantics: EffectiveSourceSemantics): Sample {
-        val previous = this.semantics
-        require(previous == null ||
-            (previous.declared == semantics.declared && previous.effective == semantics.effective)
-        ) {
-            "sample belongs to a different source interpretation"
-        }
+        requireMatchingSemantics("sample", this.semantics, semantics)
         if (capturedSemantics === semantics) return this
         return copy().also { it.capturedSemantics = semantics }
     }

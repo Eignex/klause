@@ -9,6 +9,8 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.labelStrongComponents
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList

@@ -1,18 +1,11 @@
 package com.eignex.klause.result
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
-
-private fun requireMatchingSemantics(previous: EffectiveSourceSemantics?, semantics: EffectiveSourceSemantics) {
-    require(previous == null ||
-        (previous.declared == semantics.declared && previous.effective == semantics.effective)
-    ) {
-        "result belongs to a different source interpretation"
-    }
-}
+import com.eignex.klause.ir.requireMatchingSemantics
 
 internal fun SolveResult.withSourceSemantics(semantics: EffectiveSourceSemantics): SolveResult {
-    requireMatchingSemantics(this.semantics, semantics)
-    if (this is SolveResult.Sat) requireMatchingSemantics(assignment.semantics, semantics)
+    requireMatchingSemantics("result", this.semantics, semantics)
+    if (this is SolveResult.Sat) requireMatchingSemantics("result", assignment.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
         is SolveResult.Sat -> copy(semantics = semantics)
@@ -22,8 +15,8 @@ internal fun SolveResult.withSourceSemantics(semantics: EffectiveSourceSemantics
 }
 
 internal fun SampleResult.withSourceSemantics(semantics: EffectiveSourceSemantics): SampleResult {
-    requireMatchingSemantics(this.semantics, semantics)
-    if (this is SampleResult.Found) requireMatchingSemantics(sample.semantics, semantics)
+    requireMatchingSemantics("result", this.semantics, semantics)
+    if (this is SampleResult.Found) requireMatchingSemantics("result", sample.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
         is SampleResult.Found -> copy(semantics = semantics)
@@ -33,8 +26,8 @@ internal fun SampleResult.withSourceSemantics(semantics: EffectiveSourceSemantic
 }
 
 internal fun MinimizeResult.withSourceSemantics(semantics: EffectiveSourceSemantics): MinimizeResult {
-    requireMatchingSemantics(this.semantics, semantics)
-    if (this is MinimizeResult.WithSample) requireMatchingSemantics(sample.semantics, semantics)
+    requireMatchingSemantics("result", this.semantics, semantics)
+    if (this is MinimizeResult.WithSample) requireMatchingSemantics("result", sample.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
         is MinimizeResult.Optimal -> copy(semantics = semantics)
@@ -50,8 +43,8 @@ internal fun MinimizeResult.WithSample.withSourceSemantics(
 ): MinimizeResult.WithSample = (this as MinimizeResult).withSourceSemantics(semantics) as MinimizeResult.WithSample
 
 internal fun SatisfyResult.withSourceSemantics(semantics: EffectiveSourceSemantics): SatisfyResult {
-    requireMatchingSemantics(this.semantics, semantics)
-    if (this is SatisfyResult.Sat) requireMatchingSemantics(sample.semantics, semantics)
+    requireMatchingSemantics("result", this.semantics, semantics)
+    if (this is SatisfyResult.Sat) requireMatchingSemantics("result", sample.semantics, semantics)
     if (this.semantics === semantics) return this
     return when (this) {
         is SatisfyResult.Sat -> copy(semantics = semantics)

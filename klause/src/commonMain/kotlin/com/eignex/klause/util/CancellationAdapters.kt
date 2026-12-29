@@ -62,3 +62,16 @@ internal fun ExecutionControl.countingAdmitted(record: (Long) -> Unit): Executio
         }
     }
 }
+
+// Stays stopped once the owner has answered a stop.
+internal fun ExecutionControl.latched(): ExecutionControl {
+    if (this === ExecutionControl.Never) return this
+    val owner = this
+    return object : ExecutionControl(owner) {
+        private var stopped = false
+        override fun isCancelled(): Boolean {
+            if (!stopped && owner()) stopped = true
+            return stopped
+        }
+    }
+}

@@ -45,6 +45,7 @@ import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.latched
 import com.eignex.util.numbers.BigFraction
 
 internal fun executeNumericalOpenLinear(
@@ -56,7 +57,7 @@ internal fun executeNumericalOpenLinear(
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
-    val retained = params.copy(cancellation = params.cancellation.retainStop(), timeout = params.timeout.retainStop())
+    val retained = params.copy(cancellation = params.cancellation.latched(), timeout = params.timeout.latched())
     val stop = retained.cancellation.includingStop(retained.timeout)
     val presolveStop = request.presolveCancellation.includingStop(stop)
     val prepared = if (!invocation.request.engine.isWitnessOnly) {
@@ -337,15 +338,3 @@ private fun LinearSourceView.sourceDirection(direction: List<BigFraction>, reals
             else -> direction[reals + Term.intVar(reference)]
         }
     }
-
-private fun ExecutionControl.retainStop(): ExecutionControl {
-    val owner = this
-    return object : ExecutionControl(owner) {
-        private var stopped = false
-
-        override fun isCancelled(): Boolean {
-            if (!stopped) stopped = owner()
-            return stopped
-        }
-    }
-}

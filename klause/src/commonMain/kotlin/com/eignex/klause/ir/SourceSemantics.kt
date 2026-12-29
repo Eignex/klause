@@ -332,6 +332,14 @@ class EffectiveSourceSemantics internal constructor(
         effective.feasibilityTolerance?.isExact == false && (effective.floats == null || realCoordinates > 0)
 }
 
+internal fun requireMatchingSemantics(
+    subject: String,
+    previous: EffectiveSourceSemantics?,
+    semantics: EffectiveSourceSemantics,
+) = require(previous == null ||
+    (previous.declared == semantics.declared && previous.effective == semantics.effective)
+) { "$subject belongs to a different source interpretation" }
+
 /** Immutable source declaration policy, independent of a strategy or execution projection. */
 interface SourceSemanticsOwner {
     /** Effective policy retained unchanged for this source's lifetime. */

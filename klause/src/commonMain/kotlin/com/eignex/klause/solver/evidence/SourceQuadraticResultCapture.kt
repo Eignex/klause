@@ -139,7 +139,7 @@ fun QuadraticOptimizationResult.verifySourceEvidence(
         return SourceEvidenceCheck.Rejected("quadratic result has a different source objective direction")
     }
     if (this is QuadraticOptimizationResult.Optimal && gapClosed) {
-        val proof = capturedEvidence() ?: return SourceEvidenceCheck.Unavailable("quadratic gap evidence unavailable")
+        val proof = evidence ?: return SourceEvidenceCheck.Unavailable("quadratic gap evidence unavailable")
         for (claim in listOf(SourceClaim.Witness(incumbent.sample),
             SourceClaim.Bound(SourceValue.Algebraic(bound.value), bound.strict))) {
             val checked = proof.verify(claim, context, cancellation)
@@ -176,7 +176,7 @@ fun QuadraticOptimizationResult.verifySourceEvidence(
         is QuadraticOptimizationResult.BestFound -> SourceClaim.Witness(incumbent.sample)
         is QuadraticOptimizationResult.Unknown -> return SourceEvidenceCheck.Unavailable("no completed quadratic claim")
     }
-    val proof = capturedEvidence() ?: return SourceEvidenceCheck.Unavailable(
+    val proof = evidence ?: return SourceEvidenceCheck.Unavailable(
         "quadratic source derivation capture unavailable",
     )
     val checked = proof.verify(claim, context, cancellation)
@@ -189,34 +189,8 @@ fun QuadraticOptimizationResult.verifySourceEvidence(
     return SourceEvidenceCheck.Checked
 }
 
-internal fun QuadraticOptimizationResult.capturedScopes(): List<SourceScope> {
-    val scopes = ArrayList<SourceScope>()
-    capturedEvidence()?.scope?.let { scopes.add(it) }
-    when (this) {
-        is QuadraticOptimizationResult.Optimal -> {
-            certificate.scope?.let { scopes.add(it) }
-            bound.certificate.scope?.let { scopes.add(it) }
-        }
-        is QuadraticOptimizationResult.UnattainedLimit -> {
-            certificate.scope?.let { scopes.add(it) }
-            bound.certificate.scope?.let { scopes.add(it) }
-        }
-        is QuadraticOptimizationResult.Unbounded -> certificate.scope?.let { scopes.add(it) }
-        is QuadraticOptimizationResult.Infeasible -> certificate.scope?.let { scopes.add(it) }
-        is QuadraticOptimizationResult.BestFound -> bound?.certificate?.scope?.let { scopes.add(it) }
-        is QuadraticOptimizationResult.Unknown -> bound?.certificate?.scope?.let { scopes.add(it) }
-    }
-    return scopes
-}
-
-private fun QuadraticOptimizationResult.capturedEvidence(): SourceResultEvidence? = when (this) {
-    is QuadraticOptimizationResult.Optimal -> evidence
-    is QuadraticOptimizationResult.UnattainedLimit -> evidence
-    is QuadraticOptimizationResult.Unbounded -> evidence
-    is QuadraticOptimizationResult.Infeasible -> evidence
-    is QuadraticOptimizationResult.BestFound -> evidence
-    is QuadraticOptimizationResult.Unknown -> evidence
-}
+internal fun QuadraticOptimizationResult.capturedScopes(): List<SourceScope> =
+    listOfNotNull(evidence?.scope) + certificates.mapNotNull { it.scope }
 
 private val QuadraticOptimizationResult.certificates
     get() = when (this) {
@@ -232,4 +206,4 @@ internal fun QuadraticOptimizationResult.capturedInvocations(): List<QuadraticEn
     certificates.mapNotNull { it.invocation }
 
 internal fun QuadraticOptimizationResult.capturedEvidencePackages(): List<SourceResultEvidence> =
-    listOfNotNull(capturedEvidence()) + certificates.mapNotNull { it.evidence }
+    listOfNotNull(evidence) + certificates.mapNotNull { it.evidence }
