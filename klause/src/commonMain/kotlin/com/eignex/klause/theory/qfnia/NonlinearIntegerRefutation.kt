@@ -13,6 +13,7 @@ import com.eignex.klause.theory.qfnra.isPureInteger
 import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tightenPureIntegerAtom
 import com.eignex.klause.util.LocalCoordinates
+import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
@@ -910,20 +911,7 @@ private fun powClamped(base: BigInt, exp: Int, arithmetic: PolynomialArithmetic)
     if (exp == 1) return base.takeIf { it.magnitudeBitLength() <= INTEGER_INTERVAL_MAX_BITS }
     val minBits = (base.magnitudeBitLength() - 1).toLong() * exp + 1L
     if (minBits > INTEGER_INTERVAL_MAX_BITS.toLong()) return null
-    var result = BIG_ONE
-    var factor = base
-    var e = exp
-    while (e > 0) {
-        arithmetic.step()
-        if ((e and 1) != 0) {
-            result = mulClamped(result, factor) ?: return null
-        }
-        e = e ushr 1
-        if (e > 0) {
-            factor = mulClamped(factor, factor) ?: return null
-        }
-    }
-    return result
+    return powerBySquaring(base, BIG_ONE, exp, arithmetic::step) { a, b -> mulClamped(a, b) ?: return null }
 }
 
 private fun powSignedClamped(base: BigInt, exp: Int, arithmetic: PolynomialArithmetic): BigInt? {
@@ -937,22 +925,10 @@ private fun powBounded(base: BigInt, exp: Int, limit: BigInt, arithmetic: Polyno
     if (base.isZero()) return BIG_ZERO
     if (base == BIG_ONE) return if (BIG_ONE <= limit) BIG_ONE else null
     if (exp == 1) return if (base <= limit) base else null
-    var result = BIG_ONE
-    var factor = base
-    var e = exp
-    while (e > 0) {
-        arithmetic.step()
-        if ((e and 1) != 0) {
-            if (result > limit / factor) return null
-            result *= factor
-        }
-        e = e ushr 1
-        if (e > 0) {
-            if (factor > limit / factor) return null
-            factor *= factor
-        }
+    return powerBySquaring(base, BIG_ONE, exp, arithmetic::step) { a, b ->
+        if (a > limit / b) return null
+        a * b
     }
-    return result
 }
 
 private fun floorKthRoot(n: BigInt, k: Int, arithmetic: PolynomialArithmetic): BigInt {
