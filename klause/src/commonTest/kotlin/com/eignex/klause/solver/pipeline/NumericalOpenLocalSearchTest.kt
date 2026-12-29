@@ -55,7 +55,8 @@ class NumericalOpenLocalSearchTest : RuntimeInitializedTest() {
         assertEquals(13L, point.intValue(0).toLong() + point.intValue(1).toLong())
     }
 
-    private val mixed get() = Mps.parse("""
+    private val mixed
+        get() = Mps.parse("""
             NAME mixed
             ROWS
              N obj

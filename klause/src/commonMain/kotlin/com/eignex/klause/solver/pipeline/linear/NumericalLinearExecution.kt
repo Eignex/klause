@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
+import com.eignex.klause.bnb.linear.NumericalRepairStep
+import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
@@ -12,6 +14,7 @@ import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lowering.LinearSourceView
+import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
@@ -44,7 +47,6 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.validation.ExactRealPoint
-import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.booleanTruth
@@ -56,6 +58,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.latched
 import com.eignex.util.numbers.BigFraction
+import kotlin.random.Random
 
 internal fun executeNumericalOpenLinear(
     invocation: PreparedSourceInvocation,
@@ -179,19 +182,32 @@ private fun numericalLinearWalk(
         maxFlips = params.maxFlips, maxInstructions = params.maxInstructions, nodeBudget = params.nodeBudget,
         randomSeed = params.randomSeed, cancellation = stop,
     )
-    val leaf = if (problem.numRealVars == 0) null else LeafRealCompletion(
-        problem, objective, FiniteSourceAcceptance({ accepts(it, stop) }, permitsToleranceOptimum = true),
-        numericalLp = true, lpEngineTuning = tuning.lp.engine, encoders = selection,
+    val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
+    funding.grant(funding.remainingWork)
+    val context = LpSolveContext.finite(true, policy.simplexFeasibilityTolerance(), tuning.lp.engine)
+    val budget = SourceLpBudget(
+        maxOperations = params.sourceLpOperations, solveContext = { context }, funding = funding, lpTuning = tuning.lp,
     )
-    return leaf.use {
+    val source = if (problem.numRealVars == 0 || funding.paused || params.sourceLpOperations == 0) null else {
+        NumericalLinearModel.capture(problem, objective, funding, stop,
+            rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true)
+    }
+    val repair = source?.let {
+        NumericalLinearSearch(it, budget, null, ::accepts, { _, _, _ -> false }, { _, _ -> }, tuning.bnb)
+    }
+    val random = Random(params.randomSeed)
+    var charged = 0L
+    return repair.use {
         val completion = CandidateCompletion { candidate, checking ->
-            val completed = leaf?.complete(candidate, checking)
-            val point = (completed as? Completion.Witness)?.sample ?: candidate
-            val work = completed?.work ?: 1L
+            val point = if (repair == null || source == null || budget.paused || budget.operationDenied) null else {
+                source.completeReals(repair, candidate, random, checking, funding.availableWork)
+            }
+            val work = LeafRealCompletion.movesFor((funding.spent - charged).toDouble())
+            charged = funding.spent
             when {
                 checking() -> Completion.Undecided(work)
-                accepts(point, checking) -> Completion.Witness(point, work)
-                completed is Completion.Refuted -> completed
+                point != null && accepts(point, checking) -> Completion.Witness(point, work)
+                accepts(candidate, checking) -> Completion.Witness(candidate, work)
                 else -> Completion.Refuted(work = work)
             }
         }
@@ -203,6 +219,30 @@ private fun numericalLinearWalk(
         if (objective == null) OpenTheoryExecution.Satisfy(walk.satisfy())
         else walk.optimize(objective, onAccepted, invocation::sourceValue)
     }
+}
+
+// The numerical model has private Boolean selectors for disjunctions and disequality sides. Sample those choices
+// while retaining every discrete coordinate of the walk. The LP supplies only the continuous coordinates.
+private fun NumericalLinearModel.completeReals(
+    repair: NumericalLinearSearch,
+    candidate: Sample,
+    random: Random,
+    checking: ExecutionControl,
+    work: Long,
+): Sample? {
+    val boolCount = context.coordinateCount - candidate.numIntVars - candidate.numRealVars
+    val bools = (0 until boolCount).associateWith { id ->
+        if (checking()) return null
+        if (id < candidate.numBoolVars) candidate.boolValue(id) else random.nextBoolean()
+    }
+    val pins = (0 until candidate.numIntVars).associate { id ->
+        if (checking()) return null
+        coordinate(id) to BigFraction.ofInteger(candidate.exactIntValue(id))
+    }
+    val step = repair.repairPoint(SourceCondition(bools, pins, pins), checking, ExecutionControl.Never,
+        quantum = work, largerPreparationOfferPossible = false)
+    val point = (step as? NumericalRepairStep.RelaxedPoint)?.point ?: return null
+    return candidate.copy(reals = point.copyOfRange(0, candidate.numRealVars), exactReals = null)
 }
 
 private fun numericalLinearSearch(
