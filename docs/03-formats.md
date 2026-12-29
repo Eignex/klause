@@ -231,24 +231,29 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. A script that holds words gets its model from the incremental
-session: the clauses of its circuits, and beside them a linear row for every comparison of
-integers or reals and a product for every multiplication of two unknowns. A session that
+multiplication and division. A script that holds words or functions gets its model from the
+incremental session: the clauses of its circuits, and beside them a linear row for every comparison
+of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
 every operation out, since the engines of the portfolio know nothing of what was put off.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound. A few scripts hold
-something that no row or product can say, such as a logarithm or a division by a term that may
-be zero. The session then takes only the words out: it states the same circuits as clauses, and
-what is left is a script over Booleans and numbers for the arithmetic front ends to read. A word
-operation therefore has one meaning, whatever stands beside it.
+something that no row or product can say, such as a logarithm, or divide a real by an unknown.
+The session then takes only the words out: it states the same circuits as clauses, and what is left
+is a script over Booleans and numbers for the arithmetic front ends to read. A word operation
+therefore has one meaning, whatever stands beside it.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
 finitely many applications appear in a formula, so it is enough to give each one a result
-variable and to enforce that rule between them. Arrays follow the same idea with rules for
-reading after writing.
+variable and to enforce that rule between them. If `f(a)` and `f(b)` occur, one clause says that
+`a` and `b` differ or the two results are equal. A pair whose arguments are known to differ needs
+no clause, and a function over a handful of listed values becomes a table that every application
+looks its result up in. The values of a sort the script leaves open are told apart by a small
+integer. A sort needs no more of them than the formula has terms of that sort, so its integers
+are bounded without losing a model. Arrays follow the same idea with rules for reading after
+writing.
 
 **Algebraic datatypes model inductive trees.** A datatype declaration introduces mutually
 distinct constructors, testers, selectors and pattern matching over well-founded, possibly
@@ -261,14 +266,14 @@ constructor tags, field values and acyclicity constraints.
 
 **Partial functions are total.** SMT-LIB says that `x / 0` has *some* value, unspecified
 but always the same for the same `x`. A formula claiming that `n` divided by zero is 7 is
-therefore satisfiable. Klause gives such results their own variables, requires
-consistency, and includes the chosen interpretation when it reports the model.
+therefore satisfiable. Klause treats the result as a function of `x` like any other, and
+includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script that holds words, are evaluated on them before `sat` is
-reported. A session evaluates every active assertion and assumption, exactly as written, on
-the values it rebuilt. If one of them is false, something between the script and its search
+operations, or the assertions of a script that holds words or functions, are evaluated on them
+before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
+written, on the values it rebuilt. If one of them is false, something between the script and its search
 went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
 cannot compute leaves the answer as the search gave it. The same goes for the scripts whose
 remaining terms the arithmetic front ends read, since those check their own terms.
