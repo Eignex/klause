@@ -112,6 +112,28 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
+    fun `a newly fixed pair member should exclude its value after backtracking`() {
+        val factor = AllDifferent(intArrayOf(0, 1), boundsConsistent = false)
+        val state = stateWithAD(factor, Array(2) { IntDomain(1, 3) })
+        state.currentFactor = 0
+        val propagator = state.factorAt(0)
+        check(propagator.propagate(state, 0))
+        state.undoLogging = true
+        val mark = state.mark()
+        state.currentLevel = 1
+        check(state.setInt(0, 1))
+        check(propagator.propagate(state, 0))
+        state.undoTo(mark)
+        state.currentLevel = 1
+        state.currentFactor = 0
+
+        check(state.setInt(1, 2))
+        assertTrue(propagator.propagate(state, 0))
+
+        assertEquals(IntDomain(1, 3).excludeValue(2), state.intDomains[0])
+    }
+
+    @Test
     fun `a split matching component should prune each sibling independently`() {
         val factor = AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = false)
         val state = stateWithAD(factor, Array(4) { IntDomain(0, 3) })
