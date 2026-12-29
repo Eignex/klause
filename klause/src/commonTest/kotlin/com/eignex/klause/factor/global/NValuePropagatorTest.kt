@@ -20,6 +20,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -268,5 +269,48 @@ class NValuePropagatorTest {
         assertTrue(state.rootFixpointPending)
         while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
         assertEquals(count.toLong(), state.intDomains[count].max)
+    }
+
+    @Test
+    fun `overlapping at most windows with a slack count should pause and finish across small grants`() {
+        val size = 192
+        val problem = nvalueProblem(Array(size) { IntDomain(0, 10) }, IntDomain(1, 2), NValue.Mode.AtMost)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+
+        state.workLimit = state.work + 2L * size
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertTrue(state.rootFixpointPending)
+        repeat(256) {
+            if (!state.rootFixpointPending) return
+            state.workLimit = state.work + 64
+            assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        }
+        assertFalse(state.rootFixpointPending)
+    }
+
+    @Test
+    fun `successive cancellations should preserve both window directions through a hole to fixpoint`() {
+        val groups = 32
+        val domains = Array(groups * 2) { i ->
+            val start = (i / 2) * 10L
+            if (i % 2 == 0) IntDomain(start, start + 5).excludeValue(start + 1) else IntDomain(start + 1, start + 4)
+        }
+        val problem = nvalueProblem(domains, IntDomain(0, groups.toLong()), NValue.Mode.AtMost)
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+
+        var slices = 0
+        while (state.rootFixpointPending && slices++ < 256) {
+            val start = state.work
+            assertNull(state.advanceRootFixpoint(ExecutionControl { state.work - start >= 64 }))
+        }
+
+        assertTrue(slices > 1)
+        assertFalse(state.rootFixpointPending)
+        for (i in domains.indices) {
+            val start = (i / 2) * 10L
+            assertEquals(IntDomain(start + 2, start + 4), state.intDomains[i])
+        }
     }
 }
