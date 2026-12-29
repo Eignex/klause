@@ -48,7 +48,18 @@ class BasePbRowsTest {
 
         val offsets = basePbWatchOffsets(counts) {}
 
-        assertEquals(1L shl 31, offsets.last().toLong())
+        assertEquals(1L shl 31, offsets.last())
+    }
+
+    @Test
+    fun `base watch postings should keep distinct weights across page and block boundaries`() {
+        val boundary = 1L shl 31
+        val postings = BasePbPostings(boundary + 2)
+        val indices = listOf(0L, 65535L, 65536L, boundary - 1, boundary, boundary + 1)
+
+        for (index in indices) postings[index] = index + 1
+
+        for (index in indices) assertEquals(index + 1, postings[index])
     }
 
     private fun pos(vararg vars: Int) = IntArray(vars.size) { Lit.make(vars[it], true) }

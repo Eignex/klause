@@ -13,8 +13,8 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-internal inline fun basePbWatchOffsets(counts: IntArray, visit: () -> Unit): IntArray {
-    val offsets = IntArray(counts.size + 1)
+internal inline fun basePbWatchOffsets(counts: IntArray, visit: () -> Unit): LongArray {
+    val offsets = LongArray(counts.size + 1)
     for (lit in counts.indices) {
         offsets[lit + 1] = offsets[lit] + counts[lit]
         visit()
@@ -22,10 +22,44 @@ internal inline fun basePbWatchOffsets(counts: IntArray, visit: () -> Unit): Int
     return offsets
 }
 
+// A row and its arity each fit a positive Int, so their product needs at most 62 bits.
+// Each block covers 31 address bits, split between the page directory and the page itself.
+internal class BasePbPostings(private val size: Long) {
+    private val blocks = Array(((size + BLOCK_MASK) ushr BLOCK_BITS).toInt()) { block ->
+        val length = minOf(BLOCK_SIZE, size - (block.toLong() shl BLOCK_BITS))
+        arrayOfNulls<LongArray>(((length + PAGE_MASK) ushr PAGE_BITS).toInt())
+    }
+
+    operator fun set(index: Long, posting: Long) {
+        val block = blocks[(index ushr BLOCK_BITS).toInt()]
+        val page = (index.toInt() and Int.MAX_VALUE) ushr PAGE_BITS
+        val data = block[page] ?: run {
+            val remaining = size - (index and PAGE_MASK.toLong().inv())
+            LongArray(minOf(PAGE_SIZE.toLong(), remaining).toInt()).also { block[page] = it }
+        }
+        data[index.toInt() and PAGE_MASK] = posting
+    }
+
+    operator fun get(index: Long): Long {
+        val block = blocks[(index ushr BLOCK_BITS).toInt()]
+        val page = (index.toInt() and Int.MAX_VALUE) ushr PAGE_BITS
+        return checkNotNull(block[page])[index.toInt() and PAGE_MASK]
+    }
+
+    private companion object {
+        const val BLOCK_BITS = Int.SIZE_BITS - 1
+        const val BLOCK_SIZE = 1L shl BLOCK_BITS
+        const val BLOCK_MASK = BLOCK_SIZE - 1
+        const val PAGE_BITS = Int.SIZE_BITS / 2
+        const val PAGE_SIZE = 1 shl PAGE_BITS
+        const val PAGE_MASK = PAGE_SIZE - 1
+    }
+}
+
 internal fun isBasePbManaged(propagator: Propagator): Boolean =
     propagator === IndexedPseudoBooleanPropagator || propagator is CardinalityPropagator
 
-// Immutable normalized base pseudo-Boolean rows and flat per-literal CSR postings, shared across sessions on a
+// Immutable normalized base pseudo-Boolean rows and paged per-literal CSR postings, shared across sessions on a
 // projection. Every row is in canonical `Σ weights(k)·literals(k) ≥ totalWeight − limit` form over distinct variables
 // with positive descending weights and `limit < totalWeight`, or an empty `limit = -1` sentinel when root-infeasible.
 internal class BasePbCatalog(
@@ -34,8 +68,8 @@ internal class BasePbCatalog(
     val weights: Array<LongArray>,
     val literals: Array<IntArray>,
     val initialCheckRows: IntArray,
-    val watchOffsets: IntArray,
-    val watchPostings: LongArray,
+    val watchOffsets: LongArray,
+    val watchPostings: BasePbPostings,
     val firstWeights: LongArray,
 ) {
     val rowCount: Int get() = factorIds.size
@@ -82,7 +116,6 @@ internal class BasePbCatalog(
                 yield(null)
                 return@sequence
             }
-            val literalCount = 2 * problem.numBoolVars
             val counts = builder.literalCounts
             val offsets = basePbWatchOffsets(counts) {
                 if (++visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
@@ -90,10 +123,10 @@ internal class BasePbCatalog(
                     yield(null)
                 }
             }
-            val postings = LongArray(offsets.last())
+            val postings = BasePbPostings(offsets.last())
             val firstWeights = LongArray(builder.rowCount)
             yield(null)
-            for (lit in 0 until literalCount) counts[lit] = offsets[lit]
+            counts.fill(0)
             val literals = builder.literals
             for (rowId in literals.indices) {
                 val rowLits = literals[rowId]
@@ -104,7 +137,7 @@ internal class BasePbCatalog(
                     // The high word holds a positive weight or the inverted term index for a wider weight.
                     val weight = weights[term]
                     val payload = if (weight <= Int.MAX_VALUE) weight.toInt() else term.inv()
-                    postings[counts[lit]++] = PbSlackRows.packPosting(rowId, payload)
+                    postings[offsets[lit] + counts[lit]++] = PbSlackRows.packPosting(rowId, payload)
                 }
                 visits += rowLits.size + 1
                 if (visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
@@ -290,8 +323,8 @@ internal class BasePbCatalog(
             }
 
             fun complete(
-                offsets: IntArray,
-                postings: LongArray,
+                offsets: LongArray,
+                postings: BasePbPostings,
                 firstWeights: LongArray,
             ): BasePbCatalog = BasePbCatalog(
                 factorIds = factorIds.toIntArray(),
@@ -321,14 +354,14 @@ internal class BasePbRows(
     var bcpHead: Int = 0
     private var initialCheckCursor: Int = 0
     private var initialCheckedAtRoot: Boolean = catalog.initialCheckRows.isEmpty()
-    private var postingCursor: Int = -1
+    private var postingCursor: Long = -1L
     private var resumeRow: Int = -1
     private var lastConflictRow: Int = -1
     private var lastConflictExcess: Long = 0L
     private var stepBudget: Int = Int.MAX_VALUE
 
     val hasWork: Boolean
-        get() = resumeRow >= 0 || postingCursor >= 0 || bcpHead < state.boolPinOrder.size ||
+        get() = resumeRow >= 0 || postingCursor >= 0L || bcpHead < state.boolPinOrder.size ||
             initialCheckCursor < catalog.initialCheckRows.size
 
     fun propagate(
@@ -344,7 +377,7 @@ internal class BasePbRows(
         while (hasWork) {
             val trailConflict = sweepTrail(trail, cancellation, floor, cancelIsPause)
             if (trailConflict != null) return trailConflict
-            if (postingCursor >= 0 || resumeRow >= 0 || state.runCancelled || budgetExhausted()) return null
+            if (postingCursor >= 0L || resumeRow >= 0 || state.runCancelled || budgetExhausted()) return null
             if (initialCheckCursor < initialRows.size) {
                 val initialConflict = checkInitial(cancellation, floor, cancelIsPause)
                 if (initialConflict != null || state.runCancelled) return initialConflict
@@ -369,27 +402,27 @@ internal class BasePbRows(
     ): IntArray? {
         val assignments = state.assignments
         val numBools = state.problem.numBoolVars
-        while (postingCursor >= 0 || bcpHead < trail.size) {
+        while (postingCursor >= 0L || bcpHead < trail.size) {
             if (budgetExhausted()) return null
             if (bcpHead >= trail.size) {
-                postingCursor = -1
+                postingCursor = -1L
                 return null
             }
             val v = trail[bcpHead]
             if (v >= numBools || !assignments.assignedAt(v)) {
-                postingCursor = -1
+                postingCursor = -1L
                 bcpHead++
                 continue
             }
             val falseLit = Lit.make(v, !assignments.valueAt(v))
             val conflict = sweepFalseLit(falseLit, cancellation, floor, cancelIsPause)
             if (conflict != null) {
-                postingCursor = -1
+                postingCursor = -1L
                 resumeRow = -1
                 bcpHead++
                 return conflict
             }
-            if (postingCursor >= 0 || resumeRow >= 0 || state.runCancelled) return null
+            if (postingCursor >= 0L || resumeRow >= 0 || state.runCancelled) return null
             bcpHead++
         }
         return null
@@ -431,8 +464,8 @@ internal class BasePbRows(
         val offsets = catalog.watchOffsets
         val start = offsets[falseLit]
         val end = offsets[falseLit + 1]
-        var i = if (postingCursor >= 0) postingCursor else start
-        postingCursor = -1
+        var i = if (postingCursor >= 0L) postingCursor else start
+        postingCursor = -1L
         if (i >= end) return null
         val postings = catalog.watchPostings
         val allWeights = catalog.weights
@@ -581,7 +614,7 @@ internal class BasePbRows(
     fun onRetraction(newTrailSize: Int) {
         if (bcpHead > newTrailSize) bcpHead = newTrailSize
         resumeRow = -1
-        postingCursor = -1
+        postingCursor = -1L
         lastConflictRow = -1
         if (!initialCheckedAtRoot) initialCheckCursor = 0
     }

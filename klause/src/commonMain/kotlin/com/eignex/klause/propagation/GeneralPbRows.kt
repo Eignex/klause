@@ -27,7 +27,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     private var lastConflictFactor = -1
     private var lastConflictExcess = 0L
 
-    val hasPending: Boolean get() = pendingChecks.size > 0
+    val hasPending: Boolean get() = pendingChecks.size > 0 || suspendedLiteral != Lit.NONE
 
     fun overCap(cap: Int): Boolean = activePostings > postingCap(cap)
 
@@ -93,6 +93,10 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             val conflict = checkPending(cancellation, floor)
             if (conflict != null || state.runCancelled) return conflict
         }
+        if (suspendedLiteral != Lit.NONE) {
+            val conflict = propagateFalse(suspendedLiteral, cancellation, floor)
+            if (conflict != null || state.runCancelled) return conflict
+        }
         val trail = state.boolPinOrder
         val values = state.boolValues
         val numBools = state.problem.numBoolVars
@@ -143,7 +147,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     private fun propagateFalse(falseLit: Int, cancellation: ExecutionControl, floor: Int): IntArray? {
         var conflict: IntArray? = null
         sweepPostings(
-            falseLit,
+            falseLit, cancellation, floor,
             weightsOf = { checkNotNull(it.propagator).weights },
             recordConflict = { _, entry, excess -> conflict = recordConflict(entry, excess) },
             pinHeavierThan = { slot, entry, slack -> pinHeavierThan(slot, entry, slack, cancellation, floor) },
@@ -309,7 +313,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     fun sweepRetiredWatches(budget: ReclamationPreparation) {
         if (retiredCount == 0) return
         for (lit in watches.indices) {
-            if (!watchHasRetired[lit]) continue
+            if (!watchHasRetired[lit] || lit == suspendedLiteral) continue
             val list = watches[lit]
             if (list == null) {
                 watchHasRetired[lit] = false

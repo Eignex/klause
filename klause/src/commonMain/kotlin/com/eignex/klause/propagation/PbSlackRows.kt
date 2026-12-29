@@ -20,6 +20,12 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     protected var watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
     protected var watchHasRetired = BooleanArray(literalCount)
 
+    // Both lanes advance the trail head before the sweep. Later admissions already include that pin
+    // in their slack, so the unfinished range ends at the original list size.
+    private class Sweep(val literal: Int, var next: Int, var end: Int, var write: Int)
+    private var suspended: Sweep? = null
+    protected val suspendedLiteral: Int get() = suspended?.literal ?: Lit.NONE
+
     fun growLiterals(newLiteralCount: Int) {
         if (newLiteralCount <= literalCount) return
         if (newLiteralCount > watches.size) {
@@ -169,13 +175,23 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     protected fun compactRows(remap: IntArray, survivors: Int) {
         for (lit in watches.indices) {
             val list = watches[lit] ?: continue
+            val cursor = suspended?.takeIf { it.literal == lit }
+            val next = cursor?.next ?: -1
+            val end = cursor?.end ?: -1
             var write = 0
             for (read in 0 until list.size) {
+                if (read == next) cursor?.next = write
+                if (read == end) cursor?.end = write
                 state.work++
                 val posting = list[read]
                 val nextId = remap[posting.toInt()]
                 if (nextId < 0) continue
                 list[write++] = packPosting(nextId, (posting ushr 32).toInt())
+            }
+            if (cursor != null) {
+                if (next == list.size) cursor.next = write
+                if (end == list.size) cursor.end = write
+                cursor.write = cursor.next
             }
             list.truncateTo(write)
             watchHasRetired[lit] = false
@@ -258,53 +274,74 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
         return true
     }
 
-    // Takes the falsified literal's weight off every row posted on it. `propagateExact` serves the rows `weightsOf` has
-    // no word weights for.
+    // Swap each live posting into the first retired slot. At every pause or backtrack the whole
+    // list still contains every live posting exactly once, in admission order.
     protected inline fun sweepPostings(
         falseLit: Int,
+        cancellation: ExecutionControl,
+        floor: Int,
         weightsOf: (R) -> LongArray?,
         recordConflict: (Int, R, Long) -> Unit,
         pinHeavierThan: (Int, R, Long) -> Boolean,
         propagateExact: (Int, R) -> Boolean,
     ): Boolean {
+        val cursor = suspended
+        suspended = null
         val list = watches[falseLit] ?: return true
-        if (watchHasRetired[falseLit]) dropRetiredPostings(falseLit, list)
-        val size = list.size
-        if (size == 0) return true
-        var work = 0L
-        var i = 0
+        val end = cursor?.end ?: list.size
+        var i = cursor?.next ?: 0
+        var write = cursor?.write ?: 0
+        val cleaning = watchHasRetired[falseLit]
         undoFrame {
-            while (i < size) {
+            while (i < end) {
+                if (state.work >= state.workLimit || stopRequested(cancellation, i, floor)) {
+                    state.runCancelled = true
+                    suspended = Sweep(falseLit, i, end, write)
+                    return false
+                }
+                state.work++
                 val posting = list[i++]
                 val rowId = posting.toInt()
                 val row = rows[rowId]
-                work++
-                if (row.retired) continue
+                if (cleaning) {
+                    if (row.retired) continue
+                    state.work++
+                    if (write != i - 1) {
+                        list[i - 1] = list[write]
+                        list[write] = posting
+                    }
+                }
+                write++
                 val weights = weightsOf(row)
-                if (weights == null) {
-                    state.work += work
-                    work = 0L
-                    if (!propagateExact(rowId, row)) return false
-                    continue
+                val completed = if (weights == null) {
+                    propagateExact(rowId, row)
+                } else {
+                    val oldSlack = row.slack
+                    val slack = oldSlack - weights[(posting ushr 32).toInt()]
+                    logSlack(rowId, oldSlack)
+                    row.slack = slack
+                    if (slack < 0L) {
+                        recordConflict(rowId, row, -slack - 1L)
+                        return false
+                    }
+                    val prefix = row.prefix
+                    prefix >= weights.size || weights[prefix] <= slack || pinHeavierThan(rowId, row, slack)
                 }
-                val oldSlack = row.slack
-                val newSlack = oldSlack - weights[(posting ushr 32).toInt()]
-                logSlack(rowId, oldSlack)
-                row.slack = newSlack
-                if (newSlack < 0L) {
-                    state.work += work
-                    recordConflict(rowId, row, -newSlack - 1L)
+                if (!completed) {
+                    if (state.runCancelled) {
+                        // The debit is trailed. Finish the row through the pending queue before the suffix.
+                        enqueuePendingCheck(rowId, row)
+                        suspended = Sweep(falseLit, i, end, write)
+                    }
                     return false
-                }
-                val prefix = row.prefix
-                if (prefix < weights.size && weights[prefix] > newSlack) {
-                    state.work += work
-                    work = 0L
-                    if (!pinHeavierThan(rowId, row, newSlack)) return false
                 }
             }
         }
-        state.work += work
+        if (cleaning && end == list.size) {
+            list.truncateTo(write)
+            // A reduction between slices can retire an already visited row.
+            if (cursor == null) watchHasRetired[falseLit] = false
+        }
         return true
     }
 
@@ -325,7 +362,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
         while (next < weights.size) {
             val weight = weights[next]
             if (weight <= slack) break
-            if (stopRequested(cancellation, visited++, floor)) {
+            if (state.work >= state.workLimit || stopRequested(cancellation, visited++, floor)) {
                 state.runCancelled = true
                 completed = false
                 break
@@ -358,6 +395,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
     // `resync` recomputes only the rows whose `baseTrailPos` exceeds the new trail end. Because
     // `unsyncedBaseRows` stays sorted ascending by `baseTrailPos`, non-root backtracks walk only the affected suffix.
     protected inline fun retractRows(newTrailSize: Int, newLevel: Int, resync: (Int, R) -> Unit) {
+        suspended = null
         invalidatePendingPins()
         dropRetiredChecks()
         val count = unsyncedBaseRows.size
@@ -473,7 +511,8 @@ internal inline fun explainPbRow(
     val out = IntArrayList()
     var remaining = excess
     for (i in literals.size - 1 downTo 0) {
-        state.work++
+        // Only lazy deductions run under reasonOf, which abandons the build on interruption.
+        if (atTrail >= 0) state.checkFiniteWork() else state.work++
         if (i == excludedTerm) continue
         val lit = literals[i]
         if (!isFalse(lit)) continue
