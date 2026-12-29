@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
@@ -91,6 +92,7 @@ internal fun LinearSourceExtension.auxiliaryBooleans(
 }
 
 internal fun LinearSourceExtension.lower(
+    source: LinearSourceProblem,
     columns: IntArray,
     signs: IntArray?,
     factors: MutableList<Factor>,
@@ -99,7 +101,7 @@ internal fun LinearSourceExtension.lower(
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean = when (this) {
-    is LinearSourceExtension.OrderedSet -> lowerOrderedSet(columns, factors, nextBoolean, tolerance, stop)
+    is LinearSourceExtension.OrderedSet -> lowerOrderedSet(source, columns, factors, nextBoolean, tolerance, stop)
     is LinearSourceExtension.Extremum -> lowerSourceExtremum(columns, factors, nextBoolean, nextReal, tolerance, stop)
     is LinearSourceExtension.AbsoluteSum ->
         lowerAbsoluteSum(columns, checkNotNull(signs), factors, nextBoolean, nextReal, tolerance, stop)
@@ -169,14 +171,15 @@ private fun LinearSourceExtension.Complementarity.lowerComplementarity(
 }
 
 private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
+    source: LinearSourceProblem,
     terms: IntArray,
     factors: MutableList<Factor>,
     nextBoolean: () -> Int,
     tolerance: LinearExtensionTolerance,
     stop: ExecutionControl,
 ): Boolean {
-    if (columns.size <= if (adjacentPair) 2 else 1) return true
     val windows = if (adjacentPair) columns.size - 1 else columns.size
+    if (windows <= 1) return true
     val chosen = IntArray(windows) {
         if (stop.stoppedAfter()) return false
         nextBoolean()
@@ -194,9 +197,37 @@ private fun LinearSourceExtension.OrderedSet.lowerOrderedSet(
             factors += Clause(intArrayOf(Lit.make(right, false), Lit.make(b, true)))
             factors += Clause(intArrayOf(Lit.make(left, true), Lit.make(right, true), Lit.make(b, false)))
         }
-        factors.addInactiveBound(active, terms[column], tolerance.absolute)
+        val term = terms[column]
+        factors.addInactiveBound(active, term, tolerance.absolute)
+        if (adjacentPair && Term.isReal(term)) {
+            val band = source.variableValues[column].numericalDeclarationBand(tolerance, binary = false)
+            factors.addWindowBounds(term, band, tolerance.absolute, chosen, position)
+        }
     }
     return true
+}
+
+// Nonadjacent members draw on disjoint windows of the same unit sum, even across a fixed zero.
+private fun MutableList<Factor>.addWindowBounds(
+    term: Int,
+    band: LinearSourceVariable,
+    slack: BigFraction,
+    windows: IntArray,
+    position: Int,
+) {
+    val first = maxOf(0, position - 1)
+    val last = minOf(position, windows.lastIndex)
+    val refs = IntArray(last - first + 2) {
+        if (it == 0) term else Term.ofLit(Lit.make(windows[first + it - 1], true))
+    }
+    fun side(bound: BigFraction, inactive: BigFraction, op: LinearOp) {
+        val weight = inactive - bound
+        val coefficients = List(refs.size) { if (it == 0) BigFraction.ONE else weight }
+        add(Linear.exact(refs, coefficients, op, inactive))
+    }
+    band.upper?.fraction()?.let { if (it > slack) side(it, slack, LinearOp.LE) }
+    val negative = slack.negated()
+    band.lower?.fraction()?.let { if (it < negative) side(it, negative, LinearOp.GE) }
 }
 
 private fun enabledBound(

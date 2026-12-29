@@ -333,7 +333,7 @@ internal fun lowerLinearSource(
         }
     }
     for ((index, extension) in extensions.withIndex()) {
-        if (!extension.lower(columns, absoluteSigns[index], factors, { nextExtensionReal++ },
+        if (!extension.lower(source, columns, absoluteSigns[index], factors, { nextExtensionReal++ },
                 { nextExtensionBoolean++ }, toleranceAt(index), stop)
         ) return null
         if (source.semantics.relaxesFeasibility && index < source.extensions.size) exact = false
