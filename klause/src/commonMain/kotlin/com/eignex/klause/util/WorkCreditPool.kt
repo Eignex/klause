@@ -87,30 +87,39 @@ internal fun reserveWork(
     committed: (Int) -> Unit,
 ): WorkReservation? {
     val containingOwner = parent?.takeIf { it.metered }
-    val reservations = ArrayList<WorkReservation>()
-    var capacity = maximum
-    for (pool in pools) {
-        val grant = pool.reserve(capacity)
-        if (grant == null) {
-            reservations.forEach { it.settle(0) }
-            return null
+    // The usual arithmetic budget has just one pool, even when its parent is metered.
+    val first = if (pools.isEmpty()) null else pools[0].reserve(maximum) ?: return null
+    val rest = if (pools.size > 1) ArrayList<WorkReservation>(pools.size - 1) else null
+    fun settlePools(used: Int) {
+        first?.settle(used)
+        rest?.forEach { it.settle(used) }
+    }
+
+    var capacity = first?.capacity ?: maximum
+    if (rest != null) {
+        for (i in 1 until pools.size) {
+            val grant = pools[i].reserve(capacity)
+            if (grant == null) {
+                settlePools(0)
+                return null
+            }
+            rest.add(grant)
+            capacity = grant.capacity
         }
-        reservations.add(grant)
-        capacity = minOf(capacity, grant.capacity)
     }
     val containing = try {
         containingOwner?.reserve(capacity)
     } catch (failure: Throwable) {
-        reservations.forEach { it.settle(0) }
+        settlePools(0)
         throw failure
     }
     if (containingOwner != null && containing == null) {
-        reservations.forEach { it.settle(0) }
+        settlePools(0)
         return null
     }
     return WorkReservation(capacity.coerceAtMost(containing?.capacity ?: capacity)) { used ->
         try {
-            reservations.forEach { it.settle(used) }
+            settlePools(used)
             committed(used)
         } finally {
             containing?.settle(used)
