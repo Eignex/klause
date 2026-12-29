@@ -22,6 +22,59 @@ import kotlin.test.assertTrue
 
 class LpBoundTrailTest {
     @Test
+    fun `suspending a sparse row set should only resolve requested identities`() {
+        val source = exactModel(List(128) { exactColumn(0L) }, LongArray(128))
+        val rows = LpScopedRows(List(128) { LpRowIdentity(it * 3L, null) }, Long.MAX_VALUE)
+        val trail = LpBoundTrail(LpExactState(source, rows = rows))
+        assertTrue(trail.push())
+        val requested = setOf(381L)
+        var probes = 0
+        val ids = object : Set<Long> by requested {
+            override fun contains(element: Long): Boolean {
+                probes++
+                return element in requested
+            }
+        }
+
+        assertTrue(trail.suspend(ids))
+
+        assertTrue(probes < rows.size)
+        assertFalse(trail.state.rows.row(127).active)
+        assertTrue(trail.pop(0))
+        assertTrue(trail.state.rows.row(127).active)
+    }
+
+    @Test
+    fun `cancellation during row layout rebuild should leave the edit unpublished`() {
+        val trail = LpBoundTrail(exactModel(List(512) { exactColumn(0L) }, LongArray(512)))
+        assertTrue(trail.push())
+        val before = trail.state
+        var polls = 0
+
+        val applied = trail.suspend(setOf(511L), ExecutionControl { ++polls >= 8 })
+
+        assertFalse(applied)
+        assertSame(before, trail.state)
+        assertTrue(trail.suspend(setOf(511L)))
+    }
+
+    @Test
+    fun `cancellation during assertion validation should leave the row active`() {
+        val model = exactModel(listOf(exactColumn(), exactColumn(0L)), longArrayOf(0L))
+        val side = ExactLpSide(ExactLpNumber.of(1L))
+        val assertions = List(512) { LpBoundAssertion(0, false, side, it.toLong(), 0) }
+        val trail = LpBoundTrail(LpExactState(model, assertions))
+        assertTrue(trail.push())
+        val before = trail.state
+        var polls = 0
+
+        val applied = trail.suspend(setOf(0L), ExecutionControl { ++polls >= 32 })
+
+        assertFalse(applied)
+        assertSame(before, trail.state)
+    }
+
+    @Test
     fun `bounded cancellation should not delay an exhausted edit allowance`() {
         val zero = ExactLpNumber.of(0L)
         val model = exactModel(listOf(exactColumn()))

@@ -6,11 +6,37 @@ import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpReplayTest {
+    @Test
+    fun `descending witness replay should release only retracted ids`() {
+        val source = exactModel(listOf(exactColumn()))
+        val events = buildList {
+            add(LpExactReplayEvent.Assert(0, false, ExactLpSide(ExactLpNumber.of(0L)), Long.MAX_VALUE))
+            add(LpExactReplayEvent.Push())
+            for (id in 255L downTo 0L) {
+                add(LpExactReplayEvent.Assert(0, false, ExactLpSide(ExactLpNumber.of(256L - id)), id))
+            }
+            add(LpExactReplayEvent.Pop(0))
+            add(LpExactReplayEvent.Assert(0, false, ExactLpSide(ExactLpNumber.of(1L)), 0L))
+        }
+        val capture = LpExactCapture.capture(source, persistentSettings("descending witnesses"), events)
+
+        val report = LpExactReplay.replay(LpExactCapture.decode(capture.encode()))
+
+        assertNull(report.declinedEventIndex)
+        val last = report.steps.last().state
+        assertEquals(listOf(Long.MAX_VALUE, 0L), last.assertions.map { it.witness })
+        val side = ExactLpSide(ExactLpNumber.of(2L))
+        assertFalse(LpBoundTrail(last).assertBound(0, false, side, Long.MAX_VALUE))
+        val nested = report.steps.dropLast(2).last().state
+        assertFalse(LpBoundTrail(nested).assertBound(0, false, side, 127L))
+    }
+
     @Test
     fun `column compaction replay should preserve exact bounds and rollback after retired rows`() {
         val source = LpBuilder().apply {
