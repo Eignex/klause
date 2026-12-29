@@ -34,6 +34,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class IncrementalLiraComponentTest {
@@ -106,6 +107,24 @@ class IncrementalLiraComponentTest {
 
             val session = startedSession(0, unboundedParityUnsat)
             assertIs<SearchResult.Exhausted>(session.solve(0))
+        }
+    }
+
+    @Test
+    fun `free integers without a common solution should be refuted before any branch`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable()
+            val y = lira.addIntVariable()
+            val z = lira.addIntVariable()
+            // The first row makes x even and the second makes it odd.
+            assertTrue(lira.addRow(listOf(intTerm(x, 3), intTerm(y, -2)), LinearOp.EQ, BigFraction.ZERO))
+            assertTrue(lira.addRow(listOf(intTerm(x, 5), intTerm(z, -2)), LinearOp.EQ, BigFraction.ONE))
+            val session = startedSession(0, lira)
+
+            val branch = lira.nextBranch(session)
+
+            assertNull(branch)
+            assertIs<ComponentCheck.Infeasible>(lira.check(session))
         }
     }
 

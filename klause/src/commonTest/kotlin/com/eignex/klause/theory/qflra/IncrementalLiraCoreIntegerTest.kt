@@ -88,7 +88,7 @@ class IncrementalLiraCoreIntegerTest {
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
             val outcome = assertIs<LatticeReductionOutcome.Infeasible>(
-                core.tryLatticeReduction(session, ExecutionControl.Never),
+                core.tryLatticeReduction(session, splits = true, ExecutionControl.Never),
             )
             val explanation = assertNotNull(outcome.explanation)
             assertEquals(setOf(Lit.make(0, false), Lit.make(1, false)), explanation.literals.toSet())
