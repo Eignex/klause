@@ -42,10 +42,11 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
 import com.eignex.klause.solver.plan.preparedWithComponents
-import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.plan.projectGroups
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.EngineTuning
@@ -179,12 +180,9 @@ internal fun solveIndependentBlocks(
         return PolynomialTheoryExecution(OpenTheoryResult.Unsat(stats), PolynomialTheoryStats())
     }
     val engineStop = engineCancellation(params, engine)
-    val divisionStop = ExecutionControl { stop() || engineStop() }
-    val blocks = layout.selection.projectBlocks(layout.groups, divisionStop, includeUnused = false)
-        ?.smallestFirst() ?: return null
-    val blockArms = sourceArms.restrictedTo(blocks, divisionStop)
+    val divisionStop = stop or engineStop
     val budget = BlockBudget(
-        stop = stop or engineStop,
+        stop = divisionStop,
         timeout = params.timeout,
         cancellation = params.cancellation or engineStop,
         maximumWork = params.maximumWork,
@@ -194,11 +192,67 @@ internal fun solveIndependentBlocks(
         maximumInstructions = if (engine.usesLocalSearch) params.strategy.localSearch.maxInstructions else null,
         engine = engine,
     )
-    val composer = BlockComposer(blocks)
     var polynomial = PolynomialTheoryStats()
     var resource: PolynomialTheoryResource? = null
-    fun report(): SolveStats =
-        preparationStats(composer.stats()).withComponents(layout.stats.copy(outcomes = composer.outcomes))
+    fun unknownExecution(stats: SolveStats, fallbackReason: TerminationReason? = null): PolynomialTheoryExecution {
+        val reason = when {
+            budget.timeout() -> TerminationReason.Timeout
+            budget.cancellation() -> TerminationReason.Cancelled
+            budget.stop() -> TerminationReason.BudgetExhausted
+            else -> fallbackReason ?: TerminationReason.BudgetExhausted
+        }
+        return PolynomialTheoryExecution(
+            OpenTheoryResult.Unknown(
+                reason,
+                stats.copy(run = stats.run.copy(timedOut = reason == TerminationReason.Timeout)),
+            ),
+            polynomial,
+            resource = resource,
+        )
+    }
+    if (budget.exhausted()) {
+        return unknownExecution(preparationStats(SolveStats.EMPTY).withComponents(layout.stats))
+    }
+    val groupLayout = layout.selection.extractGroupLayout(layout.groups, divisionStop) ?: return if (budget.stop()) {
+        unknownExecution(preparationStats(SolveStats.EMPTY).withComponents(layout.stats))
+    } else {
+        null
+    }
+    val prepared = preparePolynomialGroups(
+        model, layout.selection, groupLayout.groups, allowRefutation = !engine.isWitnessOnly, stop = divisionStop,
+    )
+    val directOutcomes = when {
+        prepared.directCount == 0 -> emptyList()
+        groupLayout.groups.size <= POLYNOMIAL_MAX_INDIVIDUAL_OUTCOMES -> List(prepared.directCount) { "SAT" }
+        else -> listOf("SAT")
+    }
+    if (prepared.stopped) {
+        val stats = preparationStats(SolveStats.EMPTY)
+            .withComponents(layout.stats.copy(outcomes = directOutcomes))
+        return unknownExecution(stats)
+    }
+    if (prepared.refuted) {
+        val stats = preparationStats(SolveStats.EMPTY)
+            .withComponents(layout.stats.copy(outcomes = directOutcomes + "UNSAT"))
+        return PolynomialTheoryExecution(OpenTheoryResult.Unsat(stats), polynomial)
+    }
+    if (prepared.directCount == 0 && prepared.batchedCount == 0 && prepared.groups.size < 2) return null
+    val projected = layout.selection.projectGroups(prepared.groups, divisionStop) ?: return if (budget.stop()) {
+        val stats = preparationStats(SolveStats.EMPTY)
+            .withComponents(layout.stats.copy(outcomes = directOutcomes))
+        unknownExecution(stats)
+    } else {
+        null
+    }
+    val blocks = if (prepared.batchedCount == 0) {
+        projected.smallestFirst()
+    } else {
+        projected.take(prepared.batchedCount) + projected.drop(prepared.batchedCount).smallestFirst()
+    }
+    val blockArms = if (blocks.isEmpty()) emptyList() else sourceArms.restrictedTo(blocks, divisionStop)
+    val composer = BlockComposer(blocks)
+    fun report(): SolveStats = preparationStats(composer.stats())
+        .withComponents(layout.stats.copy(outcomes = directOutcomes + composer.outcomes))
     fun turn(index: Int, remaining: Int): BlockTurn {
         val share = budget.share(remaining)
         val execution = solveBlock(blocks[index], share, blockArms[index])
@@ -210,7 +264,9 @@ internal fun solveIndependentBlocks(
     val refuted = composer.passes(budget::exhausted, ::turn)
     if (refuted) return PolynomialTheoryExecution(OpenTheoryResult.Unsat(report()), polynomial)
     if (composer.undecided.isEmpty() && !budget.stop()) {
-        val joined = joinIndependentWitnesses(model, composer.points, ExecutionControl { budget.stop() })
+        val joined = joinIndependentWitnesses(
+            model, composer.points, ExecutionControl { budget.stop() }, prepared.directWitness,
+        )
         if (joined != null && !budget.stop()) {
             val (published, verification) = assembleWitness(joined, budget.workLeft)
             polynomial = mergePolynomialStats(polynomial, verification)
@@ -219,21 +275,7 @@ internal fun solveIndependentBlocks(
             }
         }
     }
-    val reason = when {
-        budget.timeout() -> TerminationReason.Timeout
-        budget.cancellation() -> TerminationReason.Cancelled
-        budget.stop() -> TerminationReason.BudgetExhausted
-        else -> composer.reason ?: TerminationReason.BudgetExhausted
-    }
-    val stats = report()
-    return PolynomialTheoryExecution(
-        OpenTheoryResult.Unknown(
-            reason,
-            stats.copy(run = stats.run.copy(timedOut = reason == TerminationReason.Timeout)),
-        ),
-        polynomial,
-        resource = resource,
-    )
+    return unknownExecution(report(), composer.reason)
 }
 
 private enum class UnusedDomainStatus { VALID, EMPTY, INVALID }

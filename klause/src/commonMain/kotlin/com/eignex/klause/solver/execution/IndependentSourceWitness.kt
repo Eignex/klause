@@ -15,12 +15,21 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
 
+// Directly resolved pure-Boolean factor groups joined alongside projected block assignments.
+internal class DirectBoolWitness(
+    val factors: IntArray,
+    val bools: IntArray,
+    val values: BooleanArray,
+)
+
 internal fun joinIndependentWitnesses(
     source: Problem,
     points: List<Pair<IndependentSourceProjection, OpenTheoryAssignment>>,
     stop: ExecutionControl,
+    directBools: DirectBoolWitness? = null,
 ): SourceCoordinateWitness? {
     require(points.all { it.first.source === source })
+    require(directBools == null || directBools.bools.size == directBools.values.size)
     ScanMeter(stop).use { scan ->
         if (!scan.visit(source.numBoolVars.toLong() + source.numIntVars + source.numRealVars)) return null
         val bools = BooleanArray(source.numBoolVars)
@@ -43,6 +52,18 @@ internal fun joinIndependentWitnesses(
         val coveredBools = BooleanArray(source.numBoolVars)
         val coveredInts = BooleanArray(source.numIntVars)
         val coveredReals = BooleanArray(source.numRealVars)
+        if (directBools != null) {
+            for (index in directBools.factors) {
+                if (!scan.visit(1) || coveredFactors[index]) return null
+                coveredFactors[index] = true
+            }
+            for (local in directBools.bools.indices) {
+                val id = directBools.bools[local]
+                if (!scan.visit(1) || coveredBools[id]) return null
+                coveredBools[id] = true
+                bools[id] = directBools.values[local]
+            }
+        }
         for ((projection, assignment) in points) {
             for (index in projection.factors) {
                 if (!scan.visit(1) || coveredFactors[index]) return null
