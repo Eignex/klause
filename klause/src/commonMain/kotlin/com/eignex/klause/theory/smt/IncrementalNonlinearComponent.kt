@@ -11,6 +11,7 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.theory.qflra.LiraModelCell
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -37,7 +38,8 @@ internal class IncrementalNonlinearComponent(
     private val planeLits = HashMap<PlaneLitKey, Int>()
     private val relationLits = HashMap<RelationLitKey, Int>()
     private val pendingClauses = PendingLemmaQueue()
-    private var queryRefinements = 0
+    var queryRefinements = 0
+        private set
     private var refinementLimit = Int.MAX_VALUE
 
     var stalled: Boolean = false
@@ -89,6 +91,20 @@ internal class IncrementalNonlinearComponent(
     }
 
     fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
+
+    // Fixes one factor of every product, which leaves the product linear in the other factor. A factor among the
+    // [weighed] columns of an objective stays free where it can.
+    fun linearize(cell: LiraModelCell, weighed: Set<Int>) {
+        val fixed = HashSet<Int>()
+        for (entry in products) {
+            val a = cell.column(entry.varA, entry.isReal)
+            val b = cell.column(entry.varB, entry.isReal)
+            val result = cell.column(entry.resultVar, entry.isReal)
+            val factor = if (a !in fixed && (b in fixed || (a in weighed && b !in weighed))) b else a
+            if (fixed.add(factor)) cell.fix(factor)
+            cell.scale(result, cell.at(factor), if (factor == a) b else a)
+        }
+    }
 
     override fun initialize(context: SearchContext): ComponentResult {
         this.context = context

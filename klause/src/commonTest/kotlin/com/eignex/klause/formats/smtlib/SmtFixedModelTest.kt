@@ -236,7 +236,7 @@ class SmtFixedModelTest {
     @Test
     fun `bitvector queries preserve indexed wiring and overflow semantics`() {
         val parsed = admitSmt("(declare-const x (_ BitVec 4))")
-        val model = parsed.reconstructSessionModel(Sample(BooleanArray(4), longArrayOf()))
+        val model = parsed.reconstructSessionModel(Sample(BooleanArray(parsed.model.numBoolVars), longArrayOf()))
 
         val term = SExprReader("((_ extract 3 0) (concat #b1111 (bvadd x #b1010)))").readAll().single()
 

@@ -231,9 +231,15 @@ extensions for one objective and for `exp`, `log`, `sin` and `cos`.
 **Bitvectors become circuits.** A 32-bit word is lowered to 32 Booleans, and addition to
 the same carry chain a hardware adder uses. The search then sees ordinary Boolean
 structure and can learn about single bits, at the price of large encodings for
-multiplication and division. Conversions between words and integers stay exact. Turning an
-unbounded integer into an 8-bit word introduces a quotient `k` with `x = word + 256k`, and
-neither `x` nor `k` receives an invented bound.
+multiplication and division. A script over words and Booleans gets its circuits from the
+incremental session, whose clauses become the constraints of the model. A session that
+searches puts large operations off until they matter. One that only produces a model writes
+every operation out, since the engines of the portfolio know nothing of what was put off.
+Conversions between words and integers stay exact. Turning an unbounded integer into an
+8-bit word introduces a quotient `k` with `x = word + 256k`, and neither `x` nor `k`
+receives an invented bound. A script with such conversions, or with any other numbers beside
+its words, writes its circuits as source terms instead, because the arithmetic that reads
+them is still source text.
 
 **Arrays and functions are reduced to the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
@@ -257,7 +263,11 @@ consistency, and includes the chosen interpretation when it reports the model.
 
 A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
 datatypes and functions are rebuilt from the private variables, and the original
-operations are evaluated on them before `sat` is reported.
+operations, or the assertions of a script over words, are evaluated on them before `sat` is
+reported. A session evaluates every active assertion and assumption, exactly as written, on
+the values it rebuilt. If one of them is false, something between the script and its search
+went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
+cannot compute leaves the answer as the search gave it.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,
@@ -267,15 +277,39 @@ datatypes, the session keeps one persistent search state alive across checks ins
 rebuilding from scratch. Scoped assertions and named assertions are guarded by activation
 Booleans, popping permanently disables a scope's guard while leaving learned clauses and
 theory lemmas intact, and `get-unsat-core` and `get-unsat-assumptions` extract minimal subsets
-directly from the search's assumption refutation. Single-query pure arithmetic, pure bitvector
-(including pure bitvector-array), and unsupported-theory files without unsat-core extraction or
-a deterministic resource limit route through the snapshot pipeline instead (retaining full
-presolve, specialized nonlinear procedures and the parallel portfolio), while scripts with
-uninterpreted functions, other arrays, datatypes, multiple checks, or streamed input keep the
-persistent session. Scripts that enter
-unsupported territory (such as transcendental functions, variable exponents, objectives,
-recursive definitions or quantifiers) fall back transparently to solving an independent
+directly from the search's assumption refutation. A script that enters unsupported territory,
+such as transcendental functions or variable exponents, falls back to solving an independent
 snapshot of the active assertions, with QuickXplain (Junker, 2004) for unsat cores.
+
+**The session goes first, the portfolio follows.** Many files hold one question over numbers or
+words, which the [portfolio](13-portfolio.md) could take from the start with its presolve and its
+specialized nonlinear procedures. An easy one can be over before a team of workers has
+even been prepared, so a session tries the question first, under a limit on its decisions and
+its work. A question it cannot express or settle within that limit goes to the portfolio as a
+snapshot. Both draw on one time limit and one node limit, so the portfolio gets what the session
+left. A script that asks several questions, wants an unsat core or uses functions, datatypes or
+arrays of numbers keeps its session for as long as it runs, and there only questions with
+products of variables have such a limit. Streamed input is treated the same way, since nobody
+knows what it will ask next. Naming an engine or an LP level for a single question skips this
+trial, since the caller then wants that search. An explicit presolve level skips every session,
+and so does a request for all solutions of a question without an objective.
+
+**An objective is a series of questions.** The session answers `minimize` and `maximize` by
+asking for a model and then for a better one, with the bound on the objective as a temporary
+assumption, so nothing of it constrains a later check. Each model fixes the Boolean choices,
+which array indices are equal and one factor of every product. What is left is a linear
+program, and it says how far the objective can move before some choice has to change. The
+next question asks for that value. In `(assert (or (>= x 5) (= x 3)))` with `(minimize x)`, a
+model with `x = 8` leads to 5, and asking for less than 5 leads to 3. When nothing better
+exists the last model is optimal. If the linear program can improve forever the objective is
+unbounded, and if it only approaches a value that no model reaches, that value is reported as
+an infimum or supremum. A search that stops early reports the best model it has.
+
+A recursive definition is an equation over every argument, more than a ground search can
+hold. A check assumes the equation at the arguments the script mentions, which is enough to
+refute it, and otherwise looks for a total function that satisfies the script. `sat` needs a
+proof that the function obeys the equation everywhere. Each of these questions is ground and
+gets a session of its own.
 
 ---
 

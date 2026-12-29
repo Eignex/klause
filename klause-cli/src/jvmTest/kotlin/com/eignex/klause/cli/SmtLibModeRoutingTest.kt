@@ -1,7 +1,11 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtScriptSessionKind
+import com.eignex.klause.cli.mode.SmtSessionUse
 import com.eignex.klause.cli.mode.prescanSession
+import com.eignex.klause.cli.mode.sessionUse
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
@@ -13,7 +17,7 @@ import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
     @Test
-    fun `single-query linear and bitvector scripts route to snapshot pipeline under session prescan`() {
+    fun `a session should lead single-query arithmetic and bitvector scripts under session prescan`() {
         val scripts = listOf(
             """
             (set-logic QF_LIA)
@@ -69,7 +73,8 @@ class SmtLibModeRoutingTest {
         for (script in scripts) {
             val prescan = prescanSession(SExprReader(script.trimIndent()))
 
-            assertEquals(SmtScriptSessionKind.SINGLE_QUERY_SNAPSHOT, prescan.kind, script)
+            assertEquals(SmtScriptSessionKind.LED_SINGLE_QUERY, prescan.kind, script)
+            assertEquals(SmtSessionUse.LEAD, sessionUse(RunContext(), prescan), script)
             assertTrue(prescan.reachedEnd, script)
             assertFalse(prescan.parseError, script)
         }
@@ -229,12 +234,85 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `caller bounds on undeclared integers should hold in a script with scopes`() {
-        val output = solveSource(
-            ".smt2", "(declare-const x Int) (push 1) (assert (> x 3)) (check-sat)", "--unbounded-int-hi", "3",
+    fun `a session should persist for scripts of several checks and for streamed scripts`() {
+        val stacked = prescanSession(SExprReader("(declare-const x Int)(push 1)(assert (> x 0))(check-sat)(pop 1)"))
+
+        assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(), stacked))
+        assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(), prescan = null))
+    }
+
+    @Test
+    fun `options about the portfolio should keep every script out of a session`() {
+        val scripts = listOf("(check-sat)", "(push 1)(check-sat)").map { prescanSession(SExprReader(it)) }
+        val portfolioRuns = listOf(
+            CliOptions(presolve = "off"),
+            CliOptions(tuningOverrides = listOf("bnb.polish-max-rounds=6")),
+            CliOptions(engineParams = listOf("max-flips=12")),
+            CliOptions(engine = "fixed", parallel = 2),
+            CliOptions(reproducible = true, parallel = 2),
         )
 
-        assertTrue("unsat" in output.lines(), output)
+        for (options in portfolioRuns) {
+            for (prescan in scripts) {
+                assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), prescan), "$options")
+            }
+        }
+    }
+
+    @Test
+    fun `a chosen search should skip only a leading session`() {
+        val single = prescanSession(SExprReader("(declare-const p Bool)(check-sat)"))
+        val stacked = prescanSession(SExprReader("(push 1)(check-sat)"))
+
+        for (options in listOf(CliOptions(engine = "cp"), CliOptions(freeSearch = true), CliOptions(lp = "off"))) {
+            assertEquals(SmtSessionUse.NONE, sessionUse(RunContext(options), single), "$options")
+            assertEquals(SmtSessionUse.PERSIST, sessionUse(RunContext(options), stacked), "$options")
+        }
+    }
+
+    @Test
+    fun `caller bounds on undeclared integers should hold in every script`() {
+        for (scope in listOf("", "(push 1)")) {
+            val output = solveSource(
+                ".smt2", "(declare-const x Int) $scope (assert (> x 3)) (check-sat)", "--unbounded-int-hi", "3",
+            )
+
+            assertTrue("unsat" in output.lines(), output)
+        }
+    }
+
+    @Test
+    fun `asking for several solutions should leave only a satisfaction query to the portfolio`() {
+        val satisfaction = prescanSession(SExprReader("(declare-const p Bool)(check-sat)"))
+        val optimization = prescanSession(SExprReader("(declare-const x Int)(assert (> x 1))(minimize x)(check-sat)"))
+
+        for (options in listOf(CliOptions(allSolutions = true), CliOptions(solutionCap = 3L))) {
+            val context = RunContext(options)
+
+            assertEquals(SmtSessionUse.NONE, sessionUse(context, satisfaction), "$options")
+            assertEquals(SmtSessionUse.LEAD, sessionUse(context, optimization), "$options")
+        }
+    }
+
+    @Test
+    fun `an optimization script should report the same optimum when all solutions are asked for`() {
+        val script = "(declare-const x Int) (assert (or (>= x 5) (= x 3))) (minimize x) (check-sat) (get-objectives)"
+
+        for (args in listOf(emptyArray<String>(), arrayOf("-a"))) {
+            val replies = solveSource(".smt2", script, *args).trim().lines().filterNot { it.startsWith(";") }
+
+            assertEquals(listOf("sat", "(objectives (x 3))"), replies)
+        }
+    }
+
+    @Test
+    fun `the portfolio should decide a single query that its leading session cannot`() {
+        // The root is irrational and a session has rational models only, so it runs into its limits.
+        val output = solveSource(
+            ".smt2", "(declare-const x Real) (assert (= (* x x) 2.0)) (assert (< 1.0 x 2.0)) (check-sat)", "-p", "1",
+        )
+
+        assertEquals("sat", output.trim())
     }
 
     @Test

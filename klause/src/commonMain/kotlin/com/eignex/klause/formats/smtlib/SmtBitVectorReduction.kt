@@ -23,20 +23,15 @@ internal fun reduceSmtBitVectors(commands: List<SExpr>, cancellation: ExecutionC
 
 internal fun lowerSmtBitVectors(source: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     val lowered = reduceSmtBitVectors(source.commands, cancellation)
-    val recipes = lowered.bitNames.mapValues { SmtReconstruction.Bits(it.value) }
-        .mapKeys { smtSymbol(it.key) }
-    val bindings = source.bindings.map { binding ->
-        val recipe = recipes[smtSymbol(binding.key)]
-        if (recipe == null) binding else binding.copy(reconstruction = recipe)
-    }
     val bvChecks = if (lowered.checks.isEmpty()) emptyList() else listOf(
         SmtSourceCheck { values ->
             lowered.checks.all { check -> check.check(values::boolean, values::integer, values::checkpoint) }
         },
     )
-    return source.copy(commands = lowered.commands, bindings = bindings,
-        privateBindings = source.privateBindings + recipes,
-        checks = source.checks + bvChecks)
+    return source.withWordRecipes(lowered.bitNames).copy(
+        commands = lowered.commands,
+        checks = source.checks + bvChecks,
+    )
 }
 
 private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation: ExecutionControl) :

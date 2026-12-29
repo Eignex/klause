@@ -57,7 +57,7 @@ class SmtLibSessionCliTest {
         val times = printedTimes(
             run.output(
                 "(declare-const x Int) (assert (> x 0)) (check-sat)" +
-                    "(minimize x) (check-sat) (get-info :all-statistics)",
+                    "(declare-const y Real) (assert (>= (exp y) 1)) (check-sat) (get-info :all-statistics)",
             ),
         )
 

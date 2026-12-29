@@ -1,14 +1,81 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibIncrementalSessionTest {
+    // Four pigeons do not fit three holes, which one decision does not show.
+    private val pigeons = buildString {
+        appendLine("(declare-const n Int) (assert (< 0 n 9))")
+        for (pigeon in 0 until 4) {
+            for (hole in 0 until 3) {
+                appendLine("(declare-const p_${pigeon}_$hole Bool)")
+            }
+            appendLine("(assert (or p_${pigeon}_0 p_${pigeon}_1 p_${pigeon}_2))")
+        }
+        for (hole in 0 until 3) {
+            for (first in 0 until 4) {
+                for (second in first + 1 until 4) {
+                    appendLine("(assert (or (not p_${first}_$hole) (not p_${second}_$hole)))")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `leading session should answer a single linear query without fallback`() {
+        val (fallbackCalls, replies) = runSession(
+            "(set-option :produce-models true) (set-logic QF_LIA) (declare-const x Int) (assert (< 2 x 4)) " +
+                "(check-sat) (get-value (x))",
+            leads = true,
+        ) { error("snapshot fallback must not run for this script") }
+
+        assertEquals(0, fallbackCalls)
+        assertEquals(listOf("sat", "((x 3))"), replies)
+    }
+
+    @Test
+    fun `leading session should leave a query that exhausts its limits to the fallback solver`() {
+        val replies = ArrayList<String>()
+        var fallbackCalls = 0
+        SmtLibSession.forIncremental(
+            handoffLimits = SmtProbeLimits(maxDecisions = 1L),
+            fallbackSolve = { snapshot ->
+                fallbackCalls++
+                val source = snapshot.parse().admit().model
+                assertIs<SolveResult.Unsat>(BacktrackSolver(source.bake()).solve(BacktrackParams(randomSeed = 0)))
+                SmtSessionResult("unsat")
+            },
+            respond = replies::add,
+            leads = true,
+        ).use { it.execute(SExprReader("$pigeons (check-sat)")) }
+
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `persistent session should decide linear checks without the limits of a leading one`() {
+        val (fallbackCalls, replies) = runSession(
+            "$pigeons (push 1) (check-sat) (pop 1) (check-sat)",
+            handoffLimits = SmtProbeLimits(maxDecisions = 1L),
+        ) { error("snapshot fallback must not run for this script") }
+
+        assertEquals(0, fallbackCalls)
+        assertEquals(listOf("unsat", "unsat"), replies)
+    }
+
     @Test
     fun `incremental session should solve QF_AUFLIRA push pop and get-value without snapshot fallback`() {
         val replies = nativeReplies(
@@ -99,6 +166,63 @@ class SmtLibIncrementalSessionTest {
         )
 
         assertEquals(listOf("unknown", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should resume with the global declarations of an unsupported scope after pop`() {
+        val replies = repliesWithUnknownFallback(
+            """
+            (set-option :global-declarations true)
+            (declare-const x Real)
+            (push 1)
+            (assert (= (exp x) 1.0))
+            (declare-const y Real)
+            (check-sat)
+            (pop 1)
+            (assert (< x y))
+            (assert (< y x))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unknown", "unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should keep global declarations across reset-assertions without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-option :global-declarations true)
+            (declare-const x Int)
+            (push 1)
+            (define-fun above ((y Int)) Bool (> x y))
+            (assert (above 3))
+            (assert (< x 4))
+            (check-sat)
+            (reset-assertions)
+            (assert (above 3))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should know the names that a value query introduced`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (declare-const x Int)
+            (assert (= x 3))
+            (check-sat)
+            (get-value ((! (> x 2) :named large)))
+            (assert (not large))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "(((! (> x 2) :named large) true))", "unsat"), replies)
     }
 
     @Test
@@ -426,6 +550,31 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
+    fun `incremental session should decide a recursive definition without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (declare-const y Int)
+            (define-fun-rec f ((x Int)) Int (ite (<= x 0) 0 (+ 1 (f (- x 1)))))
+            (assert (= (f 1) y))
+            (check-sat)
+            (get-value (y (f 3)))
+            (assert (distinct y 1))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "((y 1) ((f 3) 3))", "unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should read a quoted Boolean constant as the constant`() {
+        val replies = nativeReplies("(declare-const p Bool) (assert (= p |true|)) (assert (not p)) (check-sat)")
+
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
     fun `incremental session should allow declaring array function names outside array logics`() {
         val replies = nativeReplies(
             """
@@ -484,6 +633,28 @@ class SmtLibIncrementalSessionTest {
         assertEquals("unsat", replies[4])
         assertEquals("(not_blue)", replies[5])
         assertEquals("sat", replies[6])
+    }
+
+    @Test
+    fun `incremental session should keep sat for partial operations across scopes and assumptions`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_UFDTLIA)
+            (declare-datatype Box ((none) (some (value Int))))
+            (declare-const b Box)
+            (declare-const x Int)
+            (declare-fun f (Box) Int)
+            (assert (= b none))
+            (assert (= (value b) 7))
+            (push 1)
+            (assert (= (div x 0) 5))
+            (check-sat-assuming ((! (= (f b) (div x 0)) :named same) (= (f none) 5)))
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "sat"), replies)
     }
 
     @Test

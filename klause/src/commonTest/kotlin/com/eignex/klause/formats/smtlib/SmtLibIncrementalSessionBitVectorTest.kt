@@ -237,4 +237,22 @@ class SmtLibIncrementalSessionBitVectorTest {
         assertEquals("unsat", replies[2])
         assertEquals("unsat", replies[3])
     }
+
+    @Test
+    fun `incremental session should name the bounds on a word that refute its high bits`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_BVLIA)
+            (declare-const w (_ BitVec 4))
+            (assert (! (>= (ubv_to_int w) 12) :named high))
+            (assert (! (<= (ubv_to_int w) 14) :named slack))
+            (assert (! (= ((_ extract 3 2) w) #b10) :named low))
+            (check-sat)
+            (get-unsat-core)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "(high low)"), replies)
+    }
 }

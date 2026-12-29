@@ -6,6 +6,27 @@ import kotlin.test.assertEquals
 
 class SmtLibIncrementalSessionArithmeticTest {
     @Test
+    fun `incremental session should solve real products whatever name the logic has`() {
+        for (logic in listOf("QF_NRA", "QF_NRAT", "NRA")) {
+            val replies = nativeReplies(
+                """
+                (set-logic $logic)
+                (declare-const x Real)
+                (assert (= (* x x) 9.0))
+                (push 1)
+                (assert (= x 4.0))
+                (check-sat)
+                (pop 1)
+                (assert (= x 3.0))
+                (check-sat)
+                """.trimIndent(),
+            )
+
+            assertEquals(listOf("unsat", "sat"), replies, logic)
+        }
+    }
+
+    @Test
     fun `incremental session should solve QF_UFDTNIA with datatypes products div mod and 256-bit constants`() {
         val mod256 = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
         val replies = nativeReplies(
@@ -90,6 +111,21 @@ class SmtLibIncrementalSessionArithmeticTest {
     }
 
     @Test
+    fun `incremental session should take powers with large exponents without fallback`() {
+        val replies = nativeReplies(
+            """
+            (declare-const x Int)
+            (assert (= (^ 2 128) 340282366920938463463374607431768211456))
+            (check-sat)
+            (assert (< (^ x 128) 0))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "unsat"), replies)
+    }
+
+    @Test
     fun `incremental session should solve QF_AUFNIA with variable divisor and let constants`() {
         val replies = nativeReplies(
             """
@@ -169,7 +205,7 @@ class SmtLibIncrementalSessionArithmeticTest {
             (assert (= (* x x) 9.0))
             (check-sat)
             """.trimIndent(),
-            nonlinearLimits = SmtProbeLimits(maxRefinements = 4),
+            handoffLimits = SmtProbeLimits(maxRefinements = 4),
         ) { SmtSessionResult("unknown") }
 
         assertEquals(1, fallbackCalls)

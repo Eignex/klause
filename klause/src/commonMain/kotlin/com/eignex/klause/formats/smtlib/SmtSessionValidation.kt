@@ -93,8 +93,9 @@ internal fun smtSessionScope(
     commands: List<SExpr>,
     control: ExecutionControl,
     retainTerms: Boolean = false,
+    allowSolverSymbols: Boolean = false,
 ): SmtLibScope {
-    val scope = SmtLibScope(control, retainTerms = retainTerms, retainDeclarations = true)
+    val scope = SmtLibScope(control, allowSolverSymbols, retainTerms = retainTerms, retainDeclarations = true)
     var used: MutableSet<String>? = null
     var next = 0
     fun fresh(): SExpr.Atom {

@@ -1,5 +1,9 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -122,11 +126,11 @@ class SmtBitVectorReductionTest {
             "(assert (= (bvmul (_ bv5 64) x) (_ bv35 64)))"
         var work = 0L
         val meter = WorkMeter { work += it }
-        val reduced = reduceSmtBitVectors(
+        reduceSmtBitVectors(
             SExprReader(source).readAll(),
             ExecutionControl(Cancellation { work >= 8_000 }, meter),
         )
-        val parsed = admitSmt(source)
+        val (reduced, parsed) = lower(source)
 
         val assignment = parsed.satisfyingAssignment()
 
@@ -155,8 +159,7 @@ class SmtBitVectorReductionTest {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
 
-        val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), control)
-        val parsed = admitSmt(source, cancellation = control)
+        val (reduced, parsed) = lower(source, control)
         val assignment = parsed.satisfyingAssignment()
 
         assertTrue(work < 60_000L)
@@ -180,8 +183,7 @@ class SmtBitVectorReductionTest {
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
 
-        val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), control)
-        val parsed = admitSmt(source, cancellation = control)
+        val (reduced, parsed) = lower(source, control)
         val assignment = parsed.satisfyingAssignment()
 
         assertTrue(work < 40_000L)
@@ -216,8 +218,17 @@ class SmtBitVectorReductionTest {
             )
         }
 
-    private fun lower(source: String): Pair<SmtBitVectorReduction, SmtLibProblem> {
-        val reduced = reduceSmtBitVectors(SExprReader(source).readAll(), ExecutionControl.Never)
-        return reduced to admitSmt(source)
+    // Lowers the source terms the reduction leaves, as a script that mixes words with numbers does.
+    private fun lower(
+        source: String,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): Pair<SmtBitVectorReduction, SmtLibProblem> {
+        val captured = captureSmtSource(SExprReader(source).readAll(), control)
+        val problem = lowerSmtReduction(
+            lowerSmtBitVectors(captured, control), DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI,
+            ProblemSettings(), control,
+            resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI, SemanticOverrides()),
+        )
+        return reduceSmtBitVectors(captured.commands, control) to problem
     }
 }

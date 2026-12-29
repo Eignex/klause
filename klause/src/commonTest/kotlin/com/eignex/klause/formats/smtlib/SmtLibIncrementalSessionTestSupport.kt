@@ -15,18 +15,22 @@ internal fun repliesWithUnknownFallback(script: String): List<String> =
 
 internal fun runSession(
     script: String,
-    nonlinearLimits: SmtProbeLimits = SmtProbeLimits.Nonlinear,
+    handoffLimits: SmtProbeLimits = SmtProbeLimits.Handoff,
+    leads: Boolean = false,
+    enumerates: Boolean = false,
     fallback: () -> SmtSessionResult,
 ): Pair<Int, List<String>> {
     var fallbackCalls = 0
     val replies = ArrayList<String>()
     SmtLibSession.forIncremental(
-        nonlinearLimits = nonlinearLimits,
+        handoffLimits = handoffLimits,
         fallbackSolve = {
             fallbackCalls++
             fallback()
         },
         respond = replies::add,
+        leads = leads,
+        enumerates = enumerates,
     ).use { it.execute(SExprReader(script)) }
     return fallbackCalls to replies
 }
