@@ -39,6 +39,28 @@ internal inline fun siftHeapDown(
     }
 }
 
+// Orders positions 0 until [size] ascending in place, unstably. [follows] states that the entry at its first position
+// belongs after the entry at its second; [visit] runs once per level examined and once per entry placed.
+internal inline fun heapSort(
+    size: Int,
+    follows: (Int, Int) -> Boolean,
+    swap: (Int, Int) -> Unit,
+    visit: () -> Unit = {},
+) {
+    // One descent for both phases keeps the inlined sift from being emitted twice.
+    var root = size ushr 1
+    var end = size
+    while (end > 1) {
+        if (root > 0) {
+            root--
+        } else {
+            visit()
+            swap(0, --end)
+        }
+        siftHeapDown(root, end, follows, swap, visit)
+    }
+}
+
 // Inserts [id] into the heap of the first [size] entries, which keeps the least [key] at position 0.
 internal inline fun heapInsert(heap: IntArray, size: Int, id: Int, key: (Int) -> Int) {
     val inserted = key(id)

@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.stats.SharingChannel
+import com.eignex.klause.util.heapSort
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.storage.hashTableCapacity
@@ -150,27 +151,12 @@ internal class SharedClausePool(
                 else -> left.compareTo(right)
             }
         }
-        fun sift(start: Int, end: Int) {
-            var root = start
-            while (root * 2 + 1 < end) {
-                budget.step()
-                var child = root * 2 + 1
-                if (child + 1 < end && compare(order[child], order[child + 1]) < 0) child++
-                if (compare(order[root], order[child]) >= 0) break
-                val value = order[root]
-                order[root] = order[child]
-                order[child] = value
-                root = child
-            }
-        }
-        for (i in order.size / 2 - 1 downTo 0) sift(i, order.size)
-        for (end in order.lastIndex downTo 1) {
-            budget.step()
-            val value = order[0]
-            order[0] = order[end]
-            order[end] = value
-            sift(0, end)
-        }
+        heapSort(
+            order.size,
+            follows = { a, b -> compare(order[a], order[b]) > 0 },
+            swap = { a, b -> order[a] = order[b].also { order[b] = order[a] } },
+            visit = { budget.step() },
+        )
     }
 
     private class Store(val capacity: Int, private val booleanOnly: Boolean) {

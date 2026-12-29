@@ -1,6 +1,7 @@
 package com.eignex.klause.util
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -24,5 +25,18 @@ class BinaryHeapSiftsTest {
         )
 
         assertEquals(listOf(parent to leaf), swaps)
+    }
+
+    @Test
+    fun `heap sort places every entry in ascending order`() {
+        val entries = intArrayOf(5, 1, 4, 1, 9, 2, 6)
+
+        heapSort(
+            entries.size,
+            follows = { a, b -> entries[a] > entries[b] },
+            swap = { a, b -> entries[a] = entries[b].also { entries[b] = entries[a] } },
+        )
+
+        assertContentEquals(intArrayOf(1, 1, 2, 4, 5, 6, 9), entries)
     }
 }

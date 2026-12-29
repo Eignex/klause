@@ -3,6 +3,8 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.stats.GLUE_LBD
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -526,49 +528,30 @@ private class DeferredWatchRecheckQueue {
     }
 
     private fun pushLevel(level: Int) {
-        var child = activeLevels.size
         activeLevels.add(level)
-        while (child > 0) {
-            val parent = (child - 1) ushr 1
-            val parentLevel = activeLevels[parent]
-            if (parentLevel >= level) break
-            activeLevels[child] = parentLevel
-            child = parent
-        }
-        activeLevels[child] = level
+        siftHeapUp(activeLevels.size - 1, ::deeper, ::swap)
     }
 
     fun popMaxLevel(): Int {
         val max = activeLevels[0]
         val lastIndex = activeLevels.size - 1
-        val moved = activeLevels[lastIndex]
+        activeLevels[0] = activeLevels[lastIndex]
         activeLevels.truncateTo(lastIndex)
-        if (lastIndex > 0) siftDown(0, moved)
+        siftDown(0)
         return max
     }
 
     fun rebuildHeap() {
-        for (start in (activeLevels.size ushr 1) - 1 downTo 0) {
-            siftDown(start, activeLevels[start])
-        }
+        for (start in (activeLevels.size ushr 1) - 1 downTo 0) siftDown(start)
     }
 
-    private fun siftDown(start: Int, value: Int) {
-        val size = activeLevels.size
-        val half = size ushr 1
-        var index = start
-        while (index < half) {
-            var child = (index shl 1) + 1
-            var childValue = activeLevels[child]
-            val right = child + 1
-            if (right < size && activeLevels[right] > childValue) {
-                child = right
-                childValue = activeLevels[right]
-            }
-            if (value >= childValue) break
-            activeLevels[index] = childValue
-            index = child
-        }
-        activeLevels[index] = value
+    private fun siftDown(start: Int) = siftHeapDown(start, activeLevels.size, ::deeper, ::swap)
+
+    private fun deeper(a: Int, b: Int): Boolean = activeLevels[a] > activeLevels[b]
+
+    private fun swap(a: Int, b: Int) {
+        val level = activeLevels[a]
+        activeLevels[a] = activeLevels[b]
+        activeLevels[b] = level
     }
 }
