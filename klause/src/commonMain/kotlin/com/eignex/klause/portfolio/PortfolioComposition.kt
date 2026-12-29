@@ -48,7 +48,7 @@ enum class EngineMix {
  *
  * [cores] and [arms] are independent: a single core still draws on a multi-arm pool, and when
  * `arms < cores` [PortfolioBuilder.build] replicates the composed arms across the extra lanes with distinct
- * seeds. The default local search on a purely continuous model keeps one walk across all core counts.
+ * seeds. Default local search keeps one walk across all core counts when every start poses the same LP.
  *
  * A curated mixed optimization pool first searches with its initial active roster. Additional
  * variants join after the first incumbent; an explicit pool uses every selected arm from the start.
@@ -128,7 +128,7 @@ data class PortfolioScenario(
     /** Stream physical phase/lifecycle events independently of work scheduling. */
     val reportPortfolioProgress: Boolean = false,
     /** Whether the caller selected arm counts, including the ordinary default count. */
-    val explicitArms: Boolean = false,
+    val explicitArms: Boolean = engine == EngineMix.LOCAL_SEARCH,
     /** Whether the LP deductions of the backtrack, core-guided, local-search and neighbourhood-repair arms accept
      *  float results within tolerances. A model with a positive feasibility tolerance sets it for a pool built
      *  without a solve request. */
@@ -165,13 +165,27 @@ data class PortfolioScenario(
         /** Default work in an arm's first segment; later segments grow. */
         const val DEFAULT_SLICE_WORK = 5_000L
 
+        // Keep the Int signature while distinguishing an omitted count from a request for the default count.
+        private const val AUTOMATIC_ARMS = Int.MIN_VALUE
+
         /** A parallel portfolio over [cores] cores; [arms] defaults to one arm per core. */
-        fun parallel(cores: Int, kind: Kind, engine: EngineMix = EngineMix.MIXED, seed: Long = 0L, arms: Int = cores) =
-            PortfolioScenario(cores = cores, arms = arms, kind = kind, engine = engine, seed = seed)
+        fun parallel(
+            cores: Int,
+            kind: Kind,
+            engine: EngineMix = EngineMix.MIXED,
+            seed: Long = 0L,
+            arms: Int = AUTOMATIC_ARMS,
+        ) = PortfolioScenario(cores = cores, arms = if (arms == AUTOMATIC_ARMS) cores else arms,
+            kind = kind, engine = engine, seed = seed, explicitArms = arms != AUTOMATIC_ARMS)
 
         /** A single-core, bandit-scheduled portfolio over an [arms]-arm pool. */
-        fun sequential(kind: Kind, engine: EngineMix = EngineMix.MIXED, seed: Long = 0L, arms: Int = DEFAULT_ARMS) =
-            PortfolioScenario(cores = 1, arms = arms, kind = kind, engine = engine, seed = seed)
+        fun sequential(
+            kind: Kind,
+            engine: EngineMix = EngineMix.MIXED,
+            seed: Long = 0L,
+            arms: Int = AUTOMATIC_ARMS,
+        ) = PortfolioScenario(cores = 1, arms = if (arms == AUTOMATIC_ARMS) DEFAULT_ARMS else arms,
+            kind = kind, engine = engine, seed = seed, explicitArms = arms != AUTOMATIC_ARMS)
     }
 }
 
@@ -228,8 +242,8 @@ internal fun WorkerConfig.deciding(numericalLp: Boolean, check: ((Sample) -> Boo
     }
 }
 
-internal fun PortfolioScenario.singleContinuousWalk(problemClass: ProblemClass): Boolean =
-    engine == EngineMix.LOCAL_SEARCH && problemClass == ProblemClass.Continuous && !explicitArms && lsPool == null
+internal val PortfolioScenario.automaticLocalSearch: Boolean
+    get() = engine == EngineMix.LOCAL_SEARCH && !explicitArms && lsPool == null
 
 internal class PortfolioArmPlan(
     val arms: List<WorkerConfig>,
@@ -288,7 +302,7 @@ internal object PortfolioComposition {
             SeatedArm(LocalSearchWorkerConfig(factory(), nodeBudget), (factory as? RankedRecipe<*>)?.role)
         }
         val order = LocalSearchCatalog.rankedArms(scenario.kind, facts.profile).filter { facts.offersAll(it.needs) }
-        val single = scenario.singleContinuousWalk(facts.profile.problemClass)
+        val single = scenario.automaticLocalSearch && facts.singleContinuousLeaf
         return List(if (single) 1 else scenario.arms) {
             val arm = order[it % order.size]
             SeatedArm(LocalSearchWorkerConfig(LocalSearchCatalog.recipe(arm), nodeBudget), arm.role)
