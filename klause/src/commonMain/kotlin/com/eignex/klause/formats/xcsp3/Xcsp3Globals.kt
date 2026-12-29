@@ -774,16 +774,7 @@ internal fun Compiler.Builder.precedence(e: XmlElement) {
         return
     }
     val chain = values.widenToLong()
-    factors.postValuePrecedence(vars, chain)
-    if (covered && chain.isNotEmpty()) {
-        if (vars.isEmpty()) {
-            postFalse()
-        } else {
-            val last = chain.last()
-            val eqLast = IntArray(vars.size) { reifyLinear(longArrayOf(1L), intArrayOf(vars[it]), LinearOp.EQ, last) }
-            factors.add(Clause(eqLast))
-        }
-    }
+    factors.postValuePrecedence(vars, chain, covered = covered)
 }
 
 private fun statedBoolean(element: XmlElement, child: XmlElement?, constraint: String, attribute: String): Boolean? =

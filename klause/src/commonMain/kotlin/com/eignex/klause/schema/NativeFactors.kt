@@ -10,6 +10,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -72,6 +73,13 @@ private fun localIds(count: Int): IntArray = IntArray(count) { it }
 /** `xs` with every occurrence of [t] preceded by an occurrence of [s]. */
 fun valuePrecede(s: Long, t: Long, xs: List<IntTerm>): BoolExpr =
     factor(ValuePrecede(s, t, localIds(xs.size)), ints = xs)
+
+/**
+ * `xs` with every occurrence of `values(i)` preceded by `values(i - 1)`. When [covered] is `true`,
+ * every value in [values] must appear at least once in [xs].
+ */
+fun valuePrecedeChain(values: List<Long>, xs: List<IntTerm>, covered: Boolean = false): BoolExpr =
+    factor(ValuePrecedeChain(values.toLongArray(), localIds(xs.size), covered), ints = xs)
 
 /** The integer [tuples] are pairwise different as whole tuples. */
 fun allDifferentTuples(tuples: List<List<IntTerm>>): BoolExpr {
