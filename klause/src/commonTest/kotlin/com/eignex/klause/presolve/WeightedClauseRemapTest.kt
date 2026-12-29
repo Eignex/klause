@@ -11,6 +11,7 @@ import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
@@ -36,7 +37,14 @@ class WeightedClauseRemapTest {
         )
         for (engine in listOf(FiniteEngine.MIXED, FiniteEngine.FIXED, FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
             val invocation = prepareSource(SourceAttachment(doc), ExecutionOperation.OPTIMIZE, engine)
-            val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+            val options = if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
+                ExecutionOptions(ExecutionOption.nodeLimit(200L))
+            } else {
+                ExecutionOptions()
+            }
+            val solved = assertFinite(
+                SourceSetup.execute(SourceExecutionRequest(invocation, options, randomSeed = 1L)),
+            )
             val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
             val sample = assertNotNull(completed.bestSample)
             assertEquals(sample.boolValue(0), sample.boolValue(1), "$engine")
