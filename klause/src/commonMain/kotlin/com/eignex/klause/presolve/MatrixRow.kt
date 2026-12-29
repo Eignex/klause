@@ -7,6 +7,8 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.ir.termOrderKey
+import com.eignex.klause.lp.commonRowDenominator
+import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
@@ -21,10 +23,8 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.plus
@@ -744,21 +744,12 @@ internal sealed class MatrixRow(
             excluded: Boolean = false,
             activator: Int = LinearRow.ALWAYS,
         ): MatrixRow {
-            var scale = BIG_ONE
-            fun absorb(f: BigFraction?) {
-                if (f != null) scale = scale.lcm(f.den)
-            }
-            for (c in coeffs) absorb(c)
-            absorb(lower)
-            absorb(upper)
-            val scaledCoeffs = Array(coeffs.size) { k -> coeffs[k].num * (scale / coeffs[k].den) }
-            val scaledLower = lower?.let { it.num * (scale / it.den) }
-            val scaledUpper = upper?.let { it.num * (scale / it.den) }
+            val scale = checkNotNull(commonRowDenominator(coeffs.asList() + listOfNotNull(lower, upper)))
             return ofWide(
                 refs = refs,
-                coeffs = scaledCoeffs,
-                lower = scaledLower,
-                upper = scaledUpper,
+                coeffs = Array(coeffs.size) { coeffs[it].scaledRowCoefficient(scale) },
+                lower = lower?.scaledRowCoefficient(scale),
+                upper = upper?.scaledRowCoefficient(scale),
                 lowerStrict = lowerStrict,
                 upperStrict = upperStrict,
                 excluded = excluded,
