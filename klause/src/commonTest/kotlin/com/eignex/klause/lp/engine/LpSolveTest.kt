@@ -263,6 +263,34 @@ class LpSolveTest {
     }
 
     @Test
+    fun `a zero endpoint should still justify a rational objective bound`() {
+        val source = exactModel(listOf(exactColumn(-1L, 1L, integral = false)), costs = longArrayOf(1L))
+        val trail = LpBoundTrail(source)
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(0L)), 7L))
+        val model = assertNotNull(trail.state.toWorkingModel())
+
+        val bound = assertNotNull(certifyLpBound(model, doubleArrayOf()))
+
+        assertEquals(BigFraction.ZERO, bound.value)
+        assertEquals(7L, assertNotNull(bound.support).sides.single().witness)
+    }
+
+    @Test
+    fun `an unbounded column should withhold support for a partial objective bound`() {
+        val source = exactModel(
+            listOf(exactColumn(0L, integral = false), exactColumn(integral = false)),
+            costs = longArrayOf(1L, 1L),
+        )
+        val model = assertNotNull(LpExactState(source).toWorkingModel())
+        var support: LpExactSupport? = null
+
+        val bound = exactLagrangian(model, emptyList(), onSupport = { support = it })
+
+        assertNull(bound)
+        assertNull(support)
+    }
+
+    @Test
     fun `retained rational bounds should omit inactive row weight and recover ancestor support after pop`() {
         val source = assertNotNull(singleRealRowLp(doubleArrayOf(0.5), Relation.GE, 0.5) {
             addRealVar(0.0, 4.0, cost = 1.0)
