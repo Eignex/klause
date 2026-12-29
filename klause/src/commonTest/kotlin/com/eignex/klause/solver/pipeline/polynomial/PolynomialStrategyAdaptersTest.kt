@@ -15,11 +15,14 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
@@ -34,10 +37,13 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -323,32 +329,71 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `local search should certify a pure real irrational polynomial root via isolating box`() {
+    fun `polynomial real completion should certify an irrational root inside its isolating box`() {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+        val shared = request.resolvedModel()
+        val pointCheck = FinitePointCheck(shared.finite.bake(), shared.finiteEnforcingFactors)
+        shared.service.invocation().use { invocation ->
+            val completion = polynomialRealCompletion(
+                shared, invocation, pointCheck, Assumptions.None, shared.finiteEnforcingFactors,
+                ExecutionControl.Never,
+            ) { it }
+
+            val result = completion.complete(
+                Sample(BooleanArray(0), LongArray(0), doubleArrayOf(1.41421356)),
+                ExecutionControl.Never,
+            )
+
+            val witness = assertIs<Completion.Witness>(result)
+            val verified = assertNotNull(witness.sample.completedSourceWitness)
+            val root = assertNotNull(verified.algebraicReals?.get(0))
+            assertTrue(root.guideDouble > 1.41 && root.guideDouble < 1.42)
+        }
+    }
+
+    @Test
+    fun `polynomial real completion should refute a candidate far from any root`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (= (* x x) 2)) (assert (> x 0))",
+        ).realSource().pipelineRequest()
+        val shared = request.resolvedModel()
+        val pointCheck = FinitePointCheck(shared.finite.bake(), shared.finiteEnforcingFactors)
+        shared.service.invocation().use { invocation ->
+            val completion = polynomialRealCompletion(
+                shared, invocation, pointCheck, Assumptions.None, shared.finiteEnforcingFactors,
+                ExecutionControl.Never,
+            ) { it }
+
+            val result = completion.complete(
+                Sample(BooleanArray(0), LongArray(0), doubleArrayOf(5.0)),
+                ExecutionControl.Never,
+            )
+
+            assertIs<Completion.Refuted>(result)
+        }
+    }
+
+    @Test
+    fun `local search should still certify a pure real disjunction when no conjunctive real guide lowers`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const x Real) (assert (or (= (* x x) 100) (= (* x x) 400))) (assert (> x 0))",
         ).realSource().pipelineRequest()
 
         val sat = assertIs<OpenTheoryResult.Sat>(
             OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
         )
 
-        val root = assertNotNull(sat.assignment.algebraicRealValue(0))
-        assertTrue(root.guideDouble > 1.41 && root.guideDouble < 1.42)
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0)).rational?.toDouble()
+        assertTrue(x == 10.0 || x == 20.0, "expected 10 or 20, got $x")
     }
 
     @Test
     fun `snapRational should recover simple exact fractions by continued fractions`() {
-        val oneThird = com.eignex.util.numbers.BigFraction.of(
-            com.eignex.util.numbers.bigIntOf(1L),
-            com.eignex.util.numbers.bigIntOf(3L),
-        )
-        val minusThreeHalves = com.eignex.util.numbers.BigFraction.of(
-            com.eignex.util.numbers.bigIntOf(-3L),
-            com.eignex.util.numbers.bigIntOf(2L),
-        )
-        assertEquals(oneThird, snapRational(1.0 / 3.0))
-        assertEquals(minusThreeHalves, snapRational(-1.5))
-        assertEquals(com.eignex.util.numbers.BigFraction.ZERO, snapRational(0.0))
+        assertEquals(BigFraction.of(bigIntOf(1L), bigIntOf(3L)), snapRational(1.0 / 3.0))
+        assertEquals(BigFraction.of(bigIntOf(-3L), bigIntOf(2L)), snapRational(-1.5))
+        assertEquals(BigFraction.ZERO, snapRational(0.0))
     }
 
     // The real column is one and equals its product with the first integer column, which must therefore be one.

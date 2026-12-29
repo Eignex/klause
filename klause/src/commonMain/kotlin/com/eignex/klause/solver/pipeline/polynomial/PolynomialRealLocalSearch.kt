@@ -40,7 +40,7 @@ internal fun snapRational(value: Double, maxDenominator: Long = QFNRA_LS_SNAP_MA
     if (value == 0.0) return BigFraction.ZERO
     val neg = value < 0.0
     val x = abs(value)
-    if (x > (Long.MAX_VALUE / maxDenominator).toDouble()) return BigFraction.ofDouble(value)
+    if (x > (Long.MAX_VALUE / maxDenominator).toDouble()) return checkNotNull(BigFraction.ofDouble(value))
     var p0 = 0L
     var q0 = 1L
     var p1 = 1L
@@ -88,10 +88,11 @@ internal fun snapRational(value: Double, maxDenominator: Long = QFNRA_LS_SNAP_MA
 internal fun buildPolynomialRealLocalSearchModel(
     shared: SharedPolynomialModel,
     assumptions: Assumptions,
-): SymbolicLocalSearchModel {
+): SymbolicLocalSearchModel? {
     val source = shared.source
     val lowerer = PolynomialRealDagLowerer(shared)
     lowerer.lowerFormula(shared.service.formula)
+    if (lowerer.hasUnloweredRealDisjunction || lowerer.factors.none { it.variables.reals.isNotEmpty() }) return null
     val problem = Problem(
         numBoolVars = source.numBoolVars,
         intBounds = source.intBounds,
@@ -117,11 +118,11 @@ internal fun buildPolynomialRealLocalSearchModel(
             else -> 0.0
         }
     }
-    val seed = Sample(initBools, initInts, initReals)
-    for (step in lowerer.auxInitSteps) step(seed, initReals)
+    val discreteSeed = Sample(initBools, initInts, initReals)
+    for (step in lowerer.auxInitSteps) step(discreteSeed, initReals)
     return SymbolicLocalSearchModel(
         model = lsModel,
-        initialAssignment = seed,
+        initialAssignment = Sample(initBools, initInts, initReals),
         wideIntPins = emptyMap(),
         sourceIntCount = source.numIntVars,
         sourceRealCount = source.numRealVars,
@@ -265,6 +266,8 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     val realUppers = MutableList(source.numRealVars) { source.realUpper[it] }
     val factors = ArrayList<Factor>()
     val auxInitSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
+    var hasUnloweredRealDisjunction = false
+        private set
 
     fun lowerFormula(formula: PolynomialRealFormula) {
         when (formula) {
@@ -272,10 +275,16 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             is PolynomialRealFormula.Atom -> lowerAtom(formula)
             is PolynomialRealFormula.Or -> lowerClause(formula.operands)
             is PolynomialRealFormula.BooleanVariable -> factors += Clause(intArrayOf(Lit.make(formula.id.index, true)))
-            is PolynomialRealFormula.Not -> (formula.operand as? PolynomialRealFormula.BooleanVariable)?.let {
-                factors += Clause(intArrayOf(Lit.make(it.id.index, false)))
+            is PolynomialRealFormula.Not -> {
+                val boolVar = formula.operand as? PolynomialRealFormula.BooleanVariable
+                if (boolVar != null) {
+                    factors += Clause(intArrayOf(Lit.make(boolVar.id.index, false)))
+                } else {
+                    hasUnloweredRealDisjunction = true
+                }
             }
             is PolynomialRealFormula.Constant -> Unit
+            else -> hasUnloweredRealDisjunction = true
         }
     }
 
@@ -286,8 +295,14 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
                 is PolynomialRealFormula.BooleanVariable -> Lit.make(op.id.index, true)
                 is PolynomialRealFormula.Not -> (op.operand as? PolynomialRealFormula.BooleanVariable)?.let {
                     Lit.make(it.id.index, false)
-                } ?: return
-                else -> return
+                } ?: run {
+                    hasUnloweredRealDisjunction = true
+                    return
+                }
+                else -> {
+                    hasUnloweredRealDisjunction = true
+                    return
+                }
             }
             lits[i] = lit
         }
