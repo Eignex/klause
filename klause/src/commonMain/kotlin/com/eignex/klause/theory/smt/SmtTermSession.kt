@@ -41,7 +41,7 @@ import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.theory.euf.DatatypeTheoryComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
-import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
@@ -2773,7 +2773,7 @@ class SmtTermSession internal constructor(
 
         fun evaluate(integers: Array<BigInt>, reals: SmtModelReals): SmtModelReal {
             var rational = constant
-            val roots = ArrayList<Pair<BigFraction, AlgebraicReal>>()
+            val irrational = ArrayList<Pair<BigFraction, ExactRealValue>>()
             for ((key, coeff) in terms) {
                 if (!key.isReal) {
                     rational += coeff * BigFraction.ofInteger(integers[key.varId])
@@ -2781,9 +2781,9 @@ class SmtTermSession internal constructor(
                 }
                 val value = reals.column(key.varId) ?: continue
                 val point = value.rational
-                if (point == null) roots.add(coeff to value) else rational += coeff * point
+                if (point == null) irrational.add(coeff to value) else rational += coeff * point
             }
-            return reals.sum(rational, roots)
+            return reals.sum(rational, irrational)
         }
 
         companion object {

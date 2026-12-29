@@ -25,7 +25,7 @@ import com.eignex.klause.theory.smt.SmtModelReals
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
-import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -309,10 +309,9 @@ private class SessionValues(
         for (column in constants.observedIntegers) {
             integers[column] = parseBigInt(values.integer(INTEGER_PREFIX + column))
         }
-        // A product of two reals can be irrational.
-        val reals = arrayOfNulls<AlgebraicReal>(recorder.realCount)
+        val reals = arrayOfNulls<ExactRealValue>(recorder.realCount)
         for (column in constants.observedReals) {
-            reals[column] = values.exactReal(REAL_PREFIX + column)?.algebraic ?: throw SmtSourceCheckingUnavailable()
+            reals[column] = values.exactReal(REAL_PREFIX + column) ?: throw SmtSourceCheckingUnavailable()
         }
         val control = values.cancellation
         val model = smtEqualityAttempt {
