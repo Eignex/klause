@@ -571,6 +571,7 @@ internal enum class IntegerLearningDecline(val trace: String, val key: String) {
     Allocation("allocation", "learningIntegerDeclineAllocation"),
     Overflow("overflow", "learningIntegerDeclineOverflow"),
     Wide("wide", "learningIntegerDeclineWide"),
+    Backoff("backoff", "learningIntegerDeclineBackoff"),
 }
 
 internal fun PropagationState.declineIntegerRow(cause: IntegerLearningDecline) {
