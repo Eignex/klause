@@ -57,7 +57,7 @@ internal class DifferencePropagation private constructor(
     private var alwaysActivated = false
     private var processedTrailPos = 0
     private var changed = false
-    private var activeDiseqChecked = false
+    private var checkedDiseq = 0
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private val premises = GuardPremises()
@@ -73,7 +73,8 @@ internal class DifferencePropagation private constructor(
         }
         if (processedTrailPos > newBoolTrailSize) processedTrailPos = newBoolTrailSize
         entailedEdges.clear()
-        activeDiseqChecked = false
+        // Removing edges can only weaken the equalities proved for the surviving prefix.
+        checkedDiseq = minOf(checkedDiseq, activeDiseq.size)
         guards?.retract()
     }
 
@@ -88,8 +89,6 @@ internal class DifferencePropagation private constructor(
     ): ComponentResult {
         val localStop = DifferenceGuardStop(context, stop)
         if (localStop.forcePoll()) return ComponentResult.Indeterminate
-        changed = false
-        var diseqAdded = false
         if (!alwaysActivated) {
             for (edge in edges.always) {
                 if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
@@ -98,7 +97,6 @@ internal class DifferencePropagation private constructor(
             for (d in disequalities.always) {
                 activeDiseq.add(d)
                 activeDiseqLevels.add(0)
-                diseqAdded = true
             }
             alwaysActivated = true
             changed = true
@@ -113,7 +111,6 @@ internal class DifferencePropagation private constructor(
             disequalities.forEach(lit) { disequality ->
                 activeDiseq.add(disequality)
                 activeDiseqLevels.add(level)
-                diseqAdded = true
             }
             processedTrailPos++
         }
@@ -126,18 +123,18 @@ internal class DifferencePropagation private constructor(
                 activate(edge, context.decisionLevel, localStop)?.let { return it }
             }
         }
-        if (changed || diseqAdded) activeDiseqChecked = false
-        if (!activeDiseq.isEmpty() && !activeDiseqChecked) {
+        if (checkedDiseq < activeDiseq.size) {
             val diseqConflict = checkActiveDisequalities(localStop)
             if (diseqConflict != null) return diseqConflict
-            activeDiseqChecked = true
         }
         if (localStop.forcePoll()) return ComponentResult.Indeterminate
         return if (imply == null) {
             ComponentResult.Consistent
         } else {
+            val sweep = changed
+            changed = false
             guards?.propagate(
-                changed,
+                sweep,
                 context,
                 stop,
                 imply,
@@ -149,7 +146,11 @@ internal class DifferencePropagation private constructor(
 
     // Null once `edge` is active.
     private fun activate(edge: Int, level: Int, stop: ExecutionControl): ComponentResult? {
-        if (!engine.isActive(edge) && edge !in entailedEdges) changed = true
+        if (!engine.isActive(edge) && edge !in entailedEdges) {
+            // Invalidate before any later activation can interrupt this pass.
+            checkedDiseq = 0
+            changed = true
+        }
         return when (val result = engine.activateEdge(edge, level, stop)) {
             DifferenceActivation.Consistent -> null
             DifferenceActivation.Abandoned -> ComponentResult.Indeterminate
@@ -180,18 +181,20 @@ internal class DifferencePropagation private constructor(
     @Suppress("ReturnCount")
     private fun checkActiveDisequalities(stop: DifferenceGuardStop): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
-        for (i in 0 until activeDiseq.size) {
+        while (checkedDiseq < activeDiseq.size) {
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-            val dIdx = activeDiseq[i]
+            val dIdx = activeDiseq[checkedDiseq]
             val s = diseqSource[dIdx]
             val t = diseqTarget[dIdx]
-            if (!engine.sameZeroReducedScc(s, t)) continue
             val disequality = fragment.disequalities[dIdx]
-            if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(dIdx))) continue
-            val pathBack = engine.zeroReducedPath(t, s, stop)
-                ?: if (stop.forcePoll()) return ComponentResult.Indeterminate else continue
-            val pathForward = engine.zeroReducedPath(s, t, stop)
-                ?: if (stop.forcePoll()) return ComponentResult.Indeterminate else continue
+            if (!engine.sameZeroReducedScc(s, t) ||
+                !engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(dIdx))
+            ) {
+                checkedDiseq++
+                continue
+            }
+            val pathBack = engine.zeroReducedPath(t, s, stop) ?: return ComponentResult.Indeterminate
+            val pathForward = engine.zeroReducedPath(s, t, stop) ?: return ComponentResult.Indeterminate
             val explanation = disequalityConflict(disequality.guard, pathBack, pathForward, stop)
                 ?: return ComponentResult.Indeterminate
             return ComponentResult.Conflict(explanation)
