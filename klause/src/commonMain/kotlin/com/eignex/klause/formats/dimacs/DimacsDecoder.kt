@@ -7,7 +7,6 @@ import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.NumberedBooleanProblem
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
@@ -133,5 +132,5 @@ private fun clauseProblem(
         semantics = semantics,
         skipFactorValidation = true,
     )
-    return if (layout == null) problem else NumberedBooleanProblem(problem, layout)
+    return if (layout == null) problem else problem.copy(sourceLayout = layout)
 }

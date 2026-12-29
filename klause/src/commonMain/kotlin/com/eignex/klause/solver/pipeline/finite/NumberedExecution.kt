@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.ir.BooleanSourceLayout
-import com.eignex.klause.propagation.sourceBooleanLayout
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
@@ -19,7 +18,7 @@ import com.eignex.klause.util.ExecutionControl
 
 internal fun FiniteSolveRequest.numberedExecution(stop: ExecutionControl): NumberedExecution? {
     val source = shape.sourceInvocation?.source?.factorProblem ?: shape.problem
-    return source.sourceBooleanLayout?.let { NumberedExecution(it, this, stop) }
+    return source.sourceLayout?.let { NumberedExecution(it, this, stop) }
 }
 
 // Keep search, reconstruction and objective bounds in compact coordinates. A source
@@ -29,7 +28,7 @@ internal class NumberedExecution(
     private val request: FiniteSolveRequest,
     stop: ExecutionControl,
 ) {
-    private val scope = NumberedBooleanScope(layout, when (val controls = request.sourceControls) {
+    val scope = NumberedBooleanScope(layout, when (val controls = request.sourceControls) {
         is SourceFiniteControls.Backtrack -> controls.params.assumptions
         is SourceFiniteControls.LocalSearch -> controls.params.assumptions
         null -> Assumptions.None

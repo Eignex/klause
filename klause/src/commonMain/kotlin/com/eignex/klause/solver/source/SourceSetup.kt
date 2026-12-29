@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.objective.bindNumberedObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
@@ -160,6 +161,21 @@ class SourceSetupRequest private constructor(
         ) { "maximization requires a source objective" }
     }
 
+    internal fun withNumberedSupport(stop: ExecutionControl): SourceSetupRequest? {
+        val score = objective ?: callerObjective ?: return this
+        if (source.problem.sourceLayout == null) return this
+        val bound = source.problem.bindNumberedObjective(score) ?: return null
+        if (bound.problem === source.problem && bound.objective === score) return this
+        val references = if (bound.mapping == null) source.definitionReferences else {
+            source.definitionReferences?.remapped(bound.mapping, stop)
+        }
+        return SourceSetupRequest(
+            source.withFactorProblem(bound.problem, references), operation, engine,
+            bound.objective as? LinearObjective, maximize, providers, cancellation, boundCancellation,
+            quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope, callerObjective, scoreFrame,
+        )
+    }
+
     internal fun withCertifiedProblem(problem: Problem): SourceSetupRequest = SourceSetupRequest(
         source.withFactorProblem(problem), operation, engine, objective, maximize, providers,
         cancellation, boundCancellation, quadraticObjective, requiresQuadraticCompletion, linearToleranceEnvelope,
@@ -248,7 +264,9 @@ object SourceSetup {
             val route = prepareNativeSource(request, formula, stop)
             return SourceRouteSelection(request, route, stop)
         }
-        val rawProblem = request.source.problem
+        val numbered = request.withNumberedSupport(stop)
+            ?: return SourceRouteSelection(request, request.declined(TerminationReason.RepresentationDeclined), stop)
+        val rawProblem = numbered.source.problem
         val problem = when (val certified = certifyExactRealEqualities(rawProblem, stop)) {
             is ExactRealCertificationOutcome.Certified -> certified.problem
             ExactRealCertificationOutcome.InvalidDomain ->
@@ -258,7 +276,7 @@ object SourceSetup {
                     request, request.declined(certified.reason, certified.detail), stop,
                 )
         }
-        val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
+        val activeRequest = if (problem === rawProblem) numbered else numbered.withCertifiedProblem(problem)
         if (problem.numRealVars != 0 && problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
             }) {

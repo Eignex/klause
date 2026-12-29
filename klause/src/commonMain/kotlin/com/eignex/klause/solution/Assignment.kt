@@ -283,7 +283,7 @@ class Sample private constructor(
         symbolicReals,
     ).also {
         if (bools === booleanValues) it.numbered = numbered
-        if ((bools === booleanValues || numbered == null && bools.contentEquals(booleanValues)) &&
+        if ((bools === booleanValues || (numbered == null && bools.contentEquals(booleanValues))) &&
             ints.contentEquals(integerValues) &&
             reals.contentEquals(approximateReals) && exactInts == this.exactInts && exactReals == this.exactReals &&
             algebraicReals == this.algebraicReals && symbolicReals == this.symbolicReals

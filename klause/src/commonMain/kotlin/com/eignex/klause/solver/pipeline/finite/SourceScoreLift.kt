@@ -9,8 +9,10 @@ import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.forEachRead
 import com.eignex.klause.presolve.writtenBool
 import com.eignex.klause.presolve.writtenInt
+import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LiftedBox
+import com.eignex.klause.solver.objective.NumberedScoreLift
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveBox
 import com.eignex.klause.solver.objective.ObjectiveScorer
@@ -30,10 +32,11 @@ internal fun sourceScorer(
     objective: Objective,
     mapping: SourceMapping?,
     frame: Any?,
+    numbering: NumberedBooleanScope? = null,
 ): ObjectiveScorer {
     val moved = mapping?.takeUnless { it.keepsColumns() }
     val lift = if (moved == null && frame == null) null else SourceScoreLift(moved, frame)
-    return ObjectiveScorer(objective, lift)
+    return ObjectiveScorer(objective, numbering?.let { NumberedScoreLift(it, lift) } ?: lift)
 }
 
 private fun SourceMapping.keepsColumns(): Boolean = stages.all { stage ->

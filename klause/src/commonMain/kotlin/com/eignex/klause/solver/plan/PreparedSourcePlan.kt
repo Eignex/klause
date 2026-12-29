@@ -25,7 +25,6 @@ import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.sourceBooleanLayout
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -179,7 +178,7 @@ class PreparedSourcePlan private constructor(
      * Boolean declarations in source order, excluding private auxiliaries. Samples and assumptions
      * use these ids. Each unpinned gap doubles the count when it belongs to the projection.
      */
-    val sourceBoolCount: Int get() = sourceModel?.sourceBooleanLayout?.declared ?: canonicalBoolCount
+    val sourceBoolCount: Int get() = sourceModel?.sourceLayout?.declared ?: canonicalBoolCount
 
     internal val canonicalBoolCount: Int get() = preparation.sourceBoolCount
 
@@ -375,7 +374,7 @@ class PreparedSourcePlan private constructor(
     /** Original Boolean coordinate's canonical location, or -1 for an implicit free declaration. */
     fun booleanCoordinate(sourceId: Int): Int {
         require(sourceId in 0 until sourceBoolCount)
-        return sourceModel?.sourceBooleanLayout?.column(sourceId)?.coerceAtLeast(-1) ?: sourceId
+        return sourceModel?.sourceLayout?.column(sourceId)?.coerceAtLeast(-1) ?: sourceId
     }
 
     /**
@@ -402,7 +401,10 @@ class PreparedSourcePlan private constructor(
         return Term.realVar(reference)
     }
 
-    /** Typed canonical location of an original coordinate, including proved integral real backings. */
+    /**
+     * Typed canonical location of an original coordinate, including proved integral real backings.
+     * An implicit free Boolean has no working coordinate. Check [booleanCoordinate] before looking it up.
+     */
     fun workingCoordinate(source: SourceCoordinate): SourceCoordinate = when (source.kind) {
         SourceCoordinate.Kind.Boolean -> SourceCoordinate(source.kind, booleanCoordinate(source.id))
 

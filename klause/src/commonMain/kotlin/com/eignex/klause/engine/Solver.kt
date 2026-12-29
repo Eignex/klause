@@ -117,7 +117,7 @@ interface Solver<P : SolverParams> {
      * channelled to Boolean bits the hashes range over (see [Count]).
      */
     fun approximateCount(config: ApproxCountConfig = ApproxCountConfig()): Count =
-        if (problem.booleanLayout == null) ApproxMC.run(problem, config)
+        if (problem.sourceLayout == null) ApproxMC.run(problem, config)
         else problem.scopedApproximateCount(Assumptions.None, config)
 
     /**
@@ -125,7 +125,7 @@ interface Solver<P : SolverParams> {
      * [Count.exact]. Each step resumes the feasibility search; [count] falls back to [approximateCount].
      */
     fun exactCount(config: ExactCountConfig = ExactCountConfig()): Sequence<Count> =
-        if (problem.booleanLayout == null) AnytimeCounter.run(problem, config)
+        if (problem.sourceLayout == null) AnytimeCounter.run(problem, config)
         else problem.scopedExactCount(Assumptions.None, config)
 
     /**

@@ -8,16 +8,16 @@ import com.eignex.util.collections.sortedKeys
 // definitions. Missing source ids are independent decisions, never definition slots.
 internal class BooleanSourceLayout private constructor(
     val declared: Int,
-    private val sourceIds: IntArray,
+    private val sourceIds: IntArray?,
 ) {
-    val active: Int get() = sourceIds.size
+    val active: Int get() = sourceIds?.size ?: declared
     val free: Int get() = declared - active
 
-    fun sourceId(column: Int): Int = sourceIds[column]
+    fun sourceId(column: Int): Int = sourceIds?.get(column) ?: column
 
     fun column(id: Int): Int {
         require(id in 0 until declared) { "Boolean variable $id outside [0, $declared)" }
-        return sourceIds.binarySearchInt(id)
+        return sourceIds?.binarySearchInt(id) ?: id
     }
 
     fun literal(literal: Int): Int {
@@ -27,6 +27,15 @@ internal class BooleanSourceLayout private constructor(
     }
 
     fun literals(literals: IntArray): IntArray = IntArray(literals.size) { literal(literals[it]) }
+
+    fun including(ids: IntArray?): BooleanSourceLayout {
+        if (ids == null) return BooleanSourceLayout(declared, null)
+        if (ids.all { column(it) >= 0 }) return this
+        val builder = Builder(declared)
+        for (id in checkNotNull(sourceIds)) builder.include(id)
+        for (id in ids) builder.include(id)
+        return builder.build() ?: BooleanSourceLayout(declared, null)
+    }
 
     class Builder(private val declared: Int) {
         private val words = MutableIntLongMap()
@@ -65,17 +74,5 @@ internal class BooleanSourceLayout private constructor(
             }
             return BooleanSourceLayout(declared, ids)
         }
-    }
-}
-
-internal class NumberedBooleanProblem(
-    val compact: Problem,
-    val layout: BooleanSourceLayout,
-) : Problem(
-    compact.numBoolVars, compact.numIntVars, compact.declaredIntDomains, compact.factors,
-    settings = compact.settings, semantics = compact.semantics, skipFactorValidation = true,
-) {
-    init {
-        require(compact.numIntVars == 0 && compact.numRealVars == 0 && compact.numBoolVars >= layout.active)
     }
 }
