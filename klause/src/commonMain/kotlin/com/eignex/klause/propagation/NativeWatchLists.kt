@@ -596,6 +596,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val REPLACEMENT_SHIFT = 7
         const val REPLACEMENT_SIZE = 1 shl REPLACEMENT_SHIFT
         const val REPLACEMENT_MASK = REPLACEMENT_SIZE - 1
+
         // One retirement bit per literal fits in a single word for the page.
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
