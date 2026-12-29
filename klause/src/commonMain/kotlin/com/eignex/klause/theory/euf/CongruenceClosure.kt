@@ -39,7 +39,9 @@ internal class CongruenceClosure {
     private val pendingB = IntArrayList()
     private val pendingLit = IntArrayList()
     private var pendingHead = 0
+    private var fundedAtHead = 0L
     private var pendingNotification = -1
+    private var nextUse = 0
 
     private val undoLevel = IntArrayList()
     private val undoRepA = IntArrayList()
@@ -157,7 +159,16 @@ internal class CongruenceClosure {
             while (hasPendingMerges()) {
                 if (pendingNotification >= 0) {
                     val index = pendingNotification
-                    when (onMerge(undoRepA[index], undoRepB[index])) {
+                    val absorbed = undoRepA[index]
+                    val survivor = undoRepB[index]
+                    val uses = useList[absorbed]
+                    while (nextUse < uses.size) {
+                        val count = minOf(uses.size - nextUse, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+                        transferUses(uses, survivor, nextUse + count)
+                        charge(count.toLong())
+                        if (cancelled()) return false
+                    }
+                    when (onMerge(absorbed, survivor)) {
                         MergeResult.Complete -> pendingNotification = -1
                         MergeResult.Paused -> return false
                         MergeResult.Conflict -> {
@@ -190,12 +201,20 @@ internal class CongruenceClosure {
                 }
                 val membersA = classMembers[repA]
                 val usesA = useList[repA]
-                pendingCharge += membersA.size.toLong() + usesA.size.toLong() + 4L
-                if (pendingCharge >= EUF_CHARGE_FLUSH_THRESHOLD) {
-                    charge(pendingCharge)
+                // Representatives must change together. Fund the union and only the uses that
+                // fit its first batch, retaining the head's share of a flush across pauses.
+                val unionWork = membersA.size.toLong() + 4L
+                val capacity = (EUF_CHARGE_FLUSH_THRESHOLD - unionWork).coerceAtLeast(0L).toInt()
+                val firstUses = minOf(usesA.size, capacity)
+                val work = unionWork + firstUses
+                while (pendingCharge + work - fundedAtHead >= EUF_CHARGE_FLUSH_THRESHOLD) {
+                    fundedAtHead += EUF_CHARGE_FLUSH_THRESHOLD - pendingCharge
+                    charge(EUF_CHARGE_FLUSH_THRESHOLD)
                     pendingCharge = 0L
                     if (cancelled()) return false
                 }
+                pendingCharge += work - fundedAtHead
+                fundedAtHead = 0L
                 pendingHead++
                 val proofStart = trailProofNodes.size
                 // Congruence explanations need the applications in queue order, independent of union by size.
@@ -206,36 +225,46 @@ internal class CongruenceClosure {
                     rep[member] = repB
                     membersB.add(member)
                 }
-                val usesB = useList[repB]
-                // Every old signature here contains repA. Only current representatives can be
-                // queried, so those entries stay dormant until undo restores repA and its uses.
-                val insertedStart = trailInsertedSigKeys.size
-                for (i in 0 until usesA.size) {
-                    val app = usesA[i]
-                    val newSig = packPair(rep[left[app]], rep[right[app]])
-                    val existing = signatureTable.getOrDefault(newSig, -1)
-                    if (existing >= 0) {
-                        if (rep[app] != rep[existing]) {
-                            enqueueMerge(app, existing, CONGRUENCE_REASON)
-                        }
-                    } else {
-                        signatureTable.put(newSig, app)
-                        trailInsertedSigKeys.add(newSig)
-                        usesB.add(app)
-                    }
-                }
-                undoLevel.add(currentLevel)
-                undoRepA.add(repA)
-                undoRepB.add(repB)
-                undoInsertedStart.add(insertedStart)
-                undoProofStart.add(proofStart)
+                trailMerge(repA, repB, proofStart)
                 pendingNotification = undoLevel.size - 1
+                nextUse = 0
+                if (firstUses > 0) transferUses(usesA, repB, firstUses)
             }
             clearPending()
             return true
         } finally {
             if (pendingCharge > 0L) charge(pendingCharge)
         }
+    }
+
+    private fun trailMerge(absorbed: Int, survivor: Int, proofStart: Int) {
+        undoLevel.add(currentLevel)
+        undoRepA.add(absorbed)
+        undoRepB.add(survivor)
+        undoInsertedStart.add(trailInsertedSigKeys.size)
+        undoProofStart.add(proofStart)
+    }
+
+    private fun transferUses(uses: IntArrayList, survivor: Int, end: Int) {
+        // A late application has its own undo entry. Keep subsequent insertions above it.
+        if (undoProofStart[undoProofStart.size - 1] == NO_PROOF_EDGE) {
+            trailMerge(undoRepA[pendingNotification], survivor, USES_ONLY)
+        }
+        val destination = useList[survivor]
+        // Old signatures contain the absorbed representative and stay dormant until undo.
+        for (i in nextUse until end) {
+            val app = uses[i]
+            val newSig = packPair(rep[left[app]], rep[right[app]])
+            val existing = signatureTable.getOrDefault(newSig, -1)
+            if (existing >= 0) {
+                if (rep[app] != rep[existing]) enqueueMerge(app, existing, CONGRUENCE_REASON)
+            } else {
+                signatureTable.put(newSig, app)
+                trailInsertedSigKeys.add(newSig)
+                destination.add(app)
+            }
+        }
+        nextUse = end
     }
 
     fun retract(targetLevel: Int) {
@@ -341,6 +370,7 @@ internal class CongruenceClosure {
         val repB = undoRepB[index]
         val usesB = useList[repB]
         usesB.truncateTo(usesB.size - inserted)
+        if (undoProofStart[index] == USES_ONLY) return
         val membersB = classMembers[repB]
         val membersA = classMembers[repA]
         membersB.truncateTo(membersB.size - membersA.size)
@@ -449,6 +479,8 @@ internal class CongruenceClosure {
     }
 
     private fun clearPending() {
+        fundedAtHead = 0L
+        nextUse = 0
         pendingNotification = -1
         pendingA.clear()
         pendingB.clear()
@@ -462,6 +494,7 @@ internal class CongruenceClosure {
         const val ROOT_REASON = -1
         private const val CONGRUENCE_REASON = -2
         private const val NO_PROOF_EDGE = -1
+        private const val USES_ONLY = -2
 
         fun packPair(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
 
