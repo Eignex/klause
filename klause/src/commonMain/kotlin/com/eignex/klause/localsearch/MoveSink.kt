@@ -111,6 +111,19 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         LiteralChannelRepair(state, this).proposePredicate(varId, !state.assignment.boolValue(varId))
     }
 
+    // Flips [varId] when that lowers a sum weighing it by [weight].
+    internal fun addLoweringFlip(state: LocalSearchState, varId: Int, weight: Long) {
+        if (weight != 0L && state.assignment.boolValue(varId) == (weight > 0L)) addChannelingBoolFlip(state, varId)
+    }
+
+    // Steps [varId] to the neighbouring value that lowers a sum weighing it by [weight].
+    internal fun addLoweringStep(state: LocalSearchState, varId: Int, weight: Long) {
+        val current = state.assignment.intValue(varId)
+        val domain = state.rootDomains[varId]
+        if (weight > 0L && current > domain.min) addChannelingIntSet(state, varId, domain.lower(current))
+        if (weight < 0L && current < domain.max) addChannelingIntSet(state, varId, domain.higher(current))
+    }
+
     /** Queue an int-set move on [varId]. */
     fun addIntSet(varId: Int, newValue: Long) {
         if (!allowsInt(varId)) return

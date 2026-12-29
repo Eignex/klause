@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.arithmetic.integerDivMod
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.clampExact
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
@@ -17,7 +18,6 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 
 internal class WideDivModDefinition(
     private val relation: DivMod,
@@ -39,12 +39,7 @@ internal class WideDivModDefinition(
         val value = (if (quotient) outputs.first else outputs.second) - expression.constant
         var digit = checkNotNull(integerDivMod(value, weight, relation.convention)).first
         if (radix != null) digit = checkNotNull(integerDivMod(digit, radix, relation.convention)).second
-        val domain = domains[out]
-        return domain.clamp(when {
-            digit < bigIntOf(domain.min) -> domain.min
-            digit > bigIntOf(domain.max) -> domain.max
-            else -> digit.toLongExact()
-        })
+        return domains[out].clampExact(digit)
     }
 }
 
