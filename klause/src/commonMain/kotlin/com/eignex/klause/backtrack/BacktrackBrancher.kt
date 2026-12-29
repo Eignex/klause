@@ -100,6 +100,7 @@ internal class BacktrackBrancher(
     } else null
     private val learnedBoolScratch: IntArrayList? = if (intLiteralSelector != null) IntArrayList() else null
     private val learnedIntScratch: IntArrayList? = if (intLiteralSelector != null) IntArrayList() else null
+
     // Tracks the guard-literal array already bumped by onConflict / onCascadeConflict so onLearnedConflict does not
     // double-bump a CP conflict while still picking up LP / peer learned conflicts.
     private var lastBumpedGuardLits: IntArray? = null

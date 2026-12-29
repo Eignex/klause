@@ -447,10 +447,18 @@ class IntConflictLiteralBranchingTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L, 4L))
         var expectedBest = Long.MAX_VALUE
-        for (a in 1L..8L) for (b in 1L..8L) if (b != a) for (c in 1L..8L) if (c != a && c != b) {
-            for (d in 1L..8L) if (d != a && d != b && d != c && a + b + c + d >= 16L) {
-                val obj = a + 2L * b + 3L * c + 4L * d
-                if (obj < expectedBest) expectedBest = obj
+        for (a in 1L..8L) {
+            for (b in 1L..8L) {
+                if (b == a) continue
+                for (c in 1L..8L) {
+                    if (c == a || c == b) continue
+                    for (d in 1L..8L) {
+                        if (d != a && d != b && d != c && a + b + c + d >= 16L) {
+                            val obj = a + 2L * b + 3L * c + 4L * d
+                            if (obj < expectedBest) expectedBest = obj
+                        }
+                    }
+                }
             }
         }
         val optBaked = optProblem.bake()
