@@ -134,9 +134,10 @@ rewards second:
   proof workers. Most of the standard workers do restart, and compete by reward instead.
 - Whatever remains is assigned by reward.
 
-A worker that makes no headway for several turns may be restarted from a fresh point,
-often the current best solution. A complete search that does not itself use restarts is
-left alone, because throwing away its tree would throw away its proof.
+A heuristic worker that makes no headway for several turns may be restarted from a fresh
+point, often the current best solution. Complete workers are left alone, because
+rebuilding one discards its traversal, learned clauses, and search heuristics while
+non-improving turns are advancing an optimality proof.
 
 ## Working together
 

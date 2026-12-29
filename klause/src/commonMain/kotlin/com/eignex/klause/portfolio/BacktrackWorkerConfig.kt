@@ -420,8 +420,8 @@ internal data class BacktrackWorkerConfig(
             it.controlsObjectiveCutoff = true
             // Opening throws once its token fires, so an expired slice must not retire the arm.
             it.atomicOptimizationOpening = true
-            // Never reported as a restarting search, whatever its restarts: the points it has covered live only in this
-            // handle, and rebuilding it when it goes stale would drop the proof.
+            // Never reported as a restarting search, whatever its restarts: its proof relies on retained coverage,
+            // so it keeps the non-restarting proof share.
             it.sharedPools = pools
             it.nativeProjection = pools?.nativeProjection
             it.sharedPropagationIndexes = pools?.propagationIndexes
