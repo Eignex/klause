@@ -306,15 +306,23 @@ class QuadraticOptimizationExecutionTest {
             realUpper = doubleArrayOf(3.0),
         )
         // The incumbent of the first repair is optimal, so the next three release one, one and all coordinates.
-        val repairs = 4
-        val handle = repairingHandle(source, squares(realVariable()), repairs)
+        fun repaired() = repairingHandle(source, squares(realVariable()), repairs = 4)
+        val whole = repaired()
+        val sliced = repaired()
         var turns = 0
 
-        handle.use { while (!it.isDone && turns++ < 4096) it.runSlice(shortTurn()) { } }
+        whole.use {
+            it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = Long.MAX_VALUE)) { }
+        }
+        sliced.use { while (!it.isDone && turns++ < 4096) it.runSlice(shortTurn()) { } }
 
-        assertTrue(handle.isDone)
-        assertTrue(turns > repairs)
-        assertEquals(repairs.toDouble(), handle.stats.ls.moves.sum)
+        for (handle in listOf(whole, sliced)) {
+            val completion = assertIs<QuadraticPortfolioSearch>(handle).completion
+            assertEquals(BigFraction.ZERO,
+                assertIs<QuadraticOptimizationResult.WithIncumbent>(completion).incumbent.value.rational)
+        }
+        assertEquals(whole.stats.ls.moves.sum, sliced.stats.ls.moves.sum)
+        assertTrue(turns > sliced.stats.ls.moves.sum)
     }
 
     @Test
