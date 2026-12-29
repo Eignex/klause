@@ -104,8 +104,8 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
     // Raises the limit to the negated reduced weight when that is higher.
     abstract fun raiseLimit(): Boolean
 
-    // Whether `potential(to) - potential(from)` is `bound`, which is `scaledBound` in the unit of a `Long` lane.
-    abstract fun differenceEquals(from: Int, to: Int, bound: BigFraction, scaledBound: Long?): Boolean
+    // Compare the difference in the lane's own unit, using the bound at the source disequality index.
+    abstract fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean
 
     // `potential(node) - potential(base)` in the unit of the source, without its eps.
     abstract fun difference(node: Int, base: Int): BigFraction
@@ -140,12 +140,14 @@ internal sealed class DifferenceLane(protected val strict: BooleanArray, val pot
 
 // Values as multiples of `1 / denominator`.
 internal class LongDifferenceLane(
-    private val weights: LongArray,
-    private val denominator: Long,
+    scale: DifferenceLongScale,
     strict: BooleanArray,
     potentialEps: LongArray,
     val potential: LongArray,
 ) : DifferenceLane(strict, potentialEps) {
+    private val weights = scale.edgeWeights
+    private val denominator = scale.denominator
+    private val disequalityBounds = scale.disequalityBounds
     private var reduced = 0L
     private var sum = 0L
     private var limit = 0L
@@ -162,12 +164,10 @@ internal class LongDifferenceLane(
         return true
     }
 
-    override fun differenceEquals(from: Int, to: Int, bound: BigFraction, scaledBound: Long?): Boolean =
-        if (scaledBound == null) {
-            difference(to, from) == bound
-        } else {
-            !addOverflows(potential[from], scaledBound) && potential[from] + scaledBound == potential[to]
-        }
+    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
+        val bound = disequalityBounds[index]
+        return !addOverflows(potential[from], bound) && potential[from] + bound == potential[to]
+    }
 
     override fun difference(node: Int, base: Int): BigFraction {
         val value = potential[node] - potential[base]
@@ -242,6 +242,7 @@ internal class ExactDifferenceLane(
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
     private val weights = Array(system.edges.size) { system.exactBound(it) }
+    private val disequalities = system.disequalities
 
     // Each edge has a fixed weight. Shifts replace immutable potentials, so their identities
     // validate the rational part across path searches even when the eps parts change.
@@ -265,8 +266,8 @@ internal class ExactDifferenceLane(
         return true
     }
 
-    override fun differenceEquals(from: Int, to: Int, bound: BigFraction, scaledBound: Long?): Boolean =
-        difference(to, from) == bound
+    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
+        difference(to, from) == disequalities[index].bound
 
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)

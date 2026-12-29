@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.DifferenceEdge
 import com.eignex.klause.arithmetic.difference.DifferenceEngine
-import com.eignex.klause.arithmetic.difference.DifferenceLongScale
 import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
 import com.eignex.klause.arithmetic.difference.DifferencePathScratch
 import com.eignex.klause.arithmetic.difference.DifferenceSystem
@@ -23,7 +22,6 @@ internal class DifferenceGuards private constructor(
     private val engine: DifferenceEngine,
     private val diseqSource: IntArray,
     private val diseqTarget: IntArray,
-    private val diseqScaledBounds: LongArray?,
     private val bucketStart: IntArray,
     private val bucketEdge: IntArray,
     private val bucketGuard: IntArray,
@@ -156,7 +154,7 @@ internal class DifferenceGuards private constructor(
             val s = diseqSource[idx]
             val t = diseqTarget[idx]
             if (!engine.sameZeroReducedScc(s, t)) continue
-            if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(idx))) continue
+            if (!engine.matchesDisequalityBound(s, t, idx)) continue
             val pathBack = engine.zeroReducedPath(t, s, stop)
                 ?: if (stop()) return ComponentResult.Indeterminate else continue
             val pathForward = engine.zeroReducedPath(s, t, stop)
@@ -231,7 +229,6 @@ internal class DifferenceGuards private constructor(
         fun create(
             base: DifferenceSystem<*>,
             engine: DifferenceEngine,
-            scale: DifferenceLongScale?,
             diseqSource: IntArray,
             diseqTarget: IntArray,
             numBools: Int,
@@ -277,7 +274,6 @@ internal class DifferenceGuards private constructor(
                 engine = engine,
                 diseqSource = diseqSource,
                 diseqTarget = diseqTarget,
-                diseqScaledBounds = scale?.disequalityBounds,
                 bucketStart = bucketStart,
                 bucketEdge = bucketEdge,
                 bucketGuard = bucketGuard,

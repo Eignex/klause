@@ -15,8 +15,11 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceEngineTest {
-    private fun engineOf(edges: List<RealDifferenceEdge>): Pair<RealDifferenceFragment, DifferenceEngine> {
-        val fragment = RealDifferenceFragment(edges)
+    private fun engineOf(
+        edges: List<RealDifferenceEdge>,
+        disequalities: List<RealDifferenceDisequality> = emptyList(),
+    ): Pair<RealDifferenceFragment, DifferenceEngine> {
+        val fragment = RealDifferenceFragment(edges, disequalities)
         val scale = fragment.longScale()
         val engine = assertNotNull(DifferenceEngine.create(fragment, scale, ExecutionControl.Never))
         return fragment to engine
@@ -122,7 +125,7 @@ class DifferenceEngineTest {
             RealDifferenceEdge(0, 1, BigFraction.ofLong(-bound)),
             RealDifferenceEdge(1, 0, BigFraction.ofLong(-bound)),
         )
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = engineOf(edges, listOf(RealDifferenceDisequality(0, 1, BigFraction.ofLong(-bound))))
         assertNotNull(fragment.longScale())
         repeat(101) { step ->
             engine.retractTo(0)
@@ -135,6 +138,7 @@ class DifferenceEngineTest {
         val x1 = witness[fragment.nodeOf(1)]
         assertTrue(x0 < BigFraction.ofLong(Long.MIN_VALUE))
         assertTrue(x1 - x0 <= BigFraction.ofLong(-bound))
+        assertTrue(engine.matchesDisequalityBound(fragment.nodeOf(0), fragment.nodeOf(1), 0))
         assertIs<DifferenceActivation.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
     }
 
@@ -145,7 +149,13 @@ class DifferenceEngineTest {
             RealDifferenceEdge(1, 2, BigFraction.ofLong(4L), strict = false),
             RealDifferenceEdge(2, 0, BigFraction.ofLong(-7L), strict = false),
         )
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = engineOf(
+            edges,
+            listOf(
+                RealDifferenceDisequality(0, 2, BigFraction.of(7L, 2L)),
+                RealDifferenceDisequality(0, 2, BigFraction.ofLong(7L)),
+            ),
+        )
         val n0 = fragment.nodeOf(0)
         val n2 = fragment.nodeOf(2)
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
@@ -153,7 +163,8 @@ class DifferenceEngineTest {
         assertNull(engine.zeroReducedPath(n2, n0, ExecutionControl.Never))
 
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 0, ExecutionControl.Never))
-        assertTrue(engine.potentialEquals(n0, n2, BigFraction.ofLong(7L), 7L))
+        assertFalse(engine.matchesDisequalityBound(n0, n2, 0))
+        assertTrue(engine.matchesDisequalityBound(n0, n2, 1))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertTrue(engine.sameZeroReducedScc(n0, n2))
         assertEquals(setOf(0, 1), assertNotNull(engine.zeroReducedPath(n0, n2, ExecutionControl.Never)).toSet())
