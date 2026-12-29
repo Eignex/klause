@@ -25,8 +25,11 @@ class IncrementalBitVectorOpComponentTest {
             val reversed = s.registerLazyBvOp(
                 LazyBvOpKind.ADD, s.bvLiterals(s.bvConst("0101")), s.bvLiterals(s.bvConst("0011")),
             )
+            val word = s.bvFromLiterals(sum)
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
 
             assertContentEquals(sum, reversed)
+            assertEquals("1000", sat.model.bitVectorValue(word))
         }
     }
 
