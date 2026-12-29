@@ -23,6 +23,7 @@ import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 internal class RoutingPreparationScope(containing: ExecutionControl, private var meter: WorkMeter?) : AutoCloseable {
     val control = containing.withAccounting(object : ExecutionControl() {
@@ -58,6 +59,7 @@ internal class RunContext(
     debugEnabledByEnv: Boolean = false,
     debugStatsFactory: () -> CliDebugStats = ::platformDebugStats,
     nodeBudgetOverride: NodeBudget? = null,
+    phaseTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) {
     val params: CliEngineParams = options.resolveParams()
 
@@ -123,7 +125,7 @@ internal class RunContext(
         val timeCancel = presolveTimeCancellationOverride ?: if (params.reproducible || budgetMs <= 0L) {
             ExecutionControl.Never
         } else {
-            ExecutionControl.after(budgetMs.milliseconds)
+            ExecutionControl.until(phaseTimeSource.markNow() + budgetMs.milliseconds)
         }
         budget to timeCancel
     }
