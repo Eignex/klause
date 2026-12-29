@@ -11,7 +11,10 @@ internal abstract class DirectoryPage<P : DirectoryPage<P>> {
 }
 
 // Pages that lost their last row, unlinked later within a bounded cleanup. A page refilled while it waits stays linked.
-internal class EmptyPages<P : DirectoryPage<P>>(private val unlink: (P) -> Unit) {
+internal class EmptyPages<P : DirectoryPage<P>>(
+    private val unlink: (P) -> Unit,
+    private val directoryWork: (Int) -> Long = { 0L },
+) {
     private var head: P? = null
     private var tail: P? = null
 
@@ -26,7 +29,12 @@ internal class EmptyPages<P : DirectoryPage<P>>(private val unlink: (P) -> Unit)
     inline fun drain(charge: (Long) -> Unit, unlinked: () -> Unit = {}) {
         while (true) {
             val page = head ?: return
-            charge(if (page.occupied) 8L else if (page.slot == null) 12L else 24L)
+            val slot = page.slot
+            charge(when {
+                page.occupied -> 8L
+                slot == null -> 12L
+                else -> 24L + directoryWork(slot.key)
+            })
             head = page.nextEmpty
             if (head == null) tail = null
             page.nextEmpty = null

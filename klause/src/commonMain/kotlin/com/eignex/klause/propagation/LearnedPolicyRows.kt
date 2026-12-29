@@ -34,12 +34,17 @@ internal open class LearnedPolicyRows(
     private var chunkPages = IntArray(1)
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
-    private val emptied = EmptyPages(::unlink)
+    // Chunk c > 0 needs 2^ceil(log2(c)) slots after the first chunk. Each nonempty size class sets
+    // one bit, so even sparse removals find the smallest sufficient directory without probing its tail.
+    private val chunksByOrder = IntArray(Int.SIZE_BITS - PAGE_SHIFT - chunkShift + 1)
+    private var occupiedOrders = 0
+    private val emptied = EmptyPages(::unlink, ::directoryRemovalWork)
     var size = 0
         private set
     private val rowBytes: Long get() = columns.toLong() * Int.SIZE_BYTES + Long.SIZE_BYTES
     private val rowWork: Long get() = rowBytes / Int.SIZE_BYTES + if (objectColumns) 2L else 0L
-    val preparationWork: Long get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + chunkSize * 2L + 80L
+    val preparationWork: Long
+        get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + chunkSize * 2L + chunksByOrder.size + 80L
     val hasEmptyReservation: Boolean get() = size == 0 && primary?.capacity?.let { it > 0 } == true
     val hasRetiredRows: Boolean get() = retiredHead != null
 
@@ -50,17 +55,21 @@ internal open class LearnedPolicyRows(
         return if (chunk < table.size) table[chunk][index and (chunkSize - 1)] else null
     }
 
-    private fun chunkCapacity(chunk: Int): Int {
-        var later = 1
-        while (later < chunk) later *= 2
-        return if (chunk == 0) 1 else later + 1
+    private fun chunkOrder(chunk: Int): Int = Int.SIZE_BITS - (chunk - 1).countLeadingZeroBits()
+
+    private fun chunkCapacity(chunk: Int): Int = if (chunk == 0) 1 else (1 shl chunkOrder(chunk)) + 1
+
+    private fun directoryRemovalWork(index: Int): Long {
+        val chunk = index ushr chunkShift
+        return if (chunk != 0 && chunkPages[chunk] == 1) CHUNK_ORDER_WORK else 0L
     }
 
     private fun tableInstallWork(index: Int): Long {
         val chunk = index ushr chunkShift
         // Growth prepays the copy that trims the chunk directory after its last chunks empty.
         val directoryWork = if (chunk < chunks.size) 0L else chunkCapacity(chunk) * 4L
-        val chunkWork = if (chunk < chunks.size && chunks[chunk] !== emptyChunk) 0L else chunkSize * 2L
+        val chunkWork =
+            if (chunk < chunks.size && chunks[chunk] !== emptyChunk) 0L else chunkSize * 2L + CHUNK_ORDER_WORK
         return directoryWork + chunkWork
     }
 
@@ -74,6 +83,9 @@ internal open class LearnedPolicyRows(
         }
         if (chunks[chunk] === emptyChunk) {
             chunks[chunk] = arrayOfNulls(chunkSize)
+            val order = chunkOrder(chunk)
+            chunksByOrder[order]++
+            occupiedOrders = occupiedOrders or (1 shl order)
         }
         chunks[chunk][index and (chunkSize - 1)] = page
         chunkPages[chunk]++
@@ -84,12 +96,14 @@ internal open class LearnedPolicyRows(
         chunks[chunk][index and (chunkSize - 1)] = null
         if (--chunkPages[chunk] > 0 || chunk == 0) return
         chunks[chunk] = emptyChunk
-        var top = chunks.size - 1
-        while (top > 0 && chunks[top] === emptyChunk) top--
-        if (chunkCapacity(top) < chunks.size) {
+        val order = chunkOrder(chunk)
+        if (--chunksByOrder[order] != 0) return
+        occupiedOrders = occupiedOrders and (1 shl order).inv()
+        val capacity = occupiedOrders.takeHighestOneBit() + 1
+        if (capacity < chunks.size) {
             val previous = chunks
-            chunks = Array(chunkCapacity(top)) { previous[it] }
-            chunkPages = chunkPages.copyOf(chunkCapacity(top))
+            chunks = Array(capacity) { previous[it] }
+            chunkPages = chunkPages.copyOf(capacity)
         }
     }
 
@@ -357,6 +371,8 @@ internal open class LearnedPolicyRows(
         const val TIER = 2
         const val STAGES = 4
         const val ORIGIN = 5
+        // Compute the size class, update its count and mask, and read the highest occupied bit.
+        const val CHUNK_ORDER_WORK = 4L
         const val GENERAL_CHUNK_SHIFT = 7
         const val NATIVE_CHUNK_SHIFT = 11
         val GENERAL_EMPTY_CHUNK = arrayOfNulls<Page>(1 shl GENERAL_CHUNK_SHIFT)
