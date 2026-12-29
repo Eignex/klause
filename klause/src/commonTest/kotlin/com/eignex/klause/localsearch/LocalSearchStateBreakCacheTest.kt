@@ -2,11 +2,13 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.*
@@ -79,6 +81,21 @@ class LocalSearchStateBreakCacheTest {
             }
             assertCacheConsistent(state, "after mixed moves")
         }
+    }
+
+    @Test
+    fun `a flip within a violated inequality should preserve the other flip scores`() {
+        val factor = PseudoBoolean(longArrayOf(3, 20, -2), IntArray(3) { Lit.make(it, true) }, PbOp.GE, 8L)
+        val problem = Problem(3, 0, emptyArray(), arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.violationSoftCap = 8
+        for (v in 0..2) state.assignment.setBool(v, false)
+        state.recompute()
+        assertCacheConsistent(state, "before")
+
+        state.apply(Move.BoolFlip(0))
+
+        assertCacheConsistent(state, "after")
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
 import com.eignex.klause.factor.bool.internals.pbDegree
 import com.eignex.klause.factor.bool.internals.pbDistance
 import com.eignex.klause.factor.bool.internals.pbHolds
+import com.eignex.klause.factor.bool.internals.updateBreakMake
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
@@ -186,6 +187,19 @@ internal class PseudoBooleanInvariant(
         // If both assignments can absorb every single flip, every break and make contribution stays zero.
         if (op == PbOp.LE && words.bound - maxOf(oldSum, newSum) >= maxFlip) return
         if (op == PbOp.GE && minOf(oldSum, newSum) - words.bound >= maxFlip) return
+
+        if (op != PbOp.EQ) {
+            val before = pbDistance(oldSum, op, words.bound)
+            val after = pbDistance(newSum, op, words.bound)
+            val cap = minOf(state.violationSoftCap, Int.MAX_VALUE - 1).toLong()
+            // Inside the strictly increasing part of a violated inequality, any nonzero change
+            // has the same score direction from either sum. Only the flipped variable reverses.
+            if (before in 1L..cap && after in 1L..cap) {
+                val direction = after.compareTo(before)
+                state.updateBreakMake(flippedVar, direction, -direction)
+                return
+            }
+        }
 
         // The variables and canonical literals follow the same variable order.
         var term = 0
