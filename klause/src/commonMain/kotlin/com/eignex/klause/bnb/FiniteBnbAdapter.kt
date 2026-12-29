@@ -2181,24 +2181,7 @@ internal class FiniteBnbAdapter(
 
     private fun exactObjective(obj: LinearObjective, sample: Sample): BigFraction? =
         (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(sample)
-            ?: if (!numericalMode && integralObjective) exactIntegralObjective(obj, sample) else null
-
-    private fun exactIntegralObjective(obj: LinearObjective, sample: Sample): BigFraction {
-        var total = BigFraction.ofLong(obj.constant)
-        val bw = obj.boolWeightValues
-        for (i in bw.indices) {
-            if (i < sample.bools.size && sample.bools[i] && bw[i] != 0L) {
-                total += BigFraction.ofLong(bw[i])
-            }
-        }
-        val ic = obj.intCoefficientValues
-        for (i in ic.indices) {
-            if (i < sample.ints.size && ic[i] != 0L && sample.ints[i] != 0L) {
-                total += BigFraction.ofLong(ic[i]) * BigFraction.ofLong(sample.ints[i])
-            }
-        }
-        return total
-    }
+            ?: if (!numericalMode && integralObjective) obj.evaluateExact(sample) else null
 
     private fun boolBranch(id: Int, preferred: Boolean): BnbBranch {
         val col = relaxation.boolColOf[id]

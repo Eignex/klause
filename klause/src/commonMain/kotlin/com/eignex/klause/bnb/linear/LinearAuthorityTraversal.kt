@@ -37,7 +37,7 @@ import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
-import com.eignex.klause.lp.optimization.strongerLinearBound
+import com.eignex.klause.lp.optimization.retainingBound
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -318,13 +318,7 @@ internal class LinearAuthorityTraversal(
             allocationStop = TerminationReason.BudgetExhausted
             return BnbNodeLpResult.Indeterminate(paused = true, reason = TerminationReason.BudgetExhausted)
         }
-        val strongestBound = strongerLinearBound(pNode.partialBound, queried.bound)
-        val result = queried.copy(
-            bound = strongestBound,
-            cutBoundFamilies = if (strongestBound != null && strongestBound === pNode.partialBound) {
-                pNode.partialCutFamilies
-            } else queried.cutBoundFamilies,
-        )
+        val result = queried.retainingBound(pNode.partialBound, pNode.partialCutFamilies)
         for ((stage, count) in result.primalStages) {
             val key = "numerical$stage"
             val previous = observations[key] ?: 0L
