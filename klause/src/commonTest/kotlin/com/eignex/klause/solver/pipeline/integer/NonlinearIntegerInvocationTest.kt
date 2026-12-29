@@ -13,7 +13,9 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -21,6 +23,26 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NonlinearIntegerInvocationTest {
+    @Test
+    fun `a work limit should interrupt pair expansion of distinct squares`() {
+        val ids = 0 until 48
+        val declarations = ids.joinToString(" ") { "(declare-const x$it Int)" }
+        val terms = ids.joinToString(" ") { "(^ x$it 2)" }
+        val source = SmtLibPolynomial.parse("$declarations (assert (distinct $terms))").integerSource()
+        val limit = 600L
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= limit }, WorkMeter {
+            assertTrue(work < limit)
+            work += it
+        })
+        val params = NonlinearIntegerTheoryParams(PolynomialTheoryParams(cancellation = stop), maximumMoves = 1)
+        val invocation = NonlinearIntegerInvocation(source.pipelineRequest(), params, FiniteEngine.LOCAL_SEARCH)
+
+        val result = invocation.execute().result
+
+        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(result).reason)
+    }
+
     @Test
     fun `fixed source decisions should reach continuous completion despite guide Booleans`() {
         val source = SmtLibPolynomial.parse(
