@@ -59,11 +59,12 @@ class NativePbRowsTest {
     fun `undo should discard a suspended learned PB prefix in either store`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(
-                Problem(12, 0, emptyArray(), listOf(Clause(positive(0) + Lit.make(0, false)))),
+                Problem(13, 0, emptyArray(), listOf(Clause(positive(0) + Lit.make(0, false)))),
                 nativeSat = native,
                 pbLearning = true,
             )
             session.admit(LongArray(12) { 1L }, IntArray(12) { Lit.make(it, true) }, 11, 2)
+            session.admit(longArrayOf(1, 1), positive(0, 12), 1, 2)
             val state = session.explanationState
             state.cancelFloor = 0
             val mark = state.mark()
@@ -81,6 +82,7 @@ class NativePbRowsTest {
             assertTrue(state.pinBoolAsDecision(11, false))
             assertNull(state.runToFixpoint(false))
             for (v in 0 until 11) assertEquals(true, session.boolValue(v))
+            assertNull(session.boolValue(12))
         }
     }
 

@@ -22,7 +22,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : T
 
     // Both lanes advance the trail head before the sweep. Later admissions already include that pin
     // in their slack, so the unfinished range ends at the original list size.
-    private class Sweep(val literal: Int, var next: Int, var end: Int, var write: Int)
+    internal class Sweep(val literal: Int, var next: Int, var end: Int, var write: Int)
     private var suspended: Sweep? = null
     protected val suspendedLiteral: Int get() = suspended?.literal ?: Lit.NONE
 
