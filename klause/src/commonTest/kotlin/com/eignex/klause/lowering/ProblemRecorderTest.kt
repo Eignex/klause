@@ -2,6 +2,7 @@ package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
@@ -120,6 +121,33 @@ class ProblemRecorderTest {
 
         assertTrue(recorder.integerBounds().isOpenUpper(0))
         assertEquals(2, recorder.factors().size)
+    }
+
+    @Test
+    fun `only a clause and its converse should make two literals equal`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val a = recorder.allocate()
+        val b = recorder.allocate()
+        val c = recorder.allocate()
+        val equal = ArrayList<Pair<Int, Int>>()
+
+        recorder.add(intArrayOf(a xor 1, c))
+        recorder.add(intArrayOf(a, c))
+        recorder.add(intArrayOf(a xor 1, b))
+        recorder.add(intArrayOf(a, b xor 1))
+        recorder.forEachEqualLiterals { left, right -> equal += left to right }
+
+        assertEquals(listOf(a to b), equal)
+    }
+
+    @Test
+    fun `columns that all differ should be one factor`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never)
+        val columns = IntArray(3) { recorder.integer() }
+
+        recorder.distinct(IntArray(3) { Term.ofIntVar(columns[it]) })
+
+        assertContentEquals(columns, assertIs<AllDifferent>(recorder.factors().single()).vars)
     }
 
     private fun numbers(vararg values: Long): List<BigFraction> = values.map { BigFraction.of(it, 1) }
