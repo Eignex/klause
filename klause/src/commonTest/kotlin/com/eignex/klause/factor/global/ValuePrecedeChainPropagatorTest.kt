@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.Cancellation
@@ -378,24 +379,48 @@ class ValuePrecedeChainPropagatorTest {
     }
 
     @Test
-    fun `cdcl backtracking with learned clauses should recover valid covered chain solution`() {
+    fun `cdcl backtracking with conflicts should refute unsatisfiable covered chain`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 3) },
+            intDomains = Array(5) { IntDomain(0, 4) },
             factors = listOf(
-                ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3, 4), covered = true),
-                // Force x0 + x1 + x2 + x3 + x4 = 6 with x0 = 0 and x4 = 0, leaving [0, 1, 2, 3, 0].
-                Linear(longArrayOf(1, 1, 1, 1, 1), intArrayOf(0, 1, 2, 3, 4), LinearOp.EQ, 6),
-                Linear(longArrayOf(1), intArrayOf(0), LinearOp.EQ, 0),
-                Linear(longArrayOf(1), intArrayOf(4), LinearOp.EQ, 0),
+                ValuePrecedeChain(longArrayOf(1, 2, 3, 4), intArrayOf(0, 1, 2, 3, 4), covered = true),
+                AllDifferent(intArrayOf(0, 1, 2, 3, 4)),
+                // Every covered permutation puts (x1, x2) in {(1, 2), (0, 2), (2, 0), (2, 3)}, never summing to 4.
+                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.EQ, 4),
             ),
         )
+        val rootState = PropagationState(problem, Assumptions.None)
+        assertNull(rootState.runToFixpoint(allFactors = true))
+        assertFalse(rootState.intDomains[1].isFixed)
 
-        val result = assertIs<SolveResult.Sat>(
+        val result = assertIs<SolveResult.Unsat>(
             BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
-        assertEquals(listOf(0L, 1L, 2L, 3L, 0L), List(5) { result.assignment.ints[it] })
+        assertTrue(result.stats.search.fails.sum > 0.0)
+    }
+
+    @Test
+    fun `backtracking should restore reversible tail pruning watermark across sibling branches`() {
+        val problem = intProblem(
+            ValuePrecedeChain(longArrayOf(1, 3, 5), intArrayOf(0, 1, 2)),
+            *Array(3) { IntDomain(0, 6) },
+        )
+        val state = rootPropagatedState(problem)
+        assertTrue(3L in state.intDomains[1])
+        val mark = state.mark()
+
+        assertTrue(state.setIntAsDecision(0, 0))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertFalse(3L in state.intDomains[1])
+
+        state.undoTo(mark)
+        assertTrue(3L in state.intDomains[1])
+
+        assertTrue(state.setIntAsDecision(0, 2))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertFalse(3L in state.intDomains[1])
     }
 
     @Test
