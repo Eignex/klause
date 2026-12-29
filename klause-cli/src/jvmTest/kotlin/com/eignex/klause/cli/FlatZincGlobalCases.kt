@@ -54,8 +54,8 @@ internal val flatZincGlobalCases: List<Triple<String, String, String?>> = listOf
         "constraint int_eq(two,2); constraint int_eq(z,0)", "Cumulative"),
     Triple("sliding_sum", "fzn_sliding_sum(1,2,1,[x])", "Linear"),
     Triple("count_eq", "klause_count_eq([x],1,1)", "GlobalCardinality"),
-    Triple("among", "fzn_among(1,[x],{1})", "GlobalCardinality"),
-    Triple("exactly_int", "fzn_exactly_int(1,[x],1)", "Cardinality"),
-    Triple("at_least_int", "fzn_at_least_int(1,[x],1)", "Cardinality"),
-    Triple("at_most_int", "fzn_at_most_int(0,[x],0)", "Cardinality"),
+    Triple("among", "fzn_among(1,[x],{1})", "Linear"),
+    Triple("exactly_int", "fzn_exactly_int(1,[x],1)", "GlobalCardinality"),
+    Triple("at_least_int", "fzn_at_least_int(1,[x],1)", "GlobalCardinality"),
+    Triple("at_most_int", "fzn_at_most_int(0,[x],0)", "GlobalCardinality"),
 )
