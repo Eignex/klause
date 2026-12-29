@@ -35,7 +35,7 @@ internal fun QuadraticObjectiveSpec.evaluateExact(sample: Sample, arithmetic: Al
                 if (sample.boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO,
             )
             is QuadraticVariable.Int -> arithmetic.rational(
-                BigFraction.of(sample.exactIntValue(variable.id.index), BIG_ONE),
+                BigFraction.ofInteger(sample.exactIntValue(variable.id.index)),
             )
             is QuadraticVariable.Real -> sample.algebraicReals?.get(variable.id.index)
                 ?: arithmetic.rational(requireNotNull(sample.exactReals?.get(variable.id.index)) {

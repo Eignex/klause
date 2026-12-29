@@ -145,9 +145,9 @@ class MpsSemanticsTest {
         assertTrue(compiled.model.factors.flatMap { it.linearRows }.all { row ->
             val constants = row.constants as IntegralConstants
             val activity = (0 until row.size).fold(BigFraction.ZERO) { sum, index ->
-                sum + BigFraction.of(constants.exactCoeff(index), BIG_ONE) * value
+                sum + BigFraction.ofInteger(constants.exactCoeff(index)) * value
             }
-            activity == BigFraction.of(constants.exactBound, BIG_ONE)
+            activity == BigFraction.ofInteger(constants.exactBound)
         })
         assertNull(linear.checkMpsWitness(listOf(checkNotNull(BigFraction.ofDouble(1.0 / 3)))))
     }

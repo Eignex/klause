@@ -55,7 +55,7 @@ class AllDifferentAffineTest {
 
     @Test
     fun `finite distinct should compare arbitrary width rational affine values exactly`() {
-        val coefficient = BigFraction.of(parseBigInt("100000000000000000000000000000000000000000000000001"), BIG_ONE)
+        val coefficient = BigFraction.ofInteger(parseBigInt("100000000000000000000000000000000000000000000000001"))
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val relation = AllDifferent(listOf(
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(coefficient), third),
@@ -115,7 +115,7 @@ class AllDifferentAffineTest {
 
     @Test
     fun `affine collision score deltas should agree with fresh complete grading`() {
-        val coefficient = BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE)
+        val coefficient = BigFraction.ofInteger(parseBigInt("100000000000000000001"))
         val relation = AllDifferent((0..2).map {
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(it)), listOf(coefficient))
         })
@@ -138,7 +138,7 @@ class AllDifferentAffineTest {
     fun `original real witness checking should reject an exact affine collision`() {
         val coefficient = parseBigInt("100000000000000000000000000000000000000000000000001")
         val relation = AllDifferent(listOf(
-            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.of(coefficient, BIG_ONE))),
+            AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ofInteger(coefficient))),
             AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ONE),
         ))
         val source = realProblem(relation)
@@ -156,7 +156,7 @@ class AllDifferentAffineTest {
         val coefficient = parseBigInt("100000000000000000000000000000000000000000000000001")
         val relation = AllDifferent(listOf(
             AllDifferent.Operand(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE)),
-            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.of(coefficient, BIG_ONE)),
+            AllDifferent.Operand(intArrayOf(), emptyList(), BigFraction.ofInteger(coefficient)),
         ))
         val source = Problem(0, 1, arrayOf(IntDomain(0, 1)), arrayOf(relation),
             openIntLo = booleanArrayOf(true), openIntHi = booleanArrayOf(true))

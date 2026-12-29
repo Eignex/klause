@@ -9,7 +9,6 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
@@ -61,10 +60,10 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 val enclosure = arithmetic.enclose(exact, terms)
                 val lower = enclosure.lower.floorInteger()
                 val upper = enclosure.upper.floorInteger()
-                if (lower == upper) return if (operator == "to_int") literal(BigFraction.of(lower, BIG_ONE))
-                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE)),
+                if (lower == upper) return if (operator == "to_int") literal(BigFraction.ofInteger(lower))
+                else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.ofInteger(lower)),
                         maximumTerms = terms) == 0)
-                    SExpr.Atom("true") else if (enclosure.lower > BigFraction.of(lower, BIG_ONE))
+                    SExpr.Atom("true") else if (enclosure.lower > BigFraction.ofInteger(lower))
                     SExpr.Atom("false")
                 else null
             }
@@ -82,7 +81,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 }
             )
             "to_real" -> literal(values.single())
-            "to_int" -> literal(BigFraction.of(values.single().floorInteger(), BIG_ONE))
+            "to_int" -> literal(BigFraction.ofInteger(values.single().floorInteger()))
             "is_int" -> SExpr.Atom(values.single().isInteger.toString())
             else -> null
         }

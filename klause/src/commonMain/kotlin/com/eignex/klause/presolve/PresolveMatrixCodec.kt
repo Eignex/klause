@@ -558,9 +558,9 @@ internal object PresolveMatrixCodec {
         activator: Int,
     ): Linear = Linear.exact(
         refs = IntArray(lits.size) { Term.ofLit(lits[it]) },
-        coefficients = List(weights.size) { BigFraction.of(weights[it], BIG_ONE) },
+        coefficients = List(weights.size) { BigFraction.ofInteger(weights[it]) },
         op = op,
-        rhs = BigFraction.of(rhs, BIG_ONE),
+        rhs = BigFraction.ofInteger(rhs),
         reification = reificationOf(activator),
         activatorLit = activatorLitOf(activator),
     )

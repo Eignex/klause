@@ -122,20 +122,20 @@ internal sealed class MatrixRow(
 
     fun exactCoeff(k: Int): BigFraction? = when (this) {
         is LongRow -> BigFraction.ofLong(coeffs[k])
-        is WideRow -> BigFraction.of(coeffs[k], BIG_ONE)
+        is WideRow -> BigFraction.ofInteger(coeffs[k])
         is DoubleRow -> BigFraction.ofDouble(coeffs[k])
     }
 
     // Null when the side is open. An excluded row has no sides, and its lower one holds the point it forbids.
     fun exactLower(): BigFraction? = when (this) {
         is LongRow -> if (hasLower || excluded) BigFraction.ofLong(lower) else null
-        is WideRow -> lower?.let { BigFraction.of(it, BIG_ONE) }
+        is WideRow -> lower?.let { BigFraction.ofInteger(it) }
         is DoubleRow -> BigFraction.ofDouble(lower)
     }
 
     fun exactUpper(): BigFraction? = when (this) {
         is LongRow -> if (hasUpper) BigFraction.ofLong(upper) else null
-        is WideRow -> upper?.let { BigFraction.of(it, BIG_ONE) }
+        is WideRow -> upper?.let { BigFraction.ofInteger(it) }
         is DoubleRow -> BigFraction.ofDouble(upper)
     }
 

@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.literalFormula
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal fun productEncoder(factor: Product, target: EncodingTarget): Encoder = when {
@@ -72,7 +71,7 @@ private fun conditionedMixedProduct(factor: Product): Encoder = Encoder(
     encoding.linear(
         ExactSearchRow.of(
             intArrayOf(Term.ofRealVar(view.result), Term.ofRealVar(view.realOperand)),
-            listOf(BigFraction.ONE, BigFraction.of(value, BIG_ONE).negated()),
+            listOf(BigFraction.ONE, BigFraction.ofInteger(value).negated()),
             LinearOp.EQ,
             BigFraction.ZERO,
         ).linearForm,

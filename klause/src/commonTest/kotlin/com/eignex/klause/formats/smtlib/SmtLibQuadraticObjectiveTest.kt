@@ -16,7 +16,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -63,7 +62,7 @@ class SmtLibQuadraticObjectiveTest {
 
         val value = assertNotNull(input.quadraticObjective).evaluateExact(sample, AlgebraicArithmetic())
 
-        assertEquals(BigFraction.of(parseBigInt("9007199254740993") * bigIntOf(7), BIG_ONE), value.rational)
+        assertEquals(BigFraction.ofInteger(parseBigInt("9007199254740993") * bigIntOf(7)), value.rational)
     }
 
     @Test

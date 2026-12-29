@@ -88,7 +88,7 @@ class QfLiraSolverLpTest {
 
             assertIs<ComponentCheck.Feasible>(component.check(session))
             val point = assertNotNull(session.model().valueOf(component.assignmentKey))
-            assertEquals(BigFraction.of(point.ints.single(), BIG_ONE), point.reals.single())
+            assertEquals(BigFraction.ofInteger(point.ints.single()), point.reals.single())
         }
     }
 
@@ -111,7 +111,7 @@ class QfLiraSolverLpTest {
             assertIs<ComponentCheck.Feasible>(component.check(session))
             val point = assertNotNull(session.model().valueOf(component.assignmentKey))
             assertTrue(point.ints.single() >= BIG_ONE)
-            assertEquals(BigFraction.of(point.ints.single(), BIG_ONE), point.reals.single())
+            assertEquals(BigFraction.ofInteger(point.ints.single()), point.reals.single())
         }
     }
 

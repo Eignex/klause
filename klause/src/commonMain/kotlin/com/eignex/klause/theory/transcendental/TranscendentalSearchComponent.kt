@@ -162,7 +162,7 @@ internal class TranscendentalSearchComponent(
         val middle = when {
             lower != null && upper != null -> {
                 val midpoint = (lower + upper) * BigFraction.ofLong(2).reciprocal()
-                if (coordinate in integerCoordinates) BigFraction.of(midpoint.floorInteger(), BIG_ONE) else midpoint
+                if (coordinate in integerCoordinates) BigFraction.ofInteger(midpoint.floorInteger()) else midpoint
             }
             lower != null -> lower + BigFraction.ONE
             upper != null -> upper - BigFraction.ONE
@@ -275,7 +275,7 @@ internal class TranscendentalSearchComponent(
                 } else {
                     bound.ceilInteger()
                 }
-                lower[coordinate] = BigFraction.of(tightened, BIG_ONE)
+                lower[coordinate] = BigFraction.ofInteger(tightened)
                 strictLower.remove(coordinate)
             }
             upper[coordinate]?.let { bound ->
@@ -284,7 +284,7 @@ internal class TranscendentalSearchComponent(
                 } else {
                     bound.floorInteger()
                 }
-                upper[coordinate] = BigFraction.of(tightened, BIG_ONE)
+                upper[coordinate] = BigFraction.ofInteger(tightened)
                 strictUpper.remove(coordinate)
             }
         }

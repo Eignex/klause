@@ -159,7 +159,7 @@ private fun separatedProductMembers(members: Set<Double>, tolerance: SourceToler
     if (relative >= BigFraction.ONE) return false
     val relativeRadius = relative * (BigFraction.ONE - relative).reciprocal()
     fun radius(value: BigFraction): BigFraction {
-        val magnitude = if (value.signum() < 0) value.negated() else value
+        val magnitude = value.abs()
         val relativeSlack = relativeRadius * magnitude
         return if (absolute > relativeSlack) absolute else relativeSlack
     }

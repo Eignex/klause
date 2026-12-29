@@ -195,8 +195,8 @@ private fun LinearSourceRow.acceptsZero(slack: BigFraction): Boolean =
 
 private fun SemanticRational.withDiscreteSlack(slack: BigFraction, scale: BigInt, upper: Boolean): SemanticRational {
     val nominal = BigFraction.of(numerator, denominator)
-    val scaled = nominal * BigFraction.of(if (upper) -scale else scale, BIG_ONE)
-    val relaxed = (scaled - slack * BigFraction.of(scale, BIG_ONE)).ceilInteger()
+    val scaled = nominal * BigFraction.ofInteger(if (upper) -scale else scale)
+    val relaxed = (scaled - slack * BigFraction.ofInteger(scale)).ceilInteger()
     return if (relaxed == scaled.ceilInteger()) this else SemanticRational.of(if (upper) -relaxed else relaxed, scale)
 }
 

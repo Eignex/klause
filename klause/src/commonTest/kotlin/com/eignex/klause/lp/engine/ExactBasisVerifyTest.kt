@@ -147,7 +147,7 @@ class ExactBasisVerifyTest {
 
     @Test
     fun `a near singular source beyond Long should verify directly without rounded coefficients`() {
-        val large = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
+        val large = BigFraction.ofInteger(BIG_ONE shl 140)
         val one = BigFraction.ONE
         val zero = ExactLpNumber.of(0L)
         val fixed = ExactLpBounds(ExactLpSide(zero), ExactLpSide(zero))

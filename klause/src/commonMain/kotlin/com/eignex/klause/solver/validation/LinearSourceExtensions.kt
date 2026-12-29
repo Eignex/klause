@@ -13,7 +13,7 @@ private class RayCheck(
     val stopped: () -> Boolean,
 ) {
     fun withinBound(bound: BigFraction?, miss: BigFraction): Boolean =
-        bound == null || miss <= absolute || miss <= relative * bound.magnitude()
+        bound == null || miss <= absolute || miss <= relative * bound.abs()
 
     fun at(column: Int) = LinearRayValue(base[column], direction[column])
 
@@ -79,7 +79,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
 
             is LinearSourceExtension.OrderedSet -> {
                 val miss = extension.requiredZeroSlack(BigFraction.ZERO, BigFraction::compareTo, { column ->
-                    if (direction[column].isZero && base[column].magnitude() <= zeroSlack) BigFraction.ZERO
+                    if (direction[column].isZero && base[column].abs() <= zeroSlack) BigFraction.ZERO
                     else BigFraction.ONE
                 }, ::stopped)
                 miss?.isZero == true
@@ -112,7 +112,7 @@ private fun LinearSourceExtension.Complementarity.permitsRecession(ray: RayCheck
     val absolute = ray.absolute
     val activity = ray.base[body]
     val activityDirection = ray.direction[body].signum()
-    if (ray.relative >= BigFraction.ONE || (activityDirection == 0 && activity.magnitude() <= absolute)) return true
+    if (ray.relative >= BigFraction.ONE || (activityDirection == 0 && activity.abs() <= absolute)) return true
     val value = ray.base[column]
     val valueDirection = ray.direction[column].signum()
     val lowerBound = lower?.fraction()

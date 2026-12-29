@@ -398,7 +398,7 @@ class SourceEvidenceVerifierTest {
     fun `wide support and wide scalar combination should verify under caller work budget`() {
         val width = 64
         val coordinates = (0 until width).map { SourceCoordinate(SourceCoordinate.Kind.Integer, it) }
-        val wideScalar = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val wideScalar = BigFraction.ofInteger(BIG_ONE shl 5000)
         val upper = SourceInequality(coordinates.associateWith { wideScalar }, wideScalar.negated())
         val lowerSum = SourceInequality(coordinates.associateWith { wideScalar.negated() }, BigFraction.ZERO)
         val source = SourceProofContext(

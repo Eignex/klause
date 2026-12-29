@@ -284,7 +284,7 @@ class LinearCanonicalFormTest {
     fun `exact mixed rows with boolean terms should hash under focal colour ids without overflowing term refs`() {
         val wide = parseBigInt("100000000000000000000")
         for (scale in listOf(BIG_ONE, wide)) {
-            val coeff = BigFraction.of(scale, BIG_ONE)
+            val coeff = BigFraction.ofInteger(scale)
             val row = Linear.exact(
                 intArrayOf(
                     Term.ofLit(Lit.make(0, true)),

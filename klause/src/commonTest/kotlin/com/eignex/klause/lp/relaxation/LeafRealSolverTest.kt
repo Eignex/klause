@@ -51,7 +51,7 @@ private fun opposedWideRowProblem(): Problem {
     val scale = BIG_ONE shl 5000
     return realProblem(
         Linear.exact(intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
-            listOf(BigFraction.of(scale + BIG_ONE, BIG_ONE), BigFraction.of(scale, BIG_ONE)),
+            listOf(BigFraction.ofInteger(scale + BIG_ONE), BigFraction.ofInteger(scale)),
             LinearOp.EQ, BigFraction.ZERO),
         Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.EQ, 0L),
         Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(1), LinearOp.EQ, 1L),

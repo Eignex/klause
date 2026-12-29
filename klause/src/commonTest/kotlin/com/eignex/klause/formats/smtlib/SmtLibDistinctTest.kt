@@ -104,7 +104,7 @@ class SmtLibDistinctTest {
         val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
 
         assertEquals(2, source.model.numIntVars)
-        assertEquals(List(2) { listOf(BigFraction.of(parseBigInt(coefficient), BIG_ONE)) },
+        assertEquals(List(2) { listOf(BigFraction.ofInteger(parseBigInt(coefficient))) },
             relation.operands.map { it.coefficients })
     }
 

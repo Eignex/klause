@@ -31,7 +31,6 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.io.ByteSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -166,8 +165,8 @@ internal object AmplNlWitnessChecker {
                 } else {
                     list += if (!isRow && index in header.binaryColumns) {
                         DirectBound.Range(
-                            bounds.lower?.let { larger(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
-                            bounds.upper?.let { smaller(it, BigFraction.ONE) } ?: BigFraction.ONE,
+                            bounds.lower?.let { maxOf(it, BigFraction.ZERO) } ?: BigFraction.ZERO,
+                            bounds.upper?.let { minOf(it, BigFraction.ONE) } ?: BigFraction.ONE,
                         )
                     } else {
                         DirectBound.Range(bounds.lower, bounds.upper)
@@ -434,13 +433,13 @@ internal object AmplNlWitnessChecker {
             magnitude: BigFraction = BigFraction.ZERO,
             floor: BigFraction = absolute,
         ): BigFraction {
-            val scaled = relative * larger(bound.magnitude(), magnitude)
-            return larger(floor, scaled)
+            val scaled = relative * maxOf(bound.abs(), magnitude)
+            return maxOf(floor, scaled)
         }
 
         fun atBound(value: Double, bound: BigFraction?): Boolean {
             val point = BigFraction.ofDouble(value) ?: return false
-            return bound != null && (point - bound).magnitude() <= slack(bound)
+            return bound != null && (point - bound).abs() <= slack(bound)
         }
     }
 
@@ -492,10 +491,10 @@ internal object AmplNlWitnessChecker {
             var total = BigFraction.ZERO
             for (term in rows[row].termValues) {
                 val value = values[term.column] ?: continue
-                val least = value.exact?.magnitude()
+                val least = value.exact?.abs()
                     ?: BigFraction.ofDouble(maxOf(value.box.lower, -value.box.upper, 0.0))
                     ?: continue
-                total += term.coefficient.fraction().magnitude() * least
+                total += term.coefficient.fraction().abs() * least
             }
             return total
         }
@@ -584,7 +583,7 @@ internal object AmplNlWitnessChecker {
             for (i in expr.breaks.indices) {
                 val shift = DirectExpr.Const(expr.breaks[i], negZero = false)
                 val hinge = function(DirectExpr.Op(POSITIVE_DIFFERENCE, listOf(expr.operand, shift)))
-                val anchored = sum(listOf(hinge, constant(smaller(expr.breaks[i], BigFraction.ZERO))))
+                val anchored = sum(listOf(hinge, constant(minOf(expr.breaks[i], BigFraction.ZERO))))
                 terms += product(listOf(constant(slopes[i + 1] - slopes[i]), anchored))
             }
             return sum(terms)
@@ -605,14 +604,14 @@ internal object AmplNlWitnessChecker {
             val fixedBase = fixed(base)
             if (fixedBase == BigFraction.ONE) return ONE
             val exponent = fixed(expression(expr.args[1])) ?: return function(expr)
-            val degree = exponent.magnitude()
+            val degree = exponent.abs()
             return when {
                 exponent.isZero -> ONE
                 fixedBase?.isZero == true -> ZERO
                 exponent.isInteger && exponent.signum() > 0 -> raised(base, degree)
                 exponent.isInteger -> quotient(ONE, raised(base, degree), expr)
                 exponent.signum() > 0 && exponent.denominatorLongOrNull() == 2L ->
-                    raised(function(DirectExpr.Op(ROOT, listOf(expr.args[0]))), BigFraction.of(exponent.num, BIG_ONE))
+                    raised(function(DirectExpr.Op(ROOT, listOf(expr.args[0]))), BigFraction.ofInteger(exponent.num))
                 else -> function(expr)
             }
         }
@@ -1324,7 +1323,7 @@ internal object AmplNlWitnessChecker {
             val dsBox = enclosure(expr.slopes[i + 1]).minusOutward(enclosure(expr.slopes[i]))
             val xMinusBp = xVal.box.minusOutward(enclosure(bp))
             val posXMinusBp = RealBox(maxOf(xMinusBp.lower, 0.0), maxOf(xMinusBp.upper, 0.0))
-            val zeroShift = enclosure(larger(bp.negated(), BigFraction.ZERO))
+            val zeroShift = enclosure(maxOf(bp.negated(), BigFraction.ZERO))
             val hingeBox = posXMinusBp.minusOutward(zeroShift)
             boxAcc = boxAcc.plusOutward(dsBox.timesOutward(hingeBox))
         }
@@ -1389,8 +1388,8 @@ internal object AmplNlWitnessChecker {
             val nz = allNegativeZero(listOf(a.zeroSign(), b.negatedZeroSign()), mayZero)
             EvalResult.Value(DirectVal(resBox, exDiff, nz))
         }
-        11 -> applyExtremum(values, NonlinearOperator.Minimum(values.size), ::smaller)
-        12 -> applyExtremum(values, NonlinearOperator.Maximum(values.size), ::larger)
+        11 -> applyExtremum(values, NonlinearOperator.Minimum(values.size)) { x, y -> minOf(x, y) }
+        12 -> applyExtremum(values, NonlinearOperator.Maximum(values.size)) { x, y -> maxOf(x, y) }
         13 -> {
             val a = values[0]
             val ex = a.exact?.floor()
@@ -1398,7 +1397,7 @@ internal object AmplNlWitnessChecker {
         }
         15 -> {
             val a = values[0]
-            val ex = a.exact?.let { if (it.signum() < 0) it.negated() else it }
+            val ex = a.exact?.abs()
             val resBox = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Abs, listOf(a.box))
             EvalResult.Value(DirectVal(resBox, ex, a.zeroSign()))
         }
@@ -1746,9 +1745,3 @@ internal object AmplNlWitnessChecker {
     private val HALF = constant(BigFraction.of(1L, 2L))
     private val UNIT = DirectExpr.Const(BigFraction.ONE, negZero = false)
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
-
-private fun smaller(left: BigFraction, right: BigFraction): BigFraction = if (left <= right) left else right
-
-private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right

@@ -12,7 +12,6 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.sortedRowTerms
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.isZero
@@ -570,7 +569,7 @@ internal fun exactColumnUpper(column: Int, bound: BigFraction): ExactRationalIne
 internal fun BigInt.asFraction(): BigFraction = when {
     isZero() -> BigFraction.ZERO
     magnitudeBitLength() == 1 -> if (signum() > 0) BigFraction.ONE else BigFraction.MINUS_ONE
-    else -> BigFraction.of(this, BIG_ONE)
+    else -> BigFraction.ofInteger(this)
 }
 
 // Every finite double is exactly a fraction.

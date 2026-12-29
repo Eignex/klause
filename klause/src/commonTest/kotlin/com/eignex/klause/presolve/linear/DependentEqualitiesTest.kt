@@ -32,7 +32,6 @@ import com.eignex.klause.presolve.Presolver
 import com.eignex.klause.presolve.tolerantSemantics
 import com.eignex.klause.realRow
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
@@ -77,7 +76,7 @@ class DependentEqualitiesTest {
     fun `pure real blocks should drop dependent equalities at exact fractional and wide scales`() {
         val refs = IntArray(3, Term::ofRealVar)
         val scales = listOf(BigFraction.ONE, BigFraction.of(bigIntOf(1), bigIntOf(3)),
-            BigFraction.of(bigIntOf(1) shl 90, BIG_ONE))
+            BigFraction.ofInteger(bigIntOf(1) shl 90))
         for (scale in scales) {
             val rows = listOf(
                 exact(refs.copyOfRange(0, 2), listOf(scale, scale), scale),
@@ -414,7 +413,7 @@ class DependentEqualitiesTest {
 
     @Test
     fun `wide-bit exact equalities should be funded from presolve budget instead of dropped by a fixed bit limit`() {
-        val scale = BigFraction.of(bigIntOf(1) shl 4096, BIG_ONE)
+        val scale = BigFraction.ofInteger(bigIntOf(1) shl 4096)
         val factor = exact(intArrayOf(Term.ofRealVar(0)), listOf(scale), scale)
         val problem = realProblem(listOf(factor, factor))
 

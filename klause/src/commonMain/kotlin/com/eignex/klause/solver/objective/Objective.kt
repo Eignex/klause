@@ -11,7 +11,6 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
 import com.eignex.util.concurrent.guarded
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -292,7 +291,7 @@ class LinearObjective private constructor(
         for (b in boolWeightValues.indices) {
             if (boolWeightValues[b] != 0L && sample.boolValue(b)) total += bigIntOf(boolWeightValues[b])
         }
-        var value = BigFraction.of(total, BIG_ONE)
+        var value = BigFraction.ofInteger(total)
         for (r in realCoefficientValues.indices) {
             val c = realCoefficientValues[r]
             if (c == 0.0) continue

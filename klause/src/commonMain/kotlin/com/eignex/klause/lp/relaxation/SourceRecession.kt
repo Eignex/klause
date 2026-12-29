@@ -32,7 +32,6 @@ import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.mulExactOrNull
@@ -133,7 +132,7 @@ private fun Sample.holds(literal: Int): Boolean = Lit.evaluate(literal, boolValu
 
 private fun Sample.exactValue(reference: Int): BigFraction = when {
     Term.isReal(reference) -> checkNotNull(exactReals)[Term.realVar(reference)]
-    Term.isInt(reference) -> BigFraction.of(exactIntValue(Term.intVar(reference)), BIG_ONE)
+    Term.isInt(reference) -> BigFraction.ofInteger(exactIntValue(Term.intVar(reference)))
     holds(Term.lit(reference)) -> BigFraction.ONE
     else -> BigFraction.ZERO
 }
@@ -257,10 +256,8 @@ private fun ArrayMinMax.keepsExtremum(
 // binary64 levels a row only to that rounding.
 private fun BigFraction.roundedSign(magnitude: BigFraction, terms: Int): Int {
     val rounding = magnitude * (BigFraction.ofDouble((terms + 4) * UNIT_ROUNDOFF) ?: return signum())
-    return if (magnitude() <= rounding) 0 else signum()
+    return if (abs() <= rounding) 0 else signum()
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 // Whether the row holds at the point and its movement never leaves it. Only a non-strict row over reals may be read
 // `sided = false`, for its movement alone; strict rows and disequalities always hold exactly.
@@ -277,7 +274,7 @@ private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true
         val real = Term.isReal(reference)
         val slope = ray.rate(reference)
         val coefficient = when (constants) {
-            is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
+            is IntegralConstants -> BigFraction.ofInteger(constants.exactCoeff(index))
             is RealConstants -> constants.exactCoeff(index) ?: return false
         }
         val rate = coefficient * slope
@@ -285,15 +282,15 @@ private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true
         movement += rate
         magnitude += if (constants is RealConstants && real) {
             val source = constants.realCoefficients.exactMagnitudeAt(constants.localIndex(index)) ?: return false
-            source * slope.magnitude()
+            source * slope.abs()
         } else {
-            rate.magnitude()
+            rate.abs()
         }
         if ((real && constants is IntegralConstants) || (!real && !rate.isZero)) moving++
         overReals = overReals || real
     }
     val bound = when (constants) {
-        is IntegralConstants -> BigFraction.of(constants.exactBound, BIG_ONE)
+        is IntegralConstants -> BigFraction.ofInteger(constants.exactBound)
 
         is RealConstants -> {
             moving += constants.realCoefficients.sourceSize

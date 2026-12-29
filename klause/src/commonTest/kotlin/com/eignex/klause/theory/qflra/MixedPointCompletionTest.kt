@@ -85,8 +85,8 @@ class MixedPointCompletionTest {
 
     @Test
     fun `wide intermediate products should complete when caller budget allows`() {
-        val coefficient = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
-        val wideRhs = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val coefficient = BigFraction.ofInteger(BIG_ONE shl 4095)
+        val wideRhs = BigFraction.ofInteger(BIG_ONE shl 5000)
         val rows = listOf(
             ExactRationalInequality(
                 intArrayOf(1, 2),
@@ -111,7 +111,7 @@ class MixedPointCompletionTest {
 
     @Test
     fun `tight caller work budget should stop wide intermediate products before multiplying`() {
-        val coefficient = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
+        val coefficient = BigFraction.ofInteger(BIG_ONE shl 4095)
         val rows = listOf(
             ExactRationalInequality(
                 intArrayOf(1, 2),

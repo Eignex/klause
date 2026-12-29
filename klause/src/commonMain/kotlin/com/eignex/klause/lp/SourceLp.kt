@@ -568,7 +568,7 @@ internal fun pairedSourceLowerBounds(
 ): SourcePairedBounds? {
     val scales = rows.map { row ->
         if (token()) return null
-        row.coefficients.firstOrNull { !it.isZero }?.let { if (it < BigFraction.ZERO) it.negated() else it }
+        row.coefficients.firstOrNull { !it.isZero }?.abs()
     }
     val directions = rows.mapIndexed { index, row ->
         if (token()) return null

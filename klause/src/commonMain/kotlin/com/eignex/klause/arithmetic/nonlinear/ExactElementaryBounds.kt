@@ -202,7 +202,7 @@ internal fun TranscendentalArithmetic.exactCoshPoint(
     terms: Int,
 ): RationalEnclosure = execution.operation {
     if (x.isZero) return@operation RationalEnclosure.point(BigFraction.ONE)
-    val a = if (x.signum() < 0) x.negated() else x
+    val a = x.abs()
     val ep = exp(RationalEnclosure.point(a), terms)
     val em = exp(RationalEnclosure.point(a.negated()), terms)
     val raw = multiply(add(ep, em), RationalEnclosure.point(HALF))
@@ -445,7 +445,7 @@ private fun TranscendentalArithmetic.exactSCurveLower(
     val atZero = eval(BigFraction.ZERO) ?: return null
     val atEnd = eval(concaveEnd) ?: return null
     // The slope errs by at most the width of its enclosure, over at most half of the convex part.
-    val distance = if (at.signum() < 0) at.negated() else at
+    val distance = at.abs()
     val error = multiply(add(slopes.upper, slopes.lower.negated()), distance)
     val onConvex = add(add(value.lower, multiply(slopes.lower, at).negated()), error.negated())
     val onEnd = add(atEnd.lower, multiply(slopes.lower, concaveEnd).negated())

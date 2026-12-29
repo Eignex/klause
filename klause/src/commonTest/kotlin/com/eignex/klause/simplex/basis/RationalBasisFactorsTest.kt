@@ -246,7 +246,7 @@ class RationalBasisFactorsTest {
         rows.map { row -> row.map { BigFraction.ofLong(it.toLong()) } }
 
     private fun identityOrder(n: Int) = RationalBasisOrder(IntArray(n) { it }, IntArray(n) { it })
-    private fun power(bits: Int) = BigFraction.of(BIG_ONE shl bits, BIG_ONE)
+    private fun power(bits: Int) = BigFraction.ofInteger(BIG_ONE shl bits)
 }
 
 private val decliningLimits = listOf(

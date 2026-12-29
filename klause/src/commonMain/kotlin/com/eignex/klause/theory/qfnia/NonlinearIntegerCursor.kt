@@ -313,7 +313,7 @@ internal class NonlinearIntegerCursor(
             }
         }
         val fixed = if (pendingQuery == null) {
-            coordinates.indices.associate { coordinates[it] to BigFraction.of(candidate[it], BIG_ONE) }
+            coordinates.indices.associate { coordinates[it] to BigFraction.ofInteger(candidate[it]) }
         } else emptyMap()
         return when (val step = advanceQuery(fixed)) {
             QueryStep.Paused -> null
@@ -346,7 +346,7 @@ internal class NonlinearIntegerCursor(
             setOf(first)
         }
         val fixed = coordinates.indices.filter { it !in released }
-            .associate { coordinates[it] to BigFraction.of(current[it], BIG_ONE) }
+            .associate { coordinates[it] to BigFraction.ofInteger(current[it]) }
         return PendingRepair(strategy, first, released, fixed)
     }
 

@@ -37,7 +37,7 @@ class LpScopedSolverEditTest {
     @Test
     fun `zero preparation funding should preserve the source scope during an append`() {
         val source = LpExactState(scopedLowerBoundModel())
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         val row = LpScopedRow(source.rows.lastId + 1L, listOf(0 to huge), huge, exactColumn())
 
         LpScopedSolver(source).use { owner ->

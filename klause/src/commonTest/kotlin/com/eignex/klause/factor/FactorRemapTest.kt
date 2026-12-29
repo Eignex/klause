@@ -34,7 +34,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.model.PbOp
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -163,7 +162,7 @@ class FactorRemapTest {
             intArrayOf(Term.ofIntVar(5), Term.ofRealVar(3), Term.ofIntVar(0)),
             listOf(
                 BigFraction.of(bigIntOf(3), bigIntOf(2)),
-                BigFraction.of(parseBigInt("170141183460469231731687303715884105727"), BIG_ONE),
+                BigFraction.ofInteger(parseBigInt("170141183460469231731687303715884105727")),
                 BigFraction.ofLong(-4),
             ),
             LinearOp.GE,

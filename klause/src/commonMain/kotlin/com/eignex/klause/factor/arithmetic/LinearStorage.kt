@@ -311,7 +311,7 @@ internal fun buildExactIntervalRow(
     val lowerScale = shiftedLower?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
     val upperScale = shiftedUpper?.let { lcmBig(norm.denominator, it.den) } ?: BIG_ONE
     val scale = lcmBig(lowerScale, upperScale)
-    val scaleFrac = BigFraction.of(scale, BIG_ONE)
+    val scaleFrac = BigFraction.ofInteger(scale)
 
     val scaledCoeffs = Array(norm.coefficients.size) { (norm.coefficients[it] * scaleFrac).num }
     var low = shiftedLower?.let { (it * scaleFrac).num }
@@ -911,8 +911,8 @@ private fun remapExactStorage(
             accepted = storage.accepted.mapBounds { BigFraction.ofLong(it) }
         }
         is LinearStorage.Wide -> {
-            coeffs = List(total) { BigFraction.of(storage.coefficients.at(it), BIG_ONE) }
-            accepted = storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) }
+            coeffs = List(total) { BigFraction.ofInteger(storage.coefficients.at(it)) }
+            accepted = storage.accepted.mapBounds { BigFraction.ofInteger(it) }
         }
         is LinearStorage.Float64 -> error("unreachable")
     }

@@ -204,7 +204,7 @@ class QfLiraSolverLpBoundsTest {
         ExactLiraSearchComponent(source).use { component ->
             val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(0))
             session.initialize()
-            val split = session.integerSplit(BigFraction.of(limit, BIG_ONE))
+            val split = session.integerSplit(BigFraction.ofInteger(limit))
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(split.negative)))
             val result = assertIs<SearchResult.Satisfied>(session.solve(0))
             val value = assertNotNull(result.model.valueOf(component.assignmentKey)).ints.single()

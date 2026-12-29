@@ -38,7 +38,7 @@ internal fun tryPolynomialIntegerRecession(
     val base = assignment.reals.map { value ->
         value.rational ?: if (value.definingCoefficients.size == 2) {
             value.definingCoefficients[0].negated() * value.definingCoefficients[1].reciprocal()
-        } else algebraic.exactInteger(value)?.let { BigFraction.of(it, BIG_ONE) } ?: return null
+        } else algebraic.exactInteger(value)?.let { BigFraction.ofInteger(it) } ?: return null
     }
     if (integers.any { !base[it].isInteger }) return null
     val bools = (0 until assignment.boolCount).associateWith(assignment::boolValue)
@@ -59,7 +59,7 @@ internal fun tryPolynomialIntegerRecession(
         }
         val scaled = direction.map {
             arithmetic.step()
-            it * BigFraction.of(scale, BIG_ONE)
+            it * BigFraction.ofInteger(scale)
         }
         val certificate = checker.unbounded(model, base, scaled) ?: return null
         check(integers.all { certificate.direction[it].isInteger })

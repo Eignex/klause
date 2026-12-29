@@ -39,10 +39,10 @@ class SourceBoundAtomTest {
             val upper = atom.positive.payload as SourceBoundAtom
             val lower = atom.negative.payload as SourceBoundAtom
 
-            assertEquals(BigFraction.of(floor, BIG_ONE), upper.threshold)
-            assertEquals(BigFraction.of(floor + BIG_ONE, BIG_ONE), lower.threshold)
+            assertEquals(BigFraction.ofInteger(floor), upper.threshold)
+            assertEquals(BigFraction.ofInteger(floor + BIG_ONE), lower.threshold)
             for (offset in -2L..3L) {
-                val point = BigFraction.of(floor + bigIntOf(offset), BIG_ONE)
+                val point = BigFraction.ofInteger(floor + bigIntOf(offset))
                 assertEquals(1, listOf(upper, lower).count { holds(it, mapOf(SearchIntValue(0) to point)) })
             }
         }
@@ -186,7 +186,7 @@ class SourceBoundAtomTest {
     fun `default limits should admit more than 256 terms and coefficients wider than 4096 bits`() {
         val integerSession = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
         val rationalSession = SearchSession(emptyList(), atoms = SearchAtomRegistry(0))
-        val wide = BigFraction.of(BIG_ONE shl 5000, BIG_ONE)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 5000)
         val terms = List(300) { index ->
             SourceBoundTerm(SearchIntValue(index), if (index == 0) wide else BigFraction.ONE)
         }

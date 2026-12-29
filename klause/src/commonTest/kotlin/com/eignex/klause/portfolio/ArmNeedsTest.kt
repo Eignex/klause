@@ -22,7 +22,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -301,7 +300,7 @@ class ArmNeedsTest {
     @Test
     fun `integer linear recipes should exclude conditional real and wide rows`() {
         val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
-        val wide = BigFraction.of(parseBigInt("18446744073709551617"), BIG_ONE)
+        val wide = BigFraction.ofInteger(parseBigInt("18446744073709551617"))
         val rows = listOf(
             Linear.exact(
                 refs, listOf(BigFraction.ONE, BigFraction.ONE), LinearOp.LE, BigFraction.ONE,
@@ -459,7 +458,7 @@ class ArmNeedsTest {
     @Test
     fun `other row forms should not claim a binary equality objective`() {
         val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
-        val wide = BigFraction.of(parseBigInt("18446744073709551617"), BIG_ONE)
+        val wide = BigFraction.ofInteger(parseBigInt("18446744073709551617"))
         val cases = listOf<Triple<Factor?, Int, Int>>(
             Triple(null, 0, 0),
             Triple(Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1), 0, 0),

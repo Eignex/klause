@@ -39,8 +39,8 @@ internal fun SourceRationalPower.checkValue(
     else comparison.inBand(reported - absolute, reported + absolute)
     if (withinAbsolute == true) return RationalPowerCheck.Accepted(absolute)
     if (relative >= BigFraction.ONE) {
-        val bound = if (side == -1) reported else comparison.magnitudeUpper(reported.magnitude()) ?: return null
-        val violation = if (side == -1) bound else larger(reported.magnitude(), bound - reported)
+        val bound = if (side == -1) reported else comparison.magnitudeUpper(reported.abs()) ?: return null
+        val violation = if (side == -1) bound else maxOf(reported.abs(), bound - reported)
         return RationalPowerCheck.Accepted(violation)
     }
     if (relative.isZero || reported.signum() < 0) {
@@ -55,7 +55,7 @@ internal fun SourceRationalPower.checkValue(
         true -> RationalPowerCheck.Accepted(when (side) {
             -1 -> reported - lower
             1 -> upper - reported
-            else -> larger(reported - lower, upper - reported)
+            else -> maxOf(reported - lower, upper - reported)
         })
         false -> if (withinAbsolute == false) RationalPowerCheck.Rejected else null
         null -> null
@@ -74,7 +74,7 @@ internal fun SourceRationalPower.permitsRecession(
     if (direction[input].isZero) return true
     // A reciprocal power along an increasing base tends to zero. The result band is an interval.
     val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
-    return exponent.signum() < 0 && values[result].magnitude() <= absolute
+    return exponent.signum() < 0 && values[result].abs() <= absolute
 }
 
 private class PowerEndpointComparison(
@@ -121,7 +121,7 @@ private class PowerEndpointComparison(
     }
 
     fun magnitudeUpper(reportedMagnitude: BigFraction): BigFraction? {
-        var bound = larger(BigFraction.ofLong(2L), reportedMagnitude)
+        var bound = maxOf(BigFraction.ofLong(2L), reportedMagnitude)
         while (true) {
             if (stop()) return null
             val order = compare(bound)
@@ -212,5 +212,3 @@ private fun canEqualPower(argument: BigFraction, p: BigInt, endpoint: BigFractio
     ) return false
     return true
 }
-
-private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left > right) left else right

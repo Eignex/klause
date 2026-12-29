@@ -12,7 +12,6 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
 import com.eignex.klause.ir.intDigitCodes
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
@@ -60,8 +59,8 @@ internal class ExactSearchRow private constructor(
                 if (value.isInteger) multiple else multiple / multiple.gcd(value.den) * value.den
             }
             return ExactSearchRow(
-                refs.copyOf(), Array(refs.size) { (coefficients[it] * BigFraction.of(denominator, BIG_ONE)).num },
-                (rhs * BigFraction.of(denominator, BIG_ONE)).num, relation, strict,
+                refs.copyOf(), Array(refs.size) { (coefficients[it] * BigFraction.ofInteger(denominator)).num },
+                (rhs * BigFraction.ofInteger(denominator)).num, relation, strict,
             )
         }
     }

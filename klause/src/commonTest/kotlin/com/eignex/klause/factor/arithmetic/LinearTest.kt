@@ -356,7 +356,7 @@ class LinearTest {
 
     @Test
     fun `wide exact rows should retain holes in finite domains`() {
-        val coefficient = BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE)
+        val coefficient = BigFraction.ofInteger(parseBigInt("100000000000000000001"))
         val row = Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(coefficient), LinearOp.EQ, coefficient)
         val model = Problem(0, 1, arrayOf(IntDomain(0, 2).excludeValue(1)), arrayOf(row))
 
@@ -369,9 +369,9 @@ class LinearTest {
     fun `exact linear scores should agree with source truth outside signed word arithmetic`() {
         val row = Linear.exact(
             intArrayOf(Term.ofIntVar(0)),
-            listOf(BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE)),
+            listOf(BigFraction.ofInteger(parseBigInt("100000000000000000001"))),
             LinearOp.EQ,
-            BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE),
+            BigFraction.ofInteger(parseBigInt("100000000000000000001")),
         )
         val model = Problem(0, 1, arrayOf(IntDomain(0, 2)), arrayOf(row))
         val state = LocalSearchState(LocalSearchModel.open(model), Random(3))

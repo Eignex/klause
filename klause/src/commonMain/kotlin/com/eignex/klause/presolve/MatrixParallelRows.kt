@@ -920,7 +920,7 @@ internal class MatrixParallelRows {
             if (e.droppable) bounds else bounds.intersect(e.bounds)
         }
         return foldIntervals(matrix, entries, scan, stated = offered == best, matches = { it.bounds == best }) { keep ->
-            val coeffs = List(key.refs.size) { BigFraction.of(key.coefficient(it), BIG_ONE) }
+            val coeffs = List(key.refs.size) { BigFraction.ofInteger(key.coefficient(it)) }
             if (replaceRow(matrix, entries, keep, best.toRow(key.refs, coeffs), scan)) {
                 val updated = ExactRealEntry(keep.slot, droppable = true, best)
                 entries.add(updated)

@@ -177,7 +177,7 @@ class SparseSourceLpTest {
 
     @Test
     fun `default sparse policy should admit scalars wider than 4096 bits and fund preparation from caller`() {
-        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 4200)
         val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide))
         val policy = SparseSourceLpPolicy()
 

@@ -208,7 +208,7 @@ internal class LinearExtensionTolerance(tolerance: SourceTolerance?) {
 
     // A guarded branch can enter exact integer propagation before the float engine reads its row.
     fun shift(bound: BigFraction, upper: Boolean): BigFraction {
-        val relativeSlack = relative * if (bound.signum() < 0) bound.negated() else bound
+        val relativeSlack = relative * bound.abs()
         val slack = if (relativeSlack > absolute) relativeSlack else absolute
         return if (upper) bound + slack else bound - slack
     }

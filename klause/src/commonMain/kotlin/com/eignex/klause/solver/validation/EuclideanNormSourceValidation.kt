@@ -20,7 +20,7 @@ internal fun SourceEuclideanNorm.violation(
         if (stop.stoppedAfter()) return null
         val coordinate = values[input]
         sumOfSquares += coordinate.squared()
-        val magnitude = coordinate.magnitude()
+        val magnitude = coordinate.abs()
         if (magnitude > largest) largest = magnitude
     }
     val squaredResult = value.squared()
@@ -32,9 +32,9 @@ internal fun SourceEuclideanNorm.violation(
 
     // The norm is at least the largest absolute coordinate.
     val missUpper = when {
-        largest.isZero -> value.magnitude()
+        largest.isZero -> value.abs()
         value.signum() < 0 -> sumOfSquares * largest.reciprocal() - value
-        else -> (squaredResult - sumOfSquares).magnitude() * (value + largest).reciprocal()
+        else -> (squaredResult - sumOfSquares).abs() * (value + largest).reciprocal()
     }
     return if (withinAbsolute && absolute < missUpper) absolute else missUpper
 }

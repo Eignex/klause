@@ -139,8 +139,8 @@ class PortfolioIncumbentAcceptanceTest {
 
     @Test
     fun `accepted callbacks should retain exact values and monotonic versions through rounded ties`() {
-        val first = BigFraction.of(parseBigInt("9007199254740993"), BIG_ONE)
-        val second = BigFraction.of(parseBigInt("9007199254740992"), BIG_ONE)
+        val first = BigFraction.ofInteger(parseBigInt("9007199254740993"))
+        val second = BigFraction.ofInteger(parseBigInt("9007199254740992"))
         val values = listOf(first, second, first)
         val incumbents = exactIncumbents(values)
         val worker = exactWorker(values)

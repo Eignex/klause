@@ -566,11 +566,11 @@ internal class SmtFixedModel(
         args: List<SmtValue>, rational: (List<BigFraction>) -> BigFraction,
         exact: (List<ExactRealValue>) -> ExactRealValue,
     ): SmtValue = if (args.all { it is SmtValue.Integer }) {
-        SmtValue.Integer(rational(args.map { BigFraction.of(integer(it), BIG_ONE) }).num.toString())
+        SmtValue.Integer(rational(args.map { BigFraction.ofInteger(integer(it)) }).num.toString())
     } else real(exact(args.map(::exact)))
 
     private fun exact(value: SmtValue): ExactRealValue = when (value) {
-        is SmtValue.Integer -> arithmetic.rational(BigFraction.of(parseBigInt(value.value), BIG_ONE))
+        is SmtValue.Integer -> arithmetic.rational(BigFraction.ofInteger(parseBigInt(value.value)))
         is SmtValue.Real -> values.exactReal(value) ?: unavailable("real model value has no retained exact authority")
         else -> unavailable("expected an arithmetic model value")
     }
@@ -607,7 +607,7 @@ internal class SmtFixedModel(
             val low = interval.lower.floorInteger()
             val high = interval.upper.floorInteger()
             if (low == high) return low
-            val endpoint = arithmetic.rational(BigFraction.of(high, BIG_ONE))
+            val endpoint = arithmetic.rational(BigFraction.ofInteger(high))
             if (arithmetic.compare(value, endpoint, maximumTerms = terms) == 0) return high
             if (terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) {
                 unavailable("floor certification exceeded representable precision")

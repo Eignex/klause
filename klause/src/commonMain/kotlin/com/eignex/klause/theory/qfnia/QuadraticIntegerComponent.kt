@@ -113,7 +113,7 @@ internal class QuadraticIntegerComponent(
             for ((_, bound) in assertions) {
                 step()
                 val values = if (bound.upper) upper else lower
-                values.tighten(bound.coordinate, BigFraction.of(bound.threshold, BIG_ONE), bound.upper)
+                values.tighten(bound.coordinate, BigFraction.ofInteger(bound.threshold), bound.upper)
             }
             val bools = root.bools.toMutableMap()
             var boolConflict = false

@@ -11,7 +11,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // The rows of `problem` with binary64 constants over integers and Booleans alone. They have no propagator, and an LP
@@ -64,7 +63,7 @@ private fun Linear.holdsExactly(sample: Sample, cancellation: ExecutionControl):
         checkNotNull(linearForm).rows
     }
     val values = object : ExactColumnValues {
-        override fun at(column: Int): BigFraction = BigFraction.of(sample.exactIntValue(column), BIG_ONE)
+        override fun at(column: Int): BigFraction = BigFraction.ofInteger(sample.exactIntValue(column))
     }
     return rows.all { row ->
         cancellation.charge(row.authoredSize.toLong() + 1L)

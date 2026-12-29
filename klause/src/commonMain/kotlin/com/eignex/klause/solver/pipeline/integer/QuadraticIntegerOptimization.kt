@@ -354,7 +354,7 @@ internal class QuadraticIntegerOptimization(
         val proposed = source.integerCoordinates.associateWith { id ->
             val value = assignment?.realValue(id)?.let(algebraic::ceilInteger)
                 ?: condition.lower[id]?.ceilInteger() ?: condition.upper[id]?.floorInteger() ?: bigIntOf(0)
-            BigFraction.of(value, BIG_ONE)
+            BigFraction.ofInteger(value)
         }
         val rounded = condition.tightened(proposed, proposed, relaxation.arithmetic::step)
         val candidate = resumeOwned(relaxation.prepare(rounded, stop), own)
@@ -466,7 +466,7 @@ internal class QuadraticIntegerOptimization(
                     }
                 }
                 for (id in 0 until intCount) {
-                    val center = ledger.incumbent?.sample?.exactIntValue(id)?.let { BigFraction.of(it, BIG_ONE) }
+                    val center = ledger.incumbent?.sample?.exactIntValue(id)?.let { BigFraction.ofInteger(it) }
                         ?: seeds[id]
                     val spread = if (source.boolCount + id in released) radius else BigFraction.ZERO
                     lower[id] = center - spread

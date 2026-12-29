@@ -141,7 +141,7 @@ private class EntryBuffer {
 // `absolute * 2^-p`, the source residual `absolute` admits on a row of exponent `exponent`.
 internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction = when {
     exponent == 0 || absolute.isZero -> absolute
-    exponent < 0 -> absolute * BigFraction.of(BIG_ONE shl -exponent, BIG_ONE)
+    exponent < 0 -> absolute * BigFraction.ofInteger(BIG_ONE shl -exponent)
     else -> absolute * BigFraction.of(BIG_ONE, BIG_ONE shl exponent)
 }
 

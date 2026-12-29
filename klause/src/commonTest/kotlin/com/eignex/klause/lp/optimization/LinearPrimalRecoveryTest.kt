@@ -138,7 +138,7 @@ class LinearPrimalRecoveryTest {
 
     @Test
     fun `recovery should admit scalars wider than 4096 bits and more than 65536 entries`() {
-        val wide = BigFraction.of(BIG_ONE shl 4200, BIG_ONE)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 4200)
         val wideRows = listOf(
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), wide),
             ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), wide.negated()),

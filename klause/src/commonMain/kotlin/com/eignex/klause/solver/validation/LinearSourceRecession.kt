@@ -409,7 +409,7 @@ private val MINUS_ONE_INTERVAL = FloatInterval(-1.0, -1.0)
 private class Slope(val value: BigFraction, val magnitude: BigFraction, val terms: Int) {
     fun roundedSign(): Int {
         val rounding = magnitude * (BigFraction.ofDouble((terms + 4) * UNIT_ROUNDOFF) ?: return value.signum())
-        return if (value.magnitude() <= rounding) 0 else value.signum()
+        return if (value.abs() <= rounding) 0 else value.signum()
     }
 }
 
@@ -429,7 +429,7 @@ private fun slope(terms: List<LinearSourceTerm>, direction: List<BigFraction>, p
         if (step.isZero) continue
         val rate = term.coefficient.fraction() * step
         slope += rate
-        magnitude += rate.magnitude()
+        magnitude += rate.abs()
         moving++
     }
     return Slope(slope, magnitude, moving)

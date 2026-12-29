@@ -7,6 +7,7 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult
@@ -50,8 +51,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
-
-internal fun BigInt.asFraction(): BigFraction = BigFraction.of(this, BIG_ONE)
 
 // Keeps a round's outcome but reports the enclosing optimization's wall time.
 internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveStats = copy(

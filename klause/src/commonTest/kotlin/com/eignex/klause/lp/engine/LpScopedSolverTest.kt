@@ -116,7 +116,7 @@ class LpScopedSolverTest {
                 cancelled = true
             }
         }
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled }).use { owner ->
             assertTrue(owner.assertBound(0, false, ExactLpSide(huge), 17L))
 
@@ -162,7 +162,7 @@ class LpScopedSolverTest {
     @Test
     fun `unprojectable bound conflicts should retain their witnesses and retract`() {
         val source = assertNotNull(LpBuilder().apply { addVar(0, 1) }.build(Sense.MINIMIZE).authoritativeModel())
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertNotNull(owner.solve())
             assertTrue(owner.push())
@@ -184,7 +184,7 @@ class LpScopedSolverTest {
     fun `unprojectable assertions should remain available for a later contradictory batch`() {
         val zero = ExactLpNumber.of(0L)
         val source = exactModel(listOf(exactColumn()))
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 2048, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 2048))
         LpScopedSolver(LpExactState(source)).use { owner ->
             assertNotNull(owner.solve())
             assertTrue(owner.push())

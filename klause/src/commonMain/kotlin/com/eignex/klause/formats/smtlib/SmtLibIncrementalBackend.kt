@@ -17,7 +17,6 @@ import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTermValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
@@ -884,7 +883,7 @@ internal class SmtLibIncrementalBackend(
                 isSmtNumeral(raw) -> {
                     val value = parseBigInt(raw)
                     push(
-                        if (target == SmtTermSort.Real) termSession.realConst(BigFraction.of(value, BIG_ONE))
+                        if (target == SmtTermSort.Real) termSession.realConst(BigFraction.ofInteger(value))
                         else termSession.intConst(value),
                     )
                 }

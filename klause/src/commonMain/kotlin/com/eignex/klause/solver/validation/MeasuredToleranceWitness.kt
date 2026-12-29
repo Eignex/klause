@@ -28,7 +28,6 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.fitsLong
@@ -321,5 +320,5 @@ private fun measured(value: BigInt): MeasuredReal {
         val long = value.toLongExact()
         if (long in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) return MeasuredReal.exact(long.toDouble())
     }
-    return MeasuredReal.of(BigFraction.of(value, BIG_ONE))
+    return MeasuredReal.of(BigFraction.ofInteger(value))
 }

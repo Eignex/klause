@@ -30,13 +30,13 @@ internal fun NonlinearIntegerProblem.integerBounds(
         val floor = value.floorInteger()
         when (relation) {
             PolynomialRelation.EQ -> {
-                bound(variable.id.index, BigFraction.of(ceiling, BIG_ONE), true)
-                bound(variable.id.index, BigFraction.of(floor, BIG_ONE), false)
+                bound(variable.id.index, BigFraction.ofInteger(ceiling), true)
+                bound(variable.id.index, BigFraction.ofInteger(floor), false)
             }
-            PolynomialRelation.LE -> bound(variable.id.index, BigFraction.of(floor, BIG_ONE), false)
-            PolynomialRelation.LT -> bound(variable.id.index, BigFraction.of(ceiling - BIG_ONE, BIG_ONE), false)
-            PolynomialRelation.GE -> bound(variable.id.index, BigFraction.of(ceiling, BIG_ONE), true)
-            PolynomialRelation.GT -> bound(variable.id.index, BigFraction.of(floor + BIG_ONE, BIG_ONE), true)
+            PolynomialRelation.LE -> bound(variable.id.index, BigFraction.ofInteger(floor), false)
+            PolynomialRelation.LT -> bound(variable.id.index, BigFraction.ofInteger(ceiling - BIG_ONE), false)
+            PolynomialRelation.GE -> bound(variable.id.index, BigFraction.ofInteger(ceiling), true)
+            PolynomialRelation.GT -> bound(variable.id.index, BigFraction.ofInteger(floor + BIG_ONE), true)
             PolynomialRelation.NE -> Unit
         }
     }

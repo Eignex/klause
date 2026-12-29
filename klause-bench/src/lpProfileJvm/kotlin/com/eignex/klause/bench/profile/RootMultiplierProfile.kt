@@ -462,7 +462,7 @@ private fun parseMps(source: String, policy: String): Input {
         val values = compiled.columns.map { column ->
             if (column.real) sample.exactReals?.get(column.id)
                 ?: requireNotNull(BigFraction.ofDouble(sample.approximateRealValue(column.id)))
-            else BigFraction.of(sample.exactIntValue(column.id), BIG_ONE)
+            else BigFraction.ofInteger(sample.exactIntValue(column.id))
         }
         original.checkMpsWitness(values)?.let { witness ->
             val point = compiled.columns.zip(witness.values).joinToString(" ", prefix = "v ") { (column, value) ->

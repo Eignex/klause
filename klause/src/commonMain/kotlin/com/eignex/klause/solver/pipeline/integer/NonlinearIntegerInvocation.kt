@@ -63,7 +63,6 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.fitsLong
@@ -287,7 +286,7 @@ internal class NonlinearIntegerInvocation(
             source.boolCount, centers,
             { condition, cancellation -> checkCondition(condition, cancellation, shared) },
             coordinateValues = { sample ->
-                List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
+                List(sample.numIntVars) { BigFraction.ofInteger(sample.exactIntValue(it)) }
             },
             adaptive = adaptive, seed = seed, nodeBudget = nodeBudget?.allowance,
             maximumMoves = maximumMoves, maximumInstructions = maximumInstructions,

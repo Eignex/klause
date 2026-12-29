@@ -612,11 +612,11 @@ private class NonlinearIntegerBnbAdapter(
         var tightened = false
         for ((coord, bound) in cheap.lower) {
             arithmetic.step()
-            if (lower.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = false)) tightened = true
+            if (lower.tighten(coord, BigFraction.ofInteger(bound), upper = false)) tightened = true
         }
         for ((coord, bound) in cheap.upper) {
             arithmetic.step()
-            if (upper.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = true)) tightened = true
+            if (upper.tighten(coord, BigFraction.ofInteger(bound), upper = true)) tightened = true
         }
         if (!tightened) return null
         if (!adoptBounds(node, state, lower, upper)) return state.refute()
@@ -1096,7 +1096,7 @@ private class NonlinearIntegerBnbAdapter(
             if (!includesZero || v.signum() != 0) values.add(v)
         }
         val children = values.mapIndexed { index, value ->
-            val fixed = state.condition.fixed(coord, BigFraction.of(value, BIG_ONE))
+            val fixed = state.condition.fixed(coord, BigFraction.ofInteger(value))
             cutoffChild(fixed, budget, preferred = index == 0, column)
         }
         return BnbBranch(children, BnbBranchSource.ADAPTER, column)
@@ -1266,14 +1266,14 @@ private class NonlinearIntegerBnbAdapter(
             try {
                 val satisfiesPins = ints.indices.all { col ->
                     val coord = source.integerCoordinates[col]
-                    val fraction = BigFraction.of(ints[col], BIG_ONE)
+                    val fraction = BigFraction.ofInteger(ints[col])
                     pins.lower[coord]?.let { fraction >= it } != false &&
                         pins.upper[coord]?.let { fraction <= it } != false
                 }
                 if (!satisfiesPins) continue
                 val reals = baseReals.toMutableList()
                 for (col in ints.indices) {
-                    reals[source.integerCoordinates[col]] = algebraic.rational(BigFraction.of(ints[col], BIG_ONE))
+                    reals[source.integerCoordinates[col]] = algebraic.rational(BigFraction.ofInteger(ints[col]))
                 }
                 val candidate = QfNraAssignment(baseBools, reals)
                 if (checkNonlinearSource(source.formula, candidate, arithmetic)) {
@@ -1298,8 +1298,8 @@ private class NonlinearIntegerBnbAdapter(
     ): List<BnbBranchChild> {
         val coord = source.integerCoordinates[column]
         val fits = exactFloor.fitsLong() && exactFloor.toLongExact() < Long.MAX_VALUE
-        val down = state.condition.tightenUpper(coord, BigFraction.of(exactFloor, BIG_ONE))
-        val up = state.condition.tightenLower(coord, BigFraction.of(exactFloor + BIG_ONE, BIG_ONE))
+        val down = state.condition.tightenUpper(coord, BigFraction.ofInteger(exactFloor))
+        val up = state.condition.tightenLower(coord, BigFraction.ofInteger(exactFloor + BIG_ONE))
         return integerBranchChildren(
             column = column,
             floorValue = if (fits) exactFloor.toLongExact() else null,

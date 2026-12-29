@@ -19,7 +19,7 @@ class ReconstructedCertificateTest {
     fun `a primal witness should verify without admitting unused proof premises`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
-        val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 192, BIG_ONE))
+        val wide = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 192))
         val premises = ExactLpPremises(listOf(ExactLpPremise(0, upper = true, threshold = wide)))
         val source = exactModel(
             listOf(
@@ -114,8 +114,8 @@ class ReconstructedCertificateTest {
             BigFraction.of(bigIntOf(-2), bigIntOf(3)),
             BigFraction.ofLong(Long.MIN_VALUE),
             BigFraction.ofLong(Long.MAX_VALUE),
-            BigFraction.of((BIG_ONE shl 64) + BIG_ONE, BIG_ONE),
-            BigFraction.of(((BIG_ONE shl 64) + BIG_ONE).negate(), BIG_ONE),
+            BigFraction.ofInteger((BIG_ONE shl 64) + BIG_ONE),
+            BigFraction.ofInteger(((BIG_ONE shl 64) + BIG_ONE).negate()),
             BigFraction.of(BIG_ONE, (BIG_ONE shl 64) + BIG_ONE),
         )
         for (value in values) {
@@ -169,7 +169,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `zero selected endpoints should preserve strict source support`() {
-        for (cost in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
+        for (cost in listOf(BigFraction.ONE, BigFraction.ofInteger(BIG_ONE shl 128))) {
             val source = exactModel(
                 listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L), strict = true)))),
                 objective = ExactLpObjective(listOf(ExactLpNumber.of(cost))),
@@ -187,7 +187,7 @@ class ReconstructedCertificateTest {
     @Test
     fun `zero right hand sides should not supply a missing bound side`() {
         val zero = ExactLpNumber.of(0L)
-        for (weight in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
+        for (weight in listOf(BigFraction.ONE, BigFraction.ofInteger(BIG_ONE shl 128))) {
             val source = exactModel(
                 List(2) { exactColumn(0L) },
                 matrix = listOf(exactEntries(1L)),
@@ -208,7 +208,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `wide point coordinates should verify directly from rational authority`() {
-        val huge = BigFraction.of(BIG_ONE shl 100, BIG_ONE)
+        val huge = BigFraction.ofInteger(BIG_ONE shl 100)
         val one = ExactLpNumber.of(1L)
         val h = ExactLpNumber.of(huge)
         val source = exactModel(
@@ -227,7 +227,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `zero primal products should avoid restarting fixed point verification`() {
-        val wide = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 128, BIG_ONE))
+        val wide = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 128))
         val source = exactModel(
             List(3) { exactColumn(0L) },
             matrix = listOf(listOf(ExactLpEntry(0, wide)), exactEntries(1L)),
@@ -429,7 +429,7 @@ class ReconstructedCertificateTest {
 
     @Test
     fun `exact seeds should preserve constants beyond double integer precision`() {
-        val origin = BigFraction.of(BIG_ONE shl 80, BIG_ONE)
+        val origin = BigFraction.ofInteger(BIG_ONE shl 80)
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val zero = ExactLpNumber.of(0L)
         val state = LpExactState(
