@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
+import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
@@ -65,8 +66,11 @@ internal class SelectorPortfolio(
         private val trackingPrimitives: Array<PrimitiveUnassignSelector> =
             Array(trackingArms.size) { trackingArms[it].primitiveUnassign() }
 
+        private val literalArms: Array<IntConflictLiteralSelector?> =
+            Array(arms.size) { arms[it].variableSelector.asIntConflictLiteralSelector() }
+
         override val supportsIntConflictLiterals: Boolean
-            get() = (current.variableSelector as? IntConflictLiteralSelector)?.supportsIntConflictLiterals == true
+            get() = literalArms[currentArm]?.supportsIntConflictLiterals == true
 
         override val needsConflictFactors: Boolean = arms.any { it.variableSelector.needsConflictFactors() }
         override val needsPropagationImplied: Boolean = arms.any { it.variableSelector.needsPropagationImplied() }
@@ -88,12 +92,11 @@ internal class SelectorPortfolio(
             out: IntBranchChoice,
             openPredicate: IntLiteralOpenPredicate,
         ): IntBranchChoice? {
-            val active = current.variableSelector
-            val litSelector = active as? IntConflictLiteralSelector
+            val litSelector = literalArms[currentArm]
             return if (litSelector != null) {
                 litSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
             } else {
-                active.pick(session, rng)?.let(out::setVariable)
+                current.variableSelector.pick(session, rng)?.let(out::setVariable)
             }
         }
 
@@ -102,8 +105,7 @@ internal class SelectorPortfolio(
             varId: Int,
             out: IntBranchChoice,
             openPredicate: IntLiteralOpenPredicate,
-        ): Boolean = (current.variableSelector as? IntConflictLiteralSelector)
-            ?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) == true
+        ): Boolean = literalArms[currentArm]?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) == true
 
         override fun onConflict(varRef: VarRef) {
             conflicts++
@@ -124,17 +126,15 @@ internal class SelectorPortfolio(
             intLiterals: IntConflictLiteralBuffer?,
         ) {
             conflicts++
-            val active = current.variableSelector
+            val litSelector = literalArms[currentArm]
             when {
-                active is IntConflictLiteralSelector ->
-                    active.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-                varRef != null && unsat != null -> active.onConflict(varRef, unsat)
-                else -> active.onConflict(varRef, conflict)
+                litSelector != null -> litSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+                varRef != null && unsat != null -> current.variableSelector.onConflict(varRef, unsat)
+                else -> current.variableSelector.onConflict(varRef, conflict)
             }
         }
         override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
-            (current.variableSelector as? IntConflictLiteralSelector)
-                ?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+            literalArms[currentArm]?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
         override fun onPropagation(implied: PropagationResult.Implied) = current.variableSelector.onPropagation(implied)

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TieredValueSelector
 import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -94,8 +95,66 @@ internal interface IntConflictLiteralValuePolicy {
     fun guidedIntValue(varId: Int): Long? = null
 }
 
+internal fun VariableSelector.asIntConflictLiteralSelector(): IntConflictLiteralSelector? = when (this) {
+    is IntConflictLiteralSelector -> this
+    is LastConflict -> object : IntConflictLiteralSelector {
+        override val supportsIntConflictLiterals: Boolean
+            get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
+        override fun pickBranch(
+            session: PropagationSession,
+            rng: Random,
+            allowIntLiterals: Boolean,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): IntBranchChoice? =
+            this@asIntConflictLiteralSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+        override fun pickOpenIntLiteralForVar(
+            session: PropagationSession,
+            varId: Int,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): Boolean = this@asIntConflictLiteralSelector.pickOpenIntLiteralForVar(session, varId, out, openPredicate)
+        override fun onConflictWithLiterals(
+            varRef: VarRef?,
+            conflict: BranchingConflict,
+            unsat: PropagationResult.Unsat?,
+            intLiterals: IntConflictLiteralBuffer?,
+        ) = this@asIntConflictLiteralSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+        override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) =
+            this@asIntConflictLiteralSelector.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+    }
+    is TieredVariableSelector -> object : IntConflictLiteralSelector {
+        override val supportsIntConflictLiterals: Boolean
+            get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
+        override fun pickBranch(
+            session: PropagationSession,
+            rng: Random,
+            allowIntLiterals: Boolean,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): IntBranchChoice? =
+            this@asIntConflictLiteralSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+        override fun pickOpenIntLiteralForVar(
+            session: PropagationSession,
+            varId: Int,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): Boolean = this@asIntConflictLiteralSelector.pickOpenIntLiteralForVar(session, varId, out, openPredicate)
+        override fun onConflictWithLiterals(
+            varRef: VarRef?,
+            conflict: BranchingConflict,
+            unsat: PropagationResult.Unsat?,
+            intLiterals: IntConflictLiteralBuffer?,
+        ) = this@asIntConflictLiteralSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+        override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) =
+            this@asIntConflictLiteralSelector.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+    }
+    else -> null
+}
+
 internal fun ValueSelector.allowsIntConflictLiteralBranching(): Boolean = when (this) {
     is IntConflictLiteralValuePolicy -> allowsIntConflictLiteralBranching()
+    is TieredValueSelector -> allowsIntConflictLiteralBranching()
     IndomainRandom,
     IndomainCompactDiffnEnds,
     IndomainMin,
@@ -110,6 +169,7 @@ internal fun ValueSelector.allowsIntConflictLiteralBranching(): Boolean = when (
 
 internal fun ValueSelector.guidedIntValueOrNull(varId: Int): Long? = when (this) {
     is IntConflictLiteralValuePolicy -> guidedIntValue(varId)
+    is TieredValueSelector -> guidedIntValue(varId)
     is SolutionGuided -> guidedIntValue(varId)
     else -> null
 }

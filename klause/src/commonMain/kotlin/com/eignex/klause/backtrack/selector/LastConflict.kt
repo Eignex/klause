@@ -16,12 +16,10 @@ import kotlin.random.Random
  * Picks the variable of the most recent conflict while it is unpinned, otherwise delegates to [base]. The
  * priority clears when that variable commits or on restart.
  */
-class LastConflict(internal val base: VariableSelector) :
-    VariableSelector,
-    IntConflictLiteralSelector {
-    private val baseLiterals: IntConflictLiteralSelector? = base as? IntConflictLiteralSelector
+class LastConflict(internal val base: VariableSelector) : VariableSelector {
+    private val baseLiterals: IntConflictLiteralSelector? = base.asIntConflictLiteralSelector()
 
-    override val supportsIntConflictLiterals: Boolean
+    internal val supportsIntConflictLiterals: Boolean
         get() = baseLiterals?.supportsIntConflictLiterals == true
 
     internal fun needsConflictFactors(): Boolean = base.needsConflictFactors()
@@ -47,7 +45,7 @@ class LastConflict(internal val base: VariableSelector) :
         return base.pick(session, rng)
     }
 
-    override fun pickBranch(
+    internal fun pickBranch(
         session: PropagationSession,
         rng: Random,
         allowIntLiterals: Boolean,
@@ -70,7 +68,7 @@ class LastConflict(internal val base: VariableSelector) :
             ?: base.pick(session, rng)?.let(out::setVariable)
     }
 
-    override fun pickOpenIntLiteralForVar(
+    internal fun pickOpenIntLiteralForVar(
         session: PropagationSession,
         varId: Int,
         out: IntBranchChoice,
@@ -92,7 +90,7 @@ class LastConflict(internal val base: VariableSelector) :
         base.onConflict(varRef, unsat)
     }
 
-    override fun onConflictWithLiterals(
+    internal fun onConflictWithLiterals(
         varRef: VarRef?,
         conflict: BranchingConflict,
         unsat: PropagationResult.Unsat?,
@@ -107,7 +105,7 @@ class LastConflict(internal val base: VariableSelector) :
         }
     }
 
-    override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+    internal fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
         baseLiterals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
     }
 

@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
+import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.isOpen
@@ -89,7 +90,7 @@ internal class BacktrackBrancher(
     private var restartCount = 0L
 
     private val intLiteralSelector: IntConflictLiteralSelector? =
-        if (session.problem.numIntVars > 0) variables as? IntConflictLiteralSelector else null
+        if (session.problem.numIntVars > 0) variables.asIntConflictLiteralSelector() else null
     private val intLitBuffer: IntConflictLiteralBuffer? =
         if (intLiteralSelector != null) IntConflictLiteralBuffer() else null
     private val branchChoice: IntBranchChoice? =
