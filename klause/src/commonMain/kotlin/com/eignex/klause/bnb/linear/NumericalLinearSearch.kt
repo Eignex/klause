@@ -510,9 +510,24 @@ internal class NumericalLinearSearch(
         rows: List<ExactRationalInequality>,
         stop: ExecutionControl,
     ): Any? {
-        val witness = offer(point, condition, box, rows, stop) ?: return null
-        if (satisfactionComplete) return witness.sample
-        return if (confirmRay(witness, direction, stop)) unbounded else null
+        val witness = offer(point, condition, box, rows, stop)
+        if (witness != null) {
+            if (satisfactionComplete) return witness.sample
+            if (confirmRay(witness, direction, stop)) return unbounded
+        }
+        if (source.distinct.isEmpty() || stop()) return null
+        val base = witness?.sample ?: sample(point, condition, box) ?: return null
+        var shift = 0.0
+        for (global in source.distinct) {
+            val distance = global.shift(base, direction, source.problem.numRealVars, stop) ?: return null
+            shift = maxOf(shift, distance)
+        }
+        if (shift == 0.0) return null
+        val shifted = DoubleArray(point.size) { point[it] + shift * direction[it] }
+        if (shifted.any { !it.isFinite() }) return null
+        val moved = offer(shifted, condition, box, rows, stop) ?: return null
+        if (satisfactionComplete) return moved.sample
+        return if (confirmRay(moved, direction, stop)) unbounded else null
     }
 
     // A ray starts at an integral point, so a fractional vertex of an unbounded relaxation is split until one appears.
