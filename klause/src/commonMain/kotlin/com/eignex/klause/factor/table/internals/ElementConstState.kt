@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.deductionReason
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
@@ -68,6 +69,7 @@ internal class ElementConstState(
     private val domRefResult = RevRef<IntDomain?>(state, null)
 
     fun propagate(state: PropagationState): Boolean {
+        if (idx == result) return restrictToFixedPoints(state)
         val idxDom = state.intDomains[idx]
         val resDom = state.intDomains[result]
         if (valid.value == 1 && domRefIdx.value === idxDom && domRefResult.value === resDom) {
@@ -77,6 +79,21 @@ internal class ElementConstState(
         if (!ok) return false
         domRefIdx.set(state.intDomains[idx])
         domRefResult.set(state.intDomains[result])
+        return true
+    }
+
+    // With one variable the relation is unary. Every subset of the fixed points stays supported,
+    // and undoing the restriction also restores the validity flag.
+    private fun restrictToFixedPoints(state: PropagationState): Boolean {
+        if (valid.value == 1) return true
+        val fixedPoints = LongArrayList()
+        for (pos in arr.indices) {
+            state.checkFiniteWork()
+            val index = indexOffset + pos.toLong()
+            if (arr[pos] == index) fixedPoints.add(index)
+        }
+        if (!state.restrictIntToSurvivors(idx, fixedPoints.toLongArray(), IntArray(0))) return false
+        valid.set(1)
         return true
     }
 
