@@ -31,15 +31,21 @@ internal class EncodedTheoryFactor private constructor(
 ) : Factor by source {
     constructor(source: Factor, linearForm: LinearForm, attribution: EncodingAttribution) : this(
         source, linearForm, attribution, MixedVars(
-            boundInts = (source.intVars.toList() + attribution.integers.map { it.index }).distinct().toIntArray(),
+            boundInts = source.intVars.withCoordinates(attribution.integers) { it.index },
             boolVars = source.boolVars,
-            reals = (source.variables.reals.toList() + attribution.auxiliaries.map { it.index })
-                .distinct().toIntArray(),
+            reals = source.variables.reals.withCoordinates(attribution.auxiliaries) { it.index },
         ),
     )
 
     fun atFactorIndex(index: Int): EncodedTheoryFactor = if (index == attribution.sourceFactorIndex) this
     else EncodedTheoryFactor(source, linearForm, attribution.atFactorIndex(index), variables)
+}
+
+private inline fun <T> IntArray.withCoordinates(extra: List<T>, index: (T) -> Int): IntArray {
+    if (isEmpty() && extra.isEmpty()) return this
+    val coordinates = toMutableSet()
+    for (id in extra) coordinates.add(index(id))
+    return coordinates.toIntArray()
 }
 
 internal fun PreparedFactorProjections.linearTheoryModel(
