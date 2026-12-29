@@ -383,6 +383,8 @@ class FiniteBnbAdapterCutsTest {
         val objective = fractionalCutObjective()
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
         val lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1, defaultRootCutRounds = 4))
+        val backing = TestTimeSource()
+        var expireOnFirstRootBound = true
         val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
             FiniteBnbAdapter.opening(
                 problem = problem,
@@ -393,33 +395,42 @@ class FiniteBnbAdapterCutsTest {
                 sink = SolveStatsSink(backend = "bnb"),
                 boundSupplier = { Double.POSITIVE_INFINITY },
                 onLocalIncumbent = { _, _ -> },
-                onDualBound = {},
+                onDualBound = {
+                    if (expireOnFirstRootBound) {
+                        expireOnFirstRootBound = false
+                        backing += 100.milliseconds
+                    }
+                },
                 stop = ExecutionControl.Never,
                 lpTuning = lpTuning,
             ).complete(),
         ).adapter
 
-        // Logical clock that ticks on each deadline check, forcing multiple slice deferrals during root cuts.
-        val backing = TestTimeSource()
-        val steppingClock = object : TimeSource.WithComparableMarks {
-            override fun markNow(): ComparableTimeMark = SteppingMark(backing, backing.markNow())
+        // Expire slice 1 right after root LP publishes its bound, then expire each subsequent slice
+        // once one more root cut round appends so BnbEngine must resume across multiple slices.
+        var targetRound = 1
+        val roundClock = object : TimeSource.WithComparableMarks {
+            override fun markNow(): ComparableTimeMark = TriggeredMark(backing.markNow()) {
+                if (!expireOnFirstRootBound && adapter.rootCutRoundsRun >= targetRound) {
+                    backing += 100.milliseconds
+                }
+            }
         }
 
         adapter.use {
             val engine = BnbEngine(
                 adapter = it,
                 config = BnbConfig(rootCutRounds = true, lpTuning = lpTuning),
-                clock = steppingClock,
+                clock = roundClock,
             )
             engine.use { bnb ->
                 var pausedSlices = 0
                 var terminal: BnbTerminal? = null
-                var sliceMillis = 12L
-                for (slice in 0 until 40) {
-                    terminal = bnb.runSlice(ExecutionControl.Never, sliceMillis = sliceMillis)
+                for (slice in 0 until 20) {
+                    terminal = bnb.runSlice(ExecutionControl.Never, sliceMillis = 10L)
                     if (terminal != null) break
                     pausedSlices++
-                    sliceMillis = (sliceMillis * 3L) / 2L
+                    if (it.rootCutRoundsRun >= targetRound) targetRound++
                 }
                 val opt = assertIs<BnbTerminal.Optimal>(terminal)
                 assertEquals(-2.0, opt.objective, 1e-6)
@@ -545,28 +556,28 @@ class FiniteBnbAdapterCutsTest {
         }
     }
 
-    private class SteppingMark(
-        private val clock: TestTimeSource,
+    private class TriggeredMark(
         private val mark: ComparableTimeMark,
+        private val onCheck: () -> Unit,
     ) : ComparableTimeMark {
         override fun elapsedNow(): Duration {
-            clock += 1.milliseconds
+            onCheck()
             return mark.elapsedNow()
         }
 
-        override fun plus(duration: Duration): ComparableTimeMark = SteppingMark(clock, mark + duration)
+        override fun plus(duration: Duration): ComparableTimeMark = TriggeredMark(mark + duration, onCheck)
 
         override fun minus(other: ComparableTimeMark): Duration = when (other) {
-            is SteppingMark -> mark - other.mark
+            is TriggeredMark -> mark - other.mark
             else -> mark - other
         }
 
         override fun compareTo(other: ComparableTimeMark): Int = when (other) {
-            is SteppingMark -> mark.compareTo(other.mark)
+            is TriggeredMark -> mark.compareTo(other.mark)
             else -> mark.compareTo(other)
         }
 
-        override fun equals(other: Any?): Boolean = other is SteppingMark && mark == other.mark
+        override fun equals(other: Any?): Boolean = other is TriggeredMark && mark == other.mark
 
         override fun hashCode(): Int = mark.hashCode()
     }
