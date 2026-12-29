@@ -31,12 +31,17 @@ class SmtExactValueTest {
     }
 
     @Test
-    fun `an objective value should render as a plain number unless it is irrational`() {
-        val rational = AlgebraicArithmetic().roots(RationalPolynomial.of(-1, 0, 4))
-        val irrational = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+    fun `a rational objective value should render as a plain number`() {
+        val roots = AlgebraicArithmetic().roots(RationalPolynomial.of(-1, 0, 4))
 
-        assertEquals(listOf("-1/2", "1/2"), rational.map(::smtObjectiveText))
-        assertEquals("(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", smtObjectiveText(irrational))
+        assertEquals(listOf("-1/2", "1/2"), roots.map(::smtObjectiveText))
+    }
+
+    @Test
+    fun `an irrational objective value should render as its algebraic term`() {
+        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+
+        assertEquals("(root-obj (+ (- 2) (* 1 (^ x 2))) 2)", smtObjectiveText(root))
     }
 
     @Test
