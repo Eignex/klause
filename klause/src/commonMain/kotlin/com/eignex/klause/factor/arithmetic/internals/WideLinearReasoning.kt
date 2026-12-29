@@ -1,10 +1,17 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
+import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
+import com.eignex.klause.propagation.Trailed
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.currentBoundLiteral
+import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
@@ -96,64 +103,153 @@ internal fun wideEnforceInterval(
     premises: IntArray? = null,
 ): Boolean {
     if (lower != null && upper != null && lower > upper) return false
-    val n = vars.size
-    val termLo = Array(n) { BIG_ZERO }
-    val termHi = Array(n) { BIG_ZERO }
-    var sumLo = BIG_ZERO
-    var sumHi = BIG_ZERO
-    for (i in 0 until n) {
-        val d = state.intDomains[vars[i]]
-        val c = coeffs[i]
-        val a = c * bigIntOf(d.min)
-        val b = c * bigIntOf(d.max)
-        val lo = if (a <= b) a else b
-        val hi = if (a <= b) b else a
-        termLo[i] = lo
-        termHi[i] = hi
-        sumLo += lo
-        sumHi += hi
+    val fid = state.currentFactor
+    val owner = if (fid >= 0) state.factorAt(fid) else null
+    // A composite factor can run several rows or own a pair witness in the same slot.
+    val standalone = owner is LinearPropagator || owner is LinearIntervalPropagator
+    val progress = if (standalone) state.refPayload[fid] as? WideProgress else null
+    val scan = progress?.resume(state) ?: WideScan(vars, coeffs, lower, upper, excluded, auxLit, premises,
+        interruptible = standalone || owner == null)
+    return try {
+        val ok = scan.enforce(state)
+        progress?.restore()
+        ok
+    } catch (stop: FinitePropagationInterrupted) {
+        if (standalone) {
+            val slot = progress ?: WideProgress().also { state.refPayload[fid] = it }
+            slot.park(state, scan)
+        }
+        throw stop
     }
-    if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
-    val includeAux = auxLit != null
-    val reasonFree = state.currentLevel == 0 && !includeAux && premises == null
+}
 
-    // An NE deduction reads every other term pinned, so both bounds.
-    fun ant(i: Int): IntArray? =
-        if (reasonFree) null else collectLinearTightenAntecedents(state, vars, i, auxLit ?: 0, includeAux)
+// Another fire can narrow a scanned domain while this row waits. Undo can widen it even at the same trail depth.
+// Trail the slot rather than the products so a finished pass releases its storage.
+private class WideProgress : Trailed {
+    private var pending: WideScan? = null
+    private var trail = 0
+    private var propagations = 0L
 
-    // A bound from the `≤` side reads the other terms' least contributions, from the `≥` side their greatest.
-    fun sideAnt(i: Int, useLo: Boolean): IntArray? =
-        if (reasonFree) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit, premises)
-    if (excluded != null) {
-        if (sumLo == excluded && sumHi == excluded) return false
-        for (i in 0 until n) {
+    fun resume(state: PropagationState): WideScan? {
+        if (state.undo.size != trail || state.propagations != propagations) pending = null
+        return pending
+    }
+
+    fun park(state: PropagationState, scan: WideScan) {
+        if (pending == null && state.undoLogging) state.logReversible(this)
+        pending = scan
+        trail = state.undo.size
+        propagations = state.propagations
+    }
+
+    override fun restore() {
+        pending = null
+    }
+}
+
+private class WideScan(
+    private val vars: IntArray,
+    private val coeffs: Array<BigInt>,
+    private val lower: BigInt?,
+    private val upper: BigInt?,
+    private val excluded: BigInt?,
+    private val auxLit: Int?,
+    private val premises: IntArray?,
+    private val interruptible: Boolean,
+) {
+    private val termLo = ArrayList<BigInt>()
+    private val termHi = ArrayList<BigInt>()
+    private var sumLo = BIG_ZERO
+    private var sumHi = BIG_ZERO
+    private var aboveRoot = 0
+    private var next = 0
+    private var pendingReason: ReasonLiterals? = null
+    private var cited = 0
+
+    private fun visit(state: PropagationState) {
+        if (interruptible) {
+            state.checkFiniteWork()
+        } else {
+            // A composite fire must not keep restarting its first row on every short grant.
+            state.finiteWork.check()
+            state.work++
+        }
+    }
+
+    fun enforce(state: PropagationState): Boolean {
+        while (termLo.size < vars.size) {
+            visit(state)
+            val i = termLo.size
+            val d = state.intDomains[vars[i]]
             val c = coeffs[i]
-            if (c == BIG_ZERO) continue
-            val other = sumLo - termLo[i]
-            if (other != sumHi - termHi[i]) continue // actionable only when every other term is pinned
-            val rhs = excluded - other
-            val forbidden = integralQuotientOrNull(rhs, c) ?: continue
-            val v = vars[i]
-            if (forbidden !in state.intDomains[v]) continue
-            if (!state.excludeIntValue(v, forbidden, ant(i))) return false
+            val a = c * bigIntOf(d.min)
+            val b = c * bigIntOf(d.max)
+            val lo = if (a <= b) a else b
+            val hi = if (a <= b) b else a
+            termLo.add(lo)
+            termHi.add(hi)
+            sumLo += lo
+            sumHi += hi
+            if (excluded != null && state.intLevel[vars[i]] > 0) aboveRoot++
+        }
+        if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
+        if (excluded != null && sumLo == excluded && sumHi == excluded) return false
+        while (next < vars.size) {
+            // A suspended reason already paid for its term. A completed side is a no-op on retry.
+            if (pendingReason == null) visit(state)
+            if (coeffs[next] != BIG_ZERO && !enforceTerm(state, next)) return false
+            next++
         }
         return true
     }
 
-    fun enforceSide(i: Int, room: BigInt, useLo: Boolean): Boolean {
+    private fun enforceTerm(state: PropagationState, i: Int): Boolean {
+        if (excluded != null) {
+            val other = sumLo - termLo[i]
+            if (other != sumHi - termHi[i]) return true
+            val forbidden = integralQuotientOrNull(excluded - other, coeffs[i]) ?: return true
+            val v = vars[i]
+            return forbidden !in state.intDomains[v] || state.excludeIntValue(v, forbidden, reason(state, i, null))
+        }
+        if (upper != null && !enforceSide(state, i, upper - (sumLo - termLo[i]), useLo = true)) return false
+        return lower == null || enforceSide(state, i, lower - (sumHi - termHi[i]), useLo = false)
+    }
+
+    private fun enforceSide(state: PropagationState, i: Int, room: BigInt, useLo: Boolean): Boolean {
         val c = coeffs[i]
         return if (useLo == (c > BIG_ZERO)) {
-            tightenMaxIfFits(state, vars[i], floorDiv(room, c)) { sideAnt(i, useLo) }
+            tightenMaxIfFits(state, vars[i], floorDiv(room, c)) { reason(state, i, useLo) }
         } else {
-            tightenMinIfFits(state, vars[i], ceilDiv(room, c)) { sideAnt(i, useLo) }
+            tightenMinIfFits(state, vars[i], ceilDiv(room, c)) { reason(state, i, useLo) }
         }
     }
-    for (i in 0 until n) {
-        if (coeffs[i] == BIG_ZERO) continue
-        if (upper != null && !enforceSide(i, upper - (sumLo - termLo[i]), useLo = true)) return false
-        if (lower != null && !enforceSide(i, lower - (sumHi - termHi[i]), useLo = false)) return false
+
+    // A disequality needs both bounds of each pinned term. A side needs only the endpoint used in its sum.
+    private fun reason(state: PropagationState, i: Int, useLo: Boolean?): IntArray? {
+        if (state.currentLevel == 0 && auxLit == null && premises == null) return null
+        val out = pendingReason ?: ReasonLiterals().also {
+            if (auxLit != null) it.add(auxLit)
+            if (useLo != null) it.addAll(premises)
+            pendingReason = it
+        }
+        val omitRoot = aboveRoot > (if (state.intLevel[vars[i]] > 0) 1 else 0)
+        while (cited < vars.size) {
+            visit(state)
+            val j = cited++
+            if (j == i) continue
+            val v = vars[j]
+            if (useLo == null) {
+                if (omitRoot && state.intLevel[v] <= 0) continue
+                out.add(state.currentBoundLiteral(v, upper = false))
+                out.add(state.currentBoundLiteral(v, upper = true))
+            } else if (coeffs[j] != BIG_ZERO) {
+                out.add(state.currentBoundLiteral(v, upper = useLo != (coeffs[j] > BIG_ZERO)))
+            }
+        }
+        pendingReason = null
+        cited = 0
+        return out.literalsOrNull()
     }
-    return true
 }
 
 // A derived max ≥ Long.MAX cannot bind a Long domain, so skipping it is exact; below that it fits a Long
