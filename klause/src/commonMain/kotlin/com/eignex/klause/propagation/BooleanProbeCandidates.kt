@@ -66,10 +66,14 @@ internal inline fun Problem.sweepBooleanProbes(
     for (idx in candidates.indices) {
         if (cancellation()) return idx
         val variable = candidates[idx]
-        val positive = propagate(Assumptions.None.withBool(variable, true), cancellation)
+        val positive = runRootPropagation(
+            this, Assumptions.None.withBool(variable, true), cancellation, skipExpensiveBake = false,
+        ) ?: return idx
         if (!afterPositive(variable, positive)) continue
         if (cancellation()) return idx
-        val negative = propagate(Assumptions.None.withBool(variable, false), cancellation)
+        val negative = runRootPropagation(
+            this, Assumptions.None.withBool(variable, false), cancellation, skipExpensiveBake = false,
+        ) ?: return idx
         afterNegative(variable, positive, negative)
         if (cancellation()) return idx
     }
