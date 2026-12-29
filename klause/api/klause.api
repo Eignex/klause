@@ -4700,6 +4700,14 @@ public final class com/eignex/klause/ir/DefinitionHint$IntegerReference : com/ei
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/DefinitionHint;
 }
 
+public final class com/eignex/klause/ir/DefinitionHint$IntervalMembership : com/eignex/klause/ir/DefinitionHint$Boolean {
+	public fun <init> (II[J)V
+	public final fun getInput ()I
+	public fun getOutput ()I
+	public final fun getRuns ()[J
+	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/DefinitionHint;
+}
+
 public final class com/eignex/klause/ir/DefinitionHint$Linear : com/eignex/klause/ir/DefinitionHint$Integer {
 	public fun <init> (I[J[Lcom/eignex/klause/ir/DefinitionHint$Operand;J)V
 	public final fun getBound ()J

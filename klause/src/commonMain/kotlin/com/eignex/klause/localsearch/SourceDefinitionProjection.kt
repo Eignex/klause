@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -65,13 +66,31 @@ private fun sourceDefinitionNode(problem: Problem, hint: DefinitionHint): SweepN
         ) null else CapturedBooleanDefinition(hint)
     }
 
-    is DefinitionHint.Membership -> CapturedBooleanDefinition(hint)
+    is DefinitionHint.Membership -> CapturedBooleanDefinition(hint.asIntervals())
+
+    is DefinitionHint.IntervalMembership -> CapturedBooleanDefinition(hint)
 
     is DefinitionHint.Fold -> SweepNode.BoolFold(hint.definition)
 
     is DefinitionHint.IntegerReference, is DefinitionHint.BooleanReference -> null
 
     is DefinitionHint.Integer -> sourceIntegerDefinition(problem, hint)
+}
+
+private fun DefinitionHint.Membership.asIntervals(): DefinitionHint.IntervalMembership {
+    val runs = LongArrayList()
+    for (value in values.sortedArray()) {
+        if (!runs.isEmpty()) {
+            if (runs.last() == value) continue
+            if (runs.last() + 1 == value) {
+                runs[runs.size - 1] = value
+                continue
+            }
+        }
+        runs.add(value)
+        runs.add(value)
+    }
+    return DefinitionHint.IntervalMembership(output, input, runs.toLongArray())
 }
 
 internal fun DefinitionHint.Operand.nativeOperand(): FunctionalObjective.Operand = when (this) {
@@ -88,14 +107,13 @@ internal class CapturedBooleanDefinition(internal val hint: DefinitionHint.Boole
     override val boolInputs: IntArray get() = emptyIntArray()
     override val intInputs: IntArray = when (hint) {
         is DefinitionHint.Comparison -> hint.inputs.mapNotNull { it.variableOrNull() }.distinct().toIntArray()
-        is DefinitionHint.Membership -> intArrayOf(hint.input)
+        is DefinitionHint.IntervalMembership -> intArrayOf(hint.input)
         else -> error("a Boolean source predicate is required")
     }
-    private val members = (hint as? DefinitionHint.Membership)?.values?.toHashSet()
 
     fun holds(intOf: (Int) -> Long): Boolean = when (val source = hint) {
         is DefinitionHint.Comparison -> source.relation.holds(compare(source, intOf), source.strict)
-        is DefinitionHint.Membership -> intOf(source.input) in checkNotNull(members)
+        is DefinitionHint.IntervalMembership -> intOf(source.input) in source
         else -> error("a Boolean source predicate is required")
     }
 

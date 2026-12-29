@@ -3682,6 +3682,17 @@ sealed interface com.eignex.klause.ir/DefinitionHint { // com.eignex.klause.ir/D
             final fun <get-output>(): kotlin/Int // com.eignex.klause.ir/DefinitionHint.IntegerReference.output.<get-output>|<get-output>(){}[0]
     }
 
+    final class IntervalMembership : com.eignex.klause.ir/DefinitionHint.Boolean { // com.eignex.klause.ir/DefinitionHint.IntervalMembership|null[0]
+        constructor <init>(kotlin/Int, kotlin/Int, kotlin/LongArray) // com.eignex.klause.ir/DefinitionHint.IntervalMembership.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.LongArray){}[0]
+
+        final val input // com.eignex.klause.ir/DefinitionHint.IntervalMembership.input|{}input[0]
+            final fun <get-input>(): kotlin/Int // com.eignex.klause.ir/DefinitionHint.IntervalMembership.input.<get-input>|<get-input>(){}[0]
+        final val output // com.eignex.klause.ir/DefinitionHint.IntervalMembership.output|{}output[0]
+            final fun <get-output>(): kotlin/Int // com.eignex.klause.ir/DefinitionHint.IntervalMembership.output.<get-output>|<get-output>(){}[0]
+        final val runs // com.eignex.klause.ir/DefinitionHint.IntervalMembership.runs|{}runs[0]
+            final fun <get-runs>(): kotlin/LongArray // com.eignex.klause.ir/DefinitionHint.IntervalMembership.runs.<get-runs>|<get-runs>(){}[0]
+    }
+
     final class Linear : com.eignex.klause.ir/DefinitionHint.Integer { // com.eignex.klause.ir/DefinitionHint.Linear|null[0]
         constructor <init>(kotlin/Int, kotlin/LongArray, kotlin/Array<com.eignex.klause.ir/DefinitionHint.Operand>, kotlin/Long) // com.eignex.klause.ir/DefinitionHint.Linear.<init>|<init>(kotlin.Int;kotlin.LongArray;kotlin.Array<com.eignex.klause.ir.DefinitionHint.Operand>;kotlin.Long){}[0]
 

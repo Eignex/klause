@@ -58,7 +58,8 @@ class FlatZincDefinitionsTest {
 
         val hint = parseFlatZinc(source).definitionHints.single()
 
-        assertTrue(hint is DefinitionHint.Boolean && hint !is DefinitionHint.BooleanReference)
+        val membership = assertIs<DefinitionHint.IntervalMembership>(hint)
+        assertEquals(listOf(-3L, -3L, 0L, 0L, 4L, 4L), membership.runs.toList())
     }
 
     @Test

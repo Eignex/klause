@@ -40,7 +40,7 @@ internal class BooleanDefinitionRepair(
                     linear.vars, linear.coeffs, linear.rhs, hint.relation, hint.strict, desired, depth, remaining,
                 )
             }
-            is DefinitionHint.Membership -> proposeMembership(hint.input, hint.values, desired, depth, remaining)
+            is DefinitionHint.IntervalMembership -> proposeMembership(hint, desired, depth, remaining)
             else -> 0
         }
 
@@ -234,7 +234,7 @@ internal class BooleanDefinitionRepair(
                 val linear = extractComparison(hint) ?: return false
                 resolveLinearEdit(linear, hint.relation, hint.strict, target, branchChoice, depth, ctx)
             }
-            is DefinitionHint.Membership -> resolveMembershipEdit(hint.input, hint.values, target, depth, ctx)
+            is DefinitionHint.IntervalMembership -> resolveMembershipEdit(hint, target, depth, ctx)
             else -> false
         }
         is DefinitionalSweep.SweepNode.BoolFold -> resolveFoldEdit(node, target, branchChoice, depth, ctx)
@@ -303,17 +303,15 @@ internal class BooleanDefinitionRepair(
     }
 
     private fun resolveMembershipEdit(
-        variable: Int,
-        values: LongArray,
+        hint: DefinitionHint.IntervalMembership,
         desired: Boolean,
         depth: Int,
         ctx: CompoundContext,
     ): Boolean {
-        val cur = currentInt(variable, ctx)
-        val inSet = cur in values
-        if (inSet == desired) return true
-        val target = membershipTarget(variable, values, desired, cur) ?: return false
-        return recordIntEdit(variable, target, 0, depth, ctx)
+        val cur = currentInt(hint.input, ctx)
+        if ((cur in hint) == desired) return true
+        val target = membershipTarget(hint, desired, cur) ?: return false
+        return recordIntEdit(hint.input, target, 0, depth, ctx)
     }
 
     private fun recordIntEdit(
@@ -374,43 +372,40 @@ internal class BooleanDefinitionRepair(
     }
 
     private fun proposeMembership(
-        variable: Int,
-        values: LongArray,
+        hint: DefinitionHint.IntervalMembership,
         desired: Boolean,
         depth: Int,
         remaining: Int,
     ): Int {
-        val cur = state.assignment.intValue(variable)
-        val target = membershipTarget(variable, values, desired, cur) ?: return 0
-        return channelRepair.proposeIntInput(variable, target, depth, remaining)
+        val cur = state.assignment.intValue(hint.input)
+        val target = membershipTarget(hint, desired, cur) ?: return 0
+        return channelRepair.proposeIntInput(hint.input, target, depth, remaining)
     }
 
-    private fun membershipTarget(variable: Int, values: LongArray, desired: Boolean, cur: Long): Long? {
-        val domain = state.rootDomains[variable]
-        if (desired) {
-            if (values.isEmpty()) return null
-            val offset = state.rng.nextInt(values.size)
-            for (i in values.indices) {
-                val candidate = values[(offset + i) % values.size]
-                if (candidate != cur && candidate in domain) return candidate
+    private fun membershipTarget(hint: DefinitionHint.IntervalMembership, desired: Boolean, cur: Long): Long? {
+        val domain = state.rootDomains[hint.input]
+        val runs = hint.runs
+        if (desired && runs.isEmpty()) return null
+        // A root restriction can remove a whole run or gap. Jump across each excluded
+        // region and ask the domain for its next survivor, even when its span is unindexable.
+        fun next(from: Long): Long? {
+            var value = domain.ceilingOrNull(from) ?: return null
+            while (true) {
+                if (value == cur) {
+                    if (value == domain.max) return null
+                    value = domain.higher(value)
+                }
+                val i = hint.firstRun(value)
+                val member = i < runs.size && runs[i] <= value
+                if (member == desired) return value
+                if (i == runs.size) return null
+                val end = runs[i + 1]
+                if (member && end >= domain.max) return null
+                value = domain.ceilingOrNull(if (member) end + 1 else runs[i]) ?: return null
             }
-            return null
         }
-        if (cur < domain.max) {
-            val hi = domain.higher(cur)
-            if (hi !in values) return hi
-        }
-        if (cur > domain.min) {
-            val lo = domain.lower(cur)
-            if (lo !in values) return lo
-        }
-        val span = domain.spanOrNull(state.tuning.repairMaxChoiceValues) ?: return null
-        val offset = state.rng.nextInt(span.size)
-        for (i in 0 until span.size) {
-            val candidate = span.valueAt((offset + i) % span.size)
-            if (candidate != cur && candidate !in values) return candidate
-        }
-        return null
+        val start = if (desired) runs[2 * state.rng.nextInt(runs.size / 2)] else cur
+        return next(start) ?: if (start > domain.min) next(domain.min) else null
     }
 
     private class LinearSpec(val vars: IntArray, val coeffs: LongArray, val rhs: Long)

@@ -144,8 +144,10 @@ definition goes in a circle, that variable is searched like any other.
 Sometimes a constraint wants an output to change. "The makespan must drop to 40" cannot be
 carried out directly, so the request is translated backwards to the inputs, in this case
 to the tasks that end after 40. This works for sums, extremes, products, array lookups and
-logical combinations, among others. When no such translation is found, the request is
-dropped, and the other moves remain.
+logical combinations, among others. A membership test keeps the intervals that intersect
+the input domain. To make the test false, the walk can jump past the end of an interval
+and look for the next allowed value in a gap. When no such translation is found, the
+request is dropped, and the other moves remain.
 
 ## Improving a feasible solution
 
