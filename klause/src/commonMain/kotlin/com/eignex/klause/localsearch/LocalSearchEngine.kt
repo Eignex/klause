@@ -663,7 +663,9 @@ internal class LocalSearchEngine(
         if (!seeded) initialRestart(state, params, checkpoint)
         // Greedy repair is objective-blind, so on a feasible warm seed it would wander across equal-cost
         // assignments and discard the seed's objective.
-        if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) greedyRepairPass(state, params, checkpoint)
+        if (greedyRepairOnRestart && isLargeEnoughForGreedy() && !seeded) {
+            greedyRepairPass(state, params, checkpoint, initial = true)
+        }
         finishPreparation(state, (optimizeStrategy ?: strategy).scoring, params, checkpoint)
         state
     }
@@ -775,13 +777,12 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
         onPause: () -> Unit = {},
+        initial: Boolean = false,
     ) {
-        if (checkpoint == null) {
-            greedyInit.pass(state).advance { params.cancellation() }
-            return
-        }
-        val pass = preparedValue(greedyInit.preparation(state, checkpoint), params, checkpoint, onPause)
+        val steps = greedyInit.preparation(state, checkpoint, initial)
+        val pass = preparedValue(steps, params, checkpoint, onPause)
         while (!pass.advance { params.cancellation() }) {
+            if (checkpoint == null) return
             onPause()
             yield(null)
         }
