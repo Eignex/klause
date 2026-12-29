@@ -12,6 +12,7 @@ import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
@@ -23,6 +24,9 @@ import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.SourceFiniteOptions
 import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.execution.assertRefuted
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.ObjectiveSupport
+import com.eignex.klause.solver.objective.ScopedObjective
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -520,5 +524,43 @@ class DimacsTest {
         assertEquals(3L, assertIs<FiniteSolveOutcome.Completed>(solved.outcome).solutions)
         assertEquals(3, samples.size)
         assertTrue(samples.all { it.boolValue(99_999_999) })
+    }
+
+    @Test
+    fun `copying settings should preserve the free declarations of a sparse model`() {
+        val problem = prepareCnf("p cnf 5 1\n5 0\n")
+        val copy = problem.withSettings(problem.settings)
+
+        val count = BacktrackSolver(copy.bake()).exactCount().last()
+
+        assertEquals(16L, count.estimate)
+    }
+
+    @Test
+    fun `caller weights should optimize an otherwise free source variable`() {
+        val problem = prepareCnf("p cnf 3 1\n3 0\n")
+        val objective = LinearObjective(longArrayOf(-1))
+
+        val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(problem.bake()).minimize(objective))
+
+        assertTrue(result.sample.boolValue(0))
+        assertTrue(result.sample.boolValue(2))
+        assertEquals(-1.0, result.objective)
+        assertEquals(result.objective, objective.evaluate(result.sample))
+    }
+
+    @Test
+    fun `a scoped score should search only the source ids it adds to sparse constraints`() {
+        val problem = prepareCnf("p cnf 100000000 1\n100000000 0\n")
+        val objective = object : ScopedObjective {
+            override val support = ObjectiveSupport(intArrayOf(81, 99_999_999))
+            override fun evaluate(sample: Sample): Double =
+                if (sample.boolValue(81) && sample.boolValue(99_999_999)) -2.0 else 0.0
+        }
+
+        val result = assertIs<MinimizeResult.Optimal>(BacktrackSolver(problem.bake()).minimize(objective))
+
+        assertEquals(-2.0, result.objective)
+        assertEquals(result.objective, objective.evaluate(result.sample))
     }
 }
