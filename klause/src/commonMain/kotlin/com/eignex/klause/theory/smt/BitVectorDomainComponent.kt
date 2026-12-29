@@ -34,6 +34,10 @@ internal class BitVectorDomainComponent(
     private val checkByRep = MutableIntObjectMap<Pair<BvEntry, BvKey>>()
     private val checkByValue = HashMap<BvKey, BvEntry>()
 
+    // The clauses that stated the bits of an equality so far.
+    var statedClauseCount = 0L
+        private set
+
     fun configure(trueLiteral: Int) {
         trueLit = trueLiteral
     }
@@ -54,6 +58,29 @@ internal class BitVectorDomainComponent(
     private val nothingPending: Boolean get() = pendingClauses.isEmpty() && classNodes.pendingLinks.isEmpty()
 
     fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
+
+    // The equality of two words, tied to their bits if one clause or [clauseBudget] of them do that. Otherwise a
+    // merge of their classes ties the words that link them, and a leaf ties those whose values and classes disagree.
+    fun equalityAtom(ctx: SearchContext, termA: Int, termB: Int, clauseBudget: Long): Int? {
+        val stated = termA == termB || definitionClauses(ctx, termA, termB) <= maxOf(clauseBudget, 1L)
+        if (stated) return equalityLiteral(ctx, termA, termB)
+        return cc.equalityLiteral(ctx, termA, termB)?.also(onBoolAllocated)
+    }
+
+    private fun definitionClauses(ctx: SearchContext, termA: Int, termB: Int): Long {
+        val bitsA = nodeToEntry[termA]?.bits ?: return 0L
+        val bitsB = nodeToEntry[termB]?.bits ?: return 0L
+        ctx.executionControls.cancellation.charge(bitsA.size.toLong())
+        var clauses = 1L
+        for (i in bitsA.indices) {
+            val a = bitsA[i]
+            val b = bitsB[i]
+            if (a == b) continue
+            if (a == (b xor 1)) return 1L
+            clauses += if (equalityWithConstant(trueLit, a, b) == Lit.NONE) SmtTuning.BV_XOR_CLAUSES + 1L else 1L
+        }
+        return clauses
+    }
 
     fun equalityLiteral(ctx: SearchContext, termA: Int, termB: Int): Int? {
         if (termA == termB) return trueLit
@@ -103,22 +130,27 @@ internal class BitVectorDomainComponent(
         newClauses: List<IntArray>,
     ) {
         if (alwaysFalse) {
-            pendingClauses.add(intArrayOf(eqLit xor 1))
+            state(intArrayOf(eqLit xor 1))
             return
         }
         if (diffLits.size == 0) {
-            pendingClauses.add(intArrayOf(eqLit))
+            state(intArrayOf(eqLit))
             return
         }
-        for (clause in newClauses) pendingClauses.add(clause)
+        for (clause in newClauses) state(clause)
         val conj = IntArray(diffLits.size + 1)
         for (i in 0 until diffLits.size) {
             val d = diffLits[i]
-            pendingClauses.add(intArrayOf(eqLit xor 1, d))
+            state(intArrayOf(eqLit xor 1, d))
             conj[i] = d xor 1
         }
         conj[diffLits.size] = eqLit
-        pendingClauses.add(conj)
+        state(conj)
+    }
+
+    private fun state(clause: IntArray) {
+        statedClauseCount++
+        pendingClauses.add(clause)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {

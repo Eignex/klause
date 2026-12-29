@@ -71,6 +71,14 @@ import kotlin.random.Random
 class SmtTermSession(
     private val cancellation: ExecutionControl = ExecutionControl.Never,
 ) : AutoCloseable {
+    // How many clauses may state words at once. Past them a word operation or equality is stated when the search
+    // needs it.
+    private var eagerWordClauses = SmtTuning.EAGER_BV_CLAUSE_BUDGET
+
+    internal constructor(cancellation: ExecutionControl, eagerWordClauses: Long) : this(cancellation) {
+        this.eagerWordClauses = eagerWordClauses
+    }
+
     private var queryStop: ExecutionControl = ExecutionControl.Never
     private var hasQueryStop: Boolean = false
     private var hasDistinctQueryStop: Boolean = false
@@ -176,7 +184,8 @@ class SmtTermSession(
     /** Number of learned clauses currently retained in the underlying [SearchSession]. */
     val learnedClauseCount: Int get() = search.learnedClauseCount
 
-    internal val permanentClauseCount: Long get() = emittedPermanentClauses + lazyBv.blastedClauseCount
+    internal val permanentClauseCount: Long
+        get() = emittedPermanentClauses + lazyBv.blastedClauseCount + bvDomain.statedClauseCount
 
     internal var lastCheckDecisions: Long = 0L
         private set
@@ -798,7 +807,7 @@ class SmtTermSession(
                 }
             }
             if (diffBits > 0 && permanentClauseCount + diffBits.toLong() * SmtTuning.BV_ITE_CLAUSES >
-                SmtTuning.EAGER_BV_CLAUSE_BUDGET
+                eagerWordClauses
             ) {
                 val outBits = registerLazyBvOp(LazyBvOpKind.ITE, resolvedT, resolvedE, condLit = resolvedC)
                 return registerTerm(thenBranch.sort, bits = outBits)
@@ -842,7 +851,7 @@ class SmtTermSession(
                 val ccA = termCcNode[lhs.id]
                 val ccB = termCcNode[rhs.id]
                 if (ccA >= 0 && ccB >= 0) {
-                    bvDomain.equalityLiteral(search, ccA, ccB)
+                    bvDomain.equalityAtom(search, ccA, ccB, eagerWordClauses - permanentClauseCount)
                         ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
                     return bvBitsEqualTerm(requireNotNull(termBits[lhs.id]), requireNotNull(termBits[rhs.id]))
@@ -1469,7 +1478,7 @@ class SmtTermSession(
         }
         val estimatedClauses = nonTrivial.toLong() * SmtTuning.BV_XOR_CLAUSES +
             if (diffCount > 1) diffCount.toLong() + 1L else 0L
-        if (estimatedClauses > 0L && permanentClauseCount + estimatedClauses > SmtTuning.EAGER_BV_CLAUSE_BUDGET) {
+        if (estimatedClauses > 0L && permanentClauseCount + estimatedClauses > eagerWordClauses) {
             return boolTerm(registerLazyBvOp(LazyBvOpKind.COMP, resolvedA, resolvedB)[0])
         }
         val eqLits = IntArrayList(resolvedA.size)
