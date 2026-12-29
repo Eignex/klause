@@ -48,6 +48,21 @@ class AmplNlNumericalDistinctTest {
     }
 
     @Test
+    fun `parallel affine operands should settle both polarities without enumerating the domain`() {
+        val header = nlHeaderRows("2 0 0 0 0 2", nonlinearVariables = "2 0 0", discrete = "0 0 0 1 0")
+        for ((negation, offset) in listOf("" to 0, "o34\n" to 1)) {
+            val text = header + "L0\no29\nv0\nn0.1\nL1\n${negation}o74\n2\nv1\no0\nv1\nn$offset\n" +
+                "b\n0 1 2\n0 0 1000000000"
+            val invocation = prepareSource(SourceAttachment(AmplNl.parse(text), ProblemSettings()))
+            val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = NodeBudget(16))
+
+            val result = SourceSetup.execute(request)
+
+            assertEquals(LinearSourceConclusion.UNSATISFIABLE, result.linearSource?.conclusion, text)
+        }
+    }
+
+    @Test
     fun `the false branch of a discrete selection should require a collision`() {
         val text = nlHeaderRows(
             "2 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "2 0 0", discrete = "0 0 0 2 0",
