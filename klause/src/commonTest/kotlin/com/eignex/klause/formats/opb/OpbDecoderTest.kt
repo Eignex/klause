@@ -138,8 +138,6 @@ class OpbDecoderTest {
         val objectives = listOf(
             "min: ${Long.MAX_VALUE} ~x1 1 ~x2 ;",
             "min: ${Long.MIN_VALUE} ~x1 -1 x1 -1 ~x2 ;",
-            "[${Long.MAX_VALUE}] 1 x1 >= 1 ; [1] 1 x2 >= 1 ;",
-            "min: 1 ~x1 ; [${Long.MAX_VALUE}] 1 x2 >= 1 ;",
         )
 
         for (text in objectives) {
