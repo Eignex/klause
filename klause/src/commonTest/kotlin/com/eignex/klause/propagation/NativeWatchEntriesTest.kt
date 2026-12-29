@@ -7,6 +7,26 @@ import kotlin.test.assertTrue
 
 class NativeWatchEntriesTest {
     @Test
+    fun `a restored first page should accept new postings after its last entry is removed`() {
+        for (initialSize in listOf(0, 1, 15)) {
+            val entries = NativeWatchEntries(initialSize)
+            entries.append(1L)
+            entries.retainPageGeometry()
+            val flat = LongArray(initialSize + 1)
+            flat[initialSize] = 7L
+
+            entries.restorePagePayload(flat, initialSize)
+            assertEquals(7L, entries[0])
+            entries.removeLast()
+            entries.append(2L)
+            entries.append(3L)
+            entries[0] = 4L
+
+            assertEquals(listOf(4L, 3L), List(entries.size) { entries[it] })
+        }
+    }
+
+    @Test
     fun `posting values should survive growth across page boundaries`() {
         for (capacity in listOf(0, 1, 15, 16, 17, 31, 32, 33)) {
             val entries = NativeWatchEntries(capacity)

@@ -2,8 +2,11 @@ package com.eignex.klause.propagation
 
 internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = false) {
     private val pageOffset = initialSize and PAGE_MASK
-    private var pages = if (geometryOnly) emptyArray() else arrayOfNulls<LongArray>(1)
+    // Keep the first page in the tail itself. A directory is needed only when a second page spills.
+    private var firstPage: LongArray? = null
+    private var laterPages = NO_PAGES
     private var logicalPageSizes = if (geometryOnly) IntArray(1) else null
+    private val directorySize: Int get() = if (logicalPageSizes == null) laterPages.size + 1 else 0
     private var capacityWords = 0L
     var size = 0
         private set
@@ -11,15 +14,21 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
-    val splitDirectoryGeometryBytes: Long get() = pages.size.toLong() * Int.SIZE_BYTES
+    val splitDirectoryGeometryBytes: Long get() = directorySize.toLong() * Int.SIZE_BYTES
     val allocatedGeometryBytes: Long get() = (logicalPageSizes?.size ?: 0).toLong() * Int.SIZE_BYTES
     val replacesPostingPayload: Boolean get() = logicalPageSizes != null
-    val referenceSlots: Long get() = (logicalPageSizes?.size ?: pages.size) + 1L
+    val referenceSlots: Long get() = (logicalPageSizes?.size ?: directorySize) + 1L
 
     private fun pageIndex(position: Int): Int = (position + pageOffset) ushr PAGE_SHIFT
 
     private fun pageSlot(position: Int, page: Int): Int =
         if (page == 0) position else (position + pageOffset) and PAGE_MASK
+
+    private fun pageAt(index: Int): LongArray? = if (index == 0) firstPage else laterPages[index - 1]
+
+    private fun setPage(index: Int, page: LongArray?) {
+        if (index == 0) firstPage = page else laterPages[index - 1] = page
+    }
 
     fun appendGeometryAllocationBytes(): Long {
         val geometry = logicalPageSizes ?: return 0L
@@ -30,24 +39,26 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
 
     operator fun get(index: Int): Long {
         val page = pageIndex(index)
-        return checkNotNull(pages[page])[pageSlot(index, page)]
+        return checkNotNull(pageAt(page))[pageSlot(index, page)]
     }
 
     operator fun set(index: Int, value: Long) {
         val page = pageIndex(index)
-        checkNotNull(pages[page])[pageSlot(index, page)] = value
+        checkNotNull(pageAt(page))[pageSlot(index, page)] = value
     }
 
-    val pageGeometryWork: Long get() = pages.size * 3L + 4L
+    val pageGeometryWork: Long get() = directorySize * 3L + 4L
 
     fun retainPageGeometry() {
-        logicalPageSizes = IntArray(pages.size) { pages[it]?.size ?: 0 }
-        pages = emptyArray()
+        logicalPageSizes = IntArray(directorySize) { pageAt(it)?.size ?: 0 }
+        firstPage = null
+        laterPages = NO_PAGES
     }
 
     fun restorePagePayload(entries: LongArray, sourceSize: Int): Long {
         val geometry = checkNotNull(logicalPageSizes)
-        val restored = arrayOfNulls<LongArray>(geometry.size)
+        val restored = if (geometry.size == 1) NO_PAGES else arrayOfNulls<LongArray>(geometry.size - 1)
+        var first: LongArray? = null
         var work = geometry.size * 2L + 4L
         for (index in geometry.indices) {
             val length = geometry[index]
@@ -56,10 +67,11 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
             val count = minOf(length, size - start)
             val page = LongArray(length)
             entries.copyInto(page, 0, sourceSize + start, sourceSize + start + count)
-            restored[index] = page
+            if (index == 0) first = page else restored[index - 1] = page
             work += length * 2L + count + 4L
         }
-        pages = restored
+        firstPage = first
+        laterPages = restored
         logicalPageSizes = null
         return work
     }
@@ -70,22 +82,23 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         val index = pageIndex(size)
         val slot = pageSlot(size, index)
         var work = 1L
-        if (index >= pages.size) {
-            work += pages.size * 3L + 1L
-            pages = pages.copyOf(maxOf(pages.size * 2, index + 1))
+        val slots = directorySize
+        if (index >= slots) {
+            work += slots * 3L + 1L
+            laterPages = laterPages.copyOf(maxOf(slots * 2, index + 1) - 1)
         }
-        var page = pages[index]
+        var page = pageAt(index)
         if (page == null) {
             work += 6L
             page = LongArray(1)
-            pages[index] = page
+            setPage(index, page)
             capacityWords++
         } else if (slot >= page.size) {
             val capacity = grownPageSize(index, page.size)
             work += capacity * 2L + page.size + 4L
             capacityWords += capacity - page.size
             page = page.copyOf(capacity)
-            pages[index] = page
+            setPage(index, page)
         }
         page[slot] = value
         size++
@@ -129,9 +142,9 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
                 geometry[index] = 0
                 return
             }
-            val page = checkNotNull(pages[index])
+            val page = checkNotNull(pageAt(index))
             capacityWords -= page.size
-            pages[index] = null
+            setPage(index, null)
         }
     }
 
@@ -154,9 +167,9 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
             return
         }
         for (index in retainedPages until livePages) {
-            val page = checkNotNull(pages[index])
+            val page = checkNotNull(pageAt(index))
             capacityWords -= page.size
-            pages[index] = null
+            setPage(index, null)
         }
         size = count
     }
@@ -164,6 +177,7 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     private fun pageSlots(count: Int): Int = if (count == 0) 0 else pageIndex(count - 1) + 1
 
     private companion object {
+        val NO_PAGES = emptyArray<LongArray?>()
         const val PAGE_SHIFT = 4
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
