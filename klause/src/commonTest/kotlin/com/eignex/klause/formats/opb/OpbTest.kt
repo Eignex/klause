@@ -163,7 +163,7 @@ class OpbTest {
         val bound = out.problem.factors.filterIsInstance<PseudoBoolean>().single { it.op == PbOp.LE }
         assertEquals(4L, bound.bound)
         assertEquals(listOf(3L), bound.weights.toList())
-        assertEquals(listOf(Lit.make(1, false)), bound.literals.toList())
+        assertEquals(listOf(Lit.make(0, false)), bound.literals.toList())
     }
 
     @Test
@@ -175,7 +175,7 @@ class OpbTest {
         for ((relation, weights) in relations) {
             val out = prepare("soft: 5; [5] $relation; [2] 1 x3 >= 1;")
             assertEquals(3, out.numDeclaredVars)
-            assertEquals(4, out.problem.numBoolVars)
+            assertEquals(3, out.problem.numBoolVars)
             val (predicate, restriction) = out.problem.factors.filterIsInstance<PseudoBoolean>()
             assertContentEquals(
                 intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
@@ -184,7 +184,7 @@ class OpbTest {
             assertContentEquals(weights, predicate.weights)
             assertContentEquals(longArrayOf(2L), restriction.weights)
             val objective = assertNotNull(out.objective)
-            assertContentEquals(longArrayOf(0L, 0L, 0L, -2L), objective.boolWeightValues)
+            assertContentEquals(longArrayOf(0L, 0L, -2L), objective.boolWeightValues)
             assertEquals(2L, objective.constant)
         }
     }
@@ -193,7 +193,8 @@ class OpbTest {
     fun `a later soft top should determine which penalties are allowed`() {
         val out = prepare("soft: 4; [5] 1 x1 >= 1; soft: 10;")
 
-        assertEquals(1, out.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+        assertEquals(5L, assertNotNull(out.objective).constant)
+        assertEquals(9L, assertIs<PseudoBoolean>(out.problem.factors.single()).bound)
     }
 
     @Test
@@ -223,7 +224,7 @@ class OpbTest {
 
     @Test
     fun `wide soft relations should retain an exact reified source body`() {
-        val out = prepare("soft: 5 ; [1] +18446744073709551616 x1 >= 1 ;")
+        val out = prepare("soft: 5 ; [1] +18446744073709551616 x1 +1 x2 >= 1 ;")
         val factor = out.problem.factors.filterIsInstance<ReifiedPseudoBoolean>().single()
 
         assertEquals(parseBigInt("18446744073709551616"), factor.constants.exactCoeff(0))

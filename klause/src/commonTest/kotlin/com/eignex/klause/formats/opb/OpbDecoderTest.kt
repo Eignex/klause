@@ -207,15 +207,13 @@ class OpbDecoderTest {
         val problem = assertIs<Problem>(ready.attachment.originalSource)
         val objective = assertNotNull(ready.objective)
         assertEquals(Long.MAX_VALUE, objective.constant)
-        val soft = problem.factors.filterIsInstance<ReifiedPseudoBoolean>()
+        assertEquals(2, problem.numBoolVars)
         for (mask in 0 until 4) {
             val x1 = (mask and 1) != 0
             val x2 = (mask and 2) != 0
             val assignment = BooleanArray(problem.numBoolVars)
             assignment[0] = x1
             assignment[1] = x2
-            assignment[soft[0].auxBoolVar] = x1
-            assignment[soft[1].auxBoolVar] = x2
             var loweredValue = bigIntOf(objective.constant)
             objective.boolWeightValues.forEachIndexed { variable, weight ->
                 if (assignment[variable]) loweredValue += bigIntOf(weight)
@@ -236,7 +234,9 @@ class OpbDecoderTest {
         val ready = prepareReady(document.copy(statements = statements))
         val problem = assertIs<Problem>(ready.attachment.originalSource)
 
-        assertEquals(2, problem.factors.filterIsInstance<ReifiedPseudoBoolean>().size)
+        val top = assertIs<PseudoBoolean>(problem.factors.single())
+        assertEquals(listOf(8L, -4L), top.weights.toList())
+        assertEquals(4L, top.bound)
     }
 
     @Test
@@ -393,7 +393,9 @@ class OpbDecoderTest {
     @Test
     fun `repeated penalties beyond a word should still enforce the strict ceiling`() {
         val cost = 1L shl 62
-        val document = Opb.parse("soft: ${Long.MAX_VALUE}; [$cost] 1 x1 = 0; [$cost] 1 x1 = 0; min: -1 x1;")
+        val document = Opb.parse(
+            "soft: ${Long.MAX_VALUE}; [$cost] 1 x1 = 0; [$cost] 1 x1 = 0; [1] 1 x1 = 0; min: -1 x1;",
+        )
 
         val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
 
