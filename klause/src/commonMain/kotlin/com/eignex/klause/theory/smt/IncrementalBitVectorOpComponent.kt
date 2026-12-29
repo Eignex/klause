@@ -155,7 +155,7 @@ internal class IncrementalBitVectorOpComponent(
         // and read by all later operations, including through a complemented wire.
         completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
         var violated = false
-        var conflict: IntArray? = null
+        var blastedThisCheck = false
         // The lemmas wait in the queue, so every operation is judged on the same assignment. The assigned bits of a
         // violated result stay facts for the operations that read them.
         for (entry in entries) {
@@ -163,21 +163,22 @@ internal class IncrementalBitVectorOpComponent(
             context.executionControls.cancellation.charge(entry.lhs.size.toLong())
             if (context.cancelled()) return ComponentCheck.Indeterminate
             val clause = mismatch(context, entry, root = false) ?: continue
-            if (!violated && !context.consumeCheck()) return ComponentCheck.Indeterminate
-            violated = true
-            when (recordViolationAndMaybeBlast(context, entry)) {
-                BlastOutcome.BLASTED -> Unit
+            if (!violated) {
+                if (!context.consumeCheck()) return ComponentCheck.Indeterminate
+                violated = true
+                totalViolations++
+            }
+            when (recordViolationAndMaybeBlast(context, entry, allowBlast = !blastedThisCheck)) {
+                BlastOutcome.BLASTED -> blastedThisCheck = true
                 BlastOutcome.CANCELLED -> return ComponentCheck.Indeterminate
                 // A guessed input is a premise of the lemma, never a fact on the trail.
-                BlastOutcome.SKIPPED -> if (conflict == null && clause.all { context.litTruth(it) == false }) {
-                    conflict = clause
+                BlastOutcome.SKIPPED -> if (clause.all { context.litTruth(it) == false }) {
+                    return ComponentCheck.Infeasible(SearchExplanation(clause))
                 } else {
                     pendingClauses.add(clause)
                 }
             }
         }
-        // The next propagation flushes what the queue still holds after a conflict.
-        if (conflict != null) return ComponentCheck.Infeasible(SearchExplanation(conflict))
         if (!violated) return ComponentCheck.Feasible
         context.requestPropagation()
         return flushPendingClauses(context).toCheck()
@@ -238,10 +239,13 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun recordViolationAndMaybeBlast(context: SearchContext, entry: LazyOpEntry): BlastOutcome {
+    private fun recordViolationAndMaybeBlast(
+        context: SearchContext,
+        entry: LazyOpEntry,
+        allowBlast: Boolean,
+    ): BlastOutcome {
         entry.violationCount++
-        totalViolations++
-        if (entry.violationCount < SmtTuning.LAZY_BV_BLAST_THRESHOLD) return BlastOutcome.SKIPPED
+        if (!allowBlast || entry.violationCount < SmtTuning.LAZY_BV_BLAST_THRESHOLD) return BlastOutcome.SKIPPED
         return blastEntry(context, entry)
     }
 

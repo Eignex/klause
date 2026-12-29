@@ -75,6 +75,25 @@ internal object SmtTuning {
     const val EAGER_BV_CLAUSE_BUDGET: Long = 262_144L
 
     /**
+     * Retained non-permanent learned-clause cap passed to [SmtTermSession]'s shared search
+     * session. Permanent assertions, Tseitin definitions, unit clauses, and glue clauses remain
+     * retained regardless of the cap; exceeding it retires the highest-LBD idle learned clauses at
+     * restart boundaries within one reclamation window (`reclamationWork / LEARNED_RETIRE_WORK =
+     * 65,536 / 16 = 4,096`), preventing unbounded watch-list growth across hundreds of restarts
+     * without losing soundness or completeness.
+     */
+    const val LEARNED_CLAUSE_LIMIT: Int = 4_096
+
+    /**
+     * Maximum permanent literals emitted during a single bit-vector arrangement check in
+     * [BitVectorDomainComponent]. Covers roughly two full 256-bit bit-blasted equalities, sixteen
+     * 256-bit point-refutation clauses, or hundreds of narrow-word equalities per leaf check while
+     * always publishing at least one violation so progress is never blocked; remaining mismatches
+     * are reconciled on subsequent checks after propagation.
+     */
+    const val BV_ARRANGEMENT_CHECK_LITERAL_BUDGET: Long = 8_192L
+
+    /**
      * Number of leaf-model point conflicts on one deferred bitvector operation before
      * [IncrementalBitVectorOpComponent] considers bit-blasting that operation on demand. Lets
      * unused or EUF-refuted wide operations emit zero permanent clauses while promoting genuinely
