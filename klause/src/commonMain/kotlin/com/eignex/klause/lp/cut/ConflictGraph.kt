@@ -169,7 +169,9 @@ private inline fun addConflictGroups(
             emit(baseId, factor.literals)
         }
 
-        is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants) && factor.literals.size >= 2) {
+        is PseudoBoolean -> {
+            if (factor.literals.size < 2) return
+            if (!permitsLongPseudoBoolean(factor.constants) { work?.visit(it) }) return
             for (flip in listOf(false, true)) {
                 if (factor.op == (if (flip) PbOp.LE else PbOp.GE)) continue
                 val literals = factor.literals
