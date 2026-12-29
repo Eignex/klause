@@ -26,25 +26,37 @@ internal class PseudoBooleanInvariant(
     private val literals get() = source.literals
     private val op get() = source.op
     private val bound get() = words.bound
-    private val maxFlip = largestFlip()
+    private val maxFlip: Long
+    private val secondFlip: Long
+    private val maxVariable: Int
     private val singlePolarity = source.boolVars.size == literals.size
     private val firstVariable = source.boolVars.firstOrNull() ?: 0
 
-    private fun largestFlip(): Long {
-        if (op == PbOp.EQ) return 0L
+    init {
         val weights = words.coefficients
         var largest = 0L
+        var second = 0L
+        var heaviest = -1
         var term = 0
-        while (term < literals.size) {
+        while (op != PbOp.EQ && term < literals.size) {
             val variable = Lit.variable(literals[term])
             var change = 0L
             do {
                 change += signed(literals[term], weights.at(term))
                 term++
             } while (term < literals.size && Lit.variable(literals[term]) == variable)
-            largest = maxOf(largest, abs(change))
+            val magnitude = abs(change)
+            if (magnitude > largest) {
+                second = largest
+                largest = magnitude
+                heaviest = variable
+            } else {
+                second = maxOf(second, magnitude)
+            }
         }
-        return largest
+        maxFlip = largest
+        secondFlip = second
+        maxVariable = heaviest
     }
 
     private fun signedForVar(variable: Int, weights: LongConstList = words.coefficients): Long {
@@ -173,13 +185,11 @@ internal class PseudoBooleanInvariant(
         val oldSum = newSum - changeV
         val op = op
 
-        // If both assignments can absorb every single flip, every break and make contribution stays zero.
-        if (op == PbOp.LE && words.bound - maxOf(oldSum, newSum) >= maxFlip) return
-        if (op == PbOp.GE && minOf(oldSum, newSum) - words.bound >= maxFlip) return
-
         if (op != PbOp.EQ) {
-            val before = pbDistance(oldSum, op, words.bound)
-            val after = pbDistance(newSum, op, words.bound)
+            val before = if (op == PbOp.LE) oldSum - words.bound else words.bound - oldSum
+            val after = if (op == PbOp.LE) newSum - words.bound else words.bound - newSum
+            if (updateSlackBreak(state, flippedVar, -before, -after)) return
+
             val cap = minOf(state.violationSoftCap, Int.MAX_VALUE - 1).toLong()
             // Inside the strictly increasing part of a violated inequality, any nonzero change
             // has the same score direction from either sum. Only the flipped variable reverses.
@@ -202,5 +212,17 @@ internal class PseudoBooleanInvariant(
         }, source.boolVars, oldSum, newSum) { sum, cap ->
             pbDegree(sum, op, words.bound, cap)
         }
+    }
+
+    private fun updateSlackBreak(state: LocalSearchState, flippedVar: Int, before: Long, after: Long): Boolean {
+        // When the slack covers the second-largest flip, only the largest can break the row.
+        // If that was the move itself, flipping back also satisfies the row.
+        if (minOf(before, after) < secondFlip) return false
+        if (flippedVar == maxVariable || (before < maxFlip) == (after < maxFlip)) return true
+        val signed = signedForVar(maxVariable)
+        val change = if (state.assignment.boolValue(maxVariable)) -signed else signed
+        val spent = if (op == PbOp.LE) change else -change
+        state.updateBreakMake(maxVariable, if (spent > before) 1 else 0, if (spent > after) 1 else 0)
+        return true
     }
 }

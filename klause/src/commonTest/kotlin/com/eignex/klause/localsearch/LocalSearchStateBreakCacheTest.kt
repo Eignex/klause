@@ -99,6 +99,23 @@ class LocalSearchStateBreakCacheTest {
     }
 
     @Test
+    fun `a light flip should update the only heavy break across the slack boundary`() {
+        for ((op, sign) in listOf(PbOp.LE to 1L, PbOp.GE to -1L)) {
+            val weights = longArrayOf(3 * sign, 10 * sign, -2 * sign)
+            val factor = PseudoBoolean(weights, IntArray(3) { Lit.make(it, true) }, op, 10 * sign)
+            val problem = Problem(3, 0, emptyArray(), arrayOf(factor))
+            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+            for (v in 0..2) state.assignment.setBool(v, false)
+            state.recompute()
+            assertCacheConsistent(state, "$op before")
+
+            state.apply(Move.BoolFlip(0))
+
+            assertCacheConsistent(state, "$op after")
+        }
+    }
+
+    @Test
     fun `restart should clear the stale cache`() {
         val factors = arrayOf<Factor>(
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
