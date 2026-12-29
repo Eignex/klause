@@ -242,6 +242,7 @@ internal class ExactDifferenceLane(
     private val potential: Array<BigFraction>,
 ) : DifferenceLane(strict, potentialEps) {
     private val weights = Array(system.edges.size) { system.exactBound(it) }
+
     // Each edge has a fixed weight. Shifts replace immutable potentials, so their identities
     // validate the rational part across path searches even when the eps parts change.
     private val reducedFrom = arrayOfNulls<BigFraction>(weights.size)
