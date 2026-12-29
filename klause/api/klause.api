@@ -3984,8 +3984,7 @@ public final class com/eignex/klause/formats/smtlib/SmtCheckObserver$None : com/
 }
 
 public final class com/eignex/klause/formats/smtlib/SmtExactValueKt {
-	public static final fun smtAlgebraicTerm (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
-	public static synthetic fun smtAlgebraicTerm$default (Lcom/eignex/klause/util/AlgebraicReal;Lcom/eignex/klause/util/ExecutionControl;ILjava/lang/Object;)Ljava/lang/String;
+	public static final fun smtObjectiveText (Lcom/eignex/klause/util/AlgebraicReal;)Ljava/lang/String;
 	public static final fun smtRealTerm (Ljava/lang/String;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solution/Sample;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
 	public static final fun smtRealValue (Lcom/eignex/klause/solver/open/OpenTheoryAssignment;ILcom/eignex/klause/util/ExecutionControl;)Ljava/lang/String;
