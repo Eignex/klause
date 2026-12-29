@@ -24,37 +24,44 @@ internal fun TranscendentalArithmetic.exactBoxAdd(a: ExactBox, b: ExactBox): Exa
     return ExactBox(lo, hi)
 }
 
-// The largest product over two boxes, null when it is unbounded. An open side is an infinite endpoint, and zero times
-// an infinite endpoint is zero.
-private fun TranscendentalArithmetic.productSupremum(a: ExactBox, b: ExactBox): BigFraction? {
-    var best: BigFraction? = null
-    for (leftUpper in booleanArrayOf(false, true)) {
-        for (rightUpper in booleanArrayOf(false, true)) {
-            val left = if (leftUpper) a.upper else a.lower
-            val right = if (rightUpper) b.upper else b.lower
-            val product = if (left != null && right != null) {
-                multiply(left, right)
-            } else {
-                val leftSign = left?.signum() ?: if (leftUpper) 1 else -1
-                val sign = leftSign * (right?.signum() ?: if (rightUpper) 1 else -1)
-                if (sign > 0) return null
-                if (sign < 0) continue
-                BigFraction.ZERO
-            }
-            if (best == null || product > best) best = product
+// The products over two boxes. An open side is an infinite end, zero times an infinite end is zero, and a corner whose
+// product [multiply] withholds counts as infinite.
+@Suppress("CyclomaticComplexMethod")
+internal inline fun boxProduct(
+    a: ExactBox,
+    b: ExactBox,
+    multiply: (BigFraction, BigFraction) -> BigFraction?,
+): ExactBox {
+    if (a.isEmpty || b.isEmpty) return ExactBox.EMPTY
+    var least: BigFraction? = null
+    var greatest: BigFraction? = null
+    var openBelow = false
+    var openAbove = false
+    for (corner in 0 until 4) {
+        val leftUpper = (corner and 1) != 0
+        val rightUpper = (corner and 2) != 0
+        val left = if (leftUpper) a.upper else a.lower
+        val right = if (rightUpper) b.upper else b.lower
+        val sign = (left?.signum() ?: if (leftUpper) 1 else -1) * (right?.signum() ?: if (rightUpper) 1 else -1)
+        val product = when {
+            sign == 0 -> BigFraction.ZERO
+            left == null || right == null -> null
+            else -> multiply(left, right)
+        }
+        if (product != null) {
+            if (least == null || product < least) least = product
+            if (greatest == null || product > greatest) greatest = product
+        } else if (sign > 0) {
+            openAbove = true
+        } else {
+            openBelow = true
         }
     }
-    return best
+    return ExactBox(least.takeUnless { openBelow }, greatest.takeUnless { openAbove })
 }
 
-internal fun TranscendentalArithmetic.exactBoxMul(a: ExactBox, b: ExactBox): ExactBox {
-    if (a.isEmpty || b.isEmpty) return ExactBox.EMPTY
-    if (a.isZero || b.isZero) return ExactBox.ZERO
-    val ea = a.toEnclosure()
-    val eb = b.toEnclosure()
-    if (ea != null && eb != null) return ExactBox.fromEnclosure(multiply(ea, eb))
-    return ExactBox(productSupremum(a.negate(), b)?.negated(), productSupremum(a, b))
-}
+internal fun TranscendentalArithmetic.exactBoxMul(a: ExactBox, b: ExactBox): ExactBox =
+    boxProduct(a, b) { left, right -> multiply(left, right) }
 
 internal fun TranscendentalArithmetic.exactQuotientBox(num: ExactBox, den: ExactBox): ExactBox {
     if (num.isEmpty || den.isEmpty || den.isZero) return ExactBox.EMPTY
