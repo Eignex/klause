@@ -205,42 +205,26 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
         assignment: Assignment?,
         traversal: DefinitionTraversal,
         probe: LocalSearchProbe? = null,
-    ): IntArrayList = findAffectedNodes(
-        seedInts.borrowBackingArray(),
-        seedInts.size,
-        seedBools.borrowBackingArray(),
-        seedBools.size,
-        assignment,
-        traversal,
-        probe,
-    )
-
-    private fun findAffectedNodes(
-        seedInts: IntArray,
-        intCount: Int,
-        seedBools: IntArray,
-        boolCount: Int,
-        assignment: Assignment?,
-        traversal: DefinitionTraversal,
-        probe: LocalSearchProbe?,
     ): IntArrayList {
         check(traversal.network === this) { "definition traversal belongs to another network" }
-        if (traversal.reuses(seedInts, intCount, seedBools, boolCount)) return traversal.nodes
+        val ints = seedInts.borrowBackingArray()
+        val bools = seedBools.borrowBackingArray()
+        if (traversal.reuses(ints, seedInts.size, bools, seedBools.size)) return traversal.nodes
         traversal.clear(probe)
         val work = traversal.nodes
         fun seed(v: Int, isBool: Boolean) {
             probe?.checkWork()
             forEachLiveReader(v, isBool, assignment, probe, traversal::add)
         }
-        for (p in 0 until intCount) seed(seedInts[p], isBool = false)
-        for (p in 0 until boolCount) seed(seedBools[p], isBool = true)
+        for (p in 0 until seedInts.size) seed(ints[p], isBool = false)
+        for (p in 0 until seedBools.size) seed(bools[p], isBool = true)
         var position = 0
         while (position < work.size) {
             val n = nodeArr[work[position++]]
             seed(n.out, n.outIsBool)
         }
         traversal.orderNodes(probe)
-        traversal.remember(seedInts, intCount, seedBools, boolCount)
+        traversal.remember(ints, seedInts.size, bools, seedBools.size)
         return work
     }
 
