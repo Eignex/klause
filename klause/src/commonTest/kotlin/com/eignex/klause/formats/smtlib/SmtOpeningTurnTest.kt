@@ -72,16 +72,38 @@ class SmtOpeningTurnTest {
     }
 
     @Test
-    fun `a failed lowering should close the paused session`() {
-        var problem: SmtLibProblem? = null
+    fun `a session should finish a script that nothing else can hold`() {
+        val script = pigeonScript(pigeons = 4, holes = 3)
+        val enough = SmtIncrementalQueryControls(maxDecisions = refutedBySession(admitSmt(script)).toLong() + 1L)
 
-        repliesTo("${pigeonScript(pigeons = 4, holes = 3)} (check-sat)", oneDecision) { snapshot ->
-            problem = snapshot.parse().admit()
+        val replies = repliesTo("$script (check-sat)", enough) {
             throw UnsupportedSmtException("no engine takes this source")
         }
 
-        val worker = assertNotNull(problem).openSession()
-        assertFailsWith<IllegalStateException> { worker.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) }
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `a session without decisions left should leave a refused script open`() {
+        val replies = repliesTo("${pigeonScript(pigeons = 4, holes = 3)} (check-sat)", oneDecision) {
+            throw UnsupportedSmtException("no engine takes this source")
+        }
+
+        assertTrue(replies.none { it == "sat" || it == "unsat" })
+    }
+
+    @Test
+    fun `a failed lowering should close the paused session`() {
+        var worker: ResumableSolve? = null
+
+        repliesTo("${pigeonScript(pigeons = 4, holes = 3)} (check-sat)", oneDecision) { snapshot ->
+            worker = snapshot.parse().admit().openSession()
+            throw UnsupportedSmtException("no engine takes this source")
+        }
+
+        assertFailsWith<IllegalStateException> {
+            assertNotNull(worker).runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
+        }
     }
 
     @Test
