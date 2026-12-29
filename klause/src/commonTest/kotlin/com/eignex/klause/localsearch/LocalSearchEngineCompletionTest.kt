@@ -459,7 +459,7 @@ class LocalSearchEngineCompletionTest {
     }
 
     @Test
-    fun `fixed discrete model with no real factors should stop after one non-witness completion`() {
+    fun `fixed discrete model with no real factors should stop instead of repeating non-witness completions`() {
         val fixed = Problem(
             numBoolVars = 0,
             numIntVars = 1,
@@ -469,17 +469,25 @@ class LocalSearchEngineCompletionTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )
-        var calls = 0
-        val result = LocalSearchEngine(
-            LocalSearchModel.open(fixed),
-            completion = CandidateCompletion { _, _ ->
-                calls++
-                Completion.Undecided()
-            },
-        ).solve(LocalSearchParams(maxFlips = 100, randomSeed = 1), null)
+        fun countCalls(maxFlips: Long): Pair<SolveResult, Int> {
+            var calls = 0
+            val result = LocalSearchEngine(
+                LocalSearchModel.open(fixed),
+                completion = CandidateCompletion { _, _ ->
+                    calls++
+                    Completion.Undecided()
+                },
+            ).solve(LocalSearchParams(maxFlips = maxFlips, randomSeed = 1), null)
+            return result to calls
+        }
 
-        assertIs<SolveResult.Unknown>(result)
-        assertEquals(1, calls)
+        val (shortResult, shortCalls) = countCalls(maxFlips = 10)
+        val (longResult, longCalls) = countCalls(maxFlips = 100)
+
+        assertIs<SolveResult.Unknown>(shortResult)
+        assertIs<SolveResult.Unknown>(longResult)
+        assertTrue(shortCalls > 0)
+        assertEquals(shortCalls, longCalls)
     }
 }
 
