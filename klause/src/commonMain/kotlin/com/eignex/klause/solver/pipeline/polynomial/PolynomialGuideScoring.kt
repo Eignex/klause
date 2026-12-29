@@ -1,15 +1,15 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.ScoringCapability
 import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.ScoringProjection
 import com.eignex.klause.localsearch.ScoringProjectionProvider
-import com.eignex.klause.localsearch.VariableJumpInvariant
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.util.WorkMeter
 
@@ -18,13 +18,10 @@ import com.eignex.klause.util.WorkMeter
 internal fun Problem.meteredPolynomialGuide(meter: WorkMeter): LocalSearchModel {
     val scoring = ScoringProjectionProvider { factor ->
         val original = BuiltInScoringProjectionProvider.select(factor)
-        if (original == null || original.capability == ScoringCapability.INERT) original else {
+        // The walk reads linear invariants directly to maintain discrete-to-real bridges and solve equations.
+        if (original == null || (factor !is Product && factor !is Power)) original else {
             ScoringProjection(original.capability, original.assignmentCheck, original.inertReason) { view, domains ->
-                val invariant = original.create(view, domains)
-                val metered = GuideScore(invariant, view, meter)
-                if (invariant is VariableJumpInvariant) {
-                    object : Invariant by metered, VariableJumpInvariant by invariant {}
-                } else metered
+                GuideScore(original.create(view, domains), view, meter)
             }
         }
     }
@@ -38,6 +35,11 @@ private class GuideScore(
 ) : Invariant by score {
     // One visit per coordinate and one comparison for a row. A delta compares two scores.
     private val visits = 1L + factor.intVars.size + factor.boolVars.size + factor.variables.reals.size
+
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
+        meter.charge(visits)
+        return score.isViolated(state, factorId)
+    }
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
         meter.charge(visits)
