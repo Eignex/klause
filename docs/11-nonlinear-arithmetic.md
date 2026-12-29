@@ -255,8 +255,10 @@ the original constraints are contradictory too. Finding solutions is harder. A r
 point almost never lies exactly on the curve, however many lines are added, and exact mode
 accepts nothing less. So candidates are repaired symbolically. For `exp(x) = 3` the solver
 sets `x` to the exact value `log(3)`, and then checks every constraint with that
-expression in place. Inequalities with some room are easier, because the interval around
-the value decides them.
+expression in place. When several equalities share variables, each is solved for a variable
+that the later ones do not read: `y = exp(x)` and `y - z = 0` keep `x` and give first `y`,
+then `z`. Inequalities with some room are easier, because the interval around the value
+decides them.
 
 A gap remains. Two symbolic expressions may be equal in a way the solver does not
 recognize, and then neither equality nor inequality can be shown. Being close never counts
