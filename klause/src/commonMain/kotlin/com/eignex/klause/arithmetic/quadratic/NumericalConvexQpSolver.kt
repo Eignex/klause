@@ -650,6 +650,19 @@ internal object NumericalConvexQpSolver {
         return Double.fromBits(biasedExp.toLong() shl 52)
     }
 
+    private fun scalesExactly(value: Double, powerOfTwo: Double): Boolean {
+        if (value == 0.0) return true
+        val scaled = value * powerOfTwo
+        return scaled.isFinite() && abs(scaled) >= MIN_NORMAL
+    }
+
+    // An error that would leave the normal range is raised to its least value, which still bounds it.
+    private fun scaledError(error: Double, powerOfTwo: Double): Double =
+        if (error <= 0.0 || !error.isFinite()) error else {
+            val scaled = error * powerOfTwo
+            if (scaled < MIN_NORMAL) MIN_NORMAL else scaled
+        }
+
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
     private fun equilibrateRowsPowerOfTwo(
         problem: NumericalQpProblem,
@@ -669,34 +682,11 @@ internal object NumericalConvexQpSolver {
             }
             val scale = powerOfTwoScale(maxCoeff)
             val invScale = if (scale != 1.0) 1.0 / scale else 1.0
-            var canScale = scale != 1.0 && invScale.isFinite() && invScale > 0.0 && invScale * scale == 1.0
-            if (canScale && scaledDuals != null) {
-                val yi = scaledDuals[i]
-                if (yi != 0.0) {
-                    val sy = yi * scale
-                    if (!sy.isFinite() || abs(sy) < MIN_NORMAL) canScale = false
-                }
-            }
-            if (canScale) {
-                if (row.lower.isFinite() && row.lower != 0.0) {
-                    val sl = row.lower * invScale
-                    if (!sl.isFinite() || abs(sl) < MIN_NORMAL) canScale = false
-                }
-                if (canScale && row.upper.isFinite() && row.upper != 0.0) {
-                    val su = row.upper * invScale
-                    if (!su.isFinite() || abs(su) < MIN_NORMAL) canScale = false
-                }
-            }
-            if (canScale) {
-                for (c in row.coefficients) {
-                    if (c == 0.0) continue
-                    val sc = c * invScale
-                    if (!sc.isFinite() || abs(sc) < MIN_NORMAL) {
-                        canScale = false
-                        break
-                    }
-                }
-            }
+            val canScale = scale != 1.0 && invScale.isFinite() && invScale > 0.0 && invScale * scale == 1.0 &&
+                (scaledDuals == null || scalesExactly(scaledDuals[i], scale)) &&
+                (!row.lower.isFinite() || scalesExactly(row.lower, invScale)) &&
+                (!row.upper.isFinite() || scalesExactly(row.upper, invScale)) &&
+                row.coefficients.all { scalesExactly(it, invScale) }
             if (!canScale) {
                 newRows.add(row)
                 continue
@@ -707,25 +697,8 @@ internal object NumericalConvexQpSolver {
             val newCoeffs = DoubleArray(row.coefficients.size) { k -> row.coefficients[k] * invScale }
             val newLo = if (row.lower.isFinite()) row.lower * invScale else row.lower
             val newHi = if (row.upper.isFinite()) row.upper * invScale else row.upper
-            val newSlack = when {
-                row.rowSlack <= 0.0 || !row.rowSlack.isFinite() -> row.rowSlack
-                else -> {
-                    val v = row.rowSlack * invScale
-                    if (v < MIN_NORMAL) MIN_NORMAL else v
-                }
-            }
-            val newErrs = row.coeffSourceErr?.let { errs ->
-                DoubleArray(errs.size) { k ->
-                    val e = errs[k]
-                    when {
-                        e <= 0.0 || !e.isFinite() -> e
-                        else -> {
-                            val v = e * invScale
-                            if (v < MIN_NORMAL) MIN_NORMAL else v
-                        }
-                    }
-                }
-            }
+            val newSlack = scaledError(row.rowSlack, invScale)
+            val newErrs = row.coeffSourceErr?.let { errs -> DoubleArray(errs.size) { scaledError(errs[it], invScale) } }
             newRows.add(NumericalQpLinearRow(row.columns, newCoeffs, newLo, newHi, newSlack, newErrs))
         }
         val outProblem = if (!anyScaled) {
@@ -1593,30 +1566,13 @@ internal object NumericalConvexQpSolver {
                 val row = problem.rows[origRow]
                 val yi = work.values[origRow]
                 val shiftBound = -yi / scale
-                when {
-                    row.lower.isFinite() && row.lower == row.upper -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    row.lower.isFinite() && !row.upper.isFinite() -> {
+                varLo[p] = Double.NEGATIVE_INFINITY
+                varHi[p] = Double.POSITIVE_INFINITY
+                if (row.lower != row.upper) {
+                    if (row.lower.isFinite() && (!row.upper.isFinite() || yi > 0.0)) {
                         varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    !row.lower.isFinite() && row.upper.isFinite() -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
+                    } else if (row.upper.isFinite() && (!row.lower.isFinite() || yi < 0.0)) {
                         varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
-                    }
-                    yi > 0.0 -> {
-                        varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
-                        varHi[p] = Double.POSITIVE_INFINITY
-                    }
-                    yi < 0.0 -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
-                    }
-                    else -> {
-                        varLo[p] = Double.NEGATIVE_INFINITY
-                        varHi[p] = Double.POSITIVE_INFINITY
                     }
                 }
                 diagH[p] = rowWeights[p]
