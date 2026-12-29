@@ -12,6 +12,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.constsOf
 import com.eignex.klause.lowering.ProblemBuilder
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.result.TerminationReason
@@ -137,7 +138,6 @@ internal object OpbDecoder {
             }
             if (sat != null) {
                 val cost = checkNotNull(softCost)
-                objectiveConstant += bigIntOf(cost)
                 softCosts.add(cost)
                 softViolations.add(Lit.make(sat, positive = false))
             }
@@ -190,32 +190,38 @@ internal object OpbDecoder {
         }
 
         private fun buildObjective(): ObjectiveResult {
-            val weights = LongArray(builder.numBoolVars)
+            var foldedConstant = objectiveConstant
             for (index in 0 until softViolations.size) {
-                if (cancellation.stoppedAfter()) {
-                    return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
-                }
-                val variable = Lit.variable(softViolations[index])
+                if (cancellation.stoppedAfter()) return cancelledObjective()
+                if (!Lit.isPositive(softViolations[index])) foldedConstant += bigIntOf(softCosts[index])
+            }
+            // Keep the reification bidirectional even for equality. Its complement can carry the
+            // price directly when expanding cost * (1 - satisfied) would overflow the offset.
+            val direct = !foldedConstant.fitsLong()
+            for (index in 0 until softViolations.size) {
+                if (cancellation.stoppedAfter()) return cancelledObjective()
+                val violation = softViolations[index]
                 val cost = softCosts[index]
-                val explicit = objectiveWeights.remove(variable)
-                weights[variable] = if (explicit == null && cost != Long.MIN_VALUE) {
-                    -cost
+                if (!Lit.isPositive(violation) && (direct || cost == Long.MIN_VALUE)) {
+                    val variable = builder.newBool()
+                    builder.postEquivalence(Lit.make(variable, true), violation)
+                    objectiveWeights[variable] = bigIntOf(cost)
                 } else {
-                    val combined = (explicit ?: BIG_ZERO) + -bigIntOf(cost)
-                    if (!combined.fitsLong()) return overflow("objective coefficient", combined)
-                    combined.toLongExact()
+                    addObjectiveTerm(bigIntOf(cost), violation)
                 }
             }
+            val weights = LongArray(builder.numBoolVars)
             for ((variable, weight) in objectiveWeights) {
-                if (cancellation.stoppedAfter()) {
-                    return ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
-                }
+                if (cancellation.stoppedAfter()) return cancelledObjective()
                 if (!weight.fitsLong()) return overflow("objective coefficient", weight)
                 weights[variable] = weight.toLongExact()
             }
             if (!objectiveConstant.fitsLong()) return overflow("objective constant", objectiveConstant)
             return ObjectiveResult.Ready(LinearObjectiveSpec.takeBoolWeights(weights, objectiveConstant.toLongExact()))
         }
+
+        private fun cancelledObjective() =
+            ObjectiveResult.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
 
         private fun overflow(role: String, value: BigInt): ObjectiveResult.Declined = ObjectiveResult.Declined(
             DeferredSourceOutcome.Declined(
