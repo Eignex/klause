@@ -4,6 +4,7 @@ import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.pollStop
 import kotlin.random.Random
 
 internal fun LocalSearchEngine.streamImpl(
@@ -160,7 +161,9 @@ internal fun LocalSearchEngine.streamImpl(
                 }
                 val move = timing.inPhase("selection") {
                     strategy.pickMove(state, params.cancellation) {
-                        if (params.cancellation() && !pauseWeights()) return@sequence
+                        if (params.cancellation.pollStop(LOCAL_SEARCH_OPERATION_BATCH) && !pauseWeights()) {
+                            return@sequence
+                        }
                     }
                 }
                 if (move == null) {
@@ -170,7 +173,9 @@ internal fun LocalSearchEngine.streamImpl(
                     }
                     if (unboundedEmpty) break
                     val escalated = strategy.escalateLocalMinimum(state) {
-                        if (params.cancellation() && !pauseWeights()) return@sequence
+                        if (params.cancellation.pollStop(LOCAL_SEARCH_OPERATION_BATCH) && !pauseWeights()) {
+                            return@sequence
+                        }
                     }
                     if (escalated) {
                         stallCount++

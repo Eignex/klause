@@ -91,16 +91,29 @@ class WeightSchedule(
     ) {
         val relaxNow = relaxes && (relaxProbability >= 1.0 || rng.nextDouble() < relaxProbability)
         if (relaxBeforeBump && relaxNow) relax(weights, base, checkpoint)
-        for (i in 0 until violated.size) {
-            if (i % LOCAL_SEARCH_OPERATION_BATCH == 0) checkpoint()
-            weights[violated[i]] += increment
+        for (from in 0 until violated.size step LOCAL_SEARCH_OPERATION_BATCH) {
+            checkpoint()
+            bumpBatch(weights, violated, from)
         }
         if (!relaxBeforeBump && relaxNow) relax(weights, base, checkpoint)
     }
 
     private inline fun relax(weights: DoubleArray, base: DoubleArray, checkpoint: () -> Unit) {
-        for (i in weights.indices) {
-            if (i % LOCAL_SEARCH_OPERATION_BATCH == 0) checkpoint()
+        for (from in weights.indices step LOCAL_SEARCH_OPERATION_BATCH) {
+            checkpoint()
+            relaxBatch(weights, base, from)
+        }
+    }
+
+    // Keep the arithmetic loops out of the walk coroutine so only batch boundaries can suspend.
+    private fun bumpBatch(weights: DoubleArray, violated: IntIndexedCollection, from: Int) {
+        val end = from + minOf(LOCAL_SEARCH_OPERATION_BATCH, violated.size - from)
+        for (i in from until end) weights[violated[i]] += increment
+    }
+
+    private fun relaxBatch(weights: DoubleArray, base: DoubleArray, from: Int) {
+        val end = from + minOf(LOCAL_SEARCH_OPERATION_BATCH, weights.size - from)
+        for (i in from until end) {
             val target = relaxTargetScale * base[i]
             weights[i] = target + (weights[i] - target) * relaxKeep
         }
