@@ -597,7 +597,7 @@ internal class BnbEngine(
             if (sliceStop() && !stop()) {
                 if (adapter.deferRootCutsForNextSlice()) return null
             } else if (!stop()) {
-                val tightened = adapter.separateRootCuts(node, lpResult, sliceStop)
+                val tightened = adapter.separateRootCuts(node, lpResult, stop, sliceStop)
                 if (tightened !== lpResult) {
                     lpResult = tightened
                     stats.totalLpIterations += tightened.iterations
