@@ -1235,6 +1235,9 @@ class SmtTermSession(
         nonlinear.beginQuery(probe.maxRefinements)
         lazyBv.beginQuery()
         try {
+            // The model of a query reads every Boolean of the session, the bits of an unused word included.
+            combinedControl.charge(allocatedBoolCount.toLong())
+            if (combinedControl()) return unknownWithProbeStatus(controls, probe)
             if (!flushPendingPermanentClauses()) {
                 return unknownWithProbeStatus(controls, probe)
             }
