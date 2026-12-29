@@ -26,7 +26,7 @@ class SmtSnapshotWordDefinitionsTest {
 
         val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
         assertEquals(
-            mapOf(
+            mapOf<SmtValue, SmtValue>(
                 SmtValue.BitVector("00000001") to SmtValue.BitVector("0000000000001100"),
                 SmtValue.BitVector("00000000") to SmtValue.BitVector("0000000000010010"),
             ),
