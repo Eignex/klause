@@ -72,7 +72,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
@@ -346,6 +345,18 @@ private class NonlinearBnbNode(var condition: PolynomialCondition, val cadBudget
     var pendingQuery: QfNraQuery? = null
     var cadWorkSpent: Long = 0L
     var cadCutoffDisabled: Boolean = false
+}
+
+// An integer column a node has not fixed. `score` counts the nonlinear terms it occurs in.
+private class CutoffColumn(val column: Int, val lower: BigInt?, val upper: BigInt?, val score: Int) {
+    val span: BigInt? = if (lower != null && upper != null) upper - lower else null
+    val includesZero: Boolean = (lower == null || lower.signum() <= 0) && (upper == null || upper.signum() >= 0)
+}
+
+private val NARROWEST_NONLINEAR = Comparator<CutoffColumn> { a, b ->
+    val byKind = (b.score > 0).compareTo(a.score > 0)
+    val bySpan = if (byKind != 0) byKind else requireNotNull(a.span).compareTo(requireNotNull(b.span))
+    if (bySpan != 0) bySpan else b.score.compareTo(a.score)
 }
 
 private class CadCutoffPoint(private val branch: BnbBranch) : BnbNodePoint {
@@ -797,27 +808,31 @@ private class NonlinearIntegerBnbAdapter(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun tryCadCutoffBranch(state: NonlinearBnbNode): CutoffOutcome {
-        val baseNormalized = rootNormalized
         val delta = state.condition.deltaFrom(rootCondition, arithmetic::step)
         val fixed = fixedVariables(state.condition)
-        val nodeNormalized =
-            baseNormalized?.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
+        val nodeNormalized = normalizedRoot.under(delta, source.boolCount, source.numericCount, arithmetic, fixed)
         val nonlinearCounts = MutableIntIntMap()
-        if (nodeNormalized != null) {
-            for (atom in nodeNormalized.atoms) {
-                arithmetic.step()
-                for (term in atom.polynomial.terms) {
-                    val m = term.monomial
-                    var degree = 0
-                    for (k in 0 until m.variableCount) degree += m.degreeAt(k)
-                    if (degree < 2) continue
-                    for (k in 0 until m.variableCount) {
-                        val v = m.variableAt(k)
-                        if (v in integerSet) {
-                            nonlinearCounts.put(v, nonlinearCounts.getOrDefault(v, 0) + 1)
-                        }
-                    }
+        for (atom in nodeNormalized.atoms) {
+            arithmetic.step()
+            for (term in atom.polynomial.terms) {
+                val m = term.monomial
+                var degree = 0
+                for (k in 0 until m.variableCount) degree += m.degreeAt(k)
+                if (degree < 2) continue
+                for (k in 0 until m.variableCount) {
+                    val v = m.variableAt(k)
+                    if (v in integerSet) nonlinearCounts.put(v, nonlinearCounts.getOrDefault(v, 0) + 1)
                 }
+            }
+        }
+        val unfixed = ArrayList<CutoffColumn>()
+        for (col in 0 until numColumns) {
+            arithmetic.step()
+            val coord = source.integerCoordinates[col]
+            val lo = state.condition.lower[coord]?.ceilInteger()
+            val hi = state.condition.upper[coord]?.floorInteger()
+            if (lo == null || hi == null || lo < hi) {
+                unfixed.add(CutoffColumn(col, lo, hi, nonlinearCounts.getOrDefault(coord, 0)))
             }
         }
         val finiteBudget = state.cadBudget.next {
@@ -825,136 +840,47 @@ private class NonlinearIntegerBnbAdapter(
         }
         val openBudget = state.cadBudget.next { saturatedMul(it, NONLINEAR_NODE_CAD_WORK_GROWTH) }
 
+        // Finite-domain unfixed integers: prefer nonlinear variables with narrowest width.
+        val finite = unfixed.filter { it.span != null }.minWithOrNull(NARROWEST_NONLINEAR)
+
         // 1. Small-span nonlinear integers (`span <= 2`, e.g. `{0, 1}` or `{-1, 0, 1}`): fixing every value
         //    linearizes bilinear products across all children immediately.
-        var bestSmallCol = -1
-        var bestSmallSpan = Long.MAX_VALUE
-        var bestSmallScore = 0
-        for (col in 0 until numColumns) {
-            arithmetic.step()
-            val coord = source.integerCoordinates[col]
-            val lo = state.condition.lower[coord]?.ceilInteger() ?: continue
-            val hi = state.condition.upper[coord]?.floorInteger() ?: continue
-            if (lo >= hi) continue
-            val span = hi - lo
-            if (!span.fitsLong()) continue
-            val spanLong = span.toLongExact()
-            if (spanLong > NONLINEAR_NODE_CAD_SMALL_SPAN) continue
-            val score = nonlinearCounts.getOrDefault(coord, 0)
-            if (score <= 0) continue
-            val better = bestSmallCol < 0 ||
-                spanLong < bestSmallSpan ||
-                (spanLong == bestSmallSpan && score > bestSmallScore)
-            if (better) {
-                bestSmallCol = col
-                bestSmallSpan = spanLong
-                bestSmallScore = score
-            }
-        }
-        if (bestSmallCol >= 0) {
-            val coord = source.integerCoordinates[bestSmallCol]
-            val lo = requireNotNull(state.condition.lower[coord]).ceilInteger()
-            val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
-            return CutoffOutcome.Split(
-                if (bestSmallSpan == 1L) cutoffIntegerSplit(state, bestSmallCol, lo, finiteBudget)
-                else smallSpanEnumeration(state, bestSmallCol, lo, hi, finiteBudget),
-            )
-        }
+        if (finite != null && finite.score > 0 &&
+            requireNotNull(finite.span) <= bigIntOf(NONLINEAR_NODE_CAD_SMALL_SPAN)
+        ) return CutoffOutcome.Split(smallSpanEnumeration(state, finite, finiteBudget))
 
         // 2. Unassigned Boolean variables unlock unit propagation and richer forced atoms.
-        if (nodeNormalized != null) {
-            when (val boolId = nodeNormalized.unassignedBooleanDecision(arithmetic)) {
-                PolynomialFormula.BOOLEAN_DECISION_CONFLICT -> return CutoffOutcome.Infeasible
-                PolynomialFormula.NO_BOOLEAN_DECISION -> Unit
-                else -> {
-                    val children = listOf(
-                        cutoffChild(state.condition.withBool(boolId, false), finiteBudget, preferred = true),
-                        cutoffChild(state.condition.withBool(boolId, true), finiteBudget),
-                    )
-                    return CutoffOutcome.Split(BnbBranch(children, BnbBranchSource.ADAPTER))
-                }
+        when (val boolId = nodeNormalized.unassignedBooleanDecision(arithmetic)) {
+            PolynomialFormula.BOOLEAN_DECISION_CONFLICT -> return CutoffOutcome.Infeasible
+            PolynomialFormula.NO_BOOLEAN_DECISION -> Unit
+            else -> {
+                val children = listOf(
+                    cutoffChild(state.condition.withBool(boolId, false), finiteBudget, preferred = true),
+                    cutoffChild(state.condition.withBool(boolId, true), finiteBudget),
+                )
+                return CutoffOutcome.Split(BnbBranch(children, BnbBranchSource.ADAPTER))
             }
         }
 
-        // 3. Finite-domain unfixed integers: prefer nonlinear variables with narrowest width.
-        var bestFiniteCol = -1
-        var bestFiniteNonlinear = false
-        var bestFiniteSpan: BigInt? = null
-        var bestFiniteScore = -1
-        for (col in 0 until numColumns) {
-            arithmetic.step()
-            val coord = source.integerCoordinates[col]
-            val lo = state.condition.lower[coord]?.ceilInteger() ?: continue
-            val hi = state.condition.upper[coord]?.floorInteger() ?: continue
-            if (lo >= hi) continue
-            val span = hi - lo
-            val score = nonlinearCounts.getOrDefault(coord, 0)
-            val isNonlinear = score > 0
-            val better = when {
-                bestFiniteCol < 0 -> true
-                isNonlinear != bestFiniteNonlinear -> isNonlinear
-                bestFiniteSpan != null && span != bestFiniteSpan -> span < bestFiniteSpan
-                score != bestFiniteScore -> score > bestFiniteScore
-                else -> false
-            }
-            if (better) {
-                bestFiniteCol = col
-                bestFiniteNonlinear = isNonlinear
-                bestFiniteSpan = span
-                bestFiniteScore = score
-            }
-        }
-        if (bestFiniteCol >= 0) {
-            val coord = source.integerCoordinates[bestFiniteCol]
-            val lo = requireNotNull(state.condition.lower[coord]).ceilInteger()
-            val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
-            val mid = lo + (hi - lo) / BIG_TWO
-            return CutoffOutcome.Split(cutoffIntegerSplit(state, bestFiniteCol, mid, finiteBudget))
+        // 3. The narrowest finite domain splits at its middle.
+        if (finite != null) {
+            val mid = requireNotNull(finite.lower) + requireNotNull(finite.span) / BIG_TWO
+            return CutoffOutcome.Split(cutoffIntegerSplit(state, finite.column, mid, finiteBudget))
         }
 
         // 4. Sign-ambiguous integers: exact sign partition (`x = 0`, `x >= 1`, `x <= -1`) fixes signs.
-        var bestSignCol = -1
-        var bestSignScore = -1
-        for (col in 0 until numColumns) {
-            arithmetic.step()
-            val coord = source.integerCoordinates[col]
-            val lo = state.condition.lower[coord]?.ceilInteger()
-            val hi = state.condition.upper[coord]?.floorInteger()
-            if (lo != null && hi != null && lo >= hi) continue
-            val includesZero = (lo == null || lo.signum() <= 0) && (hi == null || hi.signum() >= 0)
-            if (!includesZero) continue
-            val score = nonlinearCounts.getOrDefault(coord, 0)
-            if (bestSignCol < 0 || score > bestSignScore) {
-                bestSignCol = col
-                bestSignScore = score
-            }
-        }
-        if (bestSignCol >= 0) {
-            return CutoffOutcome.Split(signPartition(state, bestSignCol, openBudget))
+        unfixed.filter { it.includesZero }.maxByOrNull { it.score }?.let {
+            return CutoffOutcome.Split(signPartition(state, it, openBudget))
         }
 
         // 5. Half-bounded strictly-signed integers: cycle across candidates so no single variable peels forever.
-        val halfBounded = IntArrayList()
-        val halfBoundedNonlinear = IntArrayList()
-        for (col in 0 until numColumns) {
-            arithmetic.step()
-            val coord = source.integerCoordinates[col]
-            val lo = state.condition.lower[coord]?.ceilInteger()
-            val hi = state.condition.upper[coord]?.floorInteger()
-            if (lo != null && hi != null) continue
-            if (lo == null && hi == null) continue
-            halfBounded.add(col)
-            if (nonlinearCounts.getOrDefault(coord, 0) > 0) halfBoundedNonlinear.add(col)
-        }
-        val pool = if (halfBoundedNonlinear.size > 0) halfBoundedNonlinear else halfBounded
-        if (pool.size > 0) {
-            val col = pool[state.cadBudget.cutoffs % pool.size]
-            val coord = source.integerCoordinates[col]
-            val lo = state.condition.lower[coord]?.ceilInteger()
-            val hi = state.condition.upper[coord]?.floorInteger()
-            val splitPoint = if (lo != null) lo else requireNotNull(hi) - BIG_ONE
+        val halfBounded = unfixed.filter { it.lower != null || it.upper != null }
+        val pool = halfBounded.filter { it.score > 0 }.ifEmpty { halfBounded }
+        if (pool.isNotEmpty()) {
+            val picked = pool[state.cadBudget.cutoffs % pool.size]
+            val splitPoint = picked.lower ?: (requireNotNull(picked.upper) - BIG_ONE)
             return CutoffOutcome.Split(
-                cutoffIntegerSplit(state, col, splitPoint, openBudget, preferUpper = lo == null),
+                cutoffIntegerSplit(state, picked.column, splitPoint, openBudget, preferUpper = picked.lower == null),
             )
         }
 
@@ -978,42 +904,36 @@ private class NonlinearIntegerBnbAdapter(
         adapterState = NonlinearBnbNode(condition, budget), preferred = preferred, branchColumn = column,
     )
 
-    private fun smallSpanEnumeration(
-        state: NonlinearBnbNode,
-        column: Int,
-        lo: BigInt,
-        hi: BigInt,
-        budget: CadBudget,
-    ): BnbBranch {
-        val coord = source.integerCoordinates[column]
-        val span = (hi - lo).toLongExact().toInt()
+    private fun smallSpanEnumeration(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+        val lo = requireNotNull(candidate.lower)
+        if (candidate.span == BIG_ONE) return cutoffIntegerSplit(state, candidate.column, lo, budget)
+        val coord = source.integerCoordinates[candidate.column]
+        val span = requireNotNull(candidate.span).toLongExact().toInt()
         val values = ArrayList<BigInt>(span + 1)
-        val includesZero = lo.signum() <= 0 && hi.signum() >= 0
-        if (includesZero) values.add(bigIntOf(0L))
+        if (candidate.includesZero) values.add(bigIntOf(0L))
         for (offset in 0..span) {
             val v = lo + bigIntOf(offset.toLong())
-            if (!includesZero || v.signum() != 0) values.add(v)
+            if (!candidate.includesZero || v.signum() != 0) values.add(v)
         }
         val children = values.mapIndexed { index, value ->
             val fixed = state.condition.fixed(coord, BigFraction.ofInteger(value))
-            cutoffChild(fixed, budget, preferred = index == 0, column)
+            cutoffChild(fixed, budget, preferred = index == 0, candidate.column)
         }
-        return BnbBranch(children, BnbBranchSource.ADAPTER, column)
+        return BnbBranch(children, BnbBranchSource.ADAPTER, candidate.column)
     }
 
-    private fun signPartition(state: NonlinearBnbNode, column: Int, budget: CadBudget): BnbBranch {
+    private fun signPartition(state: NonlinearBnbNode, candidate: CutoffColumn, budget: CadBudget): BnbBranch {
+        val column = candidate.column
         val coord = source.integerCoordinates[column]
-        val lo = state.condition.lower[coord]?.ceilInteger()
-        val hi = state.condition.upper[coord]?.floorInteger()
         val children = ArrayList<BnbBranchChild>(3)
         // Prefer `x = 0` first because zeroing a nonlinear variable immediately linearizes its products.
         val zero = state.condition.fixed(coord, BigFraction.ZERO)
         children.add(cutoffChild(zero, budget, preferred = true, column))
-        if (hi == null || hi.signum() > 0) {
+        if (candidate.upper == null || candidate.upper.signum() > 0) {
             val positive = state.condition.bounded(coord, BigFraction.ONE, upper = false)
             children.add(cutoffChild(positive, budget, column = column))
         }
-        if (lo == null || lo.signum() < 0) {
+        if (candidate.lower == null || candidate.lower.signum() < 0) {
             val negative = state.condition.bounded(coord, BigFraction.MINUS_ONE, upper = true)
             children.add(cutoffChild(negative, budget, column = column))
         }
