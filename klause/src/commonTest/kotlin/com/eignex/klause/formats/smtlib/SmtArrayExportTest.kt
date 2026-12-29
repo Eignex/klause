@@ -251,6 +251,15 @@ class SmtArrayExportTest {
     }
 
     @Test
+    fun `reads at equal indices of a sort with arguments should agree`() {
+        assertUnsat(
+            "(declare-sort F 1) (declare-const a (Array (F Int) Int)) (declare-const i (F Int)) " +
+                "(declare-const j (F Int)) (declare-const p Bool) (assert (or p (= i j))) " +
+                "(assert (or (not p) (= i j))) (assert (distinct (select a i) (select a j)))",
+        )
+    }
+
+    @Test
     fun `an irrational element should be read back from a witness`() {
         val parsed = export(
             "(declare-const a (Array Bool Real)) (declare-const x Real) (assert (= (select a true) x)) " +

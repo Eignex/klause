@@ -10,7 +10,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 // Scripts with datatypes whose problem comes from the clauses and rows of an incremental session.
@@ -213,7 +212,7 @@ class SmtDatatypeExportTest {
     fun `values of a datatype whose fields share their sort should be counted in bounded work`() {
         val script = "${nestedPairs("(l0 Bool) (r0 Bool)")} (declare-const x D24) (declare-const y D24)"
 
-        assertNotNull(exportOrNull("$script (assert (distinct x y))", boundedWork()))
+        export("$script (assert (distinct x y))", boundedWork())
     }
 
     @Test
@@ -222,15 +221,16 @@ class SmtDatatypeExportTest {
         val index = "(let ((v0 d0)) $lets v24${")".repeat(25)}"
         val constants = "(= ((as const (Array D24 Int)) 0) (store ((as const (Array D24 Int)) 1) $index 0))"
 
-        assertNotNull(exportOrNull("${nestedPairs("")} (assert $constants)", boundedWork()))
+        export("${nestedPairs("")} (assert $constants)", boundedWork())
     }
 
     @Test
-    fun `a datatype beside a free sort with arguments should be left to the ground reduction`() {
-        val script = "$COLOR (declare-const c Color) (assert (distinct c red))"
-
-        assertNotNull(exportOrNull(script))
-        assertNull(exportOrNull("(declare-sort F 1) (declare-const u (F Int)) $script"))
+    fun `values with equal fields of a sort with arguments should be equal`() {
+        assertUnsat(
+            "(declare-sort F 1) (declare-datatype Box ((box (content (F Int))))) (declare-const x Box) " +
+                "(declare-const y Box) (declare-const p Bool) ${either("(= (content x) (content y))")} " +
+                "(assert (distinct x y))",
+        )
     }
 
     private fun assertUnsat(script: String) {
@@ -244,7 +244,18 @@ class SmtDatatypeExportTest {
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
     // Fails when the script would be reduced over its source terms instead.
-    private fun export(script: String): SmtLibProblem = assertNotNull(exportOrNull(script), script)
+    private fun export(
+        script: String,
+        control: ExecutionControl = ExecutionControl.Never,
+    ): SmtLibProblem = assertNotNull(
+        exportSmtBitVectors(
+            captureSmtSource(SExprReader(script).readAll(), control),
+            ProblemSettings(),
+            control,
+            smtLibSemantics.resolve(),
+        ),
+        script,
+    )
 
     // Datatypes of which each but the first holds two values of the one before.
     private fun nestedPairs(fields: String): String = "(declare-datatype D0 ((d0 $fields))) " +
@@ -254,16 +265,6 @@ class SmtDatatypeExportTest {
         var work = 0L
         return ExecutionControl(Cancellation { work >= 100_000L }, WorkMeter { work += it })
     }
-
-    private fun exportOrNull(
-        script: String,
-        control: ExecutionControl = ExecutionControl.Never,
-    ): SmtLibProblem? = exportSmtBitVectors(
-        captureSmtSource(SExprReader(script).readAll(), control),
-        ProblemSettings(),
-        control,
-        smtLibSemantics.resolve(),
-    )
 
     private companion object {
         const val COLOR = "(declare-datatype Color ((red) (green) (blue)))"
