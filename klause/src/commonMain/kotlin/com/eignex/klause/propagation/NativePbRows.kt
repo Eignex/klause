@@ -50,6 +50,9 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val reasons = state.booleanReasons
 
+    private class ExactScan(val row: Row, val trailSize: Int, val next: Int, val falseWeight: BigInt, val prefix: Int)
+    private var exactScan: ExactScan? = null
+
     private var bindingFloor = -1
     private var lastConflictExcess = 0L
 
@@ -169,8 +172,10 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1)
     }
 
-    fun checkPending(cancellation: ExecutionControl): Boolean =
-        drainPendingChecks { rowId, row -> checkRowImmediate(rowId, row, cancellation) }
+    fun checkPending(cancellation: ExecutionControl): Boolean {
+        if (!drainPendingChecks { rowId, row -> checkRowImmediate(rowId, row, cancellation) }) return false
+        return suspendedLiteral == Lit.NONE || propagateFalse(suspendedLiteral, null, cancellation)
+    }
 
     private fun checkRowImmediate(rowId: Int, row: Row, cancellation: ExecutionControl): Boolean {
         if (row.isCompact) {
@@ -184,9 +189,9 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return propagateExactRow(rowId, row, cancellation)
     }
 
-    // Called once per falsified literal popped by NativeSatState BCP.
+    // The SAT trail head already includes this literal, including when a sweep resumes.
     fun propagateFalse(falseLit: Int, truthPage: ByteArray?, cancellation: ExecutionControl): Boolean = sweepPostings(
-        falseLit,
+        falseLit, cancellation, floor = 0,
         weightsOf = { it.compactWeights },
         recordConflict = { rowId, row, excess -> recordConflict(rowId, row, excess) },
         pinHeavierThan = { rowId, row, slack -> pinCompactHeavierThan(rowId, row, slack, cancellation) },
@@ -211,9 +216,13 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         val lits = row.literals
         val weights = checkNotNull(row.exactWeights)
         val limit = checkNotNull(row.exactLimit)
-        var falseWeight = BIG_ZERO
-        for (k in lits.indices) {
-            if (stopRequested(cancellation, k, floor = 0)) {
+        // A new pin between slices may change the sum. Retraction invalidates even a same-size trail.
+        val scan = exactScan?.takeIf { it.row === row && it.trailSize == state.boolPinOrder.size }
+        exactScan = null
+        var falseWeight = scan?.falseWeight ?: BIG_ZERO
+        for (k in (scan?.next ?: 0) until lits.size) {
+            if (state.work >= state.workLimit || stopRequested(cancellation, k, floor = 0)) {
+                exactScan = ExactScan(row, state.boolPinOrder.size, k, falseWeight, 0)
                 state.runCancelled = true
                 return false
             }
@@ -225,10 +234,11 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         }
         val slack = limit - falseWeight
         if (slack < BIG_ZERO) return recordConflict(rowId, row, cutoffExcess(-slack - BIG_ONE))
-        for (k in lits.indices) {
+        for (k in (scan?.prefix ?: 0) until lits.size) {
             val w = weights[k]
             if (w <= slack) break
-            if (stopRequested(cancellation, k, floor = 0)) {
+            if (state.work >= state.workLimit || stopRequested(cancellation, k, floor = 0)) {
+                exactScan = ExactScan(row, state.boolPinOrder.size, lits.size, falseWeight, k)
                 state.runCancelled = true
                 return false
             }
@@ -380,15 +390,18 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     private fun firstRowAtLeast(minAdmissionKey: Long): Int =
         partitionPoint(0, rows.size) { rows[it].admissionKey < minAdmissionKey }
 
-    fun onRetraction(newTrailSize: Int, newLevel: Int) = retractRows(newTrailSize, newLevel) { rowId, row ->
-        val weights = row.compactWeights
-        if (weights != null) {
-            val slack = computeCompactSlack(
-                row.literals, weights, row.compactLimit, newTrailSize, interruptible = false,
-            )
-            resetSlack(rowId, row, slack, row.compactMaxWeight)
-        } else {
-            enqueuePendingCheck(rowId, row)
+    fun onRetraction(newTrailSize: Int, newLevel: Int) {
+        exactScan = null
+        retractRows(newTrailSize, newLevel) { rowId, row ->
+            val weights = row.compactWeights
+            if (weights != null) {
+                val slack = computeCompactSlack(
+                    row.literals, weights, row.compactLimit, newTrailSize, interruptible = false,
+                )
+                resetSlack(rowId, row, slack, row.compactMaxWeight)
+            } else {
+                enqueuePendingCheck(rowId, row)
+            }
         }
     }
 
@@ -472,6 +485,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
     }
 
     private fun retireRow(row: Row) {
+        if (exactScan?.row === row) exactScan = null
         if (row.retired) return
         retirePostings(row, row.literals)
         row.literals = emptyIntArray()

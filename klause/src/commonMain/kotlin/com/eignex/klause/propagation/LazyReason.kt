@@ -245,7 +245,7 @@ internal fun PropagationState.reasonOf(reason: IntArray?): IntArray? {
         buildLazyReason(marker)
     } catch (_: FinitePropagationInterrupted) {
         runCancelled = true
-        null
+        return null
     }
     if (runCancelled || built == null) {
         return null
@@ -255,13 +255,13 @@ internal fun PropagationState.reasonOf(reason: IntArray?): IntArray? {
     return built
 }
 
-private fun PropagationState.buildLazyReason(marker: IntArray): IntArray {
+private fun PropagationState.buildLazyReason(marker: IntArray): IntArray? {
     val fid = marker[1]
     return if (fid == EXTENDED) {
         val count = marker[HEADER]
         val extra = marker.copyOfRange(HEADER + 1, HEADER + 1 + count)
-        val base = reasonOf(marker.copyOfRange(HEADER + 1 + count, marker.size))
-        if (base == null) extra else base + extra
+        val base = reasonOf(marker.copyOfRange(HEADER + 1 + count, marker.size)) ?: return null
+        base + extra
     } else if (fid == PREMISES) {
         premiseLiterals(marker, LAZY_PAYLOAD)
     } else if (fid == OBJECTIVE_CUTOFF) {

@@ -84,6 +84,49 @@ class NativePbRowsTest {
         }
     }
 
+    @Test
+    fun `learned PB prefixes should finish across short work slices in either store`() {
+        for (native in listOf(false, true)) {
+            val session = PropagationSession(
+                Problem(12, 0, emptyArray(), listOf(Clause(positive(0) + Lit.make(0, false)))),
+                nativeSat = native,
+                pbLearning = true,
+            )
+            session.admit(LongArray(12) { 1L }, IntArray(12) { Lit.make(it, true) }, 11, 2)
+            val state = session.explanationState
+            assertTrue(state.pinBoolAsDecision(0, false))
+            var slices = 0
+            do {
+                state.runCancelled = false
+                state.workLimit = state.work + 3
+                assertNull(state.runToFixpoint(false))
+                assertTrue(++slices < 32)
+            } while (state.runCancelled)
+
+            assertTrue(slices > 1)
+            for (v in 1 until 12) assertEquals(true, session.boolValue(v))
+        }
+    }
+
+    @Test
+    fun `wide learned PB rows should finish a suspended sum and prefix`() {
+        val session = nativeSession(12)
+        val scale = bigIntOf(Long.MAX_VALUE) + BIG_ONE
+        session.admit(Array(12) { scale }, IntArray(12) { Lit.make(it, true) }, scale * bigIntOf(11), 2)
+        val state = session.explanationState
+        assertTrue(state.pinBoolAsDecision(0, false))
+        var slices = 0
+        do {
+            state.runCancelled = false
+            state.workLimit = state.work + 3
+            assertNull(state.runToFixpoint(false))
+            assertTrue(++slices < 32)
+        } while (state.runCancelled)
+
+        assertTrue(slices > 1)
+        for (v in 1 until 12) assertEquals(true, session.boolValue(v))
+    }
+
     private fun nativeSession(
         numBoolVars: Int,
         vararg clauses: Clause,
