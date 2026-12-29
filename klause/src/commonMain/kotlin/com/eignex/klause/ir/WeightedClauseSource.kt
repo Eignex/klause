@@ -10,6 +10,7 @@ class WeightedClauseSource internal constructor(
     internal val softWeights: LongArray,
     /** Source cost incurred by every assignment. */
     val fixedCost: Long,
+    internal val coalesced: Boolean = false,
 ) : SourceSemanticsOwner {
     /** Number of nonempty source clauses that carry a penalty. */
     val numSoftClauses: Int get() = softWeights.size
