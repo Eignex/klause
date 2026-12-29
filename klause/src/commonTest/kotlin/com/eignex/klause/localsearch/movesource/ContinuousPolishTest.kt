@@ -2,8 +2,12 @@ package com.eignex.klause.localsearch.movesource
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
@@ -179,5 +183,117 @@ class ContinuousPolishTest {
         val y = feasible.sample.approximateRealValue(1)
         assertTrue(abs(x * x + y * y - 2.0) < 1e-4, "expected circle feasibility, got ($x, $y)")
         assertTrue(x + y < -1.9, "expected objective near -2, got ${x + y}")
+    }
+
+    @Test
+    fun `cbls polish recipe should optimize binary quadratic objective through discrete real bridge`() {
+        // min obj s.t. r0 = x0, r1 = x1, w = r0 * r1, obj = -3*x0 - 2*x1 + 10*w, x0, x1 in {0, 1}.
+        // Optimum: x0 = 1, x1 = 0 -> obj = -3.
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            factors = arrayOf(
+                Linear.real(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+                Linear.real(intArrayOf(1), doubleArrayOf(-1.0), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 0.0),
+                Product.real(0, 1, 2),
+                Linear.real(
+                    intArrayOf(0, 1),
+                    doubleArrayOf(-3.0, -2.0),
+                    intArrayOf(2, 3),
+                    doubleArrayOf(10.0, -1.0),
+                    LinearOp.EQ,
+                    0.0,
+                ),
+            ),
+            numRealVars = 4,
+            realLower = doubleArrayOf(0.0, 0.0, 0.0, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(1.0, 1.0, 1.0, Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, 0.0, 1.0))
+        val recipe = LocalSearchCatalog.byLabel("cbls-polish/ils-basin")
+        val completion = CandidateCompletion { sample, _ ->
+            val x0 = sample.intValue(0).toDouble()
+            val x1 = sample.intValue(1).toDouble()
+            val obj = -3.0 * x0 - 2.0 * x1 + 10.0 * x0 * x1
+            if (abs(sample.approximateRealValue(3) - obj) < 1e-6) {
+                Completion.Witness(sample)
+            } else {
+                Completion.Refuted()
+            }
+        }
+        val engine = LocalSearchEngine(
+            LocalSearchModel.open(source),
+            strategy = recipe.strategy,
+            optimizeStrategy = recipe.optimizeStrategy,
+            restartPolicy = recipe.strategy.schedule.restart ?: FixedCadenceRestart(),
+            completion = completion,
+        )
+        val result = engine.improvements(
+            objective,
+            LocalSearchParams(maxFlips = 100, randomSeed = 7L),
+            warm = null,
+        ).last()
+        val best = assertIs<MinimizeResult.WithSample>(result)
+        assertEquals(-3.0, best.objective, 1e-6)
+        assertEquals(1L, best.sample.intValue(0))
+        assertEquals(0L, best.sample.intValue(1))
+    }
+
+    @Test
+    fun `cbls polish recipe should optimize mixed Boolean and continuous quadratic problem`() {
+        // min w + b s.t. w = x^2, x in [1, 2], b in {0, 1}, x + b >= 1.5 => optimum x = 1, b = 1, obj = 2.0.
+        val source = Problem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(),
+                    intCoeffs = doubleArrayOf(),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = 1.5,
+                    boolLits = intArrayOf(Lit.make(0, true)),
+                    boolCoeffs = doubleArrayOf(1.0),
+                ),
+                Power(Power.Coordinate.Real(SourceRealId(0)), 2, Power.Coordinate.Real(SourceRealId(1))),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(1.0, 0.0),
+            realUpper = doubleArrayOf(2.0, 4.0),
+        )
+        val objective = LinearObjective(
+            boolWeights = longArrayOf(1L),
+            realCoefficients = doubleArrayOf(0.0, 1.0),
+        )
+        val recipe = LocalSearchCatalog.byLabel("cbls-polish/ils-basin")
+        val completion = CandidateCompletion { sample, _ ->
+            val b = if (sample.boolValue(0)) 1.0 else 0.0
+            val x = sample.approximateRealValue(0)
+            val w = sample.approximateRealValue(1)
+            if (x in 1.0 - 1e-6..2.0 + 1e-6 && x + b >= 1.5 - 1e-6 && abs(w - x * x) < 1e-5) {
+                Completion.Witness(sample)
+            } else {
+                Completion.Refuted()
+            }
+        }
+        val engine = LocalSearchEngine(
+            LocalSearchModel.open(source),
+            strategy = recipe.strategy,
+            optimizeStrategy = recipe.optimizeStrategy,
+            restartPolicy = recipe.strategy.schedule.restart ?: FixedCadenceRestart(),
+            completion = completion,
+        )
+        val result = engine.improvements(
+            objective,
+            LocalSearchParams(maxFlips = 200, randomSeed = 11L),
+            warm = null,
+        ).last()
+        val best = assertIs<MinimizeResult.WithSample>(result)
+        assertTrue(best.objective <= 2.01, "expected objective near 2.0, got ${best.objective}")
+        assertTrue(best.sample.boolValue(0))
+        assertEquals(1.0, best.sample.approximateRealValue(0), 1e-2)
     }
 }

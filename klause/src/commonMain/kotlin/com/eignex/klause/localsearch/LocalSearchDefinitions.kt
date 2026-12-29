@@ -205,7 +205,7 @@ internal fun LocalSearchState.feedsDefinitions(key: Long, move: Move?): Boolean 
         MoveSink.isIntSet(key) -> net?.readsInt(v) == true || realDefs?.readsInt(v) == true ||
             realOps?.readsInt(v) == true
         MoveSink.isRealSet(key) -> realDefs?.readsReal(v) == true || realOps?.readsReal(v) == true
-        else -> net?.readsBool(v) == true || realDefs?.readsBool(v) == true
+        else -> net?.readsBool(v) == true || realDefs?.readsBool(v) == true || realOps?.readsBool(v) == true
     }
 }
 

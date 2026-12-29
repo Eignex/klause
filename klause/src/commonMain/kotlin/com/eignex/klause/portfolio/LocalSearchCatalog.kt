@@ -133,13 +133,24 @@ object LocalSearchCatalog {
         return lead.filter { it in order } + order.filter { it !in lead }
     }
 
-    // Nonlinear real / MINLP routes lead with the continuous-polish and manifold-descent recipes.
-    internal fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
-        val lead = listOf(
+    // Nonlinear real / MINLP routes lead with continuous-polish and manifold-descent recipes: basin-hopping first
+    // on optimization so incumbents intensify, and fresh multi-starts first on satisfaction.
+    internal fun nonlinearLeadArms(kind: Kind): List<LocalSearchArm> = if (kind == Kind.COP) {
+        listOf(
+            LocalSearchArm.CblsBasinContinuousPolish,
+            LocalSearchArm.CblsContinuousPolish,
+            LocalSearchArm.FeasibilityJumpContinuousPolish,
+        )
+    } else {
+        listOf(
             LocalSearchArm.CblsContinuousPolish,
             LocalSearchArm.FeasibilityJumpContinuousPolish,
             LocalSearchArm.CblsBasinContinuousPolish,
         )
+    }
+
+    internal fun nonlinearArms(kind: Kind): List<LocalSearchArm> {
+        val lead = nonlinearLeadArms(kind)
         val order = rankedArms(kind)
         return lead.filter { it in order } + order.filter { it !in lead }
     }
