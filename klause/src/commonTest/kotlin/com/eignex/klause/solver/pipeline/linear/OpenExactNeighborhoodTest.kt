@@ -182,7 +182,7 @@ class OpenExactNeighborhoodTest {
     fun `a wide condition should solve cleanly while an interrupted condition retracts before a sibling query`() {
         val model = unitInterval()
         val adapter = OpenExactNeighborhood(model, TheoryParams())
-        val huge = BigFraction.of(parseBigInt("1" + "0".repeat(1300)), BIG_ONE)
+        val huge = BigFraction.ofInteger(parseBigInt("1" + "0".repeat(1300)))
 
         val admitted = adapter.checkBelow(huge)
         var spent = 0L
@@ -370,7 +370,7 @@ class OpenExactNeighborhoodTest {
         val wide = parseBigInt("9223372036854775808")
         val model = intProblem(openBounds(), Linear(intArrayOf(0), arrayOf(BIG_ONE), LinearOp.EQ, wide))
         val adapter = OpenExactNeighborhood(model, TheoryParams(), LinearObjective(intCoefficients = longArrayOf(1)))
-        val threshold = BigFraction.of(wide, BIG_ONE)
+        val threshold = BigFraction.ofInteger(wide)
 
         val refused = adapter.check(
             ExactNeighborhoodCondition(emptyMap(), emptyMap(), emptyMap(), threshold),

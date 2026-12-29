@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.theory.qfnra.QfNraAssignment
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -22,13 +21,13 @@ class NonlinearSourceCheckTest {
         val exact = QfNraAssignment(
             booleanArrayOf(),
             listOf(
-                algebraic.rational(BigFraction.of(parseBigInt("100000000000000000000"), BIG_ONE)),
+                algebraic.rational(BigFraction.ofInteger(parseBigInt("100000000000000000000"))),
             ),
         )
         val wrapped = QfNraAssignment(
             booleanArrayOf(),
             listOf(
-                algebraic.rational(BigFraction.of(parseBigInt("7766279631452241920"), BIG_ONE)),
+                algebraic.rational(BigFraction.ofInteger(parseBigInt("7766279631452241920"))),
             ),
         )
 

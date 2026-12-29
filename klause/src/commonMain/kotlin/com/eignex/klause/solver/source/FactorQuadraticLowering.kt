@@ -13,7 +13,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 internal class PreparedFactorQuadratic(
@@ -69,7 +68,7 @@ internal class PreparedFactorQuadratic(
             if (!setReal(r, exact, approx)) return null
         }
         for ((intVar, realCol) in auxiliaries.intRealLinks) {
-            val exact = BigFraction.of(originalSample.exactIntValue(intVar), BIG_ONE)
+            val exact = BigFraction.ofInteger(originalSample.exactIntValue(intVar))
             if (stop.stoppedAfter() || !setReal(realCol, exact)) return null
         }
         for ((boolVar, realCol) in auxiliaries.boolRealLinks) {
@@ -106,7 +105,7 @@ private class CoalescedQuadraticTerms(
 
 private fun Sample.coordinateFraction(variable: QuadraticVariable): BigFraction? = when (variable) {
     is QuadraticVariable.Bool -> if (boolValue(variable.id.index)) BigFraction.ONE else BigFraction.ZERO
-    is QuadraticVariable.Int -> BigFraction.of(exactIntValue(variable.id.index), BIG_ONE)
+    is QuadraticVariable.Int -> BigFraction.ofInteger(exactIntValue(variable.id.index))
     is QuadraticVariable.Real -> exactReals?.get(variable.id.index)
         ?: BigFraction.ofDouble(approximateRealValue(variable.id.index))
 }

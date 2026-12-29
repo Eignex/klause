@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -180,10 +179,10 @@ class RealDifferenceFragmentsTest {
     @Test
     fun `wide rational bounds should remain in the fragment while declining long scale`() {
         val huge = parseBigInt("1000000000000000000000000000000000000000000001")
-        val row = realDiff(0, 1, LinearOp.LE, BigFraction.of(huge, BIG_ONE), strict = true)
+        val row = realDiff(0, 1, LinearOp.LE, BigFraction.ofInteger(huge), strict = true)
         val f = assertNotNull(frag(listOf(row), 2, complete = true))
 
         assertNull(f.longScale())
-        assertEquals(BigFraction.of(huge, BIG_ONE), f.edges.single().bound)
+        assertEquals(BigFraction.ofInteger(huge), f.edges.single().bound)
     }
 }

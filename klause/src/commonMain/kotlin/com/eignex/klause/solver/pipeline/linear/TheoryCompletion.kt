@@ -12,7 +12,6 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
 
@@ -34,7 +33,7 @@ internal class TheoryCompletion(
         }
         val pins = (0 until model.numBoolVars).associateWith(candidate::boolValue)
         val integers = (0 until model.numIntVars).associateWith {
-            BigFraction.of(candidate.exactIntValue(it), BIG_ONE)
+            BigFraction.ofInteger(candidate.exactIntValue(it))
         }
         val before = adapter.work
         val result = adapter.check(ExactNeighborhoodCondition(pins, integers, integers), cancellation)

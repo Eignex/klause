@@ -159,7 +159,7 @@ class FlatZincSolutionWriterTest {
     @Test
     fun `a coordinate past binary64 should print the largest finite value as an overflow`() {
         val program = parseFlatZinc("var float: x :: output_var; solve satisfy;", exactFloats = true)
-        fun power(exponent: Int) = BigFraction.of(BIG_ONE shl exponent, BIG_ONE)
+        fun power(exponent: Int) = BigFraction.ofInteger(BIG_ONE shl exponent)
         val root = AlgebraicReal(RationalPolynomial(listOf(power(2100).negated(), BigFraction.ZERO, BigFraction.ONE)),
             2, RationalInterval(power(1049), power(1051)))
         val rational = power(1100)

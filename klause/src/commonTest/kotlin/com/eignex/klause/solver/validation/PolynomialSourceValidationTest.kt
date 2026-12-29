@@ -96,7 +96,7 @@ class PolynomialSourceValidationTest {
 
     @Test
     fun `exact witness power should compute powers wider than 65536 bits under caller control`() {
-        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+        val expected = BigFraction.ofInteger(BIG_ONE shl 70_000)
 
         val computed = exactWitnessPower(BigFraction.ofLong(2L), bigIntOf(70_000L), ExecutionControl.Never)
 
@@ -115,7 +115,7 @@ class PolynomialSourceValidationTest {
     @Test
     fun `polynomial recession check should admit exact powers wider than 65536 bits`() {
         val function = SourcePolynomialFunction(0, 1, 2, mapOf(bigIntOf(70_000L) to BigFraction.ONE))
-        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+        val expected = BigFraction.ofInteger(BIG_ONE shl 70_000)
 
         assertTrue(
             function.permitsRecession(

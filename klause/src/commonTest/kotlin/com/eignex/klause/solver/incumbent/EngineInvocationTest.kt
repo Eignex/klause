@@ -16,7 +16,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
@@ -84,7 +83,7 @@ class EngineInvocationTest {
         val original = intProblem(IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(0), Bits(1), Bits(1)))
         val wide = parseBigInt("9223372036854775808")
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val exact = BigFraction.of(wide, BIG_ONE)
+        val exact = BigFraction.ofInteger(wide)
         val condition = SourceCondition(lower = mapOf(coordinate to exact), upper = mapOf(coordinate to exact))
         val binding = EngineInvocation(
             original.prepareExecutionPlan(),
@@ -101,7 +100,7 @@ class EngineInvocationTest {
     @Test
     fun `checkWitness should reject an integer below a wide source bound`() {
         val coordinate = SourceCoordinate(SourceCoordinate.Kind.Integer, 0)
-        val lower = BigFraction.of(parseBigInt("9223372036854775808"), BIG_ONE)
+        val lower = BigFraction.ofInteger(parseBigInt("9223372036854775808"))
         val binding = EngineInvocation(
             plan,
             model,

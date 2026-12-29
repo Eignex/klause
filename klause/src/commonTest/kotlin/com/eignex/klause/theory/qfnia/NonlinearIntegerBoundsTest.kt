@@ -2,7 +2,6 @@ package com.eignex.klause.theory.qfnia
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -14,10 +13,10 @@ class NonlinearIntegerBoundsTest {
     fun `strict wide integer endpoints should exclude the boundary in either source order`() {
         val endpoint = "100000000000000000000"
         val below = PolynomialCondition(
-            upper = mapOf(0 to BigFraction.of(parseBigInt("99999999999999999999"), BIG_ONE)),
+            upper = mapOf(0 to BigFraction.ofInteger(parseBigInt("99999999999999999999"))),
         )
         val above = PolynomialCondition(
-            lower = mapOf(0 to BigFraction.of(parseBigInt("100000000000000000001"), BIG_ONE)),
+            lower = mapOf(0 to BigFraction.ofInteger(parseBigInt("100000000000000000001"))),
         )
         val cases = listOf(
             "(< n $endpoint)" to below,

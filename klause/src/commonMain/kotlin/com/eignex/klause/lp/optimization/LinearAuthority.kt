@@ -541,7 +541,7 @@ internal class LinearAuthority(
                     incumbent = feasible)
                 if (coordinates[id].kind == SourceCoordinate.Kind.Integer) scale *= unbounded.direction[id].den
             }
-            val multiplier = BigFraction.of(scale, BIG_ONE)
+            val multiplier = BigFraction.ofInteger(scale)
             val direction = coordinates.zip(unbounded.direction.take(coordinates.size).map { it * multiplier }).toMap()
             val proof = checked(SourceClaim.Ray(feasible, direction), SourceDerivation.SourceRay)
             if (proof != null) return LinearAuthorityResult(proof, bound, feasible, cutBoundFamilies = boundFamilies,
@@ -554,7 +554,7 @@ internal class LinearAuthority(
                     val right = endpointSample.exactIntValue(id)
                     val low = if (left < right) left else right
                     return LinearAuthorityResult(bound = bound, cutBoundFamilies = boundFamilies, incumbent = feasible,
-                        split = SourceCoordinate(SourceCoordinate.Kind.Integer, id) to BigFraction.of(low, BIG_ONE))
+                        split = SourceCoordinate(SourceCoordinate.Kind.Integer, id) to BigFraction.ofInteger(low))
                 }
             }
             val value = requireNotNull(closure.lowerBound)

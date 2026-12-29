@@ -44,7 +44,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -384,7 +383,7 @@ class SmtTermSession(
     /** Return a constant `Int` term for [value]. */
     fun intConst(value: BigInt): SmtTerm {
         checkOpen()
-        return linearTerm(SmtTermSort.Int, AffineForm.constant(BigFraction.of(value, BIG_ONE), isReal = false))
+        return linearTerm(SmtTermSort.Int, AffineForm.constant(BigFraction.ofInteger(value), isReal = false))
     }
 
     /** Return a constant `Int` term for [value]. */
@@ -937,7 +936,7 @@ class SmtTermSession(
     fun mul(coefficient: BigInt, term: SmtTerm): SmtTerm {
         checkOpen()
         require(term.sort == SmtTermSort.Int) { "integer mul expects Int term, got ${term.sort}" }
-        val scaled = requireNotNull(termAffine[term.id]).scale(BigFraction.of(coefficient, BIG_ONE))
+        val scaled = requireNotNull(termAffine[term.id]).scale(BigFraction.ofInteger(coefficient))
         return linearTerm(SmtTermSort.Int, scaled)
     }
 
@@ -2409,7 +2408,7 @@ class SmtTermSession(
                 } else {
                     when (fieldSort) {
                         SmtTermSort.Int -> SmtTermValue.Int(maxInt + offset)
-                        SmtTermSort.Real -> SmtTermValue.Real(maxReal + BigFraction.of(offset, BIG_ONE))
+                        SmtTermSort.Real -> SmtTermValue.Real(maxReal + BigFraction.ofInteger(offset))
                         is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(fieldSort, -(freshIndex + 2))
                         is SmtTermSort.Array -> SmtTermValue.Array(fieldSort, -(freshIndex + 2))
                         else -> defaultFieldValue(fieldSort) ?: return fallback
@@ -2469,7 +2468,7 @@ class SmtTermSession(
                 val value = if (key.isReal) {
                     realValues.getOrNull(key.varId) ?: BigFraction.ZERO
                 } else {
-                    BigFraction.of(intValues.getOrNull(key.varId) ?: BIG_ZERO, BIG_ONE)
+                    BigFraction.ofInteger(intValues.getOrNull(key.varId) ?: BIG_ZERO)
                 }
                 acc += coeff * value
             }

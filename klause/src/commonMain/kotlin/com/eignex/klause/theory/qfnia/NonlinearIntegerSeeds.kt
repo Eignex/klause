@@ -27,7 +27,7 @@ internal fun NonlinearIntegerProblem.integerSeeds(
                 fun seed(variable: PolynomialExpression, constant: PolynomialExpression) {
                     if (variable !is PolynomialExpression.Variable || constant !is PolynomialExpression.Constant) return
                     if (variable.id.index in values && constant.denominator == BIG_ONE) {
-                        values[variable.id.index] = BigFraction.of(constant.numerator, BIG_ONE)
+                        values[variable.id.index] = BigFraction.ofInteger(constant.numerator)
                     }
                 }
                 seed(node.left, node.right)

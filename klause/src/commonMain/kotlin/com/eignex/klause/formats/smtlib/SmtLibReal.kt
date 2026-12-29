@@ -47,9 +47,9 @@ internal fun IntComb.toRealComb(): RealComb = when (this) {
 }
 
 internal fun WideLinComb.toRealComb(): RealComb = RealComb(
-    coeffs.mapValues { BigFraction.of(it.value, BIG_ONE) },
+    coeffs.mapValues { BigFraction.ofInteger(it.value) },
     emptyMap(),
-    BigFraction.of(constant, BIG_ONE),
+    BigFraction.ofInteger(constant),
 )
 
 // Worklist-driven so a deeply nested arithmetic chain cannot overflow the call stack.
@@ -234,7 +234,7 @@ internal class SmtRealPredicates(private val cancellation: ExecutionControl, pri
 }
 
 internal fun Compiler.Builder.realAbs(x: RealComb): RealComb = if (x.isConstant) {
-    RealComb(emptyMap(), emptyMap(), if (x.constant.signum() < 0) x.constant.negated() else x.constant)
+    RealComb(emptyMap(), emptyMap(), x.constant.abs())
 } else {
     val nonNeg = reifyRealRel(">=", x, RealComb(emptyMap(), emptyMap(), BigFraction.ZERO))
     realSelection(nonNeg, x, x.scaled(BigFraction.MINUS_ONE))

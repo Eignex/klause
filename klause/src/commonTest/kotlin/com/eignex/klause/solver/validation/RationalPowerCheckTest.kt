@@ -37,7 +37,7 @@ class RationalPowerCheckTest {
     @Test
     fun `rational power check should validate exact powers wider than 65536 bits`() {
         val function = SourceRationalPower(0, 1, 2, BigFraction.ofLong(70_000L))
-        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+        val expected = BigFraction.ofInteger(BIG_ONE shl 70_000)
         val values = listOf(BigFraction.ofLong(2L), expected)
 
         val checked = function.checkValue(values, BigFraction.ZERO, BigFraction.ZERO, ExecutionControl.Never)
@@ -48,7 +48,7 @@ class RationalPowerCheckTest {
     @Test
     fun `rational power check should stop when caller work budget expires`() {
         val function = SourceRationalPower(0, 1, 2, BigFraction.ofLong(70_000L))
-        val expected = BigFraction.of(BIG_ONE shl 70_000, BIG_ONE)
+        val expected = BigFraction.ofInteger(BIG_ONE shl 70_000)
         val values = listOf(BigFraction.ofLong(2L), expected)
         var spent = 0L
         val stop = ExecutionControl({ spent >= 100L }, WorkMeter { spent += it })

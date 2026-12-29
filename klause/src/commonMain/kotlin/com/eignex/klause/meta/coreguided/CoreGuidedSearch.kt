@@ -251,7 +251,7 @@ internal class CoreGuidedSearch(
         activeTime = opened.elapsedNow()
     }
 
-    internal val lowerBound: BigFraction get() = BigFraction.of(lower, BIG_ONE)
+    internal val lowerBound: BigFraction get() = BigFraction.ofInteger(lower)
     override val isDone: Boolean get() = terminal != null
     override val stats: SolveStats get() {
         val current = completedStats.mergedWith(query?.stats ?: SolveStats.EMPTY)

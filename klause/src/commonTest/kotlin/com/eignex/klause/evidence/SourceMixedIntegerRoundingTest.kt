@@ -133,7 +133,7 @@ class SourceMixedIntegerRoundingTest {
 
     @Test
     fun `mixed rounding with wide intermediate scalar should verify under caller work budget`() {
-        val endpoint = BigFraction.of(BIG_ONE shl 4095, BIG_ONE)
+        val endpoint = BigFraction.ofInteger(BIG_ONE shl 4095)
         val source = SourceProofContext(scope, setOf(x, y), mapOf(
             "mixed" to SourcePremise(SourceInequality(mapOf(x to BigFraction.ONE, y to BigFraction.MINUS_ONE), half)),
             "bound" to SourcePremise(SourceInequality(mapOf(y to BigFraction.MINUS_ONE), endpoint)),

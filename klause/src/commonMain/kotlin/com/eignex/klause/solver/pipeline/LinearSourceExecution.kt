@@ -275,12 +275,12 @@ private fun PreparedLinearSource.attains(
         stop.charge(1L)
         if (stop()) return false
         val coordinate = point.evaluatedCoordinate(term.column) ?: return false
-        terms += (term.coefficient.fraction() * coordinate).magnitude()
+        terms += (term.coefficient.fraction() * coordinate).abs()
     }
     if (samePoint) return withinOptimalityGap(semantics.optimalityTolerance, value, proved, terms) && !stop()
-    val constant = objective.constant.fraction().magnitude()
-    val difference = (value - proved).magnitude()
-    return difference <= capturedSourceSlack(feasibility, proved, proved.magnitude() + constant + terms) && !stop()
+    val constant = objective.constant.fraction().abs()
+    val difference = (value - proved).abs()
+    return difference <= capturedSourceSlack(feasibility, proved, proved.abs() + constant + terms) && !stop()
 }
 
 // A ray over the working reals in source declaration order; integer backings never move along it.
@@ -302,8 +302,6 @@ private fun PreparedLinearSource.sourceRay(claim: SourceClaim.Ray): List<BigFrac
         direction[coordinate] ?: BigFraction.ZERO
     }
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 internal fun PreparedLinearSource.qualifyBound(
     evidence: SourceEvidence?,

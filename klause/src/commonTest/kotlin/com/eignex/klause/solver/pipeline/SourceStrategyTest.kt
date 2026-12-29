@@ -278,7 +278,7 @@ class SourceStrategyTest {
             val exact = assertIs<SourceValue.Rational>(assertNotNull(execution.acceptedIncumbent).value).value
             assertEquals(exact.toString(), point.realValue(0))
             assertTrue(point.intValue(0) in setOf("1", "2"))
-            assertEquals(BigFraction.of(parseBigInt(point.intValue(0)), BIG_ONE), exact * BigFraction.ofLong(3))
+            assertEquals(BigFraction.ofInteger(parseBigInt(point.intValue(0))), exact * BigFraction.ofLong(3))
             assertEquals(if (sense == ObjectiveSense.MAXIMIZE) exact.negated() else exact, result.value)
         }
     }
@@ -767,7 +767,7 @@ class SourceStrategyTest {
                 else -> assertIs<OpenTheoryOptimum.Bounded>(result).value
             }
 
-            assertEquals(BigFraction.of(value, BIG_ONE), actual)
+            assertEquals(BigFraction.ofInteger(value), actual)
         }
     }
 

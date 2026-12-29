@@ -9,7 +9,6 @@ import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -60,7 +59,7 @@ private class SmtValueComparison(private val values: SmtModelValues) {
     private fun numeric(value: SmtValue): Boolean = value is SmtValue.Integer || value is SmtValue.Real
 
     private fun real(value: SmtValue): ExactRealValue? = when (value) {
-        is SmtValue.Integer -> arithmetic.rational(BigFraction.of(parseBigInt(value.value), BIG_ONE))
+        is SmtValue.Integer -> arithmetic.rational(BigFraction.ofInteger(parseBigInt(value.value)))
         is SmtValue.Real -> values.exactReal(value)
         else -> null
     }

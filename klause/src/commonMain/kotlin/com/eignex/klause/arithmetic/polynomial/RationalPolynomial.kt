@@ -225,7 +225,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     // The factor carrying `value` to its primitive integer multiple `integers`.
     private fun integerScale(value: RationalPolynomial, integers: Array<BigInt>): BigFraction =
         if (integers.isEmpty()) BigFraction.ONE
-        else BigFraction.of(integers.last(), BIG_ONE) * value[value.degree].reciprocal()
+        else BigFraction.ofInteger(integers.last()) * value[value.degree].reciprocal()
 
     // Consumes `terms`, which hold `scale` times the value being reduced.
     private fun reduceIntegers(
@@ -242,10 +242,10 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             terms[degree] = BIG_ZERO
             multiplier *= step.kept
         }
-        val inverse = (BigFraction.of(multiplier, BIG_ONE) * scale).reciprocal()
+        val inverse = (BigFraction.ofInteger(multiplier) * scale).reciprocal()
         return RationalPolynomial(List(minOf(terms.size, modulus.lastIndex)) {
             stepInteger(terms[it])
-            BigFraction.of(terms[it], BIG_ONE) * inverse
+            BigFraction.ofInteger(terms[it]) * inverse
         })
     }
 
@@ -315,10 +315,10 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
             cofactor = swapped
             yield(null)
         }
-        val scale = valueScale * BigFraction.of(current[0], BIG_ONE).reciprocal()
+        val scale = valueScale * BigFraction.ofInteger(current[0]).reciprocal()
         yield(ModularInverse(RationalPolynomial(cofactor.map {
             stepInteger(it)
-            BigFraction.of(it, BIG_ONE) * scale
+            BigFraction.ofInteger(it) * scale
         }), null))
     }.iterator())
 
@@ -747,7 +747,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
     private fun fromIntegers(coefficients: Array<BigInt>): RationalPolynomial =
         RationalPolynomial(coefficients.map {
             arithmetic.step()
-            BigFraction.of(it, BIG_ONE)
+            BigFraction.ofInteger(it)
         })
 
     fun variations(sequence: List<RationalPolynomial>, at: BigFraction): Int =
@@ -810,7 +810,7 @@ internal class RationalPolynomialArithmetic(val arithmetic: PolynomialArithmetic
         polynomial.forEachCoefficient { degree, coefficient ->
             if (degree == polynomial.degree) return@forEachCoefficient
             val ratio = coefficient * leading
-            val limit = (if (ratio.signum() < 0) ratio.negated() else ratio) + BigFraction.ONE
+            val limit = ratio.abs() + BigFraction.ONE
             while (bound <= limit) {
                 arithmetic.step()
                 bound = bound + bound

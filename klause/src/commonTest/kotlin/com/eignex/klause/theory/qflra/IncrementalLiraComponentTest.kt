@@ -411,7 +411,7 @@ class IncrementalLiraComponentTest {
     @Test
     fun `wide integer guarded bounds should remain sound on sat and unsat leaves`() {
         val base = BIG_ONE shl 256
-        val offset = BigFraction.of(base, BIG_ONE)
+        val offset = BigFraction.ofInteger(base)
         IncrementalLiraComponent().use { lira ->
             val x = lira.addIntVariable(lower = base)
             val y = lira.addIntVariable(lower = bigIntOf(0))

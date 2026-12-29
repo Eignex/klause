@@ -123,7 +123,7 @@ class QuadraticIntegerOptimizationTest {
 
         val result = assertIs<QuadraticOptimizationResult.Unbounded>(execution.result)
         val arithmetic = AlgebraicArithmetic()
-        val integer = arithmetic.rational(BigFraction.of(result.incumbent.sample.exactIntValue(0), BIG_ONE))
+        val integer = arithmetic.rational(BigFraction.ofInteger(result.incumbent.sample.exactIntValue(0)))
         assertEquals(0, arithmetic.compare(integer, requireNotNull(result.incumbent.sample.algebraicReals).single()))
     }
 

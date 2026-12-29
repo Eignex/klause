@@ -155,9 +155,9 @@ internal class IncrementalNonlinearComponent(
             val ix = lira.currentIntValue(entry.varA) ?: return null
             val iy = if (entry.isSquare) ix else lira.currentIntValue(entry.varB) ?: return null
             val ip = lira.currentIntValue(entry.resultVar) ?: return null
-            vx = BigFraction.of(ix, BIG_ONE)
-            vy = BigFraction.of(iy, BIG_ONE)
-            vp = BigFraction.of(ip, BIG_ONE)
+            vx = BigFraction.ofInteger(ix)
+            vy = BigFraction.ofInteger(iy)
+            vp = BigFraction.ofInteger(ip)
         }
         return EvaluatedProduct(entry, vx, vy, vp, vx * vy)
     }

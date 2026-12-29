@@ -235,8 +235,8 @@ internal data class ExactBox(
 
     private fun farthestMagnitude(): BigFraction? {
         if (lower == null || upper == null) return null
-        val a = if (lower.signum() < 0) lower.negated() else lower
-        val b = if (upper.signum() < 0) upper.negated() else upper
+        val a = lower.abs()
+        val b = upper.abs()
         return if (a >= b) a else b
     }
 

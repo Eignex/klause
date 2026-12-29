@@ -379,7 +379,7 @@ internal fun lowerLinearSource(
                     if (!multiplier.fitsLong()) break
                 }
             }
-            val scale = BigFraction.of(multiplier, BIG_ONE)
+            val scale = BigFraction.ofInteger(multiplier)
             val scaledInts = if (onlyDiscrete && multiplier.fitsLong()) integral.map { it * scale } else null
             val scaledBools = if (onlyDiscrete && multiplier.fitsLong()) boolIntegral.map { it * scale } else null
             val constant = original.constant.fraction() * scale

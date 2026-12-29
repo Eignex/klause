@@ -164,7 +164,7 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
             if (!factor.isIntegerOnly || factor.hasRealStorage || factor.hasWideStorage) return false
             val bounds = problem.intBounds
             // The relaxation drops a big-M row whose Long arithmetic overflows.
-            var magnitude = comparison.bound.magnitude()
+            var magnitude = comparison.bound.abs()
             comparison.ordered.forEach { column, coefficient ->
                 val id = column - problem.numRealVars
                 val rising = coefficient > BigFraction.ZERO
@@ -173,14 +173,12 @@ internal class BnbConditionalRows private constructor(val rows: List<Row>) {
                 if ((comparison.op != LinearOp.GE && !upper) || (comparison.op != LinearOp.LE && !lower)) return false
                 val highest = if (upper) extreme(id, rising) else BigFraction.ZERO
                 val lowest = if (lower) extreme(id, !rising) else BigFraction.ZERO
-                magnitude += coefficient.magnitude() * if (highest > lowest) highest else lowest
+                magnitude += coefficient.abs() * if (highest > lowest) highest else lowest
             }
             return magnitude <= MAX_BIG_M_ACTIVITY
         }
 
         private fun extreme(id: Int, upper: Boolean): BigFraction =
-            BigFraction.ofLong(if (upper) problem.intBounds.upper(id) else problem.intBounds.lower(id)).magnitude()
+            BigFraction.ofLong(if (upper) problem.intBounds.upper(id) else problem.intBounds.lower(id)).abs()
     }
 }
-
-private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this

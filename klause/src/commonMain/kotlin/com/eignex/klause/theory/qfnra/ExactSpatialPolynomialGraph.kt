@@ -93,12 +93,12 @@ internal fun tightenPureIntegerAtom(
     }
     val reducedTerms = ArrayList<PolynomialTerm>(form.terms.size + 1)
     if (!tightenedConst.isZero()) {
-        reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.of(tightenedConst, BIG_ONE)))
+        reducedTerms.add(PolynomialTerm(Monomial.ONE, BigFraction.ofInteger(tightenedConst)))
     }
     for ((monomial, coeff) in form.terms) {
         arithmetic.step()
         val c = if (content > BIG_ONE) coeff / content else coeff
-        reducedTerms.add(PolynomialTerm(monomial, BigFraction.of(c, BIG_ONE)))
+        reducedTerms.add(PolynomialTerm(monomial, BigFraction.ofInteger(c)))
     }
     return PureIntegerAtomTightening.Tightened(PolynomialAtom(Polynomial.of(reducedTerms), nextRel))
 }

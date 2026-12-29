@@ -401,8 +401,8 @@ internal fun refuteFastNonlinearIntegerRegion(
     } else {
         val nextLo = condition.lower.toMutableMap()
         val nextHi = condition.upper.toMutableMap()
-        for ((coord, bound) in cheap.lower) nextLo.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = false)
-        for ((coord, bound) in cheap.upper) nextHi.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = true)
+        for ((coord, bound) in cheap.lower) nextLo.tighten(coord, BigFraction.ofInteger(bound), upper = false)
+        for ((coord, bound) in cheap.upper) nextHi.tighten(coord, BigFraction.ofInteger(bound), upper = true)
         PolynomialCondition(condition.bools, nextLo, nextHi)
     }
     return refuteFastIntegerCongruence(atoms, integerCoordinates, effectiveCondition, arithmetic)

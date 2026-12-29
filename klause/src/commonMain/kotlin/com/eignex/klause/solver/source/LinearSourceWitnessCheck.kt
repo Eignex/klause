@@ -13,7 +13,6 @@ import com.eignex.klause.solver.validation.checkNumericalSourceWitness
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 
@@ -29,7 +28,7 @@ internal fun PreparedLinearSource.check(sample: Sample, stop: ExecutionControl):
             Term.isInt(reference) -> {
                 val id = Term.intVar(reference)
                 if (id >= sample.numIntVars) return LinearSourceCheck.Rejected
-                BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+                BigFraction.ofInteger(sample.exactIntValue(id))
             }
             else -> {
                 val id = Term.realVar(reference)
@@ -55,7 +54,7 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
                 if (Lit.evaluate(lit, assignment.boolValue(id))) BigFraction.ONE else BigFraction.ZERO
             }
             Term.isInt(reference) -> {
-                BigFraction.of(parseBigInt(assignment.intValue(Term.intVar(reference))), BIG_ONE)
+                BigFraction.ofInteger(parseBigInt(assignment.intValue(Term.intVar(reference))))
             }
             else -> {
                 val id = Term.realVar(reference)

@@ -315,7 +315,7 @@ internal class DifferenceEngine private constructor(
             if (eps[node] == eps[zeroNode]) {
                 value
             } else {
-                value + BigFraction.of(bigIntOf(eps[node]) - bigIntOf(eps[zeroNode]), BIG_ONE) * delta
+                value + BigFraction.ofInteger(bigIntOf(eps[node]) - bigIntOf(eps[zeroNode])) * delta
             }
         }
     }

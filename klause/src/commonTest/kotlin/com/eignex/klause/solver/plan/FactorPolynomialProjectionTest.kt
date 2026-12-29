@@ -64,7 +64,6 @@ import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -97,7 +96,7 @@ class FactorPolynomialProjectionTest {
         val plan = assertNotNull(invocation.preparedPlan)
         assertEquals(ComponentResponsibility.FINITE, plan.factorOwner(3).responsibility)
         assertSame(count, assertNotNull(plan.model).factors[3])
-        val integer = BigFraction.of(parseBigInt(point.intValue(0)), BIG_ONE)
+        val integer = BigFraction.ofInteger(parseBigInt(point.intValue(0)))
         assertEquals(integer, point.algebraicRealValue(0)?.rational)
         val square = assertNotNull(point.algebraicRealValue(1)?.rational)
         assertEquals(integer * integer, square)

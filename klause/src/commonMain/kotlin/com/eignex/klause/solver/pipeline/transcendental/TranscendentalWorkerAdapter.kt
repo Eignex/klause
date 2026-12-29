@@ -57,7 +57,6 @@ import com.eignex.klause.theory.transcendental.TranscendentalTheoryService
 import com.eignex.klause.theory.transcendental.TranscendentalWitness
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -374,7 +373,7 @@ internal class TranscendentalWorkerAdapter(
     private fun centers(sample: Sample): List<BigFraction> {
         val values = MutableList(source.numericCount) { BigFraction.ZERO }
         source.integerCoordinates.forEachIndexed { id, coordinate ->
-            values[coordinate] = BigFraction.of(sample.exactIntValue(id), BIG_ONE)
+            values[coordinate] = BigFraction.ofInteger(sample.exactIntValue(id))
         }
         source.realCoordinates.forEachIndexed { id, coordinate ->
             values[coordinate] = sample.symbolicReals?.get(id)?.rational

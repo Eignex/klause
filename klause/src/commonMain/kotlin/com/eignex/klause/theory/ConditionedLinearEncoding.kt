@@ -12,7 +12,6 @@ import com.eignex.klause.lowering.LinearFormulaLowering
 import com.eignex.klause.lowering.powerBounds
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -90,7 +89,7 @@ internal fun PreparedFactorProjections.installConditionedLinearFactor(
             cancellation, allocator, onDecline) ?: return false
         val guards = domains.map { (id, _) ->
             ExactSearchRow.of(intArrayOf(Term.ofIntVar(id.index)),
-                listOf(BigFraction.ONE), LinearOp.NE, BigFraction.of(checkNotNull(pins[id]), BIG_ONE))
+                listOf(BigFraction.ONE), LinearOp.NE, BigFraction.ofInteger(checkNotNull(pins[id])))
         }
         for (relation in relations) {
             lowering.checkpoint()

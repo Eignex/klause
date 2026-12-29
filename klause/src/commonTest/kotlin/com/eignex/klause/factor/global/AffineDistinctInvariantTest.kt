@@ -10,7 +10,6 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -98,7 +97,7 @@ class AffineDistinctInvariantTest {
 
     @Test
     fun `incremental affine deltas should agree with exact grading across aliases and wide offsets`() {
-        val wide = BigFraction.of(parseBigInt("1000000000000000000000000000001"), BIG_ONE)
+        val wide = BigFraction.ofInteger(parseBigInt("1000000000000000000000000000001"))
         for (base in listOf(BigFraction.ZERO, wide)) {
             val vars = intArrayOf(0, 0, 1, 2)
             val offsets = longArrayOf(0, 1, 0, -1)
@@ -149,7 +148,7 @@ class AffineDistinctInvariantTest {
 
     @Test
     fun `affine collision repairs should propose improving source moves beyond signed word offsets`() {
-        val offset = BigFraction.of(parseBigInt("9223372036854775808"), BIG_ONE)
+        val offset = BigFraction.ofInteger(parseBigInt("9223372036854775808"))
         val factor = translatedDistinct(listOf(offset, offset))
         val source = Problem(0, 2, Array(2) { IntDomain(0, 1) }, arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(3))

@@ -374,7 +374,7 @@ private fun ExactLiraReduction.Bounded.extend(
                 if (token()) return@run null
                 if (row.columns[i] >= realFree.size) {
                     val value = row.coefficients[i]
-                    norm += if (value < BigFraction.ZERO) value.negated() else value
+                    norm += value.abs()
                 }
             }
             ExactRationalInequality(row.columns, row.coefficients, row.rhs - half * norm, row.strict)

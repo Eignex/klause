@@ -1,7 +1,6 @@
 package com.eignex.klause.cli
 
 import com.eignex.klause.formats.smtlib.smtRootTerm
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -28,7 +27,7 @@ class SmtExactValueRootTest {
         val coefficient = parseBigInt("123456789012345678901234567890")
 
         val value = smtRootTerm(
-            listOf(BigFraction.of(-coefficient, BIG_ONE), BigFraction.ZERO, BigFraction.ONE),
+            listOf(BigFraction.ofInteger(-coefficient), BigFraction.ZERO, BigFraction.ONE),
             rootIndex = 2,
         )
 

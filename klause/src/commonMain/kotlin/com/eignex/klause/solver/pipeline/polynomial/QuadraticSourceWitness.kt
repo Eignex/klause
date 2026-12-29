@@ -17,7 +17,6 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.resumeOwned
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 
@@ -69,7 +68,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIntegerWit
     val values = source.realCoordinates.withIndex().associate { it.value to reals[it.index] }.toMutableMap()
     for ((id, column) in source.integerCoordinates.withIndex()) {
         scope.arithmetic.step()
-        values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
+        values[column] = algebraic.rational(BigFraction.ofInteger(point.exactIntValue(id)))
     }
     return checkProjectedPolynomialFormula(source.formula, source.boolCount, source.numericCount,
         point.bools, values, scope)
@@ -98,7 +97,7 @@ private suspend fun SequenceScope<SourceEvidenceCheck?>.checkQuadraticIrWitness(
     val values = reals.withIndex().associate { it.index to it.value }.toMutableMap()
     for ((id, column) in model.integerColumns) {
         scope.arithmetic.step()
-        values[column] = algebraic.rational(BigFraction.of(point.exactIntValue(id), BIG_ONE))
+        values[column] = algebraic.rational(BigFraction.ofInteger(point.exactIntValue(id)))
     }
     return checkProjectedPolynomialFormula(model.service.formula, model.service.boolCount, model.service.realCount,
         point.bools, values, scope)

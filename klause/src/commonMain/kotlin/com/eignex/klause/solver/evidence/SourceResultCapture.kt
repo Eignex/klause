@@ -21,7 +21,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /** Optional claim capture over independently supplied original-source verification data. */
@@ -160,7 +159,7 @@ class SourceResultCapture private constructor(
         }
         for ((id, coefficient) in objective.intCoefficients.withIndex()) {
             value = arithmetic.add(value, arithmetic.rational(
-                BigFraction.of(sample.exactIntValue(id), BIG_ONE) * BigFraction.ofLong(coefficient),
+                BigFraction.ofInteger(sample.exactIntValue(id)) * BigFraction.ofLong(coefficient),
             ))
         }
         for ((id, coefficient) in objective.realCoefficients.withIndex()) {

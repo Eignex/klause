@@ -21,7 +21,6 @@ import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.util.perCharSource
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -137,7 +136,7 @@ class SmtLibTest : RuntimeInitializedTest() {
 
         val x = result.ints[parsed.intVarNames.getValue("x")]
         val y = result.reals[parsed.realVarNames.getValue("y")]
-        assertEquals("1/3", (y - BigFraction.of(x, BIG_ONE)).toString())
+        assertEquals("1/3", (y - BigFraction.ofInteger(x)).toString())
     }
 
     @Test

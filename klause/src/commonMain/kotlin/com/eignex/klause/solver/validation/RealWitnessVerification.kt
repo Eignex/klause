@@ -111,11 +111,11 @@ internal fun verifyRealCoordinates(
 internal class ExactRealPoint(val sample: Sample, val reals: List<BigFraction>) : ExactWitness {
     override fun truth(boolVar: Int): Boolean = sample.boolValue(boolVar)
     override fun at(column: Int): BigFraction = if (column < reals.size) reals[column] else {
-        BigFraction.of(sample.exactIntValue(column - reals.size), BIG_ONE)
+        BigFraction.ofInteger(sample.exactIntValue(column - reals.size))
     }
 
     fun termValue(ref: Int): BigFraction = if (Term.isInt(ref)) {
-        BigFraction.of(sample.exactIntValue(Term.intVar(ref)), BIG_ONE)
+        BigFraction.ofInteger(sample.exactIntValue(Term.intVar(ref)))
     } else reals[Term.realVar(ref)]
 }
 
@@ -171,7 +171,7 @@ internal fun checkExactRealRelation(
     }
     if (factor is Abs && factor.isReal) {
         val operand = reals[factor.operand]
-        val magnitude = if (operand < BigFraction.ZERO) operand.negated() else operand
+        val magnitude = operand.abs()
         return if (magnitude == reals[factor.result]) null
         else Verification.Rejected("real factor $id refutes the assignment")
     }

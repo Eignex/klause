@@ -903,14 +903,14 @@ private class SingleCellCadSolver(
     }
 
     private fun integerEndpoint(variable: Polynomial, value: BigInt): Endpoint {
-        val rational = BigFraction.of(value, BIG_ONE)
+        val rational = BigFraction.ofInteger(value)
         return Endpoint(
             algebraic.rational(rational), false, arithmetic.subtract(variable, Polynomial.constant(rational)),
         )
     }
 
     private fun exactIntegerReal(value: AlgebraicReal): AlgebraicReal? =
-        algebraic.exactInteger(value)?.let { algebraic.rational(BigFraction.of(it, BIG_ONE)) }
+        algebraic.exactInteger(value)?.let { algebraic.rational(BigFraction.ofInteger(it)) }
 
     @Suppress("CyclomaticComplexMethod")
     private fun computeMinimalCover(intervals: List<InfeasibleInterval>): List<InfeasibleInterval> {
@@ -1083,12 +1083,12 @@ private class SingleCellCadSolver(
                 is RootRejector.IntegerGap -> {
                     if (!seenGaps.add(rej.floor)) continue
                     val atFloor = arithmetic.substitute(
-                        eqSpec.effectiveReductum, variable, Polynomial.constant(BigFraction.of(rej.floor, BIG_ONE)),
+                        eqSpec.effectiveReductum, variable, Polynomial.constant(BigFraction.ofInteger(rej.floor)),
                     )
                     addProjectionPoly(atFloor, projPolys, level)
                     val atCeil = arithmetic.substitute(
                         eqSpec.effectiveReductum, variable,
-                        Polynomial.constant(BigFraction.of(rej.floor + BIG_ONE, BIG_ONE)),
+                        Polynomial.constant(BigFraction.ofInteger(rej.floor + BIG_ONE)),
                     )
                     addProjectionPoly(atCeil, projPolys, level)
                 }
@@ -1776,7 +1776,7 @@ private fun sampleUpperBoundedInterval(
     val s = algebraic.sign(upper)
     if (s > 0 || (s == 0 && upperClosed)) return algebraic.rational(BigFraction.ZERO)
     val chosen = if (upperClosed) weakUpperInteger(upper, algebraic) else algebraic.ceilInteger(upper) - BIG_ONE
-    return algebraic.rational(BigFraction.of(chosen, BIG_ONE))
+    return algebraic.rational(BigFraction.ofInteger(chosen))
 }
 
 private fun sampleLowerBoundedInterval(
@@ -1787,17 +1787,17 @@ private fun sampleLowerBoundedInterval(
     val s = algebraic.sign(lower)
     if (s < 0 || (s == 0 && lowerClosed)) return algebraic.rational(BigFraction.ZERO)
     val chosen = if (lowerClosed) algebraic.ceilInteger(lower) else strictLowerInteger(lower, algebraic)
-    return algebraic.rational(BigFraction.of(chosen, BIG_ONE))
+    return algebraic.rational(BigFraction.ofInteger(chosen))
 }
 
 private fun strictLowerInteger(value: AlgebraicReal, algebraic: AlgebraicArithmetic): BigInt {
     val c = algebraic.ceilInteger(value)
-    return if (algebraic.compare(value, algebraic.rational(BigFraction.of(c, BIG_ONE))) == 0) c + BIG_ONE else c
+    return if (algebraic.compare(value, algebraic.rational(BigFraction.ofInteger(c))) == 0) c + BIG_ONE else c
 }
 
 private fun weakUpperInteger(value: AlgebraicReal, algebraic: AlgebraicArithmetic): BigInt {
     val c = algebraic.ceilInteger(value)
-    return if (algebraic.compare(value, algebraic.rational(BigFraction.of(c, BIG_ONE))) == 0) c else c - BIG_ONE
+    return if (algebraic.compare(value, algebraic.rational(BigFraction.ofInteger(c))) == 0) c else c - BIG_ONE
 }
 
 private fun closestIntegerInRange(
@@ -1808,8 +1808,8 @@ private fun closestIntegerInRange(
     if (loInt > hiInt) return null
     val chosen = when {
         loInt.signum() <= 0 && hiInt.signum() >= 0 -> BigFraction.ZERO
-        loInt.signum() > 0 -> BigFraction.of(loInt, BIG_ONE)
-        else -> BigFraction.of(hiInt, BIG_ONE)
+        loInt.signum() > 0 -> BigFraction.ofInteger(loInt)
+        else -> BigFraction.ofInteger(hiInt)
     }
     return algebraic.rational(chosen)
 }

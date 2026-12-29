@@ -449,7 +449,7 @@ internal fun decimalFraction(
     scale: Int,
     checkpoint: (Long) -> Unit = {},
 ): BigFraction = when {
-    scale == 0 -> BigFraction.of(significand, BIG_ONE)
+    scale == 0 -> BigFraction.ofInteger(significand)
     scale < 0 -> BigFraction.of(significand, decimalPower(-scale, checkpoint))
     else -> {
         val power = decimalPower(scale, checkpoint)
@@ -462,7 +462,7 @@ internal fun decimalFraction(
                 significand * power
             }
         }
-        BigFraction.of(value, BIG_ONE)
+        BigFraction.ofInteger(value)
     }
 }
 

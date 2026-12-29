@@ -272,7 +272,7 @@ private fun exactWrong(
         sum
     }
     val wrong = when {
-        !resting -> if (reduced.signum() < 0) reduced.negated() else reduced
+        !resting -> reduced.abs()
         status == VarStatus.AT_LOWER -> reduced.negated()
         else -> reduced
     }

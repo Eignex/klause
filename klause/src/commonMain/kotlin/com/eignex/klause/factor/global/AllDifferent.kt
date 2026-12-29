@@ -21,7 +21,6 @@ import com.eignex.klause.ir.intDigitCodes
 import com.eignex.klause.ir.positiveTerm
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -105,7 +104,7 @@ class AllDifferent private constructor(
             var result = constant
             for ((reference, coefficient) in terms) {
                 val coordinate = when {
-                    Term.isInt(reference) -> BigFraction.of(integer(Term.intVar(reference)), BIG_ONE)
+                    Term.isInt(reference) -> BigFraction.ofInteger(integer(Term.intVar(reference)))
                     Term.isReal(reference) -> real(Term.realVar(reference))
                     else -> if (boolean(Lit.variable(Term.lit(reference)))) BigFraction.ONE else BigFraction.ZERO
                 }

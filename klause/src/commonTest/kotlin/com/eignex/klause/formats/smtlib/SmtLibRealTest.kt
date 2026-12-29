@@ -122,7 +122,7 @@ class SmtLibRealTest {
         val source = admitAssertions("(= n 1)", "(let ((wide (* $coefficient n))) (= wide x))", ints = "n", reals = "x")
 
         val point = source.satisfyingAssignment()
-        assertEquals(BigFraction.of(parseBigInt(coefficient), BIG_ONE),
+        assertEquals(BigFraction.ofInteger(parseBigInt(coefficient)),
             exactRational(point.realValue(source.realVarNames.getValue("x"))))
         assertEquals(1, source.model.numRealVars)
     }

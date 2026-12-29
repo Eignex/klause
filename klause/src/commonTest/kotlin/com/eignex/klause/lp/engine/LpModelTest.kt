@@ -40,7 +40,7 @@ class LpModelTest {
         val model = builder.build(Sense.MINIMIZE)
 
         assertEquals(
-            BigFraction.of(bigIntOf(Long.MAX_VALUE) + BIG_ONE, BIG_ONE),
+            BigFraction.ofInteger(bigIntOf(Long.MAX_VALUE) + BIG_ONE),
             assertNotNull(model.doubleView).exactRhs(0),
         )
         val column = ArrayList<Pair<Int, Double>>()
@@ -282,7 +282,7 @@ class LpModelTest {
     fun `nonintegral values in any numeric slot should keep a state key and exact authority`() {
         val zero = ExactLpNumber.of(0L)
         val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val huge = ExactLpNumber.of(BigFraction.of(BIG_ONE shl 80, BIG_ONE))
+        val huge = ExactLpNumber.of(BigFraction.ofInteger(BIG_ONE shl 80))
         for (value in listOf(third, huge, ExactLpNumber.ofIeee(0.1))) {
             for (slot in 0..5) {
                 val model = ExactLpModel(

@@ -180,8 +180,8 @@ private fun LinearPayload.toExactLinear(bLits: IntArray, rVars: IntArray, act: I
     return Linear.exactInterval(
         refs,
         coeffs,
-        lower?.let { BigFraction.of(it, BIG_ONE) },
-        upper?.let { BigFraction.of(it, BIG_ONE) },
+        lower?.let { BigFraction.ofInteger(it) },
+        upper?.let { BigFraction.ofInteger(it) },
         lowerStrict,
         upperStrict,
         lowerDivisor to upperDivisor,
@@ -207,7 +207,7 @@ private fun exactSinglePayload(
     wideBound != null -> {
         require(coefficients == null) { "row cannot state both compact and wide constants" }
         val c = wideCoefficients ?: emptyList()
-        c.map { BigFraction.of(it, BIG_ONE) } to BigFraction.of(wideBound, BIG_ONE)
+        c.map { BigFraction.ofInteger(it) } to BigFraction.ofInteger(wideBound)
     }
     else -> throw IllegalArgumentException("integral linear row needs compact or wide constants")
 }
@@ -221,7 +221,7 @@ private fun exactIntervalCoeffs(
         require(wideCoefficients == null) { "row cannot state both compact and wide constants" }
         List(coefficients.size) { BigFraction.ofLong(coefficients[it]) }
     }
-    wideCoefficients != null -> wideCoefficients.map { BigFraction.of(it, BIG_ONE) }
+    wideCoefficients != null -> wideCoefficients.map { BigFraction.ofInteger(it) }
     expectedSize == 0 -> emptyList()
     else -> throw IllegalArgumentException("integral linear interval needs compact or wide constants")
 }

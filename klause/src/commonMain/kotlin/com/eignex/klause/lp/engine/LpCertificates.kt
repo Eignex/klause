@@ -4,7 +4,6 @@ import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
@@ -592,7 +591,7 @@ internal fun LpModel.integerRayColumnCombination(column: Int, ray: LongArray, ac
             if (accumulator.overflow) return rationalRayColumnCombination(column, ray)
         }
         if (accumulator.fitsLong()) return BigFraction.ofLong(accumulator.toLong())
-        return BigFraction.of((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()), BIG_ONE)
+        return BigFraction.ofInteger((bigIntOf(accumulator.hi) shl 64) + bigIntOf(accumulator.lo.toULong()))
     }
     return rationalRayColumnCombination(column, ray)
 }

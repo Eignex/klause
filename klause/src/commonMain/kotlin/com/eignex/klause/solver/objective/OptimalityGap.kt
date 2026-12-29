@@ -104,7 +104,7 @@ internal fun OptimalityTolerance?.closesDeclaredGap(
 // The permitted distance `max(absolute, relative * abs(incumbent))` of a proved bound below the incumbent.
 internal fun OptimalityTolerance.gapAllowance(incumbent: BigFraction): BigFraction {
     val floor = absolute.fraction()
-    val magnitude = if (incumbent.signum() < 0) incumbent.negated() else incumbent
+    val magnitude = incumbent.abs()
     val scaled = relative.fraction() * magnitude
     return if (scaled > floor) scaled else floor
 }
