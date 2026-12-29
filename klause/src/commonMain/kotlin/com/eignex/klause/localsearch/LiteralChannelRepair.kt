@@ -1,8 +1,9 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.util.collections.IntHashSet
 
@@ -101,13 +102,7 @@ internal class LiteralChannelRepair(
             }
             else -> predicate.value
         }
-        if ((below && threshold < domain.min) || (!below && threshold > domain.max)) return 0
-        val clamped = domain.clamp(threshold)
-        val target = when {
-            below && clamped > threshold -> domain.lower(clamped)
-            !below && clamped < threshold -> domain.higher(clamped)
-            else -> clamped
-        }
+        val target = (if (below) domain.floorOrNull(threshold) else domain.ceilingOrNull(threshold)) ?: return 0
         if (predicate.holds(target) != desired) return 0
         return input(predicate.input, target, depth, minOf(remaining, state.tuning.repairMaxAlternatives))
     }
@@ -139,11 +134,10 @@ internal class LiteralChannelRepair(
     private fun searchedChoices(channel: Int, indicator: Int, desired: Boolean, remaining: Int): Int {
         var added = 0
         for (fid in state.projection.boolOccurrences[indicator]) {
-            val row = (state.problem.factors[fid] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
-            if (row.op != LinearOp.EQ || row.vars.size != 1 || row.vars[0] == channel) continue
+            val row = state.problem.factors[fid].asValueIndicator() ?: continue
             val constants = row.integerConstants ?: continue
             val variable = row.vars[0]
-            if (constants.coeff(0) != 1L || !sink.allowsInt(variable)) continue
+            if (variable == channel || !sink.allowsInt(variable)) continue
             val domain = state.rootDomains[variable]
             if (desired) {
                 val target = constants.bound

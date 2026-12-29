@@ -151,10 +151,7 @@ internal class AffineDistinctInvariant(
         domain.forEachCandidate(state) { source ->
             if (!counts.contains(occupant, source)) targets.offer(source)
         }
-        if (targets.propose(state, variable, sink)) return
-        val current = state.assignment.intValue(variable)
-        if (current < domain.max) sink.addChannelingIntSet(state, variable, domain.higher(current))
-        if (current > domain.min) sink.addChannelingIntSet(state, variable, domain.lower(current))
+        if (!targets.propose(state, variable, sink)) sink.addNeighbourSteps(state, variable)
     }
 
     private fun proposeSourceSwaps(state: LocalSearchState, variable: Int, sink: MoveSink) {

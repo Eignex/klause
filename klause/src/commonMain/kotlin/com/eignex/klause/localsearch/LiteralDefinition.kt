@@ -65,11 +65,10 @@ internal fun literalDefinitions(
     val channels = ArrayList<LiteralIntDefinition>()
     for (i in problem.factors.indices) {
         if (cancellation.definitionStopped()) return emptyList()
-        val row = (problem.factors[i] as? Linear)?.takeIf { it.isReifiedIntegerRow } ?: continue
-        if (row.op != LinearOp.EQ || row.vars.size != 1 || !hinted[row.vars[0]]) continue
-        if (elementResults[row.vars[0]]) continue
+        val row = problem.factors[i].asValueIndicator() ?: continue
+        if (!hinted[row.vars[0]] || elementResults[row.vars[0]]) continue
         val constants = row.integerConstants ?: continue
-        if (constants.coeff(0) != 1L || constants.bound !in 0L..1L) continue
+        if (constants.bound !in 0L..1L) continue
         val variable = row.vars[0]
         val bounds = problem.intBounds
         if (!bounds.hasLower(variable) || !bounds.hasUpper(variable) ||

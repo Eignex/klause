@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -471,7 +470,6 @@ internal class DiffnInvariant(
             x != null
         } != null
 
-    // The least accepted value of [variable] among its minimum and the far edges of the placed rectangles.
     private inline fun firstEdge(
         state: LocalSearchState,
         variable: Int,
@@ -481,21 +479,7 @@ internal class DiffnInvariant(
         accepts: (Long) -> Boolean,
     ): Long? {
         if (state.assumptions.isFrozenInt(variable)) return state.assignment.intValue(variable).takeIf(accepts)
-        val domain = state.rootDomains[variable]
-        candidates.clear()
-        candidates.add(domain.min)
-        for (p in 0 until placedCount) {
-            val edge = farEdge(p)
-            if (edge > domain.min && edge <= domain.max) candidates.add(edge)
-        }
-        var last: Long? = null
-        for (position in argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }) {
-            val value = domain.ceilingOrNull(candidates[position]) ?: continue
-            if (value == last) continue
-            last = value
-            if (accepts(value)) return value
-        }
-        return null
+        return earliestFit(state.rootDomains[variable], candidates, placedCount, farEdge, accepts)
     }
 
     @Suppress("LongParameterList")

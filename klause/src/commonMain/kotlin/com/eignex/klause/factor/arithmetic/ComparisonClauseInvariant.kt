@@ -45,11 +45,7 @@ internal class ComparisonClauseInvariant(
             }
         }
         for (variable in state.problem.factors[factorId].intVars) {
-            if (!sink.allowsDefinedInt(variable)) continue
-            val current = state.assignment.intValue(variable)
-            val domain = state.rootDomains[variable]
-            if (current < domain.max) sink.addChannelingIntSet(state, variable, domain.higher(current))
-            if (current > domain.min) sink.addChannelingIntSet(state, variable, domain.lower(current))
+            if (sink.allowsDefinedInt(variable)) sink.addNeighbourSteps(state, variable)
         }
         proposeConditionalProductRepairs(state, sink)
     }

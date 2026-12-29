@@ -5,6 +5,7 @@ import com.eignex.klause.factor.bool.internals.pbDegree
 import com.eignex.klause.factor.bool.internals.pbDistance
 import com.eignex.klause.factor.bool.internals.pbHolds
 import com.eignex.klause.factor.bool.internals.updateBreakMake
+import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
@@ -65,14 +66,7 @@ internal class PseudoBooleanInvariant(
     private fun signed(literal: Int, weight: Long): Long = if (Lit.isPositive(literal)) weight else -weight
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        val weights = words.coefficients
-        var sum = 0L
-        for (i in literals.indices) {
-            if (Lit.evaluate(literals[i], state.assignment.boolValue(Lit.variable(literals[i])))) {
-                sum += weights.at(i)
-            }
-        }
-        state.longPayload[factorId] = sum
+        state.longPayload[factorId] = weightedTrueSum(state, words.coefficients, literals)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
@@ -161,12 +155,7 @@ internal class PseudoBooleanInvariant(
                 val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
                 val weight = weights.at(i)
                 val change = if (isTrue) -weight else weight
-                val newSum = sum + change
-                if (op == PbOp.LE && newSum <= bound) {
-                    sink.addBoolFlip(v)
-                } else if (op == PbOp.GE && newSum >= bound) {
-                    sink.addBoolFlip(v)
-                }
+                if (pbHolds(sum + change, op, bound)) sink.addBoolFlip(v)
             }
         }
     }
