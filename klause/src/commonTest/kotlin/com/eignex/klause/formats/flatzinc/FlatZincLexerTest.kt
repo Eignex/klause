@@ -3,11 +3,29 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.util.perCharSource
+import com.eignex.util.io.CharReader
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class FlatZincLexerTest {
+
+    @Test
+    fun `identifiers split across chunks should preserve token positions`() {
+        val lexer = FlatZincLexer(CharReader(perCharSource("var _x2;\nα3")))
+
+        assertEquals(
+            listOf(
+                FznToken.Kw("var", 1, 1),
+                FznToken.Ident("_x2", 1, 5),
+                FznToken.Punct(";", 1, 8),
+                FznToken.Ident("α3", 2, 1),
+                FznToken.Eof(2, 3),
+            ),
+            lexer.tokenize(),
+        )
+    }
 
     @Test
     fun `a string literal should keep its escapes`() {
