@@ -7,6 +7,7 @@ import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 
 class SmtSnapshotWordDefinitionsTest {
     @Test
@@ -77,5 +78,43 @@ class SmtSnapshotWordDefinitionsTest {
 
         val array = assertIs<SmtValue.Array>(model.values.single().second)
         assertEquals(SmtValue.BitVector("00011000"), array.entries.toMap()[SmtValue.BitVector("00011000")])
+    }
+
+    @Test
+    fun `a disequality against fresh slices should reconstruct a different word within a small budget`() {
+        val output = "(concat (select a #x01) (select a #x00))"
+        val equal = "(= (bvadd p p) $output)"
+        for (relation in listOf("(= false $equal)", "(not $equal)", "(distinct $output (bvadd p p))")) {
+            val script = """
+                (declare-const x (_ BitVec 32))
+                (declare-const a (Array (_ BitVec 8) (_ BitVec 16)))
+                (assert (= x #x00010003))
+                (assert (let ((p (bvmul x x))) $relation))
+            """.trimIndent()
+            var work = 0L
+            val control = ExecutionControl(Cancellation { work >= 12_000L }, WorkMeter { work += it })
+
+            val problem = admitSmt(script, cancellation = control)
+            val model = problem.reconstructModel(problem.satisfyingAssignment())
+
+            val array = assertIs<SmtValue.Array>(model.values.single { it.first.name == "a" }.second)
+            val entries = array.entries.toMap()
+            val high = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000001")])
+            val low = assertIs<SmtValue.BitVector>(entries[SmtValue.BitVector("00000000")])
+            assertNotEquals("00000000000011000000000000010010", high.bits + low.bits, relation)
+        }
+    }
+
+    @Test
+    fun `negating a word disequality should restore the entire defined value`() {
+        val problem = admitSmt(
+            "(declare-const a (Array (_ BitVec 2) (_ BitVec 4))) " +
+                "(assert (not (distinct (select a #b10) #x7)))",
+        )
+
+        val model = problem.reconstructModel(problem.satisfyingAssignment())
+
+        val array = assertIs<SmtValue.Array>(model.values.single().second)
+        assertEquals(SmtValue.BitVector("0111"), array.entries.single().second)
     }
 }
