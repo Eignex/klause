@@ -211,7 +211,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 if (repeated) continue
                 if (params.nodeBudget?.allowance?.movesLeft() == 0L) continue
                 val before = totalFlips
-                val decided = decide(state, candidate, params.cancellation, sink.ls, startCompleter) { work ->
+                val decided = decide(
+                    engine, state, candidate, params.cancellation, sink.ls, checkpoint, totalFlips,
+                    ::reportProgress, startCompleter,
+                ) { work ->
                     totalFlips = saturatedAdd(totalFlips, work)
                     progress.charge(totalFlips)
                 }
@@ -224,7 +227,11 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     window.expire()
                     continue
                 }
-                lastInitialCompletion = candidate.takeUnless { decided is Completion.Witness }
+                // An undecided LP leaves the sole continuous leaf eligible after the repair interval.
+                lastInitialCompletion = candidate.takeIf {
+                    decided is Completion.Refuted ||
+                        (decided is Completion.Undecided && (problem.numBoolVars > 0 || problem.numIntVars > 0))
+                }
                 if (decided !is Completion.Witness) {
                     val work = totalFlips - before
                     // Double the repair interval on a plateau. A better residual earns the ordinary retry cost.
@@ -282,12 +289,16 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 scored?.isRefused() != true && state.intValuesInDomain()
             ) {
                 val decided = startWitness ?: decide(
+                    engine,
                     state,
                     liveSnapshot ?: state.assignment.snapshot(),
                     params.cancellation,
                     sink.ls,
+                    checkpoint,
+                    totalFlips,
+                    ::reportProgress,
                     completer,
-                ) { work -> totalFlips += work }
+                ) { work -> totalFlips = saturatedAdd(totalFlips, work) }
                 if (decided !is Completion.Witness) {
                     if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
                         reportProgress()

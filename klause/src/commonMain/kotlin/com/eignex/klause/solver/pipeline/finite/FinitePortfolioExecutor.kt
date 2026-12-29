@@ -31,6 +31,7 @@ import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
+import com.eignex.klause.portfolio.singleContinuousWalk
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.PortfolioObservers
@@ -136,11 +137,13 @@ internal fun FinitePipeline.portfolioExecutor(
         (scenario.btPool?.size ?: 1) == 1 && isLinearBnbModel(problem) &&
         !problem.statesRealChoices() && roster.singleLpRecipe()
     val factories = if (rootOnly) roster.take(1) else roster
+    val singleLane = rootOnly || scenario.singleContinuousWalk(profile.problemClass)
     return PortfolioInvocation(
         preparedPlan,
         factories,
         PortfolioInvocationControls(
-            parallelism = if (rootOnly) 1 else scenario.cores, workerSeed = scenario.seed, cancellation = cancellation,
+            parallelism = if (singleLane) 1 else scenario.cores, workerSeed = scenario.seed,
+            cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,

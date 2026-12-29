@@ -171,10 +171,19 @@ relations directly and maintaining acyclic real definitions like discrete ones. 
 one coordinate at a time stalls on coupled equations, so coordinated moves project active
 constraints together with Newton steps and slide along feasible ridges to lower the cost.
 
-Every real move is only a proposal. Linear mixed models complete the reals with an LP in
-the model's arithmetic mode (floating point under a tolerance or [exact](08-numbers.md));
-nonlinear and caller-scored models check the walk's real coordinates directly against the
-source. A rejected candidate is dropped and rules out nothing about other assignments.
+Every real move is only a proposal. Nonlinear and caller-scored models check the walk's
+real coordinates directly against the source. Linear models fix the discrete choices and
+complete the reals with an LP in the model's arithmetic mode (floating point under a
+tolerance or [exact](08-numbers.md)).
+
+Even a walk with positive violation may have made all the right discrete choices. Before
+its first solution an optimizing walk tries to complete those choices early. If repeated
+attempts fail, it doubles the repair interval so that the walk has time to move away.
+A lower violation at the next attempt brings the interval back to the cost of that attempt.
+
+With only real variables, every starting point poses the same LP. One walk keeps the
+simplex across portfolio turns and pays for the work done in each turn. If the LP finishes
+without deciding, the walk can try again after more moves.
 
 ## Large neighborhoods
 

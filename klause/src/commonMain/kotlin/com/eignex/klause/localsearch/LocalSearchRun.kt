@@ -11,6 +11,7 @@ import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
@@ -69,7 +70,16 @@ internal class LocalSearchRunControl(
     private var sliceGlobal: ExecutionControl = ExecutionControl.Never
     var hasSliceAllowance: Boolean = true
         private set
+    private var runEnd = ExecutionControl.Never
+    private var slicePause = Cancellation.Never
+    val completionStop = followStopControl { runEnd }
+    var pendingCompletion: AutoCloseable? = null
     val cancellation: ExecutionControl = followStopControl { token }
+
+    fun pauseCompletion(): Boolean = token() || slicePause()
+
+    fun outOfMoves(): Boolean = budget?.allowance?.movesLeft() == 0L
+
     val pinsControl: ExecutionControl = object : ExecutionControl() {
         private val meter = object : RootWorkMeter {
             override fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean {
@@ -135,6 +145,8 @@ internal class LocalSearchRunControl(
         hasSliceAllowance = slice.begin(millis, allowance.nodes)
         sliceGlobal = global
         val base = lifetime.lifetimeCancellation() or global
+        runEnd = base
+        slicePause = allowance.pause
         val timed = if (millis == Long.MAX_VALUE) base else {
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
         }
@@ -179,7 +191,7 @@ internal abstract class LocalSearchRun<V>(
     protected fun finish(result: V): V {
         verdict = result
         discardCursor()
-        release()
+        releaseRun()
         return result
     }
 
@@ -202,7 +214,16 @@ internal abstract class LocalSearchRun<V>(
         if (closed) return
         closed = true
         discardCursor()
-        if (verdict == null) sink.stop()
-        release()
+        releaseRun()
+    }
+
+    private fun releaseRun() {
+        try {
+            control.pendingCompletion?.close()
+        } finally {
+            control.pendingCompletion = null
+            if (verdict == null) sink.stop()
+            release()
+        }
     }
 }
