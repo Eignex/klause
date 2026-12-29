@@ -318,6 +318,17 @@ internal class SpatialExpressionGraph(
         return single
     }
 
+    /** The free real column that is the whole objective and that a single linear row alone defines, or `-1`. */
+    fun epigraphColumn(): Int {
+        val column = singleObjectiveColumn()
+        if (column < 0) return -1
+        val spec = columns[column]
+        val free = spec.kind == BnbColumnKind.REAL && !spec.lower.isFinite() && !spec.upper.isFinite()
+        val definedByRow = rowsByColumn[column].size == 1 && opsByColumn[column].isEmpty() &&
+            guardedRows.none { it.activatorColumn == column || column in it.row.columns }
+        return if (free && definedByRow) column else -1
+    }
+
     /** Largest magnitude a propagated bound may have to enter the node LP, scaled to the declared bounds. */
     fun maxFbbtLpBound(): Double {
         var largest = SPATIAL_FBBT_LP_BOUND_BASE

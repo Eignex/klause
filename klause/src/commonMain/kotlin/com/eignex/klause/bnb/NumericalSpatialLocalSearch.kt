@@ -277,47 +277,21 @@ internal class NumericalSpatialLocalSearch(
             if (colW in 0 until n) eliminated[colW] = true
         }
 
-        // Detect and unfold a free single-column objective epigraph row (matches SpatialNumericalPresolve).
-        var detectedFreeObjCol = -1
-        var detectedFreeObjRow = -1
-        var detectedTargetCoeff = 0.0
+        // Unfold the epigraph row that defines a free objective column.
         val obj = graph.objective
-        if (obj != null) {
-            var single = -1
-            var count = 0
-            for (c in obj.coefficients.indices) {
-                if (obj.coefficients[c] != 0.0) {
-                    single = c
-                    count++
-                }
-            }
-            if (count == 1 && single in 0 until n && !eliminated[single]) {
-                val spec = graph.columns[single]
-                if (spec.kind == BnbColumnKind.REAL &&
-                    !spec.lower.isFinite() && !spec.upper.isFinite() &&
-                    graph.rowsByColumn[single].size == 1 &&
-                    graph.opsByColumn[single].isEmpty() &&
-                    graph.guardedRows.none { g -> g.activatorColumn == single || single in g.row.columns }
-                ) {
-                    val rIdx = graph.rowsByColumn[single][0]
-                    val row = graph.linearRows[rIdx]
-                    if (row.lower.isFinite() && row.lower == row.upper) {
-                        var aCol = 0.0
-                        for (k in row.columns.indices) {
-                            if (row.columns[k] == single) aCol += row.coefficients[k]
-                        }
-                        if (aCol != 0.0 && aCol.isFinite()) {
-                            detectedFreeObjCol = single
-                            detectedFreeObjRow = rIdx
-                            detectedTargetCoeff = aCol
-                        }
-                    }
-                }
+        val epigraph = graph.epigraphColumn().takeIf { it >= 0 && !eliminated[it] } ?: -1
+        val epigraphRowIdx = if (epigraph >= 0) graph.rowsByColumn[epigraph][0] else -1
+        var targetCoeff = 0.0
+        if (epigraph >= 0) {
+            val row = graph.linearRows[epigraphRowIdx]
+            if (row.lower.isFinite() && row.lower == row.upper) {
+                for (k in row.columns.indices) if (row.columns[k] == epigraph) targetCoeff += row.coefficients[k]
             }
         }
-        freeObjCol = detectedFreeObjCol
-        freeObjRowIdx = detectedFreeObjRow
-        freeObjRowTargetCoeff = detectedTargetCoeff
+        val unfolds = targetCoeff != 0.0 && targetCoeff.isFinite()
+        freeObjCol = if (unfolds) epigraph else -1
+        freeObjRowIdx = if (unfolds) epigraphRowIdx else -1
+        freeObjRowTargetCoeff = if (unfolds) targetCoeff else 0.0
         if (obj != null && freeObjCol >= 0) {
             val row = graph.linearRows[freeObjRowIdx]
             val cObj = obj.coefficients[freeObjCol]
@@ -1535,6 +1509,14 @@ internal class NumericalSpatialLocalSearch(
         return evalStamp
     }
 
+    // Queues an operator once per evaluation, and returns the size of the queue.
+    private fun queueOperator(opIdx: Int, queued: Int): Int {
+        if (opStamp[opIdx] == evalStamp) return queued
+        opStamp[opIdx] = evalStamp
+        heapInsert(opHeap, queued, opIdx) { topoRank[it] }
+        return queued + 1
+    }
+
     private fun evaluateSingle(col: Int, newVal: Double): MoveEval {
         val stamp = nextEvalStamp()
         var objDelta = 0.0
@@ -1570,57 +1552,30 @@ internal class NumericalSpatialLocalSearch(
 
         applyColChange(col, newVal)
         val direct = directDefinedOps[col]
-        if (direct.isNotEmpty()) {
-            if (maxOpDepth == 1) {
-                for (opIdx in direct) {
-                    val op = graph.ops[opIdx]
-                    val nextV = evalOperator(op, useTrial = true)
-                    if (!nextV.isFinite()) {
-                        evalOut.valid = false
-                        return evalOut
-                    }
-                    val res = op.result
-                    val oldV = point[res]
-                    if (nextV != oldV) {
-                        val bIdx = boundIdxOfCol[res]
-                        if (bIdx >= 0) {
-                            val dB = boundViolation(res, nextV) - boundViolation(res, oldV)
-                            rawDelta += dB
-                            weightedDelta += boundWeights[bIdx] * dB
-                        }
-                        applyColChange(res, nextV)
-                    }
-                }
-            } else {
-                var heapSize = 0
-                fun queue(opIdx: Int) {
-                    if (opStamp[opIdx] == stamp) return
-                    opStamp[opIdx] = stamp
-                    heapInsert(opHeap, heapSize++, opIdx) { topoRank[it] }
-                }
-                for (opIdx in direct) queue(opIdx)
-                while (heapSize > 0) {
-                    val opIdx = heapRemoveLeast(opHeap, heapSize--) { topoRank[it] }
-                    val op = graph.ops[opIdx]
-                    val nextV = evalOperator(op, useTrial = true)
-                    if (!nextV.isFinite()) {
-                        evalOut.valid = false
-                        return evalOut
-                    }
-                    val res = op.result
-                    val oldV = if (colStamp[res] == stamp) trialVal[res] else point[res]
-                    if (nextV != oldV) {
-                        val bIdx = boundIdxOfCol[res]
-                        if (bIdx >= 0) {
-                            val dB = boundViolation(res, nextV) - boundViolation(res, point[res])
-                            rawDelta += dB
-                            weightedDelta += boundWeights[bIdx] * dB
-                        }
-                        applyColChange(res, nextV)
-                        for (child in directDefinedOps[res]) queue(child)
-                    }
-                }
+        // One layer of operators settles in any order; deeper graphs settle each operator after its arguments.
+        val layered = maxOpDepth > 1
+        var heapSize = 0
+        var next = 0
+        if (layered) for (opIdx in direct) heapSize = queueOperator(opIdx, heapSize)
+        while (if (layered) heapSize > 0 else next < direct.size) {
+            val opIdx = if (layered) heapRemoveLeast(opHeap, heapSize--) { topoRank[it] } else direct[next++]
+            val op = graph.ops[opIdx]
+            val nextV = evalOperator(op, useTrial = true)
+            if (!nextV.isFinite()) {
+                evalOut.valid = false
+                return evalOut
             }
+            val res = op.result
+            val oldV = if (colStamp[res] == stamp) trialVal[res] else point[res]
+            if (nextV == oldV) continue
+            val bIdx = boundIdxOfCol[res]
+            if (bIdx >= 0) {
+                val dB = boundViolation(res, nextV) - boundViolation(res, point[res])
+                rawDelta += dB
+                weightedDelta += boundWeights[bIdx] * dB
+            }
+            applyColChange(res, nextV)
+            if (layered) for (child in directDefinedOps[res]) heapSize = queueOperator(child, heapSize)
         }
 
         // Accumulate row violation deltas.

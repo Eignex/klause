@@ -197,8 +197,6 @@ internal class SpatialBnbAdapter(
     private val boxUndoDepths = IntArrayList()
     private val boxUndoCols = IntArrayList()
     private val boxUndoPrevBoxes = ArrayList<RealBox>()
-    private val exactBoxUndoDepths = IntArrayList()
-    private val exactBoxUndoCols = IntArrayList()
     private val exactBoxUndoPrevBoxes = ArrayList<ExactBox>()
     private val emittedGuardedFlags = BooleanArray(graph.guardedRows.size)
     private val emittedGuardedList = IntArrayList()
@@ -1234,38 +1232,23 @@ internal class SpatialBnbAdapter(
             node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
         )
         if (outcome.paused) return BnbIncumbentCheck.Paused
-        return when (val escalated = interpretNumericalLpResult(
-            node, outcome.termination, outcome.result, outcome.pivots, stop,
-        )) {
+        val solved = interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
+        val optimum = solved as? BnbNodeLpResult.Optimal
+        if (optimum?.isFallback == true) return unresolvedLeaf(node, optimum)
+        return when (val separated = if (optimum == null) solved else separateNodeCuts(node, optimum, stop)) {
             is BnbNodeLpResult.Infeasible -> BnbIncumbentCheck.Infeasible
-            is BnbNodeLpResult.Indeterminate -> BnbIncumbentCheck.Indeterminate(escalated.reason)
-            is BnbNodeLpResult.Unbounded -> {
-                checkUnbounded(node, escalated, stop)?.let { return BnbIncumbentCheck.Unbounded(it) }
-                unboundedIncumbent(node, escalated, stop)?.let { return it }
-                onUnboundedRelaxation(node, escalated, stop)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
-                unresolvedLeaf(node, result)
-            }
-            is BnbNodeLpResult.Optimal -> if (escalated.isFallback) {
-                unresolvedLeaf(node, escalated)
+            is BnbNodeLpResult.Indeterminate -> if (separated.paused) {
+                BnbIncumbentCheck.Paused
             } else {
-                when (val separated = separateNodeCuts(node, escalated, stop)) {
-                    is BnbNodeLpResult.Infeasible -> BnbIncumbentCheck.Infeasible
-                    is BnbNodeLpResult.Indeterminate -> if (separated.paused) {
-                        BnbIncumbentCheck.Paused
-                    } else {
-                        BnbIncumbentCheck.Indeterminate(separated.reason)
-                    }
-                    is BnbNodeLpResult.Unbounded -> {
-                        checkUnbounded(node, separated, stop)?.let { return BnbIncumbentCheck.Unbounded(it) }
-                        unboundedIncumbent(node, separated, stop)?.let { return it }
-                        onUnboundedRelaxation(node, separated, stop)?.let {
-                            return BnbIncumbentCheck.NeedsBranching(it)
-                        }
-                        unresolvedLeaf(node, escalated)
-                    }
-                    is BnbNodeLpResult.Optimal -> checkPrimalPoint(node, separated, stop)
-                }
+                BnbIncumbentCheck.Indeterminate(separated.reason)
             }
+            is BnbNodeLpResult.Unbounded -> {
+                checkUnbounded(node, separated, stop)?.let { return BnbIncumbentCheck.Unbounded(it) }
+                unboundedIncumbent(node, separated, stop)?.let { return it }
+                onUnboundedRelaxation(node, separated, stop)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+                unresolvedLeaf(node, optimum ?: result)
+            }
+            is BnbNodeLpResult.Optimal -> checkPrimalPoint(node, separated, stop)
         }
     }
 
@@ -2321,12 +2304,6 @@ internal class SpatialBnbAdapter(
             val col = boxUndoCols[last]
             boxUndoCols.removeAtSwap(last)
             syncedBoxes[col] = boxUndoPrevBoxes.removeAt(last)
-        }
-        while (exactBoxUndoDepths.size > 0 && exactBoxUndoDepths[exactBoxUndoDepths.size - 1] > lcaDepth) {
-            val last = exactBoxUndoDepths.size - 1
-            exactBoxUndoDepths.removeAtSwap(last)
-            val col = exactBoxUndoCols[last]
-            exactBoxUndoCols.removeAtSwap(last)
             syncedExactBoxes[col] = exactBoxUndoPrevBoxes.removeAt(last)
         }
         while (emittedGuardedDepths.size > 0 && emittedGuardedDepths[emittedGuardedDepths.size - 1] > lcaDepth) {
@@ -2366,22 +2343,14 @@ internal class SpatialBnbAdapter(
         } else {
             for (k in 0 until refreshedCols.size) {
                 val c = refreshedCols[k]
-                if (numericalMode) {
-                    if (depth > 0) {
-                        boxUndoDepths.add(depth)
-                        boxUndoCols.add(c)
-                        boxUndoPrevBoxes.add(syncedBoxes[c])
-                    }
-                    syncedBoxes[c] = nodeBoxes[c]
-                } else {
-                    if (depth > 0) {
-                        exactBoxUndoDepths.add(depth)
-                        exactBoxUndoCols.add(c)
-                        exactBoxUndoPrevBoxes.add(syncedExactBoxes[c])
-                    }
-                    syncedExactBoxes[c] = nodeExactBoxes[c]
-                    syncedBoxes[c] = nodeBoxes[c]
+                if (depth > 0) {
+                    boxUndoDepths.add(depth)
+                    boxUndoCols.add(c)
+                    boxUndoPrevBoxes.add(syncedBoxes[c])
+                    exactBoxUndoPrevBoxes.add(syncedExactBoxes[c])
                 }
+                syncedBoxes[c] = nodeBoxes[c]
+                syncedExactBoxes[c] = nodeExactBoxes[c]
             }
         }
         for (k in 0 until newlyActiveGuardedIndices.size) {

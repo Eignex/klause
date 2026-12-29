@@ -65,15 +65,7 @@ internal object SpatialNumericalPresolve {
         val maxFbbtLpBound = graph.maxFbbtLpBound()
         // Keep a single-use free objective epigraph column unbounded and un-eliminated so downstream
         // objective binding (direct convex QP and quadratic reformulation) keeps the exact defining row.
-        val freeObjCol: Int = run {
-            val single = graph.singleObjectiveColumn()
-            if (single < 0) return@run -1
-            val spec = graph.columns[single]
-            if (spec.kind != BnbColumnKind.REAL || spec.lower.isFinite() || spec.upper.isFinite()) return@run -1
-            if (graph.rowsByColumn[single].size != 1 || graph.opsByColumn[single].isNotEmpty()) return@run -1
-            if (graph.guardedRows.any { g -> g.activatorColumn == single || single in g.row.columns }) return@run -1
-            single
-        }
+        val freeObjCol = graph.epigraphColumn()
 
         fun representableBound(value: Double): BigFraction? {
             if (!value.isFinite() || abs(value) > maxFbbtLpBound) return null
