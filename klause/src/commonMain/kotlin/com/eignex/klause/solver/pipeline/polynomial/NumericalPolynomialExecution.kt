@@ -408,6 +408,19 @@ private class NumericalPolynomialExecution(
                     }
                     val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
                     val outcome = consider(sample, reals, discreteSource, verifyNonImproving = true, checkStop)
+                    val auditSource = quadraticSource
+                    if (auditSource != null) {
+                        println("c handoff-check " + outcome.feasible + " " + auditSource.view.columns.joinToString(" ") { term ->
+                            when {
+                                Term.isReal(term) -> sample.approximateRealValue(Term.realVar(term)).toString()
+                                Term.isInt(term) -> sample.intValue(Term.intVar(term)).toString()
+                                else -> {
+                                    val lit = Term.lit(term)
+                                    if (Lit.evaluate(lit, sample.boolValue(Lit.variable(lit)))) "1" else "0"
+                                }
+                            }
+                        })
+                    }
                     if (outcome.accepted) {
                         incumbentLock.withLock { incumbentReduced = rawSample }
                     }
