@@ -45,8 +45,10 @@ internal class LinearPropagator private constructor(
 
     fun exactCoeff(k: Int): BigInt = wideCoeffsOrNull?.get(k) ?: bigIntOf(checkNotNull(compactCoeffs)[k])
 
-    // Propagation reads only bounds, so interior VALUE_REMOVED wakes are skipped.
-    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(vars)
+    // A disequality can forbid a value only when every other nonzero term is fixed.
+    // Narrowing the remaining domain cannot introduce a new forbidden value.
+    override val initialIntEventWatches: IntArray =
+        if (op == LinearOp.NE) IntEvent.fixedEventWatches(vars) else IntEvent.boundEventWatches(vars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val compact = compactCoeffs

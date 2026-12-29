@@ -103,6 +103,21 @@ class LinearPropagatorTest {
     }
 
     @Test
+    fun `a disequality should exclude the value implied by each sibling assignment`() {
+        val row = Linear(intArrayOf(2, -3, 1), intArrayOf(0, 1, 2), LinearOp.NE, 1)
+        val session = PropagationSession(intProblem(row, IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 7)))
+        assertFalse(session.pinInt(1, 2) is PropagationResult.Unsat)
+
+        for (x in listOf(1L, 2L)) {
+            assertFalse(session.pinInt(0, x) is PropagationResult.Unsat)
+
+            assertFalse(7L - 2L * x in session.intDomain(2))
+            session.popLast()
+            assertEquals(IntDomain(0, 7), session.intDomain(2))
+        }
+    }
+
+    @Test
     fun `linear disequalities should preserve values when the quotient exceeds Long`() {
         val session = PropagationSession(
             intProblem(
