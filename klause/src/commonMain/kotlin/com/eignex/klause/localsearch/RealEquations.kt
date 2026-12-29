@@ -223,10 +223,12 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             var at = 0
             for (e in 0 until computedCount) {
                 val function = checkNotNull(computed[equations[e]])
-                for (k in function.operands.indices) {
+                var matched = true
+                function.forEachSlope(state) { _, s ->
                     state.checkScoringWork()
-                    if (function.slope(state, k).toRawBits() != slopes[at++].toRawBits()) return false
+                    if (s.toRawBits() != slopes[at++].toRawBits()) matched = false
                 }
+                if (!matched) return false
             }
             return true
         }
@@ -320,7 +322,10 @@ internal class RealEquations(private val state: LocalSearchState, support: IntAr
             var at = 0
             for (e in 0 until computedCount) {
                 val function = checkNotNull(computed[equations[e]])
-                for (k in function.operands.indices) slopes[at++] = function.slope(state, k)
+                function.forEachSlope(state) { _, s ->
+                    state.checkScoringWork()
+                    slopes[at++] = s
+                }
             }
             return slopes
         }

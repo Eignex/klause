@@ -426,16 +426,19 @@ private class LinearizedSystem(
     fun addComputed(state: LocalSearchState, op: ComputedReal, reader: RealReader): Boolean {
         val here = op.value(state, reader)
         if (!here.isFinite()) return false
-        for (k in op.operands.indices) {
+        var ok = true
+        op.forEachSlope(state, reader) { k, slope ->
+            if (!ok) return@forEachSlope
             val col = op.operands[k]
-            if (!movable[col]) continue
-            var s = op.slope(state, k, reader)
+            if (!movable[col]) return@forEachSlope
+            val s = if (slope.isFinite()) slope else finiteDifferenceSlope(state, op, col, here)
             if (!s.isFinite()) {
-                s = finiteDifferenceSlope(state, op, col, here)
-                if (!s.isFinite()) return false
+                ok = false
+            } else {
+                entry(col, s)
             }
-            entry(col, s)
         }
+        if (!ok) return false
         entry(op.result, -1.0)
         finish(point[op.result] - here)
         return true

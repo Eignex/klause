@@ -27,6 +27,15 @@ internal abstract class ComputedReal(val result: Int, val operands: IntArray) {
 
     fun slope(state: LocalSearchState, k: Int): Double = slope(state, k) { state.assignment.realValue(it) }
 
+    // Visits every operand's derivative at [reals] in index order; operators with shared state (e.g. an
+    // array extremum) compute that shared state once per batch so collecting all derivatives stays O(n).
+    open fun forEachSlope(state: LocalSearchState, reals: RealReader, action: (k: Int, slope: Double) -> Unit) {
+        for (k in operands.indices) action(k, slope(state, k, reals))
+    }
+
+    fun forEachSlope(state: LocalSearchState, action: (k: Int, slope: Double) -> Unit) =
+        forEachSlope(state, RealReader { state.assignment.realValue(it) }, action)
+
     companion object {
         // The function factor states, or null when it states none over reals.
         fun of(factor: Factor): ComputedReal? = when (factor) {
@@ -109,6 +118,28 @@ private class ExtremeReal(private val factor: ArrayMinMax) : ComputedReal(factor
         if (reals.at(operands[k]) != extreme) return 0.0
         for (earlier in 0 until k) if (reals.at(operands[earlier]) == extreme) return 0.0
         return 1.0
+    }
+
+    override fun forEachSlope(state: LocalSearchState, reals: RealReader, action: (k: Int, slope: Double) -> Unit) {
+        val winner = winningOperand(reals)
+        for (k in operands.indices) action(k, if (k == winner) 1.0 else 0.0)
+    }
+
+    private fun winningOperand(reals: RealReader): Int {
+        var best = factor.realConstant ?: if (factor.max) Double.NEGATIVE_INFINITY else Double.POSITIVE_INFINITY
+        var winner = -1
+        for (k in operands.indices) {
+            val v = reals.at(operands[k])
+            if (v.isNaN()) return -1
+            val beats = if (factor.max) v > best else v < best
+            if (beats) {
+                best = v
+                winner = k
+            } else if (winner < 0 && v == best) {
+                winner = k
+            }
+        }
+        return winner
     }
 }
 

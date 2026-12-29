@@ -118,8 +118,22 @@ internal data class LocalSearchTuning(
     // Partition relocations offered per call, and the attempts allowed for them; stops proposing once reached.
     val partitionRelocationProposals: Int = 4,
     val partitionRelocationAttempts: Int = 24,
-    // Continuous polish cadence (accepted LS steps between triggers) and Newton/CG/objective-descent iteration caps;
-    // exceeding any cap returns the best improved point reached so far or skips the proposal.
+    // Continuous polish cadence and Newton/CG/objective-descent budgets:
+    // - `continuousPolishCadence` (16, matching `defaultStallSwapCap`) amortizes sparse CG projection across
+    //   single-variable repair steps while still firing immediately on entering feasibility; skipped picks rely
+    //   on the walk's ordinary move sources.
+    // - `continuousPolishMaxRounds` (12, matching `realEquationNewtonRounds` and spatial leaf polish) gives
+    //   quadratic Newton convergence enough rounds to reach `REAL_POLISH_SETTLED` from O(1) residuals; exceeding
+    //   returns the best improved point reached so far.
+    // - `continuousPolishMaxIterations` (64, matching `OBJECTIVE_SEED_MAX_PROPOSALS`) bounds per-round CG work
+    //   for repeated local-search triggers well below B&B's single-leaf cap; exceeding uses the accumulated step.
+    // - `continuousPolishRequiredDecrease` (0.5, matching spatial leaf polish) halves the normalized residual on
+    //   an accepted full Newton step; higher residuals fall back to bound-constrained and damped steps.
+    // - `continuousPolishLineSearchBacktracks` (6) and `continuousPolishObjectiveBacktracks` (6) halve trial
+    //   steps down to 1/64 length on curved nonconvex manifolds before abandoning the advance.
+    // - `continuousPolishObjectiveSteps` (6, matching spatial leaf polish) caps tangent-nullspace descent steps
+    //   per feasible trigger, each allowing up to `continuousPolishObjectiveReprojRounds` (4) Newton
+    //   re-projection rounds to return onto nonlinear equalities; exceeding keeps the best feasible point found.
     val continuousPolishCadence: Int = 16,
     val continuousPolishMaxRounds: Int = 12,
     val continuousPolishMaxIterations: Int = 64,
@@ -128,7 +142,8 @@ internal data class LocalSearchTuning(
     val continuousPolishObjectiveSteps: Int = 6,
     val continuousPolishObjectiveBacktracks: Int = 6,
     val continuousPolishObjectiveReprojRounds: Int = 4,
-    // Real columns explored per continuous-manifold descent pick; exceeding rotates the cursor to the next pick.
+    // Real columns explored per continuous-manifold descent pick (8, matching `defaultArgminVars` and
+    // `defaultPairSwapCap` to keep per-pick candidate scoring balanced); exceeding rotates the cursor.
     val continuousManifoldVarsPerPick: Int = 8,
 ) {
     init {
