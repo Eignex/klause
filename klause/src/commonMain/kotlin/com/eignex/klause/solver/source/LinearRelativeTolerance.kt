@@ -8,12 +8,12 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lp.add
+import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
@@ -281,12 +281,7 @@ private class RelativeIntegerRows(
 }
 
 internal fun Collection<BigFraction>.commonDenominator(stop: ExecutionControl): BigInt? {
-    var denominator = BIG_ONE
-    for (value in this) {
-        if (stop.stoppedAfter()) return null
-        denominator = denominator.lcm(value.den)
-    }
-    return denominator
+    return commonRowDenominator(this, before = { _, _ -> if (stop.stoppedAfter()) return null })
 }
 
 private fun Map<Int, BigFraction>.terms(): List<LinearSourceTerm> =
