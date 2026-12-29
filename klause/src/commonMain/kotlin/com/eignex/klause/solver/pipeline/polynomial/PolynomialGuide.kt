@@ -21,9 +21,9 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.TWO_POW_63
-import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.CompensatedDoubleSum
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
@@ -43,6 +43,7 @@ internal class PolynomialGuide(
     private val literals = HashMap<PolynomialRealFormula, Int>()
     private val shadows = HashMap<Int, Int>()
     private val integralOutputs = HashSet<Int>()
+    private val absoluteValues = HashMap<Int, Int>()
     var boolCount = source.boolCount
         private set
 
@@ -301,24 +302,41 @@ internal class PolynomialGuide(
     private fun materialize(form: GuideForm): Int {
         form.reference?.let { return it }
         val ref = real { sample, values ->
-            var value = form.offset.toDouble()
-            for ((term, coefficient) in form.terms) value += coefficient.toDouble() * read(term, sample, values)
-            value
+            val value = CompensatedDoubleSum()
+            if (!value.add(form.offset.toDouble())) return@real 0.0
+            for ((term, coefficient) in form.terms) {
+                if (!value.add(coefficient.toDouble() * read(term, sample, values))) return@real 0.0
+            }
+            value.value()
         }
         if (form.offset.isZero && form.terms.values.singleOrNull() == BigFraction.ONE) {
             compare(form, column(ref), PolynomialRelation.EQ)
         } else {
-            // Rounding a wide sum into a single binary64 column can lose its low bits. Let the definition
-            // admit that rounding error relative to its output, even for an exact source.
-            val magnitude = real { _, values -> abs(values[Term.realVar(ref)]) }
-            factors += Abs.real(Term.realVar(ref), Term.realVar(magnitude))
-            val error = column(magnitude).scaled(checkNotNull(BigFraction.ofDouble(UNIT_ROUNDOFF)))
+            val error = roundingAllowance(form, ref)
             compare(form, sum(listOf(column(ref), error)), PolynomialRelation.LE)
             compare(form, sum(listOf(column(ref), error.scaled(BigFraction.MINUS_ONE))), PolynomialRelation.GE)
         }
         if (integral(form)) integralOutputs += ref
         form.reference = ref
         return ref
+    }
+
+    // The row normalizes its coefficients before multiplying. The seed multiplies before normalizing.
+    // Allow for rounding on both sides, including large terms that cancel in the output.
+    private fun roundingAllowance(form: GuideForm, output: Int): GuideForm {
+        fun magnitude(ref: Int): GuideForm = column(absoluteValues.getOrPut(ref) {
+            val input = Term.realVar(continuous(ref))
+            val result = real { _, values -> abs(values[input]) }
+            factors += Abs.real(input, Term.realVar(result))
+            result
+        })
+        fun positive(value: BigFraction): BigFraction = if (value < BigFraction.ZERO) value.negated() else value
+        val scale = sum(buildList {
+            add(GuideForm(positive(form.offset)))
+            add(magnitude(output))
+            for ((ref, coefficient) in form.terms) add(magnitude(ref).scaled(positive(coefficient)))
+        })
+        return scale.scaled(checkNotNull(BigFraction.ofDouble(REAL_EXACT_ROUNDING_TOLERANCE)))
     }
 
     private fun product(args: List<GuideForm>): GuideForm {
