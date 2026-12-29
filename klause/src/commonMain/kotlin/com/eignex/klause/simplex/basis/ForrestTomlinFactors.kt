@@ -236,7 +236,12 @@ internal class ForrestTomlinFactors private constructor(
         val source = transpose.overrideOrNull(rowIndex) ?: BasisSlice(
             transpose.baseIndices, transpose.baseValues, transpose.baseOffset(rowIndex), transpose.baseCount(rowIndex),
         )
-        val replacement = replace(source, pivot, value)
+        // A new rightmost coefficient can join the whole row without searching for a leaf to split.
+        val replacement = if (pivot > source.lastIndex && value != 0.0) {
+            join(source, BasisCoefficient(pivot, value))
+        } else {
+            replace(source, pivot, value)
+        }
         if (replacement === source) return
         rowEdits[rowIndex] = replacement
         if (value != 0.0) copiedEntries++
