@@ -24,6 +24,7 @@ internal class PortfolioClaim(
     val turnCapped: Boolean = false,
     val initialProbe: Boolean = false,
     val fullSliceWork: Long = sliceWork,
+    val fullSliceMillis: Long = sliceMillis,
 ) {
     // A negative allowance leaves the bound to the run's token.
     val handleNodes: Long get() = if (whole) -1L else sliceWork

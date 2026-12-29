@@ -83,20 +83,25 @@ finishes a branch can take another without starting a second copy of the root.
 When there is a core for every worker, everybody simply runs. Except for pure continuous
 models, the default team has at least six workers, and two more than the core count beyond
 four cores. They take short turns, and each worker pauses at the end of its turn with its
-state intact. Turns start small, so that everyone gets an early chance, and grow as the
-solve goes on, so that searches can go deeper. They grow equally for everyone, which keeps
-the shares comparable.
+state intact. Turns start small so everyone gets an early chance, then grow to let searches
+go deeper. Each turn ends when it runs out of time or work. If one local search can
+finish its moves in a fraction of the time, slower walks could take most of the
+run even with equal numbers of turns. The scheduler uses each walk’s latest cost
+per move to estimate how long the fastest active walk needs for the next work
+allowance. It limits their turns to that duration, allowing at least a short probe.
 
 Choosing who goes next is a bandit problem: spend turns on what has worked, but keep
 checking whether something else has started to work better. Klause uses Thompson sampling
 in two steps. It first draws a family and then a worker within it, so a family does not
 gain influence by having more members (before a first solution exists, complete-search
-workers within their family are picked by least work instead). The reward is progress per
-unit of work, with each turn's observation weight capped at one full turn so an
-uninterruptible overshoot cannot erase peer evidence. Progress includes sharing: a worker
-whose learned clauses, cuts or bounds turn out to be useful to others gets credit for
-them. Old evidence fades, since what helps before the first solution is often useless
-after it.
+workers within their family are picked by least work instead).
+
+The reward measures progress per second. A turn that uses a tenth of its time carries
+a tenth of an observation, up to one full observation so an uninterruptible overshoot
+cannot erase peer evidence. Reproducible runs use charged work for rates and arm
+observations and leave time out of slice sizing. Workers also earn credit when others
+use their learned clauses, cuts or bounds. Old evidence fades, since what helps before
+the first solution is often useless after it.
 
 A pure bandit has a blind spot. A complete search that is halfway through a proof shows no
 progress at all until the moment it finishes. Judged by visible results, it would be

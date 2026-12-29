@@ -28,7 +28,7 @@ internal class PortfolioScheduler(
     private val continuations = ContinuationPolicy(roster, settings)
     private val trials = AuxiliaryTrialPolicy(workers.size, settings)
     private val rewards = RewardSettlement(roster, bandit, settings)
-    private val ladder = SliceLadder(settings.slices)
+    private val ladder = SliceLadder(roster, settings)
     private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
         workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof }
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
@@ -128,7 +128,7 @@ internal class PortfolioScheduler(
         val continuingCore = workers[arm].auxiliaryProof && roster[arm].coreContinuationGrants > 0L
         val ordinary = ladder.workAllowance(base, continuingCore, reserve?.funded == true)
         val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
-        val time = ladder.timeAllowance(base, continuingCore)
+        val time = ladder.timeAllowance(arm, base, continuingCore)
         val auxiliary = improving && trials.awaiting(arm)
         val baseTime = if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time
         val baseWork = if (auxiliary) trials.capWork(arm, allowance) else allowance
@@ -163,6 +163,7 @@ internal class PortfolioScheduler(
             turnCapped = turnCap != null && (cappedWork < probeWork || cappedTime < probeTime),
             initialProbe = initialProbe,
             fullSliceWork = baseWork,
+            fullSliceMillis = baseTime,
         )
     }
 
@@ -197,7 +198,8 @@ internal class PortfolioScheduler(
         val trial = trials.settle(claim, progress, charge)
         val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
         if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
-        rewards.settleIdle(claim, phase) { idle ->
+        if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) ladder.observe(progress)
+        rewards.settleIdle(claim, progress, phase) { idle ->
             publish(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }

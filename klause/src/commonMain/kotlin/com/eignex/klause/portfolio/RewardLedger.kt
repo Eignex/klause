@@ -9,7 +9,7 @@ import com.eignex.klause.util.suppressSafely
 
 // Credit is posted per signal, each in its own unit, at any time and for any arm, including one that is not
 // running; it waits until that arm's next segment settles it. An arm is scored on the rate it earned each signal
-// at, per unit of work, against the rate the rest of the pool earned it at this phase. A rate rather than a total
+// at, per nanosecond or per charged work unit, against the pool this phase. A rate rather than a total
 // keeps a long segment from scoring higher for being long, and comparing each signal only with itself puts
 // signals in unrelated units on one scale without a hand-set weight.
 //
@@ -17,7 +17,7 @@ import com.eignex.klause.util.suppressSafely
 // collected would score every other arm as the only one earning nothing on that signal.
 //
 // An arm is scored only on the signals it earns: a signal its engine cannot produce says nothing about it. The
-// pool's rate for a signal is likewise taken over the work of the arms that can earn it.
+// pool's rate for a signal is likewise taken over the cost of the arms that can earn it.
 internal class RewardLedger(
     private val arms: Int,
     private val earns: (arm: Int, signal: Signal) -> Boolean = { _, _ -> true },
@@ -50,10 +50,10 @@ internal class RewardLedger(
 
     // Each signal the arm can earn and the pool has earned this phase contributes its relative rate,
     // scaled by the fraction removed for violation. Reward is the mean over those signals.
-    fun settle(arm: Int, work: Long): Double {
-        val segmentWork = work.coerceAtLeast(1L)
-        spentByArm[arm] += segmentWork
-        return score(arm, segmentWork)
+    fun settle(arm: Int, cost: Long): Double {
+        val segmentCost = cost.coerceAtLeast(1L)
+        spentByArm[arm] += segmentCost
+        return score(arm, segmentCost)
     }
 
     fun hasPending(arm: Int): Boolean = pending.any { it[arm] > 0.0 }
@@ -63,9 +63,9 @@ internal class RewardLedger(
             .associate { it.name to pending[it.ordinal][arm] }
 
     // No work is charged: the credit came from other arms using what this one shared.
-    fun settleIdle(arm: Int, overWork: Long): Double = score(arm, overWork.coerceAtLeast(1L))
+    fun settleIdle(arm: Int, overCost: Long): Double = score(arm, overCost.coerceAtLeast(1L))
 
-    private fun score(arm: Int, segmentWork: Long): Double {
+    private fun score(arm: Int, segmentCost: Long): Double {
         var share = 0.0
         var signals = 0
         for (s in pending.indices) {
@@ -74,9 +74,9 @@ internal class RewardLedger(
             val signal = Signal.entries[s]
             if (earned[s] <= 0.0 || !eligible(arm, signal)) continue
             signals++
-            val othersWork = (0 until arms).sumOf { if (it != arm && eligible(it, signal)) spentByArm[it] else 0L }
-            val ownRate = own / segmentWork
-            val othersRate = if (othersWork > 0L) (earned[s] - earnedByArm[s][arm]) / othersWork else 0.0
+            val othersCost = (0 until arms).sumOf { if (it != arm && eligible(it, signal)) spentByArm[it] else 0L }
+            val ownRate = own / segmentCost
+            val othersRate = if (othersCost > 0L) (earned[s] - earnedByArm[s][arm]) / othersCost else 0.0
             if (ownRate <= 0.0) continue
             val relativeRate = ownRate / (ownRate + othersRate)
             // A lone record setter wins the rate comparison even for a tiny reduction. Only the fraction
