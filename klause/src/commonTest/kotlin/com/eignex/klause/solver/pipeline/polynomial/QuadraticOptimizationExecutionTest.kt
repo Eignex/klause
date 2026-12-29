@@ -305,6 +305,7 @@ class QuadraticOptimizationExecutionTest {
             realLower = doubleArrayOf(-2.0),
             realUpper = doubleArrayOf(3.0),
         )
+
         // The incumbent of the first repair is optimal, so the next three release one, one and all coordinates.
         fun repaired() = repairingHandle(source, squares(realVariable()), repairs = 4)
         val whole = repaired()
