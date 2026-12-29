@@ -2559,7 +2559,7 @@ class SmtTermSession(
     )
 
     // Ensures every Bool-sorted congruence node belongs to either ccTrue or ccFalse before a leaf is accepted.
-    private class BoolDomainComponent(
+    internal class BoolDomainComponent(
         private val cc: CongruenceClosureComponent,
     ) : LiteralSplitComponent(SearchBranchKind.Finite) {
         private var ccTrue = -1
