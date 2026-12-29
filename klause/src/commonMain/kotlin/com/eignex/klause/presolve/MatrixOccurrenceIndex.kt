@@ -7,7 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
-import com.eignex.util.collections.Bits
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 
 // Single shared variable-to-slot occurrence index across Bool, Int and Real namespaces,
@@ -311,7 +311,7 @@ internal class ColumnOccurrences(
     private var degrees = IntArray(count)
 
     // Marks columns whose occurrence list may contain stale, tombstoned, or duplicate entries.
-    private var dirty = Bits(count)
+    private val dirty = DynamicBits(count).apply { resize(count) }
 
     fun degree(v: Int): Int = degrees[v]
 
@@ -334,14 +334,9 @@ internal class ColumnOccurrences(
     }
 
     fun resize(count: Int) {
-        val kept = minOf(count, slots.size)
         slots = slots.copyOf(count)
         degrees = degrees.copyOf(count)
-        val nextDirty = Bits(count)
-        for (v in 0 until kept) {
-            if (dirty[v]) nextDirty.set(v)
-        }
-        dirty = nextDirty
+        dirty.resize(count)
     }
 
     fun shiftDegree(v: Int, delta: Int) {

@@ -14,6 +14,7 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.LongArrayList
 import kotlin.math.abs
 
@@ -32,7 +33,7 @@ internal class MatrixColumns private constructor(
     val semantics: EffectiveSourceSemantics,
     private val storageSettings: DomainStorageSettings,
     private var boolState: ByteArray,
-    private var initialBoolPins: Bits,
+    private val initialBoolPins: DynamicBits,
     private val intLower: LongArray,
     private val intUpper: LongArray,
     private val openIntLower: Bits,
@@ -77,8 +78,8 @@ internal class MatrixColumns private constructor(
     var realColumnsModified: Boolean = false
         private set
 
-    private var consumedInitialBoolPins: Bits = Bits(numBoolVars)
-    private var eliminatedBools: Bits = Bits(numBoolVars)
+    private val consumedInitialBoolPins = DynamicBits(numBoolVars).apply { resize(numBoolVars) }
+    private val eliminatedBools = DynamicBits(numBoolVars).apply { resize(numBoolVars) }
     private var eliminatedReals: Bits = Bits(numRealVars)
 
     internal fun boundSlack(bound: Double): Double {
@@ -156,8 +157,8 @@ internal class MatrixColumns private constructor(
     }
 
     internal fun restore(entry: MatrixUndoJournal.Entry.BoolPinFlags) {
-        consumedInitialBoolPins.assign(entry.v, entry.consumed)
-        eliminatedBools.assign(entry.v, entry.eliminated)
+        consumedInitialBoolPins[entry.v] = entry.consumed
+        eliminatedBools[entry.v] = entry.eliminated
     }
 
     private fun Bits.assign(index: Int, value: Boolean) = if (value) set(index) else clear(index)
@@ -514,7 +515,7 @@ internal class MatrixColumns private constructor(
 
     internal fun restore(entry: MatrixUndoJournal.Entry.BoolCol) {
         boolState[entry.v] = entry.state
-        initialBoolPins.assign(entry.v, entry.wasInitial)
+        initialBoolPins[entry.v] = entry.wasInitial
         newBoolPinCount = entry.newBoolPinCount
         boolColumnsModified = entry.modified
         infeasible = entry.infeasible
@@ -607,12 +608,10 @@ internal class MatrixColumns private constructor(
     }
 
     private fun resizeBools(count: Int) {
-        val kept = minOf(count, numBoolVars)
-        fun resized(bits: Bits) = Bits(count).also { for (b in 0 until kept) if (bits[b]) it.set(b) }
         boolState = boolState.copyOf(count)
-        initialBoolPins = resized(initialBoolPins)
-        consumedInitialBoolPins = resized(consumedInitialBoolPins)
-        eliminatedBools = resized(eliminatedBools)
+        initialBoolPins.resize(count)
+        consumedInitialBoolPins.resize(count)
+        eliminatedBools.resize(count)
         numBoolVars = count
     }
 
@@ -672,7 +671,7 @@ internal class MatrixColumns private constructor(
             intDomains: Array<IntDomain?>,
             infeasible: Boolean,
             boolState: ByteArray = ByteArray(problem.numBoolVars),
-            initialBoolPins: Bits = Bits(problem.numBoolVars),
+            initialBoolPins: DynamicBits = DynamicBits(problem.numBoolVars).apply { resize(problem.numBoolVars) },
             baseBoolPinCount: Int = 0,
         ): MatrixColumns {
             val realLower = DoubleArray(problem.numRealVars) { normalizeZero(problem.realLower[it]) }
@@ -744,7 +743,7 @@ internal class MatrixColumns private constructor(
             }
 
             val boolState = ByteArray(numBools)
-            val initialBoolPins = Bits(numBools)
+            val initialBoolPins = DynamicBits(numBools).apply { resize(numBools) }
             var baseBoolPinCount = 0
             val implied = problem.rootDeductions as? PropagationResult.Implied
             if (implied != null) {
