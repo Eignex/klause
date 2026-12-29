@@ -9,9 +9,15 @@ class MoveSourceCatalogTest {
 
     @Test
     fun `parse should preserve order and skip blanks`() {
-        val sources = MoveSourceCatalog.parse(" violated, argmin ,, frontier ")
+        val sources = MoveSourceCatalog.parse(" violated, argmin ,, frontier, continuous-polish, continuous-manifold ")
         assertEquals(
-            listOf(ViolatedRepairs.ID, ArgminJump.ID, Frontier.ID),
+            listOf(
+                ViolatedRepairs.ID,
+                ArgminJump.ID,
+                Frontier.ID,
+                ContinuousPolish.ID,
+                ContinuousManifoldDescent.ID,
+            ),
             sources.map { it.source.id },
         )
         assertTrue(sources.all { it.enabled }, "configured sources default to enabled")
