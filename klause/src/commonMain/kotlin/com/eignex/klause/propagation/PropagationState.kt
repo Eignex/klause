@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
+import com.eignex.klause.factor.arithmetic.internals.CompositeLinearScratch
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
@@ -446,6 +447,7 @@ class PropagationState private constructor(
 
     internal var holeReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
+    internal var compositeLinearScratch: CompositeLinearScratch? = null
 
     internal var affineDistinctGraph: ReginGraphScratch? = null
 

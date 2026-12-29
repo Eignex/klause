@@ -507,7 +507,9 @@ private class CompactProgress : Trailed {
     }
 }
 
-private class CompactScan(val interruptible: Boolean) {
+internal sealed interface CompositeLinearScratch
+
+private class CompactScan(val interruptible: Boolean) : CompositeLinearScratch {
     private var scanned = 0
     var sumLo = 0L
     var sumHi = 0L
@@ -524,6 +526,22 @@ private class CompactScan(val interruptible: Boolean) {
     // The queue polls between fires. Polling across short fires can abort a trial that must
     // restart from its first row on every slice. A long fire polls in preparation-sized batches.
     private var untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+
+    fun reset() {
+        scanned = 0
+        sumLo = 0L
+        sumHi = 0L
+        loOverflow = false
+        hiOverflow = false
+        productOverflow = false
+        maxTermWidth = 0L
+        termWidthOverflow = false
+        next = 0
+        feasibility = null
+        exclusion = null
+        reason = null
+        untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+    }
 
     fun visit(state: PropagationState) {
         if (interruptible && state.work >= state.workLimit) throw FinitePropagationInterrupted()
@@ -708,7 +726,13 @@ internal fun propagateLinearInterval(
     val standalone = owner is LinearPropagator || owner is LinearIntervalPropagator
     val progress = if (standalone) state.refPayload[factorId] as? CompactProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = progress?.resume(state) ?: CompactScan(interruptible = standalone || direct)
+    // Composite rows never park a scan. Lend their scratch exclusively until enforcement returns.
+    val scan = if (standalone || direct) {
+        progress?.resume(state) ?: CompactScan(interruptible = true)
+    } else {
+        (state.compositeLinearScratch as? CompactScan)?.also { state.compositeLinearScratch = null }
+            ?: CompactScan(interruptible = false)
+    }
     return try {
         scan.sum(state, coeffs, vars)
         val ok = scan.enforce(
@@ -716,6 +740,10 @@ internal fun propagateLinearInterval(
             extraLit, includeExtraLit, factorId, termIndex,
         )
         progress?.restore()
+        if (!scan.interruptible) {
+            scan.reset()
+            state.compositeLinearScratch = scan
+        }
         ok
     } catch (stop: FinitePropagationInterrupted) {
         if (standalone) {
