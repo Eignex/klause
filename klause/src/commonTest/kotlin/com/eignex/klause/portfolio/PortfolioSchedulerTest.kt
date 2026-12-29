@@ -27,20 +27,22 @@ class PortfolioSchedulerTest {
                 SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
                 SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
                 SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+                SchedulingArm(ArmFamily.LocalSearch, emptySet()),
             )
-            val localRoster = SchedulingRoster(arms, Array(3) { ArmSnapshot() }, BooleanArray(3), BooleanArray(3))
+            val localRoster = SchedulingRoster(arms, Array(arms.size) { ArmSnapshot() },
+                BooleanArray(arms.size), BooleanArray(arms.size))
             val reserved = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true,
-                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0))
-            val scheduler = PortfolioScheduler(localRoster, reserved, fixedBandit(3, 0))
+                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0, 0.0))
+            val scheduler = PortfolioScheduler(localRoster, reserved, fixedBandit(arms.size, 0))
             val lp = LpStatsSink().also {
                 it.observeSolve()
                 it.observeWork(100_000L)
                 if (pruned) it.observePrune()
             }.snapshot()
-            repeat(3) {
+            repeat(arms.size + 1) {
                 val claim = checkNotNull(scheduler.claim(0))
                 val stats = if (claim.arm == 0) SolveStats(lp = lp) else null
-                scheduler.settle(claim, stats, newSearch = true, work = 10L, failed = false,
+                scheduler.settle(claim, stats, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
                     initializationCancelled = false)
                 scheduler.finish(claim, 0L)
             }
