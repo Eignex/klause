@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 class NativeSatStateCancellationTest {
     @Test
-    fun `a paused blocker scan should reach the final clause and the same pins PB row`() {
+    fun `a paused blocker scan should reach the final clause and the PB row of the same pin`() {
         val clauses = List(2500) { Clause(intArrayOf(1, 2, 8 + 2 * it)) } + Clause(intArrayOf(1, 4))
         val session = PropagationSession(Problem(2504, 0, emptyArray(), clauses), nativeSat = true, pbLearning = true)
         session.addLearnedPb(longArrayOf(1, 1), intArrayOf(1, 6), 1L, 2)
@@ -26,11 +26,9 @@ class NativeSatStateCancellationTest {
             state.runCancelled = false
             val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
             assertNull(state.runToFixpoint(false, cancellation = stop))
-            if (state.runCancelled) {
-                if (paused++ == 0) {
-                    assertNull(session.boolValue(2))
-                    assertNull(session.boolValue(3))
-                }
+            if (state.runCancelled && paused++ == 0) {
+                assertNull(session.boolValue(2))
+                assertNull(session.boolValue(3))
             }
         } while (state.runCancelled && paused < 8)
 
@@ -55,5 +53,44 @@ class NativeSatStateCancellationTest {
         session.pinBool(1, false)
 
         for (v in 2 until 1502) assertEquals(true, session.boolValue(v))
+    }
+
+    @Test
+    fun `a long clause should resume its replacement scan before implying the other watch`() {
+        val session = clauseSession(5000, Clause(IntArray(5000) { it * 2 }), nativeSat = true)
+        val state = session.explanationState
+        for (v in 2 until 5000) assertTrue(state.pinBool(v, false))
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(0, false))
+        var polls = 0
+
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { ++polls == 2 }))
+        assertTrue(state.runCancelled)
+        assertNull(session.boolValue(1))
+        state.runCancelled = false
+        assertNull(state.runToFixpoint(false))
+
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `undo during retired posting removal should leave all surviving implications intact`() {
+        val clauses = List(1500) { Clause(intArrayOf(1, 2 + 2 * it)) }
+        val session = PropagationSession(Problem(1501, 0, emptyArray(), clauses), nativeSat = true)
+        val state = session.explanationState
+        checkNotNull(state.nativeEngine).retireRootSource(0)
+        val mark = state.mark()
+        assertTrue(state.pinBool(0, true))
+        var polls = 0
+
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { ++polls == 2 }.withBoundedPolling()))
+        assertTrue(state.runCancelled)
+        assertNull(session.boolValue(2))
+        state.undoTo(mark)
+        state.runCancelled = false
+        session.pinBool(0, true)
+
+        assertNull(session.boolValue(1))
+        for (v in 2 until 1501) assertEquals(true, session.boolValue(v))
     }
 }
