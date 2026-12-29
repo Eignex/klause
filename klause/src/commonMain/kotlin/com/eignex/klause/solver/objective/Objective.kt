@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
@@ -232,6 +233,16 @@ class LinearObjective private constructor(
     internal constructor(spec: LinearObjectiveSpec) :
         this(spec.constant, spec.boolWeightValues, spec.intCoefficientValues, spec.realCoefficientValues)
 
+    internal var booleanLayout: BooleanSourceLayout? = null
+        private set
+
+    internal fun inBooleanLayout(layout: BooleanSourceLayout?): LinearObjective = apply { booleanLayout = layout }
+
+    private fun coordinates(sample: Sample): Sample {
+        val numbered = sample.numbered ?: return sample
+        return if (numbered.layout === booleanLayout) numbered.compact else sample
+    }
+
     private var capturedSourcePairing: SourceObjectivePairing? = null
     private var capturedBinaryIntegerSource: BinaryIntegerObjectiveSource? = null
 
@@ -250,6 +261,7 @@ class LinearObjective private constructor(
         constant: Long = this.constant,
         realCoefficients: DoubleArray = realCoefficientValues,
     ): LinearObjective = LinearObjective(boolWeights, intCoefficients, constant, realCoefficients).also {
+        it.booleanLayout = booleanLayout
         it.capturedSourcePairing = capturedSourcePairing?.copied(this, it)
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.takeIf {
             constant == this.constant && sameObjectiveTerms(boolWeights, boolWeightValues) &&
@@ -260,6 +272,7 @@ class LinearObjective private constructor(
 
     internal fun paired(pairing: SourceObjectivePairing): LinearObjective =
         LinearObjective(boolWeightValues, intCoefficientValues, constant, realCoefficientValues).also {
+            it.booleanLayout = booleanLayout
             it.capturedSourcePairing = pairing
             it.capturedBinaryIntegerSource = capturedBinaryIntegerSource
         }
@@ -271,6 +284,7 @@ class LinearObjective private constructor(
         constant = -constant,
         realCoefficients = DoubleArray(realCoefficientValues.size) { -realCoefficientValues[it] },
     ).also {
+        it.booleanLayout = booleanLayout
         it.capturedSourcePairing = capturedSourcePairing?.negated()
         it.capturedBinaryIntegerSource = capturedBinaryIntegerSource?.let { source ->
             BinaryIntegerObjectiveSource(source.problem, source.objective.negated())
@@ -283,13 +297,14 @@ class LinearObjective private constructor(
 
     /** Exact value of [sample], using certified real values when present and binary64 coefficients. */
     fun evaluateExact(sample: Sample): BigFraction {
+        val point = coordinates(sample)
         var total = bigIntOf(constant)
         for (v in intCoefficientValues.indices) {
             if (intCoefficientValues[v] == 0L) continue
             total += bigIntOf(intCoefficientValues[v]) * sample.exactIntValue(v)
         }
         for (b in boolWeightValues.indices) {
-            if (boolWeightValues[b] != 0L && sample.boolValue(b)) total += bigIntOf(boolWeightValues[b])
+            if (boolWeightValues[b] != 0L && point.boolValue(b)) total += bigIntOf(boolWeightValues[b])
         }
         var value = BigFraction.ofInteger(total)
         for (r in realCoefficientValues.indices) {
@@ -327,13 +342,13 @@ class LinearObjective private constructor(
     }
 
     private fun discreteSumOrNull(sample: Sample): Long? =
-        discreteSumOrNull(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+        coordinates(sample).let { discreteSumOrNull(it.numBoolVars, it.numIntVars, it::boolValue, it::intValue) }
 
     private fun discreteSumOrNull(assignment: Assignment): Long? =
         discreteSumOrNull(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)
 
     private fun wideDiscreteBigInt(sample: Sample): BigInt =
-        wideDiscreteBigInt(sample.numBoolVars, sample.numIntVars, sample::boolValue, sample::intValue)
+        coordinates(sample).let { wideDiscreteBigInt(it.numBoolVars, it.numIntVars, it::boolValue, it::intValue) }
 
     private fun wideDiscreteBigInt(assignment: Assignment): BigInt =
         wideDiscreteBigInt(assignment.numBoolVars, assignment.numIntVars, assignment::boolValue, assignment::intValue)
