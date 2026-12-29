@@ -233,6 +233,46 @@ class SmtDatatypeExportTest {
         )
     }
 
+    @Test
+    fun `equal values of a datatype that holds itself at further arguments should have equal fields`() {
+        assertUnsat(
+            "$NEST (declare-const a (Nest (Array Int Int))) (assert (= x (node 1 a))) ${either("(= x y)")} " +
+                "(assert (distinct (value y) 1))",
+        )
+    }
+
+    @Test
+    fun `a value should not hold itself through one with further arguments`() {
+        assertUnsat(
+            "(declare-datatype Way (par (T) ((end) (way (on (Way (Array T T))) (back (Way Int)))))) " +
+                "(declare-const x (Way Int)) (declare-const y (Way (Array Int Int))) (declare-const p Bool) " +
+                "(declare-const z (Way (Array (Array Int Int) (Array Int Int)))) (declare-const w (Way Int)) " +
+                "${either("(= x (way y w))")} ${either("(= y (way z x))")}",
+        )
+    }
+
+    @Test
+    fun `an open field with further arguments should be read back with a value`() {
+        val parsed = export("$NEST (assert ((_ is node) x)) (assert (= (value x) 4))")
+
+        assertEquals(
+            "((as node (Nest Int)) 4 (as leaf (Nest (Array Int Int))))",
+            parsed.modelValues().getValue("x").toSmtLib(),
+        )
+    }
+
+    @Test
+    fun `values that differ in a field with further arguments should be read back different`() {
+        val parsed = export(
+            "$NEST (assert ((_ is node) x)) (assert ((_ is node) y)) (assert (= (value x) (value y))) " +
+                "(assert (distinct x y))",
+        )
+
+        val values = parsed.modelValues()
+
+        assertTrue(values.getValue("x") != values.getValue("y"))
+    }
+
     private fun assertUnsat(script: String) {
         assertIs<OpenTheoryResult.Unsat>(export(script).solveSource())
     }
@@ -277,6 +317,8 @@ class SmtDatatypeExportTest {
             "(assert (= (* (content y) (content y) (content y) (content y)) 4.0))"
         const val MEMORY = "(declare-datatype Memory ((memory (data (Array Bool Int))))) (declare-const x Memory) " +
             "(declare-const y Memory) (declare-const p Bool)"
+        const val NEST = "(declare-datatype Nest (par (T) ((leaf) (node (value T) (inner (Nest (Array T T))))))) " +
+            "(declare-const x (Nest Int)) (declare-const y (Nest Int)) (declare-const p Bool)"
         const val CONS_Y = "(assert ((_ is cons) y))"
 
         // The solver has to find that the two have equal fields.
