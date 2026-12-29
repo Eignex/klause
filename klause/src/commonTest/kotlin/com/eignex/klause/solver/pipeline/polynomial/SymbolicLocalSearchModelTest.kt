@@ -79,6 +79,22 @@ class SymbolicLocalSearchModelTest {
     }
 
     @Test
+    fun `a power beyond binary64 should leave feasible integers available for source checking`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (assert (and (> x 1) (> (^ x 2048) 0)))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(source, PolynomialCondition(), listOf(BigFraction.ofLong(2)))
+        val state = LocalSearchState(built.model, Random(17))
+        state.initialAssignmentSteps(built.initialAssignment).forEach { }
+
+        state.recompute()
+
+        assertEquals(0L, state.cost)
+        state.apply(Move.IntSet(0, 1L))
+        assertTrue(state.cost > 0L)
+    }
+
+    @Test
     fun `completion should rebuild mixed guide coordinates from the checked source point`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Int) (declare-const r Real) (assert (= (+ (* (to_real x) r) (^ r 2)) 15))",
