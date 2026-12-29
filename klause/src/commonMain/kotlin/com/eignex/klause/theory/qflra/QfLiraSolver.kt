@@ -1120,6 +1120,12 @@ class ExactLiraSearchComponent internal constructor(
         val scopedIndices = IntArrayList()
         var maxScopedLevel = baseDepth
         val splitByLevel = baseDepth < context.decisionLevel
+        fun schedule(index: Int, comparison: ExactComparison, premise: SearchAtomPremise, level: Int) {
+            val scoped = level > baseDepth
+            (if (scoped) scopedComparisons else baseComparisons).add(PremisedSmtComparison(comparison, premise))
+            (if (scoped) scopedIndices else baseIndices).add(index)
+            if (level > maxScopedLevel) maxScopedLevel = level
+        }
         for (position in 0 until rowCount) {
             val index = if (selected === StaticSourceRowIndex.ALL_SOURCE_ROWS_SENTINEL) position else selected[position]
             if (incrementalSourceRows) operationAccounting?.charge(1)
@@ -1156,19 +1162,10 @@ class ExactLiraSearchComponent internal constructor(
             if (comparison.op == LinearOp.NE) {
                 if (incrementalSourceRows) rowIndex.markPendingDisequality(index)
                 disequalities += PendingDisequality(index, address, comparison, premise)
-            } else if (!splitByLevel) {
-                baseComparisons += PremisedSmtComparison(comparison, premise)
-                baseIndices.add(index)
             } else {
-                val premiseLevel = sourceRowPremiseLevel(prepared, boolGuard, asserted, context.decisionLevel)
-                if (premiseLevel <= baseDepth) {
-                    baseComparisons += PremisedSmtComparison(comparison, premise)
-                    baseIndices.add(index)
-                } else {
-                    scopedComparisons += PremisedSmtComparison(comparison, premise)
-                    scopedIndices.add(index)
-                    if (premiseLevel > maxScopedLevel) maxScopedLevel = premiseLevel
-                }
+                schedule(index, comparison, premise, level = if (splitByLevel) {
+                    sourceRowPremiseLevel(prepared, boolGuard, asserted, context.decisionLevel)
+                } else baseDepth)
             }
         }
         if (rowIndex.indexGuardedDisjunctions.isNotEmpty() &&
@@ -1192,18 +1189,8 @@ class ExactLiraSearchComponent internal constructor(
                     if (lpStop.poll()) return false
                     val prepared = preparedRows[guarded.preparedIndex]
                     val comparison = prepared.form.comparison(true, isTrue)
-                    val item = PremisedSmtComparison(
-                        comparison,
-                        SearchAtomPremise.All(listOf(lowerPremise, upperPremise)),
-                    )
-                    if (!splitByLevel) {
-                        baseComparisons += item
-                        baseIndices.add(guarded.preparedIndex)
-                    } else {
-                        scopedComparisons += item
-                        scopedIndices.add(guarded.preparedIndex)
-                        maxScopedLevel = context.decisionLevel
-                    }
+                    schedule(guarded.preparedIndex, comparison,
+                        SearchAtomPremise.All(listOf(lowerPremise, upperPremise)), context.decisionLevel)
                 }
             }
         }

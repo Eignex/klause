@@ -46,6 +46,19 @@ internal class PolynomialCondition(
         return PolynomialCondition(nextBools, nextLower, nextUpper)
     }
 
+    fun tightened(
+        lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>, step: () -> Unit,
+    ): PolynomialCondition {
+        fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, isUpper: Boolean) =
+            existing.toMutableMap().also { bounds ->
+                for ((id, value) in added) {
+                    step()
+                    bounds.tighten(id, value, isUpper)
+                }
+            }
+        return PolynomialCondition(bools, merge(this.lower, lower, false), merge(this.upper, upper, true))
+    }
+
     override fun equals(other: Any?): Boolean = other is PolynomialCondition &&
         bools == other.bools && lower == other.lower && upper == other.upper
 

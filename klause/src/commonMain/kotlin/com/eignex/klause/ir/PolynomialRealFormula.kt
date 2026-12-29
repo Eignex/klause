@@ -141,6 +141,29 @@ internal fun PolynomialRealFormula.requireVariableCounts(
     checkpoint: () -> Unit = {},
 ) {
     require(boolCount >= 0 && realCount >= 0) { "negative polynomial variable count" }
+    forEachDistinctNode(
+        checkpoint,
+        onFormula = { node ->
+            if (node is PolynomialRealFormula.BooleanVariable) {
+                require(node.id.index < boolCount) { "polynomial Boolean id out of range" }
+            } else if (node is PolynomialSelection) {
+                require(node.result.index < realCount) { "polynomial selection result out of range" }
+            }
+        },
+        onExpression = { node ->
+            if (node is PolynomialExpression.Variable) {
+                require(node.id.index < realCount) { "polynomial real id out of range" }
+            }
+        },
+    )
+}
+
+// Visits every distinct formula and then every distinct expression, with one checkpoint per reference to either.
+internal inline fun PolynomialRealFormula.forEachDistinctNode(
+    checkpoint: () -> Unit,
+    onFormula: (PolynomialRealFormula) -> Unit = {},
+    onExpression: (PolynomialExpression) -> Unit,
+) {
     val formulas = ArrayDeque<PolynomialRealFormula>()
     val expressions = ArrayDeque<PolynomialExpression>()
     val seenFormulas = HashSet<PolynomialRealFormula>()
@@ -150,38 +173,27 @@ internal fun PolynomialRealFormula.requireVariableCounts(
         checkpoint()
         val node = formulas.removeLast()
         if (!seenFormulas.add(node)) continue
+        onFormula(node)
         when (node) {
-            is PolynomialRealFormula.Constant -> Unit
-            is PolynomialRealFormula.BooleanVariable -> require(node.id.index < boolCount) {
-                "polynomial Boolean id out of range"
-            }
             is PolynomialRealFormula.Atom -> {
                 expressions.addLast(node.left)
                 expressions.addLast(node.right)
             }
             is PolynomialDistinct -> expressions.addAll(node.operands)
             is PolynomialSelection -> {
-                require(node.result.index < realCount) { "polynomial selection result out of range" }
-                formulas.addLast(node.condition)
                 expressions.addLast(node.whenTrue)
                 expressions.addLast(node.whenFalse)
             }
-            is PolynomialRealFormula.Not -> formulas.addLast(node.operand)
-            is PolynomialRealFormula.And -> formulas.addAll(node.operands)
-            is PolynomialRealFormula.Or -> formulas.addAll(node.operands)
+            else -> Unit
         }
+        formulas.addAll(node.children())
     }
     while (expressions.isNotEmpty()) {
         checkpoint()
         val node = expressions.removeLast()
         if (!seenExpressions.add(node)) continue
-        when (node) {
-            is PolynomialExpression.Constant -> Unit
-            is PolynomialExpression.Variable -> require(node.id.index < realCount) { "polynomial real id out of range" }
-            is PolynomialExpression.Sum -> expressions.addAll(node.operands)
-            is PolynomialExpression.Product -> expressions.addAll(node.operands)
-            is PolynomialExpression.Power -> expressions.addLast(node.base)
-        }
+        onExpression(node)
+        expressions.addAll(node.children())
     }
 }
 

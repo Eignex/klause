@@ -8,6 +8,27 @@ import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.TimeSource
 
+// Clause ids awaiting attachment or a watch recheck, first in first out.
+private class PendingClauses {
+    val ids = IntArrayList()
+    var head = 0
+
+    fun clear() {
+        ids.clear()
+        head = 0
+    }
+
+    inline fun sweep(retired: (Int) -> Boolean) {
+        var write = 0
+        for (i in head until ids.size) {
+            val id = ids[i]
+            if (!retired(id)) ids[write++] = id
+        }
+        ids.truncateTo(write)
+        head = 0
+    }
+}
+
 internal class SearchLearning(
     private val learnedDb: SearchLearnedDbParams,
     private val chargeWork: WorkMeter? = null,
@@ -22,11 +43,8 @@ internal class SearchLearning(
     private var sparseReasons: MutableIntIntMap? = null
     private var activeReasonCount = 0
 
-    // Primitive FIFO queues for clauses awaiting attachment or watch recheck.
-    private val pendingAttach = IntArrayList()
-    private var pendingAttachHead = 0
-    private val pendingRecheck = IntArrayList()
-    private var pendingRecheckHead = 0
+    private val pendingAttach = PendingClauses()
+    private val pendingRecheck = PendingClauses()
 
     // Level-indexed deferred watch rechecks triggered on backtracking below a clause's watch level.
     private val deferredRechecks = DeferredWatchRecheckQueue()
@@ -107,20 +125,9 @@ internal class SearchLearning(
     }
 
     private fun sweepExternalQueues() {
-        sweepQueue(pendingAttach, pendingAttachHead)
-        pendingAttachHead = 0
-        sweepQueue(pendingRecheck, pendingRecheckHead)
-        pendingRecheckHead = 0
+        pendingAttach.sweep { store.isRetired(it) }
+        pendingRecheck.sweep { store.isRetired(it) }
         deferredRechecks.sweep { store.isRetired(it) }
-    }
-
-    private fun sweepQueue(queue: IntArrayList, head: Int) {
-        var write = 0
-        for (i in head until queue.size) {
-            val id = queue[i]
-            if (!store.isRetired(id)) queue[write++] = id
-        }
-        queue.truncateTo(write)
     }
 
     fun onRetraction(trailSize: Int, decisionLevel: Int) {
@@ -156,9 +163,7 @@ internal class SearchLearning(
 
     private fun clearQueues() {
         pendingAttach.clear()
-        pendingAttachHead = 0
         pendingRecheck.clear()
-        pendingRecheckHead = 0
         deferredRechecks.clear()
     }
 
@@ -212,7 +217,7 @@ internal class SearchLearning(
         }
         if (inBindingScope) bindingScopedClauses.add(id)
         store.setPendingAttach(id)
-        pendingAttach.add(id)
+        pendingAttach.ids.add(id)
         noteAdmitted(lbd)
         return lbd
     }
@@ -292,9 +297,19 @@ internal class SearchLearning(
         cancelled: () -> Boolean = { false },
     ): ComponentResult {
         val meter = activeMeter()
-        val attached = drainPendingAttach(host, meter, cancelled)
+        val attached = pendingAttach.drain(
+            host, meter, cancelled,
+            pending = { store.isPendingAttach(it) },
+            admit = { assertClause(it, host) },
+            settle = { store.clearPendingAttach(it) },
+        )
         if (attached !is ComponentResult.Consistent) return attached
-        val rechecked = drainPendingRecheck(host, meter, cancelled)
+        val rechecked = pendingRecheck.drain(
+            host, meter, cancelled,
+            pending = { store.isPendingRecheck(it) },
+            admit = { store.recheck(it, host, preserveReason) },
+            settle = { store.clearPendingRecheck(it) },
+        )
         if (rechecked !is ComponentResult.Consistent) return rechecked
         if (unitsPending) {
             unitsPending = false
@@ -315,59 +330,31 @@ internal class SearchLearning(
         return ComponentResult.Consistent
     }
 
-    private fun drainPendingAttach(
+    private inline fun PendingClauses.drain(
         host: ClauseWatchHost,
         meter: WorkMeter?,
         cancelled: () -> Boolean,
+        pending: (Int) -> Boolean,
+        admit: (Int) -> ComponentResult,
+        settle: (Int) -> Unit,
     ): ComponentResult {
         var steps = 0
-        while (pendingAttachHead < pendingAttach.size) {
+        while (head < ids.size) {
             if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
-            val id = pendingAttach[pendingAttachHead]
-            if (store.isRetired(id) || !store.isPendingAttach(id)) {
+            val id = ids[head]
+            if (store.isRetired(id) || !pending(id)) {
                 meter?.charge(1L)
-                pendingAttachHead++
+                head++
                 continue
             }
-            val result = assertClause(id, host)
+            val result = admit(id)
             if (result is ComponentResult.Indeterminate) return result
             deferRecheck(id, host)
-            store.clearPendingAttach(id)
-            pendingAttachHead++
+            settle(id)
+            head++
             if (result !is ComponentResult.Consistent) return result
         }
-        if (pendingAttachHead > 0) {
-            pendingAttach.clear()
-            pendingAttachHead = 0
-        }
-        return ComponentResult.Consistent
-    }
-
-    private fun drainPendingRecheck(
-        host: ClauseWatchHost,
-        meter: WorkMeter?,
-        cancelled: () -> Boolean,
-    ): ComponentResult {
-        var steps = 0
-        while (pendingRecheckHead < pendingRecheck.size) {
-            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
-            val id = pendingRecheck[pendingRecheckHead]
-            if (store.isRetired(id) || !store.isPendingRecheck(id)) {
-                meter?.charge(1L)
-                pendingRecheckHead++
-                continue
-            }
-            val result = store.recheck(id, host, preserveReason)
-            if (result is ComponentResult.Indeterminate) return result
-            deferRecheck(id, host)
-            store.clearPendingRecheck(id)
-            pendingRecheckHead++
-            if (result !is ComponentResult.Consistent) return result
-        }
-        if (pendingRecheckHead > 0) {
-            pendingRecheck.clear()
-            pendingRecheckHead = 0
-        }
+        if (head > 0) clear()
         return ComponentResult.Consistent
     }
 
@@ -395,7 +382,7 @@ internal class SearchLearning(
     private fun queueRecheck(id: Int) {
         if (store.isPendingRecheck(id) || store.isRetired(id)) return
         store.setPendingRecheck(id)
-        pendingRecheck.add(id)
+        pendingRecheck.ids.add(id)
     }
 
     fun consumed(index: Int) {

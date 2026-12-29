@@ -178,16 +178,18 @@ class SearchSession(
                 else -> raw
             }
         }
-        else -> {
-            val seen = IntHashSet(raw.size)
-            val normalized = IntArrayList(raw.size)
-            for (literal in raw) {
-                if (!acceptsLiteral(literal)) return null
-                if (seen.contains(literal xor 1)) return TAUTOLOGY_CLAUSE
-                if (seen.add(literal)) normalized.add(literal)
-            }
-            if (normalized.size == raw.size) raw else normalized.toIntArray()
+        else -> distinctLiterals(raw)
+    }
+
+    private fun distinctLiterals(raw: IntArray): IntArray? {
+        val seen = IntHashSet(raw.size)
+        val distinct = IntArrayList(raw.size)
+        for (literal in raw) {
+            if (!acceptsLiteral(literal)) return null
+            if (seen.contains(literal xor 1)) return TAUTOLOGY_CLAUSE
+            if (seen.add(literal)) distinct.add(literal)
         }
+        return if (distinct.size == raw.size) raw else distinct.toIntArray()
     }
 
     override fun requestPropagation() {
@@ -428,25 +430,14 @@ class SearchSession(
         importingPeerClause = true
         try {
             exchange.onExchangeAtRoot { raw ->
-                val normalized = normalizePeerClause(raw) ?: return@onExchangeAtRoot
+                val distinct = if (raw.isEmpty()) null else distinctLiterals(raw)
+                if (distinct == null || distinct === TAUTOLOGY_CLAUSE) return@onExchangeAtRoot
                 peerPublished = true
-                learning.learn(normalized, this)
+                learning.learn(distinct, this)
             }
         } finally {
             importingPeerClause = false
         }
-    }
-
-    private fun normalizePeerClause(raw: IntArray): IntArray? {
-        if (raw.isEmpty()) return null
-        val seen = IntHashSet(raw.size)
-        val out = IntArrayList(raw.size)
-        for (literal in raw) {
-            if (!acceptsLiteral(literal)) return null
-            if (seen.contains(literal xor 1)) return null
-            if (seen.add(literal)) out.add(literal)
-        }
-        return if (out.size == raw.size) raw else out.toIntArray()
     }
 
     /** Initialize all components at the shared root. */

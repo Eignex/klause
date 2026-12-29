@@ -1151,34 +1151,18 @@ class DatatypeTheoryComponent(
                 val edgeIdx = stackEdgeIdx[depth]
                 val ctorIdx = repCtor.getOrDefault(curRep, -1)
                 val app = if (ctorIdx >= 0) constructorApps[ctorIdx] else null
-                val fromTerm: Int
-                val toTerm: Int
-                if (app != null) {
-                    if (edgeIdx >= app.args.size) {
-                        stackNode.truncateTo(depth)
-                        stackEdgeIdx.truncateTo(depth)
-                        stackEdgeFrom.truncateTo(depth)
-                        stackEdgeTo.truncateTo(depth)
-                        color.put(curRep, 2)
-                        continue
-                    }
-                    stackEdgeIdx[depth] = edgeIdx + 1
-                    fromTerm = app.term
-                    toTerm = app.args[edgeIdx]
-                } else {
-                    val edges = selectsByArrayRep[curRep]
-                    if (edges == null || edgeIdx >= edges.size) {
-                        stackNode.truncateTo(depth)
-                        stackEdgeIdx.truncateTo(depth)
-                        stackEdgeFrom.truncateTo(depth)
-                        stackEdgeTo.truncateTo(depth)
-                        color.put(curRep, 2)
-                        continue
-                    }
-                    stackEdgeIdx[depth] = edgeIdx + 1
-                    fromTerm = edges[edgeIdx].array
-                    toTerm = edges[edgeIdx].term
+                val edges = if (app == null) selectsByArrayRep[curRep] else null
+                if (edgeIdx >= (if (app != null) app.args.size else edges?.size ?: 0)) {
+                    stackNode.truncateTo(depth)
+                    stackEdgeIdx.truncateTo(depth)
+                    stackEdgeFrom.truncateTo(depth)
+                    stackEdgeTo.truncateTo(depth)
+                    color.put(curRep, 2)
+                    continue
                 }
+                stackEdgeIdx[depth] = edgeIdx + 1
+                val fromTerm = if (app != null) app.term else edges!![edgeIdx].array
+                val toTerm = if (app != null) app.args[edgeIdx] else edges!![edgeIdx].term
 
                 val targetSort = cc.sortOf(toTerm)
                 val nextRep = cc.representative(toTerm)

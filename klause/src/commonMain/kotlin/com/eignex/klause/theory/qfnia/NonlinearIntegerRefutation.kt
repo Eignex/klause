@@ -858,28 +858,10 @@ private fun mulInterval(a: IntInterval, b: IntInterval, arithmetic: PolynomialAr
         if (p1 == null || p2 == null || p3 == null || p4 == null) return IntInterval(null, null)
         return clampInterval(minOf(minOf(p1, p2), minOf(p3, p4)), maxOf(maxOf(p1, p2), maxOf(p3, p4)))
     }
+    mulBySignedFactor(a, b)?.let { return it }
+    mulBySignedFactor(b, a)?.let { return it }
     var resLo: BigInt? = null
     var resHi: BigInt? = null
-    if (aLo != null && aHi != null && aLo.signum() >= 0) {
-        if (bLo != null) resLo = mulClamped(if (bLo.signum() >= 0) aLo else aHi, bLo)
-        if (bHi != null) resHi = mulClamped(if (bHi.signum() >= 0) aHi else aLo, bHi)
-        return clampInterval(resLo, resHi)
-    }
-    if (aLo != null && aHi != null && aHi.signum() <= 0) {
-        if (bHi != null) resLo = mulClamped(if (bHi.signum() >= 0) aLo else aHi, bHi)
-        if (bLo != null) resHi = mulClamped(if (bLo.signum() >= 0) aHi else aLo, bLo)
-        return clampInterval(resLo, resHi)
-    }
-    if (bLo != null && bHi != null && bLo.signum() >= 0) {
-        if (aLo != null) resLo = mulClamped(if (aLo.signum() >= 0) bLo else bHi, aLo)
-        if (aHi != null) resHi = mulClamped(if (aHi.signum() >= 0) bHi else bLo, aHi)
-        return clampInterval(resLo, resHi)
-    }
-    if (bLo != null && bHi != null && bHi.signum() <= 0) {
-        if (aHi != null) resLo = mulClamped(if (aHi.signum() >= 0) bLo else bHi, aHi)
-        if (aLo != null) resHi = mulClamped(if (aLo.signum() >= 0) bHi else bLo, aLo)
-        return clampInterval(resLo, resHi)
-    }
     if (aLo != null && aLo.signum() >= 0) {
         if (bLo != null && bLo.signum() >= 0) resLo = mulClamped(aLo, bLo)
         if (bHi != null && bHi.signum() <= 0) resHi = mulClamped(aLo, bHi)
@@ -889,6 +871,20 @@ private fun mulInterval(a: IntInterval, b: IntInterval, arithmetic: PolynomialAr
         if (bLo != null && bLo.signum() >= 0) resHi = mulClamped(aHi, bLo)
     }
     return clampInterval(resLo, resHi)
+}
+
+// The product when `factor` is bounded and keeps one sign, null otherwise.
+private fun mulBySignedFactor(factor: IntInterval, other: IntInterval): IntInterval? {
+    val lo = factor.lo ?: return null
+    val hi = factor.hi ?: return null
+    val nonnegative = lo.signum() >= 0
+    if (!nonnegative && hi.signum() > 0) return null
+    val least = if (nonnegative) other.lo else other.hi
+    val most = if (nonnegative) other.hi else other.lo
+    return clampInterval(
+        least?.let { mulClamped(if (it.signum() >= 0) lo else hi, it) },
+        most?.let { mulClamped(if (it.signum() >= 0) hi else lo, it) },
+    )
 }
 
 private fun clampInterval(lo: BigInt?, hi: BigInt?): IntInterval = IntInterval(

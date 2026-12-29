@@ -236,6 +236,17 @@ private fun buildExactPolynomialGraphChecked(
     val strictHi = BooleanArray(variables)
     val loAtom = IntArray(variables) { -1 }
     val hiAtom = IntArray(variables) { -1 }
+    fun tightenSide(column: Int, bound: BigFraction?, strict: Boolean, atomIdx: Int, upper: Boolean) {
+        if (bound == null) return
+        val bounds = if (upper) hiExact else loExact
+        val strictness = if (upper) strictHi else strictLo
+        val current = bounds[column]
+        val gain = if (current == null) 1 else if (upper) current.compareTo(bound) else bound.compareTo(current)
+        if (gain < 0 || (gain == 0 && (!strict || strictness[column]))) return
+        bounds[column] = bound
+        strictness[column] = strict
+        (if (upper) hiAtom else loAtom)[column] = atomIdx
+    }
     val ops = ArrayList<SpatialOpNode>()
     val opVars = ArrayList<IntArray>()
     val liftedInteger = ArrayList<Boolean>()
@@ -312,28 +323,8 @@ private fun buildExactPolynomialGraphChecked(
             val bSHi = if (a.signum() > 0) rStrictHi else rStrictLo
             if (bLo != null && !bLo.fitsExactSpatialLp()) return ExactPolynomialGraphBuild.Unsupported
             if (bHi != null && !bHi.fitsExactSpatialLp()) return ExactPolynomialGraphBuild.Unsupported
-            if (bLo != null) {
-                val cur = loExact[c]
-                if (cur == null || bLo > cur) {
-                    loExact[c] = bLo
-                    strictLo[c] = bSLo
-                    loAtom[c] = atomIdx
-                } else if (bLo == cur && bSLo && !strictLo[c]) {
-                    strictLo[c] = true
-                    loAtom[c] = atomIdx
-                }
-            }
-            if (bHi != null) {
-                val cur = hiExact[c]
-                if (cur == null || bHi < cur) {
-                    hiExact[c] = bHi
-                    strictHi[c] = bSHi
-                    hiAtom[c] = atomIdx
-                } else if (bHi == cur && bSHi && !strictHi[c]) {
-                    strictHi[c] = true
-                    hiAtom[c] = atomIdx
-                }
-            }
+            tightenSide(c, bLo, bSLo, atomIdx, upper = false)
+            tightenSide(c, bHi, bSHi, atomIdx, upper = true)
             val lo = loExact[c]
             val hi = hiExact[c]
             if (lo != null && hi != null && (lo > hi || (lo == hi && (strictLo[c] || strictHi[c])))) {
