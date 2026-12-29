@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.arithmetic.difference.appendRealDifferenceEdges
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.holds
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.litTruth
