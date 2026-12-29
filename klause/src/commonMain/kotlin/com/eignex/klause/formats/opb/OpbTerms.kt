@@ -18,8 +18,8 @@ internal class OpbTerms(
 
     fun literal(index: Int): Int = singleLiterals[index]
 
-    fun product(index: Int): IntArray? = products?.get(index)
+    val hasProducts: Boolean get() = !products.isNullOrEmpty()
 
     override fun get(index: Int): OpbTerm =
-        OpbTerm(coefficient(index), product(index) ?: intArrayOf(literal(index)))
+        OpbTerm(coefficient(index), products?.get(index) ?: intArrayOf(literal(index)))
 }

@@ -391,16 +391,16 @@ class OpbDecoderTest {
     }
 
     @Test
-    fun `repeated penalties beyond a word should still enforce the strict ceiling`() {
+    fun `repeated penalties beyond a word should keep the cheaper assignment`() {
         val cost = 1L shl 62
         val document = Opb.parse(
             "soft: ${Long.MAX_VALUE}; [$cost] 1 x1 = 0; [$cost] 1 x1 = 0; [1] 1 x1 = 0; min: -1 x1;",
         )
 
         val invocation = prepareSource(SourceAttachment(document), ExecutionOperation.OPTIMIZE)
-
         val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
         val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+
         assertEquals(false, assertNotNull(completed.bestSample).boolValue(0))
     }
 
@@ -417,6 +417,16 @@ class OpbDecoderTest {
         assertEquals(2, problem.numBoolVars)
         assertTrue(problem.factors.isEmpty())
         assertEquals(listOf(0L, 0L), assertNotNull(ready.objective).boolWeightValues.toList())
+    }
+
+    @Test
+    fun `merging products into a full objective column should preserve separate prices`() {
+        val document = Opb.parse("min: ${Long.MAX_VALUE} x1 1 x1 x2 1 x1 ~x2;")
+
+        val ready = prepareReady(document)
+        val objective = assertNotNull(ready.objective)
+
+        assertEquals(listOf(Long.MAX_VALUE, 0L, 1L, 1L), objective.boolWeightValues.toList())
     }
 
     @Test
