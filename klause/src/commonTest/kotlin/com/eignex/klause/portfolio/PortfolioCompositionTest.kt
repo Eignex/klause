@@ -530,9 +530,11 @@ class PortfolioCompositionTest {
     @Test
     fun `continuous local search should keep requested workers`() {
         val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.Continuous)
-        val defaults = PortfolioScenario.sequential(Kind.COP, EngineMix.LOCAL_SEARCH, arms = 3)
+        val defaults = PortfolioScenario.sequential(Kind.COP, EngineMix.LOCAL_SEARCH)
         for (scenario in listOf(
-            defaults.copy(explicitArms = true),
+            PortfolioScenario.sequential(Kind.COP, EngineMix.LOCAL_SEARCH, arms = 3),
+            PortfolioScenario.sequential(Kind.COP, EngineMix.LOCAL_SEARCH, arms = PortfolioScenario.DEFAULT_ARMS),
+            PortfolioScenario.parallel(4, Kind.COP, EngineMix.LOCAL_SEARCH, arms = 4),
             defaults.copy(lsPool = listOf { LocalSearchCatalog.byLabel("cbls/fixed") }),
         )) {
             val arms = PortfolioComposition.compose(scenario, facts)
