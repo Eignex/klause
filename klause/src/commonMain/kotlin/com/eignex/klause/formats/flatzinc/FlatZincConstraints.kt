@@ -170,7 +170,7 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
 
     "klause_tree" -> emitRootedTree(c)
 
-    "fzn_bin_packing" -> emitBinPacking(c)
+    "fzn_bin_packing", "klause_bin_packing" -> emitBinPacking(c)
 
     "cumulative", "fzn_cumulative" -> emitCumulative(c)
 
@@ -181,6 +181,7 @@ internal fun FlatZincCompiler.processConstraint(c: FznConstraint) = when (c.name
     "disjunctive_strict", "fzn_disjunctive_strict" -> emitDisjunctive(c, strict = true)
 
     "klause_disjunctive_opt" -> emitOptionalDisjunctive(c)
+    "klause_disjunctive_opt_var" -> emitVariableOptionalDisjunctive(c)
 
     "int_times" -> emitIntTimes(c)
 
