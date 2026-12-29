@@ -86,7 +86,7 @@ internal class LpHints(
 
     private var recorded = false
     private var componentValues: ComponentValues? = null
-    val hasComponentValues: Boolean get() = componentValues != null
+    val hasBranchPoint: Boolean get() = recorded && componentValues == null
 
     private class ComponentValues(val primal: DoubleArray, val integers: IntArray, val booleans: IntArray) {
         fun value(variable: VarRef): Double {

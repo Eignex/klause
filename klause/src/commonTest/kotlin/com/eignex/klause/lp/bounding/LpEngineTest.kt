@@ -219,10 +219,13 @@ class LpEngineTest {
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(problem.numIntVars) { 1L }),
             LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 1L),
             SolveStatsSink("branch-guidance-work")).use { engine ->
+            val session = PropagationSession(problem)
+            val relaxation = assertNotNull(engine.lpRelaxer).build(session)
+            hints.record(relaxation, DoubleArray(relaxation.model.n) { 0.5 }, DoubleArray(relaxation.model.m))
             engine.noteNodeOverhead(4_999L)
             assertFalse(engine.lpWorkAllowanceSpent())
 
-            engine.lpBranchPick(PropagationSession(problem), hints)
+            engine.lpBranchPick(session, hints)
 
             assertTrue(engine.lpWorkAllowanceSpent())
         }

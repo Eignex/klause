@@ -14,9 +14,8 @@ internal fun LpEngine.lpBranchPick(
     hints: LpHints?,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ): VarRef? {
-    hints ?: return null
+    if (hints == null || !hints.hasBranchPoint) return null
     if (problem.numBoolVars + problem.numIntVars > tuning.lpGuidanceMaxCandidates) return null
-    if (hints.hasComponentValues) return null
     noteNodeOverhead((problem.numBoolVars.toLong() + problem.numIntVars) * LpNodeOverhead.GUIDANCE)
     var best: VarRef? = null
     var bestScore = LP_BRANCH_MIN_SCORE
