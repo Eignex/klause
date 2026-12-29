@@ -848,30 +848,17 @@ private class NumericalPolynomialExecution(
         val sample = leaf.copy(reals = point.copyOf(model.source.numRealVars), exactReals = null)
         val source = quadraticSource
         if (source != null) {
-            val checked = source.check(sample, activeStop) as? LinearSourceCheck.Accepted
-            if (checked != null) {
-                return acceptSource(sample, checked, source, presolvedHint, activeStop)
+            fun settle(candidate: Sample?): ConsiderResult? {
+                if (candidate == null) return null
+                val checked = source.check(candidate, activeStop) as? LinearSourceCheck.Accepted ?: return null
+                return acceptSource(candidate, checked, source, presolvedHint, activeStop)
             }
-            val guided = analyticCandidate(sample, source, inverse = true)
-                ?: nominalAnalyticCandidate(sample, source)
-            if (guided != null) {
-                val candidate = source.check(guided, activeStop) as? LinearSourceCheck.Accepted
-                if (candidate != null) {
-                    return acceptSource(guided, candidate, source, presolvedHint, activeStop)
-                }
-            }
-            val forward = analyticCandidate(sample, source, inverse = false)
-            if (forward != null) {
-                val candidate = source.check(forward, activeStop) as? LinearSourceCheck.Accepted
-                if (candidate != null) {
-                    return acceptSource(forward, candidate, source, presolvedHint, activeStop)
-                }
-            }
-            val centered = centerFunctionResults(leaf, point, source)
-                ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-            val centeredCheck = source.check(centered, activeStop) as? LinearSourceCheck.Accepted
-                ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-            return acceptSource(centered, centeredCheck, source, presolvedHint, activeStop)
+            return settle(sample)
+                ?: settle(analyticCandidate(sample, source, inverse = true)
+                    ?: nominalAnalyticCandidate(sample, source))
+                ?: settle(analyticCandidate(sample, source, inverse = false))
+                ?: settle(centerFunctionResults(leaf, point, source))
+                ?: ConsiderResult(ConsiderOutcome.REJECTED, false)
         }
         val factor = factorQuadratic
         if (factor != null) return considerFactorQuadratic(sample, factor, discreteSource, presolvedHint, activeStop)
@@ -1081,18 +1068,12 @@ private class NumericalPolynomialExecution(
         val recession = unbounded?.takeUnless { stop() }
         val sourceRay = unboundedSource?.takeUnless { stop() }
         val factorRay = unboundedFactor?.takeUnless { stop() }
+        val descent = recession?.let { (sample, ray) -> sample to checkNotNull(ray.base.objective) }
+            ?: sourceRay?.let { it.sample to it.objective } ?: factorRay
         val result = when {
-            recession != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(recession.first.withSourceSemantics(semantics)),
-                checkNotNull(recession.second.base.objective), stats, semantics = semantics,
-            )
-            sourceRay != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(sourceRay.sample.withSourceSemantics(semantics)),
-                sourceRay.objective, stats, semantics = semantics,
-            )
-            factorRay != null -> OpenTheoryOptimum.Unbounded(
-                OpenTheoryAssignment.Sampled(factorRay.first.withSourceSemantics(semantics)),
-                factorRay.second, stats, semantics = semantics,
+            descent != null -> OpenTheoryOptimum.Unbounded(
+                OpenTheoryAssignment.Sampled(descent.first.withSourceSemantics(semantics)),
+                descent.second, stats, semantics = semantics,
             )
             complete && point != null && goal != null && !nonrational ->
                 OpenTheoryOptimum.Optimal(point, goal, stats, semantics = semantics, gapBound = gapBound)

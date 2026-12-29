@@ -53,7 +53,8 @@ internal fun checkLinearSourceRecession(
             val numeric = DoubleArray(direction.size) { direction[it].toDoubleExactOrNull() ?: return false }
             return checkNumericalQuadraticSourceRecession(base, quadratic, numeric, stop)
         }
-        return checkQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = false)
+        return direction.size == quadratic.originalColumnCount &&
+            checkTrajectory(base, quadratic, ExactTrajectoryLane(base, stop)) { direction[it] }
     }
     val source = quadratic?.takeIf { it.hasAffineForm }?.linearized ?: base.source
     val objective = source.objective ?: return false
@@ -86,45 +87,170 @@ internal fun checkLinearSourceRecession(
     return improves && !stop()
 }
 
-// Pure-numerical degree-2 trajectory verifier v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 (t >= 0) using
-// directed-rounding binary64 intervals. Confirms that every original/lifted bound and enforced row stays
-// monotonically non-worsening while the objective enclosure strictly improves; declines on overflow or ambiguity.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+// The ray through the original columns of a lifted quadratic source in directed-rounding binary64 intervals. Declines
+// on overflow or ambiguity.
 internal fun checkNumericalQuadraticSourceRecession(
     base: LinearSourceWitness,
     quadratic: QuadraticSourceProblem,
     direction: DoubleArray,
     stop: ExecutionControl,
+): Boolean = direction.size == quadratic.originalColumnCount &&
+    checkTrajectory(base, quadratic, IntervalTrajectoryLane(base, stop)) { index ->
+        val step = direction[index]
+        if (step.isFinite()) FloatInterval(step, step) else null
+    }
+
+// The numbers of a trajectory. An operation that answers null cannot represent its result or was stopped.
+private abstract class TrajectoryLane<T : Any>(protected val base: LinearSourceWitness, val stop: ExecutionControl) {
+    val poll = Poll(stop)
+
+    abstract val zero: T
+    abstract fun of(value: BigFraction): T?
+    abstract fun plus(a: T, b: T): T?
+    abstract fun times(a: T, b: T): T?
+    abstract fun isInteger(value: T): Boolean
+
+    // The signs of the least and the greatest number `value` may stand for.
+    abstract fun lowSign(value: T): Int
+    abstract fun highSign(value: T): Int
+
+    abstract fun isIndicated(value: T, whenOne: Boolean): Boolean
+    abstract fun slopeOf(terms: List<LinearSourceTerm>, direction: List<T>): T?
+
+    // The product of two columns that do not move, and the value of a reciprocal column whose argument does not.
+    abstract fun fixedProduct(a: T, b: T): T?
+    abstract fun reciprocal(result: Int, argument: T?): T?
+
+    // Whether the parts of the source that are not linear rows stay satisfied.
+    abstract fun nonlinearPartsPermitRay(
+        source: QuadraticSourceProblem, c0: List<T?>, c1: List<T>, c2: List<T>, stationary: (Int) -> Boolean,
+    ): Boolean
+}
+
+private class IntervalTrajectoryLane(
+    base: LinearSourceWitness,
+    stop: ExecutionControl,
+) : TrajectoryLane<FloatInterval>(base, stop) {
+    override val zero: FloatInterval get() = ZERO_INTERVAL
+    override fun of(value: BigFraction): FloatInterval? = value.outwardInterval()
+    override fun plus(a: FloatInterval, b: FloatInterval): FloatInterval? = a.tightSum(b)
+    override fun times(a: FloatInterval, b: FloatInterval): FloatInterval? = a.intervalMul(b)
+    override fun isInteger(value: FloatInterval): Boolean = value.isExactIntegerSingleton()
+    override fun lowSign(value: FloatInterval): Int = signOf(value.lo)
+    override fun highSign(value: FloatInterval): Int = signOf(value.hi)
+    override fun isIndicated(value: FloatInterval, whenOne: Boolean): Boolean =
+        value.isSingleton && value.lo == if (whenOne) 1.0 else 0.0
+
+    override fun slopeOf(terms: List<LinearSourceTerm>, direction: List<FloatInterval>): FloatInterval? =
+        intervalSlope(terms, direction, poll)
+
+    override fun fixedProduct(a: FloatInterval, b: FloatInterval): FloatInterval? = a.outwardProduct(b)
+    override fun reciprocal(result: Int, argument: FloatInterval?): FloatInterval? =
+        base.evaluatedCoordinate(result)?.outwardInterval()
+
+    override fun nonlinearPartsPermitRay(
+        source: QuadraticSourceProblem,
+        c0: List<FloatInterval?>,
+        c1: List<FloatInterval>,
+        c2: List<FloatInterval>,
+        stationary: (Int) -> Boolean,
+    ): Boolean = source.linearized.extensions.all { !poll() && it.allColumns(stationary) } &&
+        source.functions.all { !poll() && it.allColumns(stationary) } &&
+        source.functionResults.all { !poll() && stationary(it.result) && stationary(it.expected) }
+
+    private fun signOf(value: Double): Int = if (value < 0.0) -1 else if (value > 0.0) 1 else 0
+}
+
+private class ExactTrajectoryLane(
+    base: LinearSourceWitness,
+    stop: ExecutionControl,
+) : TrajectoryLane<BigFraction>(base, stop) {
+    override val zero: BigFraction get() = BigFraction.ZERO
+    override fun of(value: BigFraction): BigFraction = value
+    override fun plus(a: BigFraction, b: BigFraction): BigFraction = a + b
+    override fun isInteger(value: BigFraction): Boolean = value.isInteger
+    override fun lowSign(value: BigFraction): Int = value.signum()
+    override fun highSign(value: BigFraction): Int = value.signum()
+    override fun isIndicated(value: BigFraction, whenOne: Boolean): Boolean =
+        value == if (whenOne) BigFraction.ONE else BigFraction.ZERO
+
+    override fun times(a: BigFraction, b: BigFraction): BigFraction? {
+        if (a.isZero || b.isZero) return BigFraction.ZERO
+        val words = maxOf(1L, (a.maxBitLength().toLong() + b.maxBitLength().toLong() + 63L) / 64L)
+        stop.charge(words)
+        if (stop()) return null
+        return a * b
+    }
+
+    override fun slopeOf(terms: List<LinearSourceTerm>, direction: List<BigFraction>): BigFraction? =
+        slope(terms, direction, poll)?.value
+
+    override fun fixedProduct(a: BigFraction, b: BigFraction): BigFraction? = times(a, b)
+    override fun reciprocal(result: Int, argument: BigFraction?): BigFraction? =
+        argument?.takeIf { !it.isZero }?.reciprocal()
+
+    @Suppress("ReturnCount")
+    override fun nonlinearPartsPermitRay(
+        source: QuadraticSourceProblem,
+        c0: List<BigFraction?>,
+        c1: List<BigFraction>,
+        c2: List<BigFraction>,
+        stationary: (Int) -> Boolean,
+    ): Boolean {
+        val linearized = source.linearized
+        if (linearized.extensions.isNotEmpty() || source.functions.isNotEmpty()) {
+            if (!c2.all { it.isZero }) return false
+            val values = c0.mapIndexed { column, value -> base.evaluatedCoordinate(column) ?: value ?: return false }
+            if (linearized.extensions.isNotEmpty() && !linearized.extensionsPermitRecession(values, c1, stop)) {
+                return false
+            }
+            val tolerance = linearized.semantics.effective.feasibilityTolerance
+            if (!source.functions.all { permitsRay(it, values, c1, tolerance, stop) }) return false
+        }
+        return source.functionResults.all { stationary(it.result) && stationary(it.expected) }
+    }
+}
+
+// Follows v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 for t >= 0 through the definitions of a lifted quadratic source,
+// from `direction` over its original columns. Every original and lifted bound and every enforced row stays
+// monotonically non-worsening while the objective tends to -Infinity (MINIMIZE) or +Infinity (MAXIMIZE). A null c0 is
+// unknown.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+private fun <T : Any> checkTrajectory(
+    base: LinearSourceWitness,
+    quadratic: QuadraticSourceProblem,
+    lane: TrajectoryLane<T>,
+    direction: (Int) -> T?,
 ): Boolean {
     val source = quadratic.linearized
     val objective = source.objective ?: return false
     val origCount = quadratic.originalColumnCount
     val totalCount = source.variableValues.size
     val baseValues = base.values
-    if (direction.size != origCount || baseValues.size < origCount || stop()) return false
-    val poll = Poll(stop)
+    if (baseValues.size < origCount || lane.stop()) return false
+    val poll = lane.poll
 
-    val c0 = arrayOfNulls<FloatInterval>(totalCount)
-    val c1 = Array(totalCount) { ZERO_INTERVAL }
-    val c2 = Array(totalCount) { ZERO_INTERVAL }
+    val c0 = MutableList<T?>(totalCount) { null }
+    val c1 = MutableList(totalCount) { lane.zero }
+    val c2 = MutableList(totalCount) { lane.zero }
 
     for (index in 0 until origCount) {
         if (poll()) return false
         val variable = source.variableValues[index]
-        val step = direction[index]
-        if (!step.isFinite()) return false
-        val blocking = if (step < 0.0) variable.lower else variable.upper
-        if (step != 0.0 && (blocking != null || index in source.binaryColumns ||
-                (variable.integer && !step.isExactBinary64Integer()))
+        val step = direction(index) ?: return false
+        val sign = lane.lowSign(step)
+        val blocking = if (sign < 0) variable.lower else variable.upper
+        if (sign != 0 && (blocking != null || index in source.binaryColumns ||
+                (variable.integer && !lane.isInteger(step)))
         ) {
             return false
         }
-        c0[index] = baseValues[index].outwardInterval()
-        c1[index] = FloatInterval(step, step)
+        c0[index] = lane.of(baseValues[index])
+        c1[index] = step
     }
 
-    fun stationary(col: Int): Boolean =
-        col >= totalCount || (c1[col] == ZERO_INTERVAL && c2[col] == ZERO_INTERVAL)
+    fun moves(value: T): Boolean = value != lane.zero
+    fun stationary(col: Int): Boolean = col >= totalCount || (!moves(c1[col]) && !moves(c2[col]))
 
     for (definition in quadratic.definitions) {
         if (poll()) return false
@@ -136,44 +262,41 @@ internal fun checkNumericalQuadraticSourceRecession(
                 val v = definition.right
                 val uMoves = !stationary(u)
                 val vMoves = !stationary(v)
+                val u0 = c0[u]
+                val v0 = c0[v]
                 if (!uMoves && !vMoves) {
-                    val u0 = c0[u]
-                    val v0 = c0[v]
-                    if (u0 != null && v0 != null) c0[r] = u0.outwardProduct(v0)
+                    if (u0 != null && v0 != null) c0[r] = lane.fixedProduct(u0, v0)
                 } else {
-                    val u0 = c0[u] ?: return false
-                    val v0 = c0[v] ?: return false
-                    if ((c2[u] != ZERO_INTERVAL && vMoves) || (c2[v] != ZERO_INTERVAL && uMoves)) return false
-                    val p0 = u0.intervalMul(v0) ?: return false
-                    val p1a = u0.intervalMul(c1[v]) ?: return false
-                    val p1b = c1[u].intervalMul(v0) ?: return false
-                    val p2a = u0.intervalMul(c2[v]) ?: return false
-                    val p2b = c1[u].intervalMul(c1[v]) ?: return false
-                    val p2c = c2[u].intervalMul(v0) ?: return false
+                    if (u0 == null || v0 == null) return false
+                    if ((moves(c2[u]) && vMoves) || (moves(c2[v]) && uMoves)) return false
+                    val p0 = lane.times(u0, v0) ?: return false
+                    val p1a = lane.times(u0, c1[v]) ?: return false
+                    val p1b = lane.times(c1[u], v0) ?: return false
+                    val p2a = lane.times(u0, c2[v]) ?: return false
+                    val p2b = lane.times(c1[u], c1[v]) ?: return false
+                    val p2c = lane.times(c2[u], v0) ?: return false
                     c0[r] = p0
-                    c1[r] = p1a.tightSum(p1b) ?: return false
-                    c2[r] = p2a.tightSum(p2b)?.tightSum(p2c) ?: return false
+                    c1[r] = lane.plus(p1a, p1b) ?: return false
+                    c2[r] = lane.plus(lane.plus(p2a, p2b) ?: return false, p2c) ?: return false
                 }
             }
             is QuadraticSourceDefinition.Affine -> {
-                var s0: FloatInterval? = definition.constant.fraction().outwardInterval()
-                var s1 = ZERO_INTERVAL
-                var s2 = ZERO_INTERVAL
+                var s0 = lane.of(definition.constant.fraction())
+                var s1 = lane.zero
+                var s2 = lane.zero
                 for (term in definition.terms) {
                     if (poll()) return false
-                    val coeff = term.coefficient.fraction().outwardInterval() ?: return false
+                    val coeff = lane.of(term.coefficient.fraction()) ?: return false
                     val col = term.column
-                    val v0 = c0[col]
-                    s0 = if (s0 != null && v0 != null) {
-                        coeff.intervalMul(v0)?.let { s0.tightSum(it) }
-                    } else null
-                    if (c1[col] != ZERO_INTERVAL) {
-                        val t1 = coeff.intervalMul(c1[col]) ?: return false
-                        s1 = s1.tightSum(t1) ?: return false
+                    val t0 = c0[col]?.let { lane.times(coeff, it) }
+                    s0 = if (s0 != null && t0 != null) lane.plus(s0, t0) else null
+                    if (moves(c1[col])) {
+                        val t1 = lane.times(coeff, c1[col]) ?: return false
+                        s1 = lane.plus(s1, t1) ?: return false
                     }
-                    if (c2[col] != ZERO_INTERVAL) {
-                        val t2 = coeff.intervalMul(c2[col]) ?: return false
-                        s2 = s2.tightSum(t2) ?: return false
+                    if (moves(c2[col])) {
+                        val t2 = lane.times(coeff, c2[col]) ?: return false
+                        s2 = lane.plus(s2, t2) ?: return false
                     }
                 }
                 c0[r] = s0
@@ -182,7 +305,7 @@ internal fun checkNumericalQuadraticSourceRecession(
             }
             is QuadraticSourceDefinition.Reciprocal -> {
                 if (!stationary(definition.argument)) return false
-                c0[r] = base.evaluatedCoordinate(r)?.outwardInterval()
+                c0[r] = lane.reciprocal(r, c0[definition.argument])
             }
             else -> if (!definition.allOperands(::stationary)) return false
         }
@@ -193,11 +316,9 @@ internal fun checkNumericalQuadraticSourceRecession(
         if (stationary(index)) continue
         val variable = source.variableValues[index]
         if (index in source.binaryColumns) return false
-        if (variable.integer && (!c1[index].isExactIntegerSingleton() || !c2[index].isExactIntegerSingleton())) {
-            return false
-        }
-        if (variable.lower != null && (c2[index].lo < 0.0 || c1[index].lo < 0.0)) return false
-        if (variable.upper != null && (c2[index].hi > 0.0 || c1[index].hi > 0.0)) return false
+        if (variable.integer && (!lane.isInteger(c1[index]) || !lane.isInteger(c2[index]))) return false
+        if (variable.lower != null && (lane.lowSign(c2[index]) < 0 || lane.lowSign(c1[index]) < 0)) return false
+        if (variable.upper != null && (lane.highSign(c2[index]) > 0 || lane.highSign(c1[index]) > 0)) return false
     }
 
     for (row in source.rowValues) {
@@ -206,231 +327,25 @@ internal fun checkNumericalQuadraticSourceRecession(
         if (guard != null) {
             if (!stationary(guard.column)) return false
             val required = if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
-            val guardVal = base.evaluatedCoordinate(guard.column)
-            if (guardVal != null) {
-                if (guardVal != required) continue
-            } else {
-                val interval = c0[guard.column] ?: return false
-                val target = if (guard.whenOne) 1.0 else 0.0
-                if (!interval.isSingleton || interval.lo != target) continue
+            val evaluated = base.evaluatedCoordinate(guard.column)
+            val enforced = if (evaluated != null) evaluated == required else {
+                lane.isIndicated(c0[guard.column] ?: return false, guard.whenOne)
             }
+            if (!enforced) continue
         }
-        val slope1 = intervalSlope(row.termValues, c1, poll) ?: return false
-        val slope2 = intervalSlope(row.termValues, c2, poll) ?: return false
-        if (row.lower != null && (slope2.lo < 0.0 || slope1.lo < 0.0)) return false
-        if (row.upper != null && (slope2.hi > 0.0 || slope1.hi > 0.0)) return false
+        val slope1 = lane.slopeOf(row.termValues, c1) ?: return false
+        val slope2 = lane.slopeOf(row.termValues, c2) ?: return false
+        if (row.lower != null && (lane.lowSign(slope2) < 0 || lane.lowSign(slope1) < 0)) return false
+        if (row.upper != null && (lane.highSign(slope2) > 0 || lane.highSign(slope1) > 0)) return false
     }
+    if (!lane.nonlinearPartsPermitRay(quadratic, c0, c1, c2, ::stationary)) return false
 
-    for (extension in source.extensions) {
-        if (poll() || !extension.allColumns(::stationary)) return false
-    }
-    for (function in quadratic.functions) {
-        if (poll() || !function.allColumns(::stationary)) return false
-    }
-    for (fr in quadratic.functionResults) {
-        if (poll() || !stationary(fr.result) || !stationary(fr.expected)) return false
-    }
-
-    val obj1 = intervalSlope(objective.termValues, c1, poll) ?: return false
-    val obj2 = intervalSlope(objective.termValues, c2, poll) ?: return false
-    val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) {
-        obj2.lo > 0.0 || (obj2 == ZERO_INTERVAL && obj1.lo > 0.0)
-    } else {
-        obj2.hi < 0.0 || (obj2 == ZERO_INTERVAL && obj1.hi < 0.0)
-    }
-    return improves && !stop()
-}
-
-// Exact polynomial trajectory v_j(t) = c0[j] + c1[j] * t + c2[j] * t^2 (t >= 0) for exact-mode lifted quadratic
-// sources. Every original and lifted variable bound and every enforced row stays monotonically non-worsening for
-// all t >= 0, while the objective tends to -Infinity (MINIMIZE) or +Infinity (MAXIMIZE).
-@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-private fun checkQuadraticSourceRecession(
-    base: LinearSourceWitness,
-    quadratic: QuadraticSourceProblem,
-    direction: List<BigFraction>,
-    stop: ExecutionControl,
-    withinRounding: Boolean,
-): Boolean {
-    val source = quadratic.linearized
-    val objective = source.objective ?: return false
-    val origCount = quadratic.originalColumnCount
-    val totalCount = source.variableValues.size
-    val baseValues = base.values
-    if (direction.size != origCount || baseValues.size < origCount || stop()) return false
-    val poll = Poll(stop)
-
-    val c0 = Array(totalCount) { BigFraction.ZERO }
-    val c1 = Array(totalCount) { BigFraction.ZERO }
-    val c2 = Array(totalCount) { BigFraction.ZERO }
-    val exactValue = BooleanArray(totalCount)
-
-    for (index in 0 until origCount) {
-        if (poll()) return false
-        val variable = source.variableValues[index]
-        val step = direction[index]
-        val sign = step.signum()
-        val blocking = if (sign < 0) variable.lower else variable.upper
-        if (sign != 0 && (blocking != null || (variable.integer && !step.isInteger) ||
-                index in source.binaryColumns)
-        ) {
-            return false
-        }
-        c0[index] = baseValues[index]
-        c1[index] = step
-        exactValue[index] = true
-    }
-
-    fun stationary(col: Int): Boolean = col >= totalCount || (c1[col].isZero && c2[col].isZero)
-
-    fun safeMul(a: BigFraction, b: BigFraction): BigFraction? {
-        if (a.isZero || b.isZero) return BigFraction.ZERO
-        val words = maxOf(1L, (a.maxBitLength().toLong() + b.maxBitLength().toLong() + 63L) / 64L)
-        stop.charge(words)
-        if (stop()) return null
-        return a * b
-    }
-
-    for (definition in quadratic.definitions) {
-        if (poll()) return false
-        val r = definition.result
-        if (r >= totalCount) break
-        when (definition) {
-            is QuadraticSourceDefinition.Product -> {
-                val u = definition.left
-                val v = definition.right
-                val uMoves = !stationary(u)
-                val vMoves = !stationary(v)
-                if (!uMoves && !vMoves) {
-                    if (exactValue[u] && exactValue[v]) {
-                        val prod = safeMul(c0[u], c0[v])
-                        if (prod != null) {
-                            c0[r] = prod
-                            exactValue[r] = true
-                        }
-                    }
-                } else {
-                    if (!exactValue[u] || !exactValue[v]) return false
-                    if ((!c2[u].isZero && vMoves) || (!c2[v].isZero && uMoves)) return false
-                    val p0 = safeMul(c0[u], c0[v]) ?: return false
-                    val p1a = safeMul(c0[u], c1[v]) ?: return false
-                    val p1b = safeMul(c1[u], c0[v]) ?: return false
-                    val p2a = safeMul(c0[u], c2[v]) ?: return false
-                    val p2b = safeMul(c1[u], c1[v]) ?: return false
-                    val p2c = safeMul(c2[u], c0[v]) ?: return false
-                    c0[r] = p0
-                    c1[r] = p1a + p1b
-                    c2[r] = p2a + p2b + p2c
-                    exactValue[r] = true
-                }
-            }
-            is QuadraticSourceDefinition.Affine -> {
-                var s0 = definition.constant.fraction()
-                var s1 = BigFraction.ZERO
-                var s2 = BigFraction.ZERO
-                var allExact = true
-                for (term in definition.terms) {
-                    if (poll()) return false
-                    val coeff = term.coefficient.fraction()
-                    val col = term.column
-                    if (!exactValue[col]) {
-                        allExact = false
-                    } else {
-                        val t0 = safeMul(coeff, c0[col])
-                        if (t0 == null) allExact = false else s0 += t0
-                    }
-                    if (!c1[col].isZero) {
-                        val t1 = safeMul(coeff, c1[col]) ?: return false
-                        s1 += t1
-                    }
-                    if (!c2[col].isZero) {
-                        val t2 = safeMul(coeff, c2[col]) ?: return false
-                        s2 += t2
-                    }
-                }
-                c0[r] = if (allExact) s0 else BigFraction.ZERO
-                c1[r] = s1
-                c2[r] = s2
-                exactValue[r] = allExact
-            }
-            is QuadraticSourceDefinition.Reciprocal -> {
-                val arg = definition.argument
-                if (!stationary(arg)) return false
-                if (exactValue[arg] && !c0[arg].isZero) {
-                    c0[r] = c0[arg].reciprocal()
-                    exactValue[r] = true
-                }
-            }
-            else -> if (!definition.allOperands(::stationary)) return false
-        }
-    }
-
-    for (index in origCount until totalCount) {
-        if (poll()) return false
-        val variable = source.variableValues[index]
-        val s1 = c1[index].signum()
-        val s2 = c2[index].signum()
-        if ((s1 != 0 || s2 != 0) &&
-            (index in source.binaryColumns ||
-                (variable.integer && (!c1[index].isInteger || !c2[index].isInteger)))
-        ) {
-            return false
-        }
-        if (variable.lower != null && (s2 < 0 || s1 < 0)) return false
-        if (variable.upper != null && (s2 > 0 || s1 > 0)) return false
-    }
-
-    val linearDir = c1.asList()
-    val quadDir = c2.asList()
-    for (row in source.rowValues) {
-        if (poll()) return false
-        val guard = row.indicator
-        if (guard != null) {
-            if (!stationary(guard.column)) return false
-            val guardVal = base.evaluatedCoordinate(guard.column)
-                ?: if (exactValue[guard.column]) c0[guard.column] else return false
-            val required = if (guard.whenOne) BigFraction.ONE else BigFraction.ZERO
-            if (guardVal != required) continue
-        }
-        val slope1 = slope(row.termValues, linearDir, poll) ?: return false
-        val slope2 = slope(row.termValues, quadDir, poll) ?: return false
-        val sign1 = if (withinRounding) slope1.roundedSign() else slope1.value.signum()
-        val sign2 = if (withinRounding) slope2.roundedSign() else slope2.value.signum()
-        if (row.lower != null && (sign2 < 0 || sign1 < 0)) return false
-        if (row.upper != null && (sign2 > 0 || sign1 > 0)) return false
-    }
-
-    val allLinear = c2.all { it.isZero }
-    if (source.extensions.isNotEmpty() || quadratic.functions.isNotEmpty()) {
-        if (!allLinear) return false
-        val fullValues = ArrayList<BigFraction>(totalCount)
-        for (col in 0 until totalCount) {
-            val evaluated = base.evaluatedCoordinate(col)
-                ?: if (exactValue[col]) c0[col] else return false
-            fullValues.add(evaluated)
-        }
-        if (source.extensions.isNotEmpty() && !source.extensionsPermitRecession(fullValues, linearDir, stop)) {
-            return false
-        }
-        val tolerance = source.semantics.effective.feasibilityTolerance
-        for (function in quadratic.functions) {
-            if (!permitsRay(function, fullValues, linearDir, tolerance, stop)) return false
-        }
-    }
-    for (fr in quadratic.functionResults) {
-        if (!stationary(fr.result) || !stationary(fr.expected)) return false
-    }
-
-    val obj1 = slope(objective.termValues, linearDir, poll)?.value ?: return false
-    val obj2 = slope(objective.termValues, quadDir, poll)?.value ?: return false
-    val s2 = obj2.signum()
-    val s1 = obj1.signum()
-    val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) {
-        s2 > 0 || (s2 == 0 && s1 > 0)
-    } else {
-        s2 < 0 || (s2 == 0 && s1 < 0)
-    }
-    return improves && !stop()
+    val obj1 = lane.slopeOf(objective.termValues, c1) ?: return false
+    val obj2 = lane.slopeOf(objective.termValues, c2) ?: return false
+    val leading = if (moves(obj2)) obj2 else obj1
+    val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) lane.lowSign(leading) > 0
+    else lane.highSign(leading) < 0
+    return improves && !lane.stop()
 }
 
 private fun permitsRay(
@@ -451,7 +366,7 @@ private fun permitsRay(
 
 private fun intervalSlope(
     terms: List<LinearSourceTerm>,
-    direction: Array<FloatInterval>,
+    direction: List<FloatInterval>,
     poll: Poll,
 ): FloatInterval? {
     var sum = ZERO_INTERVAL
