@@ -6,6 +6,11 @@ import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.localsearch.CandidateCompletion
+import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LeafRealCompletion
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -14,8 +19,10 @@ import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.sourceValue
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -37,7 +44,9 @@ import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.validation.ExactRealPoint
+import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.booleanTruth
 import com.eignex.klause.solver.validation.checkExactRealRows
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
@@ -89,6 +98,11 @@ internal fun executeNumericalOpenLinear(
     }
     val layout = selection.independentLayout(stop, request.presolveBudget)
     val presolveStats = prepared.stats.copy(components = layout.stats)
+    if (invocation.request.engine.pureLocalSearch) {
+        return numericalLinearWalk(invocation, request, retained, selection, onAccepted, tuning)
+            .withSourceSemantics(invocation.source.semantics)
+            .mapComponentStats { it.copy(presolve = presolveStats) }
+    }
     // Auxiliary columns, extension rows, and presolve reconstructions require the source owner's coordinate checks.
     if (!prepared.changed && layout.groups.size > 1 && model === request.model &&
         linear?.quadratic == null &&
@@ -137,6 +151,57 @@ internal fun executeNumericalOpenLinear(
         invocation, request, retained, onAccepted, null, prepared, tuning,
     ).mapComponentStats {
         it.copy(presolve = presolveStats)
+    }
+}
+
+private fun numericalLinearWalk(
+    invocation: PreparedSourceInvocation,
+    request: OpenTheoryRequest,
+    params: TheoryParams,
+    selection: PreparedFactorProjections,
+    onAccepted: ((SourceIncumbentPublication) -> Unit)?,
+    tuning: EngineTuning,
+): OpenTheoryExecution {
+    val problem = selection.problem
+    val linear = invocation.linearSource
+    val semantics = invocation.source.semantics
+    val policy = checkNotNull(semantics.effective.feasibilityTolerance)
+    val scope = RealToleranceScope.of(problem)
+    val stop = params.cancellation.includingStop(params.timeout)
+    val objective = request.minimizedObjective
+    fun accepts(sample: Sample, checking: ExecutionControl): Boolean = if (linear != null) {
+        linear.check(sample, checking) is LinearSourceCheck.Accepted
+    } else {
+        checksOriginalDiscreteFactors(problem, sample, checking) &&
+            scope.verify(problem, sample, policy, checking, integerRows = false) is Verification.Accepted
+    }
+    val controls = LocalSearchParams(
+        maxFlips = params.maxFlips, maxInstructions = params.maxInstructions, nodeBudget = params.nodeBudget,
+        randomSeed = params.randomSeed, cancellation = stop,
+    )
+    val leaf = if (problem.numRealVars == 0) null else LeafRealCompletion(
+        problem, objective, FiniteSourceAcceptance({ accepts(it, stop) }, permitsToleranceOptimum = true),
+        numericalLp = true, lpEngineTuning = tuning.lp.engine, encoders = selection,
+    )
+    return leaf.use {
+        val completion = CandidateCompletion { candidate, checking ->
+            val completed = leaf?.complete(candidate, checking)
+            val point = (completed as? Completion.Witness)?.sample ?: candidate
+            val work = completed?.work ?: 1L
+            when {
+                checking() -> Completion.Undecided(work)
+                accepts(point, checking) -> Completion.Witness(point, work)
+                completed is Completion.Refuted -> completed
+                else -> Completion.Refuted(work = work)
+            }
+        }
+        val walk = NumericalOpenLocalSearch(
+            LocalSearchModel.open(problem, selection), controls, completion, tuning.localSearch,
+            original = { (linear?.originalNumericalSample(it) ?: it).withSourceSemantics(semantics) },
+            stopped = { if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled },
+        )
+        if (objective == null) OpenTheoryExecution.Satisfy(walk.satisfy())
+        else walk.optimize(objective, onAccepted, invocation::sourceValue)
     }
 }
 
@@ -317,8 +382,8 @@ private fun checksOriginalDiscreteFactors(
     lifted: Sample,
     stop: ExecutionControl,
 ): Boolean {
-    val exactReals = lifted.exactReals ?: return false
-    val point = ExactRealPoint(lifted, exactReals)
+    // Only rows without real coordinates reach this point.
+    val point = ExactRealPoint(lifted, emptyList())
     for ((id, factor) in original.factors.withIndex()) {
         if (stop()) return false
         val holds = factor.booleanTruth(lifted)
