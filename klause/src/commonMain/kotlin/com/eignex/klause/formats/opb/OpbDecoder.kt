@@ -221,7 +221,9 @@ internal object OpbDecoder {
                 if (softViolations.size > 0) {
                     val bound = remaining - BIG_ONE
                     builder.factors += if (bound.fitsLong()) {
-                        PseudoBoolean(softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, bound.toLongExact())
+                        PseudoBoolean(
+                            softCosts.toLongArray(), softViolations.toIntArray(), PbOp.LE, bound.toLongExact(),
+                        )
                     } else {
                         val weights = Array(softCosts.size) { bigIntOf(softCosts[it]) }
                         PseudoBoolean(weights, softViolations.toIntArray(), PbOp.LE, bound)
