@@ -162,7 +162,6 @@ internal fun buildNonlinearIntegerLocalSearchModel(
         }
         lsModel.domains[id].clamp(raw)
     }
-    guide.initialize(initInts)
     val initReals = DoubleArray(columns.realLowers.size) { id ->
         val lo = columns.realLowers[id]
         val hi = columns.realUppers[id]
