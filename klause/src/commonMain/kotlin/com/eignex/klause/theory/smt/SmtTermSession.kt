@@ -249,6 +249,10 @@ class SmtTermSession(
         search = SearchComponentSet(
             listOf(cc, lira, sharer, lazyBv, bvDomain, arrays, datatypes, boolDomain, nonlinear),
         ).session(cancellation = combinedControl, atoms = atoms)
+        val watches = search.indexBooleanWatches(cc, lira, datatypes)
+        cc.watchedBooleans = watches
+        lira.watchedBooleans = watches
+        datatypes.watchedBooleans = watches
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
             ComponentResult.Indeterminate -> failed("failed to initialize SMT search session")
