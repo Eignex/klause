@@ -19,7 +19,11 @@ internal fun deferSnapshotWordDefinitions(source: SmtReduction, control: Executi
     return WordDefinitions(widths, control).reduce(source)
 }
 
-private class WordDefinition(
+internal interface SmtSnapshotWordValues : SmtModelValues {
+    val wordResults: MutableMap<SmtSnapshotWordDefinition, String>
+}
+
+internal class SmtSnapshotWordDefinition(
     val index: Int,
     val outputs: List<String>,
     val expression: SExpr,
@@ -28,13 +32,13 @@ private class WordDefinition(
     var pending = outputs.size
 }
 
-private class WordSlice(val definition: WordDefinition, val start: Int, val end: Int)
+private class WordSlice(val definition: SmtSnapshotWordDefinition, val start: Int, val end: Int)
 
 private class WordDefinitions(private val widths: Map<String, Int>, private val control: ExecutionControl) {
     private val words = HashSet<String>()
     private val occurrences = HashMap<String, Int>()
-    private val targets = HashMap<String, MutableList<WordDefinition>>()
-    private val ready = ArrayDeque<WordDefinition>()
+    private val targets = HashMap<String, MutableList<SmtSnapshotWordDefinition>>()
+    private val ready = ArrayDeque<SmtSnapshotWordDefinition>()
 
     private fun step() = control.polynomialSourceCheckpoint(1)
 
@@ -155,7 +159,7 @@ private class WordDefinitions(private val widths: Map<String, Int>, private val 
                 }
             }
         }
-        val definition = WordDefinition(index, outputs, expression, inputs)
+        val definition = SmtSnapshotWordDefinition(index, outputs, expression, inputs)
         for (name in outputs) {
             step()
             targets.getOrPut(name) { ArrayList() }.add(definition)
@@ -168,7 +172,7 @@ private fun reconstructWord(
     slices: Map<String, WordSlice>,
     values: SmtModelValues,
 ): SmtValue.BitVector {
-    val results = HashMap<WordDefinition, String>()
+    val results = (values as? SmtSnapshotWordValues)?.wordResults ?: HashMap()
     fun step() = values.checkpoint()
     fun read(name: String): String {
         val part = slices[name] ?: return (values.value(name) as SmtValue.BitVector).bits
