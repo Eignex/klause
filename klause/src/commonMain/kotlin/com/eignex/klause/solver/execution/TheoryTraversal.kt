@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchComponentSet
@@ -25,10 +24,9 @@ internal class TheoryTraversal(
 
     fun openRun(
         nodePolicy: SearchNodePolicy,
-        branching: BooleanBranching = BooleanBranching.SourceOrder(boolCount),
         observer: SearchRunObserver = SearchRunObserver.None,
     ): SearchRun = session.openRun(
-        boolCount, SearchSolveParams(maxDecisions), branching,
+        boolCount, SearchSolveParams(maxDecisions),
         decisionBudget = SearchDecisionBudget {
             if (budget?.exhausted() == true) false else {
                 budget?.spend()
