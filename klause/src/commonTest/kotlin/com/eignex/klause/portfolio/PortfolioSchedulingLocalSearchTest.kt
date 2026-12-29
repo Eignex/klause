@@ -204,7 +204,10 @@ class PortfolioSchedulingLocalSearchTest {
                 override val stats: SolveStats
                     get() {
                         val violation = if (arm == 0) 10.0 else if (work < 2L) 100.0 else 1.0
-                        return SolveStats(ls = LocalSearchStats(incumbentViolation = violation))
+                        return SolveStats(ls = LocalSearchStats(
+                            moves = SumResult(work.toDouble()),
+                            incumbentViolation = violation,
+                        ))
                     }
 
                 override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
@@ -214,12 +217,12 @@ class PortfolioSchedulingLocalSearchTest {
                     return null
                 }
             }
-            PortfolioWorker.ofSolve("walk$arm", arm, resumable = { handle }) { _, _ ->
+            PortfolioWorker.ofSolve("walk$arm", arm, countsInstructions = true, resumable = { handle }) { _, _ ->
                 error("the retained handle must run")
-            }.also { it.family = ArmFamily.LocalSearch }
+            }
         }
 
-        Portfolio(workers, fixedBandit(2, 1)).also { it.runTimeSource = clock }.use {
+        Portfolio(workers, fixedBandit(2, 1), lsInstructionsPerWork = 1.0).also { it.runTimeSource = clock }.use {
             it.solve(ExecutionControl { turns.size >= 4 })
         }
 
