@@ -3,6 +3,7 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.propagation.PropagationSession
@@ -17,6 +18,45 @@ import kotlin.test.assertTrue
 class Xcsp3GlobalsTest {
 
     private val threeVars = """<var id="x">1..3</var><var id="y">1..3</var><var id="z">1..3</var>"""
+
+    @Test
+    fun `shared element lookups inherit only classifications common to every use`() {
+        val vars = """<var id="i">0..1</var><var id="x">1..2</var>"""
+        val selection = "<list>1 2</list><index>i</index>"
+        val value = "$selection<value>x</value>"
+        val condition = "$selection<condition>(eq,x)</condition>"
+        val classified = """<element class="redundantConstraints">$value</element>"""
+        val ordinary = "<element>$value</element>"
+        for ((constraints, implied) in listOf(
+            "$classified$ordinary" to false,
+            "$ordinary$classified" to false,
+            "$classified<element>$condition</element>" to false,
+            """<element class="symmetryBreaking">$condition</element>$ordinary""" to false,
+            "$classified$classified" to true,
+        )) {
+            val problem = parse(constraints, vars).problem
+
+            val index = problem.factors.indices.single { problem.factors[it] is Element }
+
+            assertEquals(implied, problem.impliedFactorMask?.get(index) == true, constraints)
+        }
+    }
+
+    @Test
+    fun `reusing an element result leaves independent lookups classified`() {
+        val vars = """<var id="i">0..1</var><var id="x">1..2</var>"""
+        val first = "<list>1 2</list><index>i</index><value>x</value>"
+        val second = "<list>2 1</list><index>i</index><value>x</value>"
+        val problem = parse(
+            """<block class="redundantConstraints"><element>$first</element><element>$second</element></block>""" +
+                "<element>$first</element>",
+            vars,
+        ).problem
+
+        val selections = problem.factors.indices.filter { problem.factors[it] is Element }
+
+        assertEquals(listOf(false, true), selections.map { problem.impliedFactorMask?.get(it) == true })
+    }
 
     @Test
     fun `inverse channels should preserve list index offsets`() {

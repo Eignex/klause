@@ -3,6 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
@@ -20,6 +21,43 @@ import kotlin.test.assertNotNull
 
 class FlatZincIntConstraintsTest {
     private val recovery = PresolveConfig.parse("integer-structure")
+
+    @Test
+    fun `a shared division is implied only when all its uses are classified`() {
+        val declarations = "var 0..8: a; var 1..3: b; var 0..8: q; var 0..2: r;"
+        val div = "constraint int_div(a,b,q)"
+        val mod = "constraint int_mod(a,b,r)"
+        for ((first, second, implied) in listOf(
+            Triple("$div :: klause_redundant", mod, false),
+            Triple(mod, "$div :: klause_redundant", false),
+            Triple("$mod :: klause_symmetry", div, false),
+            Triple(div, "$mod :: klause_symmetry", false),
+            Triple("$div :: klause_symmetry", "$mod :: klause_redundant", true),
+        )) {
+            val problem = parseFlatZinc("$declarations $first; $second; solve satisfy;").problem
+
+            val index = problem.factors.indices.single { problem.factors[it] is DivMod }
+
+            assertEquals(implied, problem.impliedFactorMask?.get(index) == true, first)
+        }
+    }
+
+    @Test
+    fun `ordinary division promotes only its own relation when quotient outputs coincide`() {
+        val problem = parseFlatZinc(
+            """
+            var 0..8: a; var 0..8: b; var 0..4: q; var 0..1: r;
+            constraint int_div(a,2,q) :: klause_redundant;
+            constraint int_div(b,2,q) :: klause_redundant;
+            constraint int_mod(a,2,r);
+            solve satisfy;
+            """.trimIndent(),
+        ).problem
+
+        val relations = problem.factors.indices.filter { problem.factors[it] is DivMod }
+
+        assertEquals(listOf(false, true), relations.map { problem.impliedFactorMask?.get(it) == true })
+    }
 
     @Test
     fun `equal pipe lengths should retain independent scaled cost slack`() {
