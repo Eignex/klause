@@ -484,4 +484,95 @@ class SearchSessionTest {
 
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
     }
+
+    @Test
+    fun `work owed after a retraction should hold at the level returned to`() {
+        val owing = object : SearchComponent {
+            var owed: SearchContext? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (context.decisionLevel == 2 && context.boolValue(3) == null) owed = context
+                return ComponentResult.Consistent
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null || context.boolValue(1) != null) return ComponentResult.Consistent
+                owed = null
+                return context.publish(Lit.make(3, true))
+            }
+        }
+        val session = SearchSession(listOf(owing))
+        session.push(SearchDecision.Bool(Lit.make(0, true)))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+
+        session.popTo(1)
+        session.push(SearchDecision.Bool(Lit.make(2, true)))
+        session.popTo(1)
+
+        assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `a decision that owed work already made true should still open a level`() {
+        val owing = object : SearchComponent {
+            var owed: SearchContext? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (context.decisionLevel == 2) owed = context
+                return ComponentResult.Consistent
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null || context.decisionLevel == 2) return ComponentResult.Consistent
+                owed = null
+                return context.publish(Lit.make(2, true))
+            }
+        }
+        val session = SearchSession(listOf(owing))
+        session.push(SearchDecision.Bool(Lit.make(0, true)))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+        session.popTo(1)
+
+        val result = session.push(SearchDecision.Bool(Lit.make(2, true)))
+
+        assertIs<ComponentResult.Consistent>(result)
+        assertEquals(2, session.decisionLevel)
+    }
+
+    @Test
+    fun `a conflict in owed work should refute every decision until the next retraction`() {
+        val owing = object : SearchComponent {
+            var owed: SearchContext? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (context.decisionLevel == 2) owed = context
+                return ComponentResult.Consistent
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null || context.decisionLevel == 2) return ComponentResult.Consistent
+                owed = null
+                return ComponentResult.Conflict()
+            }
+        }
+        val session = SearchSession(listOf(owing))
+        session.push(SearchDecision.Bool(Lit.make(0, true)))
+        session.push(SearchDecision.Bool(Lit.make(1, true)))
+        session.popTo(1)
+
+        val first = session.push(SearchDecision.Bool(Lit.make(2, true)))
+        val second = session.push(SearchDecision.Bool(Lit.make(2, false)))
+
+        assertIs<ComponentResult.Conflict>(first)
+        assertIs<ComponentResult.Conflict>(second)
+    }
 }
