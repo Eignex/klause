@@ -485,4 +485,25 @@ class SmtLibIncrementalSessionTest {
         assertEquals("(not_blue)", replies[5])
         assertEquals("sat", replies[6])
     }
+
+    @Test
+    fun `value query should name a term over an abstract value until its model ends`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (declare-sort U 0)
+            (declare-const a U)
+            (check-sat)
+            (get-value ((! (= a (as @val0 U)) :named same)))
+            (get-value (same))
+            (check-sat)
+            (get-value ((= a a)))
+            (declare-const same Bool)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        val named = "(((! (= a (as @val0 U)) :named same) true))"
+        assertEquals(listOf("sat", named, "((same true))", "sat", "(((= a a) true))", "sat"), replies)
+    }
 }
