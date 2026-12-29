@@ -612,11 +612,11 @@ private class NonlinearIntegerBnbAdapter(
         var tightened = false
         for ((coord, bound) in cheap.lower) {
             arithmetic.step()
-            if (lower.tighten(coord, BigFraction.ofInteger(bound), upper = false)) tightened = true
+            if (lower.tighten(coord, bound, upper = false)) tightened = true
         }
         for ((coord, bound) in cheap.upper) {
             arithmetic.step()
-            if (upper.tighten(coord, BigFraction.ofInteger(bound), upper = true)) tightened = true
+            if (upper.tighten(coord, bound, upper = true)) tightened = true
         }
         if (!tightened) return null
         if (!adoptBounds(node, state, lower, upper)) return state.refute()

@@ -36,6 +36,15 @@ internal abstract class MonomialBoxArithmetic<B : OperandBox<B>> {
 
     // The part of [target] that some value of [other] multiplies into [image]. A zero factor leaves the other one free
     // when the product can be zero.
-    fun productOperand(target: B, other: B, image: B): B =
+    open fun productOperand(target: B, other: B, image: B): B =
         if (other.containsZero && image.containsZero) target else target.intersect(quotient(image, other))
+
+    // [productOperand] over the positive and the negative divisors apart, so that a divisor of both signs bounds the
+    // target too.
+    protected fun productOperandBySign(target: B, other: B, image: B): B {
+        if (other.containsZero && image.containsZero) return target
+        val byPositive = quotient(image, other.intersect(nonnegative))
+        val byNegative = quotient(image.negate(), other.negate().intersect(nonnegative))
+        return target.intersect(byPositive).hull(target.intersect(byNegative))
+    }
 }
