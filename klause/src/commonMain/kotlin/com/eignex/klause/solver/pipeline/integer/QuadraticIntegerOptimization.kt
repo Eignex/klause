@@ -28,16 +28,13 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.children
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
-import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
 import com.eignex.klause.solver.objective.openPolynomial
@@ -56,8 +53,11 @@ import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
+import com.eignex.klause.solver.pipeline.polynomial.integerPins
 import com.eignex.klause.solver.pipeline.polynomial.localSearchObjective
 import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
+import com.eignex.klause.solver.pipeline.polynomial.searchEngine
+import com.eignex.klause.solver.pipeline.polynomial.searchParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -576,11 +576,8 @@ internal class QuadraticIntegerOptimization(
     private fun sourceValue(value: AlgebraicReal): AlgebraicReal =
         if (sense == ObjectiveSense.MINIMIZE) value else algebraic.negate(value)
 
-    override fun openLocalSearch(): InstructionSlicedSearch {
-        initialize()
-        val worker = controls.strategy.localSearch
-        val stop = neighborhoodStop()
-        val seeds = source.integerSeeds(stop, relaxation.arithmetic::step).mapIndexed { id, value ->
+    private fun integerCenters(stop: ExecutionControl): List<BigFraction> =
+        source.integerSeeds(stop, relaxation.arithmetic::step).mapIndexed { id, value ->
             relaxation.arithmetic.step()
             val coordinate = source.integerCoordinates[id]
             val lower = root.lower[coordinate]
@@ -591,14 +588,14 @@ internal class QuadraticIntegerOptimization(
                 else -> value
             }
         }
+
+    override fun openLocalSearch(): InstructionSlicedSearch {
+        initialize()
+        val worker = controls.strategy.localSearch
+        val stop = neighborhoodStop()
+        val seeds = integerCenters(stop)
         val built = buildNonlinearIntegerLocalSearchModel(source, root, seeds, objective, sense)
         val guideObjective = built.linearObjective ?: objective.localSearchObjective(sense)
-        val recipe = LocalSearchCatalog.leadRecipe(
-            built.model.problem,
-            optimizing = true,
-            preferNonlinear = true,
-            linearObjective = built.linearObjective != null,
-        )
         val totalReals = built.model.problem.numRealVars
         var completionMoves = 0L
         val completionStop = stop or ExecutionControl { completionMoves >= params.maximumMoves }
@@ -625,15 +622,8 @@ internal class QuadraticIntegerOptimization(
                     }
                 }
             }
-            val lower = mutableMapOf<Int, BigFraction>()
-            val upper = mutableMapOf<Int, BigFraction>()
-            for (id in 0 until built.sourceIntCount) {
-                val coord = source.integerCoordinates[id]
-                val value = built.wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
-                lower[coord] = value
-                upper[coord] = value
-            }
-            val numeric = root.tightened(lower, upper, relaxation.arithmetic::step)
+            val pins = built.integerPins(candidate) { source.integerCoordinates[it] }
+            val numeric = root.tightened(pins, pins, relaxation.arithmetic::step)
             if (numeric.lower.any { (id, lo) -> numeric.upper[id]?.let { it < lo } == true }) {
                 completionMoves++
                 return@CandidateCompletion Completion.Refuted(work = 1L)
@@ -656,28 +646,15 @@ internal class QuadraticIntegerOptimization(
                 Completion.Refuted(work = work)
             }
         }
-        val lsEngine = LocalSearchEngine(
-            built.model,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-            completion = completion,
-            tuning = tuning.localSearch,
+        val lsParams = built.searchParams(
+            worker.copy(
+                randomSeed = worker.randomSeed ?: 1L,
+                maxFlips = if (params.maximumMoves == 0L) 0L else worker.maxFlips,
+                onEvent = null,
+            ),
+            assumptions, completionStop, budget,
         )
-        val finiteAssumptions = Assumptions(
-            assumptions.bools,
-            assumptions.ints.filterKeys { it !in built.wideIntPins },
-        )
-        val lsParams = worker.copy(
-            randomSeed = worker.randomSeed ?: 1L,
-            maxFlips = if (params.maximumMoves == 0L) 0L else worker.maxFlips,
-            assumptions = finiteAssumptions,
-            initialAssignment = built.initialAssignment,
-            cancellation = completionStop,
-            onEvent = null,
-            nodeBudget = budget,
-        ).withLifetimeCancellation(completionStop)
-        return lsEngine.resumable(guideObjective, lsParams)
+        return built.searchEngine(completion, tuning.localSearch, optimizing = true).resumable(guideObjective, lsParams)
     }
 
     private fun tryExactPoint(
@@ -713,17 +690,7 @@ internal class QuadraticIntegerOptimization(
         val worker = controls.strategy.localSearch
         val maximum = minOf(params.maximumMoves, controls.strategy.alnsIterations.toLong())
         val stop = neighborhoodStop()
-        val seeds = source.integerSeeds(stop, relaxation.arithmetic::step).mapIndexed { id, value ->
-            relaxation.arithmetic.step()
-            val coordinate = source.integerCoordinates[id]
-            val lower = root.lower[coordinate]
-            val upper = root.upper[coordinate]
-            when {
-                lower != null && value < lower -> lower
-                upper != null && value > upper -> upper
-                else -> value
-            }
-        }
+        val seeds = integerCenters(stop)
         var previous: QuadraticIncumbent? = null
         val repair = NeighborhoodRepair { neighborhood, cancellation ->
             previous = ledger.incumbent

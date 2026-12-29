@@ -245,16 +245,9 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch(): LocalSearchSolver {
-        val recipe = LocalSearchCatalog.leadRecipe(finite, optimizing = false)
-        return LocalSearchSolver(
-            finite,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-            completion = completion,
-        ).withTuning(tuning.localSearch)
-    }
+    private fun localSearch(): LocalSearchSolver =
+        LocalSearchCatalog.leadRecipe(finite, optimizing = false).solver(finite, completion, tuning.localSearch)
+
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {

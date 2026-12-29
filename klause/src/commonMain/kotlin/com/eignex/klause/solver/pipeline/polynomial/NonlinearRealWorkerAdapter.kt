@@ -14,7 +14,6 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -254,14 +253,7 @@ internal object NonlinearRealWorkerAdapter {
                 }
                 Completion.Witness(witness, work)
             }
-            val lsEngine = LocalSearchEngine(
-                searchModel,
-                strategy = recipe.strategy,
-                optimizeStrategy = recipe.optimizeStrategy,
-                seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-                completion = candidateCompletion,
-                tuning = tuning.localSearch,
-            )
+            val lsEngine = recipe.engine(searchModel, candidateCompletion, tuning.localSearch)
             val lsParams = controls.copy(
                 assumptions = assumptions,
                 cancellation = stop,
@@ -502,16 +494,8 @@ internal object NonlinearRealWorkerAdapter {
                 candidateCompletion.complete(candidate, cancellation)
         }
 
-        private fun localSearch(optimizing: Boolean = false): LocalSearchSolver {
-            val recipe = LocalSearchCatalog.leadRecipe(finite, optimizing)
-            return LocalSearchSolver(
-                finite,
-                strategy = recipe.strategy,
-                optimizeStrategy = recipe.optimizeStrategy,
-                seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-                completion = completion,
-            ).withTuning(tuning.localSearch)
-        }
+        private fun localSearch(optimizing: Boolean = false): LocalSearchSolver =
+            LocalSearchCatalog.leadRecipe(finite, optimizing).solver(finite, completion, tuning.localSearch)
 
         fun solve(engine: FiniteEngine): SolveResult = when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())

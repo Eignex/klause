@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
-import com.eignex.klause.engine.InstructionSlicedSolve
-import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
@@ -18,18 +16,15 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticVariable
-import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.localSearchSupports
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -591,19 +586,4 @@ private fun matchIntProductEqualsConst(
     val intA = coordToInt[vars.first]?.takeUnless { it in wideInts } ?: return null
     val intB = coordToInt[vars.second]?.takeUnless { it in wideInts } ?: return null
     return IntProductEq(intA, intB, constant)
-}
-
-internal fun SolveResult.unwrapSymbolicWitness(): SolveResult =
-    if (this is SolveResult.Sat && assignment.completedSourceWitness != null) {
-        copy(assignment = checkNotNull(assignment.completedSourceWitness))
-    } else this
-
-internal class UnwrapSymbolicSolve(
-    private val delegate: InstructionSlicedSolve,
-) : InstructionSlicedSolve by delegate {
-    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-        delegate.runSlice(global, sliceMillis, sliceNodes)?.unwrapSymbolicWitness()
-
-    override fun runSlice(allowance: SliceAllowance): SolveResult? =
-        delegate.runSlice(allowance)?.unwrapSymbolicWitness()
 }
