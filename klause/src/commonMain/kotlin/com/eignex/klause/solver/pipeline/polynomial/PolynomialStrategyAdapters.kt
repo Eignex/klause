@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
@@ -125,11 +126,13 @@ internal class PolynomialStrategyAdapters(
             listOf(ExecutionStrategy.COMPLETE)
         } else admission.portfolioArms(engine)
         val profile = problemProfileOf(model.source, optimizing = objective != null)
-        val lsArms = if (model.finite.numBoolVars == 0 && model.finite.numIntVars == 0) {
-            LocalSearchCatalog.nonlinearArms(profile.kind)
-        } else {
-            LocalSearchCatalog.rankedArms(profile.kind, profile)
-        }
+        val kind = if (objective != null) Kind.COP else Kind.CSP
+        val pureRealGuide = model.finite.numBoolVars == 0 && model.finite.numIntVars == 0 && objective == null
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            if (pureRealGuide) LocalSearchCatalog.nonlinearArms(kind) else LocalSearchCatalog.rankedArms(kind, profile),
+            hasRealColumns = pureRealGuide,
+            linearObjective = true,
+        )
         val armSpecs = expandStrategyArms(selected, parallelism, "exact-nra", lsArms)
         val factories = armSpecs.map { spec ->
             val strategy = spec.strategy

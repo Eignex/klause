@@ -110,11 +110,18 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
+        val sourceProblem = plan.originalSource as? Problem
+        val hasRealColumns = sourceProblem?.let { it.numRealVars > 0 } ?: true
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.nonlinearArms(Kind.COP),
+            hasRealColumns = hasRealColumns,
+            linearObjective = false,
+        )
         val armSpecs = expandStrategyArms(
             admission.portfolioArms(engine),
             if (engine == FiniteEngine.FIXED) 1 else cores,
             "quadratic",
-            LocalSearchCatalog.nonlinearArms(Kind.COP),
+            lsArms,
         )
         val factories = armSpecs.map { spec ->
             val strategy = spec.strategy

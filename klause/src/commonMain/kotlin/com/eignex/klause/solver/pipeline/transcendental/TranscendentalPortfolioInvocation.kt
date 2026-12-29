@@ -58,11 +58,16 @@ internal class TranscendentalPortfolioInvocation(
             if (cores > 1) Concurrency.Relaxed else Concurrency.None,
         )
         val workers = ArrayList<TranscendentalWorkerAdapter>()
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+            hasRealColumns = completion == null,
+            linearObjective = true,
+        )
         val armSpecs = expandStrategyArms(
             plan.capabilities.admission(engine).portfolioArms(engine),
             cores,
             "exact-transcendental",
-            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+            lsArms,
         )
         val factories = armSpecs.map { spec ->
             val strategy = spec.strategy

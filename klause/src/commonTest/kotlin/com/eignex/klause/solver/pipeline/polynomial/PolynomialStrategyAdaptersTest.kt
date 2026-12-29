@@ -16,6 +16,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.FeasibleDescent
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
@@ -447,19 +448,32 @@ class PolynomialStrategyAdaptersTest {
     }
 
     @Test
-    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores`() {
+    fun `expandStrategyArms should keep one default local search arm on a single core`() {
         val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
         val strategies = listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS)
 
         val single = expandStrategyArms(strategies, cores = 1, suffix = "exact-nra", lsArms = nonlinear)
+
         assertEquals(3, single.size)
         assertTrue(single.all { it.lsArm == null })
+    }
+
+    @Test
+    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores in mixed portfolios`() {
+        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
+        val strategies = listOf(ExecutionStrategy.COMPLETE, ExecutionStrategy.LOCAL_SEARCH, ExecutionStrategy.ALNS)
 
         val quad = expandStrategyArms(strategies, cores = 4, suffix = "exact-nra", lsArms = nonlinear)
+
         val lsSpecs = quad.filter { it.strategy == ExecutionStrategy.LOCAL_SEARCH }
         assertEquals(3, lsSpecs.size)
         assertEquals(3, lsSpecs.map { it.lsArm }.toSet().size)
         assertEquals(quad.size, quad.map { it.armId }.toSet().size)
+    }
+
+    @Test
+    fun `expandStrategyArms should fan out distinct catalog arms across multiple cores for pure local search`() {
+        val nonlinear = LocalSearchCatalog.nonlinearArms(Kind.COP)
 
         val pureLs = expandStrategyArms(
             listOf(ExecutionStrategy.LOCAL_SEARCH),
@@ -467,8 +481,23 @@ class PolynomialStrategyAdaptersTest {
             suffix = "exact-nra",
             lsArms = nonlinear,
         )
+
         assertEquals(3, pureLs.size)
         assertEquals(3, pureLs.map { it.lsArm }.toSet().size)
+    }
+
+    @Test
+    fun `compatibleArms should exclude linear objective arms for nonlinear quadratic objectives`() {
+        val compatible = LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.nonlinearArms(Kind.COP),
+            hasRealColumns = true,
+            linearObjective = false,
+        )
+
+        assertTrue(compatible.size >= 3)
+        assertTrue(
+            compatible.none { LocalSearchCatalog.recipe(it).feasibleDescent == FeasibleDescent.RatchetAsConstraint },
+        )
     }
 
     @Test

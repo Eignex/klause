@@ -7,6 +7,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -325,31 +326,59 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
             is PolynomialRealFormula.Atom -> lowerAtom(formula, negated, guard)
             is PolynomialRealFormula.BooleanVariable -> {
                 val lit = Lit.make(formula.id.index, !negated)
-                factors += if (guard == Lit.NONE) Clause(intArrayOf(lit)) else Clause(intArrayOf(Lit.not(guard), lit))
+                factors += if (guard == Lit.NONE) {
+                    Clause(intArrayOf(lit))
+                } else {
+                    Clause(intArrayOf(Lit.negate(guard), lit))
+                }
             }
             is PolynomialRealFormula.Constant -> {
                 val effective = if (negated) !formula.value else formula.value
-                if (!effective && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+                if (!effective && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
             }
             is PolynomialSelection -> lowerSelection(formula, negated, guard)
+            is PolynomialDistinct -> lowerDistinct(formula, negated, guard)
+        }
+    }
+
+    private fun lowerDistinct(distinct: PolynomialDistinct, negated: Boolean, guard: Int) {
+        val ops = distinct.operands
+        if (ops.size < 2) {
+            if (negated && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
+            return
+        }
+        if (!negated) {
+            for (i in ops.indices) {
+                for (j in i + 1 until ops.size) {
+                    lowerAtom(PolynomialRealFormula.Atom(ops[i], PolynomialRelation.NE, ops[j]), false, guard)
+                }
+            }
+        } else {
+            val equalities = ArrayList<PolynomialRealFormula>(ops.size * (ops.size - 1) / 2)
+            for (i in ops.indices) {
+                for (j in i + 1 until ops.size) {
+                    equalities += PolynomialRealFormula.Atom(ops[i], PolynomialRelation.EQ, ops[j])
+                }
+            }
+            lowerDisjunction(equalities, negated = false, guard = guard)
         }
     }
 
     private fun lowerSelection(selection: PolynomialSelection, negated: Boolean, guard: Int) {
         val condLit = Lit.make(allocBool(), true)
         lowerFormula(selection.condition, negated = false, guard = condLit)
-        lowerFormula(selection.condition, negated = true, guard = Lit.not(condLit))
+        lowerFormula(selection.condition, negated = true, guard = Lit.negate(condLit))
         val target = PolynomialExpression.Variable(selection.result)
         val thenAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenTrue)
         val elseAtom = PolynomialRealFormula.Atom(target, PolynomialRelation.EQ, selection.whenFalse)
         if (guard == Lit.NONE) {
             lowerAtom(thenAtom, negated, condLit)
-            lowerAtom(elseAtom, negated, Lit.not(condLit))
+            lowerAtom(elseAtom, negated, Lit.negate(condLit))
         } else {
             val thenGuard = Lit.make(allocBool(), true)
             val elseGuard = Lit.make(allocBool(), true)
-            factors += Clause(intArrayOf(Lit.not(guard), Lit.not(condLit), thenGuard))
-            factors += Clause(intArrayOf(Lit.not(guard), condLit, elseGuard))
+            factors += Clause(intArrayOf(Lit.negate(guard), Lit.negate(condLit), thenGuard))
+            factors += Clause(intArrayOf(Lit.negate(guard), condLit, elseGuard))
             lowerAtom(thenAtom, negated, thenGuard)
             lowerAtom(elseAtom, negated, elseGuard)
         }
@@ -357,12 +386,12 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
 
     private fun lowerDisjunction(operands: List<PolynomialRealFormula>, negated: Boolean, guard: Int) {
         when (operands.size) {
-            0 -> if (guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+            0 -> if (guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
             1 -> lowerFormula(operands[0], negated, guard)
             else -> {
                 val lits = IntArray(operands.size + if (guard == Lit.NONE) 0 else 1)
                 var pos = 0
-                if (guard != Lit.NONE) lits[pos++] = Lit.not(guard)
+                if (guard != Lit.NONE) lits[pos++] = Lit.negate(guard)
                 for (op in operands) {
                     val direct = asBoolLit(op, negated)
                     if (direct != Lit.NONE) {
@@ -396,7 +425,7 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
         }
         val nonZero = coeffs.entries.filter { it.value != 0.0 && it.value.isFinite() }
         if (nonZero.isEmpty()) {
-            if (!zeroSatisfies(op, strict, rhs[0]) && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.not(guard)))
+            if (!zeroSatisfies(op, strict, rhs[0]) && guard != Lit.NONE) factors += Clause(intArrayOf(Lit.negate(guard)))
             return
         }
         val reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
