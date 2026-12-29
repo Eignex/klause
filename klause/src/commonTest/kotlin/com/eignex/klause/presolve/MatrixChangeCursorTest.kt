@@ -92,6 +92,20 @@ class MatrixChangeCursorTest {
     }
 
     @Test
+    fun `a resumed first visit omits temporary Boolean columns after rollback`() {
+        val problem = boolProblem(1)
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
+        val cursor = matrix.newCursor()
+        matrix.beginTransaction()
+        matrix.appendBoolColumns(2)
+        assertNull(matrix.drainChangedBoolCols(cursor, PresolveBudget(2).slice(2)))
+
+        matrix.rollbackTransaction()
+
+        assertContentEquals(intArrayOf(0), matrix.drainChangedBoolCols(cursor))
+    }
+
+    @Test
     fun `rolled back changes do not survive an interrupted drain when log offsets are reused`() {
         val problem = boolProblem(2)
         val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem))
