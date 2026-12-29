@@ -263,6 +263,9 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     val matchVar = RevIntArray(state, n, -1)
     val matchVal = RevIntArray(state, valueCap, -1)
 
+    // A free-path proof can certify every edge without computing the partition.
+    val labelsValid = RevInt(state, 0)
+
     // Each component labelled by its minimum node id.
     val sccId = RevIntArray(state, total, -1)
 
