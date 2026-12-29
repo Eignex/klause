@@ -1,28 +1,39 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.intdomain.runBounds
+import com.eignex.util.collections.IntHashSet
 
-internal fun MutableList<Factor>.postValuePrecedence(vars: IntArray, values: LongArray) {
-    if (vars.isEmpty()) return
-    for (i in 1 until values.size) add(ValuePrecede(values[i - 1], values[i], vars))
+internal fun MutableList<Factor>.postValuePrecedence(
+    vars: IntArray,
+    values: LongArray,
+    covered: Boolean = false,
+) {
+    if (covered) {
+        if (values.isNotEmpty()) add(ValuePrecedeChain(values, vars, covered = true))
+        return
+    }
+    if (vars.isEmpty() || values.size < 2) return
+    add(ValuePrecedeChain(values, vars))
 }
 
-// Using the kth value requires k distinct positions. The remaining values in the
+// Using the kth value requires k distinct variables. The remaining values in the
 // sorted union are forbidden, even when the sequence contains just one variable.
 internal fun MutableList<Factor>.postValuePrecedence(vars: IntArray, domains: List<IntDomain>) {
     if (vars.isEmpty()) return
+    val uniqueVars = IntHashSet(vars.size)
+    for (v in vars) uniqueVars.add(v)
     val runs = ArrayList<LongRange>()
     for (v in vars) {
         val bounds = domains[v].runBounds()
         for (i in bounds.indices step 2) runs.add(bounds[i]..bounds[i + 1])
     }
     runs.sortBy { it.first }
-    val prefix = LongArray(vars.size)
+    val prefix = LongArray(uniqueVars.size)
     var size = 0
     for (run in runs) {
         if (size == prefix.size) break

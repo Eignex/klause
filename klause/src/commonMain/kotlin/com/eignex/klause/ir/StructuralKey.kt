@@ -69,6 +69,7 @@ internal enum class FactorKind {
     GLOBAL_CARDINALITY,
     NVALUE,
     VALUE_PRECEDE,
+    VALUE_PRECEDE_CHAIN,
     INVERSE,
     SORT,
     ELEMENT,

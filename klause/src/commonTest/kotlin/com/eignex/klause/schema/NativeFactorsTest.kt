@@ -14,6 +14,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.json.JsonSchema
 import com.eignex.klause.formats.json.ProblemJson
@@ -78,6 +79,7 @@ class NativeFactorsTest {
         val (r, s, t) = reals
         val cases: List<Pair<BoolExpr, KClass<out Factor>>> = listOf(
             valuePrecede(1, 2, listOf(x, y, z)) to ValuePrecede::class,
+            valuePrecedeChain(listOf(1, 2, 3), listOf(x, y, z), covered = true) to ValuePrecedeChain::class,
             allDifferentTuples(listOf(listOf(x, y), listOf(z, w))) to AllDifferentTuples::class,
             allDifferentExcept(listOf(x, y, z), setOf(0L)) to AllDifferent::class,
             nValue(w, listOf(x, y, z), NValue.Mode.AtMost, setOf(0L)) to NValue::class,

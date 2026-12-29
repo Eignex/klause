@@ -57,7 +57,7 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
                 factor.finiteChoices?.size == 1
             ) sound else null
         }
-        is DivMod, is Inverse, is ValuePrecede, is RealFunction, is ComparisonClause,
+        is DivMod, is Inverse, is ValuePrecede, is ValuePrecedeChain, is RealFunction, is ComparisonClause,
         is Xor, is LexLess, is Sort, is AllDifferentTuples, is RealFiniteDomain, is ObjectiveBoundFactor,
         is GaussianXor, is SymmetryHandling, is Reified, is BinPacking,
         is BoxPacking, is ConflictTable, is SparseRegular -> null
