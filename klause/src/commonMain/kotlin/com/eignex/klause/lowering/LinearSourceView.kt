@@ -73,6 +73,7 @@ internal fun lowerLinearSource(
     allowBooleanIndicators: Boolean = true,
     sourceRowCount: Int = source.rowValues.size,
     directRealBounds: Boolean = false,
+    signDeclarations: LinearSourceProblem = source,
     negativeZeroBound: ((index: Int, upper: Boolean) -> Boolean)? = null,
 ): LinearSourceView? {
     if (stop()) return null
@@ -149,7 +150,7 @@ internal fun lowerLinearSource(
         if (stop.stoppedAfter()) return null
         val tolerance = toleranceAt(index)
         val choices = if (extension is LinearSourceExtension.AbsoluteSum) {
-            val signs = extension.signs(source, tolerance, stop) ?: return null
+            val signs = extension.signs(signDeclarations, tolerance, stop) ?: return null
             absoluteSigns[index] = signs
             signs.count { it == 0 }
         } else 0
