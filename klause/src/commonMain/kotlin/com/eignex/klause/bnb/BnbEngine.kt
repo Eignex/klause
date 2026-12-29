@@ -881,8 +881,7 @@ internal class BnbEngine(
             return executionScope(workers) { scope ->
                 BnbWorkers<BnbNodeAdapter>(config, scope, clock) { index, _ -> createAdapter(index) }.use { frontier ->
                     repeat(workers) { frontier.openLane() }
-                    val token = stop or ExecutionControl { frontier.stopped }
-                    val terminal = checkNotNull(frontier.advance(token))
+                    val terminal = checkNotNull(frontier.advance(stop))
                     val workerStats = frontier.lanes.map { it.engine.stats }
                     val combined = BnbStats()
                     for (stats in workerStats) combined.addFrom(stats)
