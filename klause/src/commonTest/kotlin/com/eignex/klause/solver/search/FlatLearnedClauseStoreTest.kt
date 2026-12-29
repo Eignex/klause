@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -312,5 +314,142 @@ class FlatLearnedClauseStoreTest {
         verifyHost.assignLiteral(1)
         assertIs<ComponentResult.Consistent>(store.propagate(0, verifyHost, verifyHost.trail))
         assertEquals(listOf(4), verifyHost.impliedLiterals)
+    }
+
+    @Test
+    fun `aging recently used clauses should yield and finish across short grants`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val host = TrailWatchHost()
+        val survivors = IntArray(12) { store.add(intArrayOf(0, 2 * it + 2), 1) }
+        store.add(intArrayOf(40, 42), 8)
+        store.reduceToCap(survivors.size, unboundedBudget(), {}, {})
+        for (id in survivors) store.noteUsedInConflict(id, host)
+
+        assertFailsWith<SharedReclamationBudget.Stopped> {
+            store.reduceToCap(survivors.size, SharedReclamationBudget(0, 64, { false }, {}), {}, {})
+        }
+        store.addPermanent(intArrayOf(0, 24), 1)
+        var finished = false
+        for (attempt in survivors.indices) {
+            try {
+                store.reduceToCap(survivors.size, SharedReclamationBudget(1, 64, { false }, {}), {}, {})
+                finished = true
+                break
+            } catch (_: SharedReclamationBudget.Stopped) {
+                continue
+            }
+        }
+
+        assertTrue(finished)
+        assertTrue(survivors.none(store::isRetired))
+    }
+
+    @Test
+    fun `signature growth should charge migration while keeping both tables searchable`() {
+        var growthWork = 0L
+        var controlWork = 0L
+        val growing = FlatLearnedClauseStore(0, WorkMeter { growthWork += it })
+        val control = FlatLearnedClauseStore(0, WorkMeter { controlWork += it })
+        val threshold = LEARNED_INITIAL_SIG_CAPACITY * 3 / 4
+        repeat(threshold) {
+            growing.add(intArrayOf(it * 2), 1)
+            control.add(intArrayOf(it * 2), 1)
+        }
+        control.retireScoped(threshold - 1)
+        growthWork = 0L
+        controlWork = 0L
+
+        val next = intArrayOf(threshold * 2)
+        growing.add(next, 1)
+        control.add(next, 1)
+
+        assertTrue(growthWork > controlWork)
+        for (i in 0..threshold) assertEquals(-1, growing.add(intArrayOf(i * 2), 1))
+        growing.retireScoped(1)
+        assertTrue(growing.add(intArrayOf(2), 1) >= 0)
+    }
+
+    @Test
+    fun `sparse reclamation should fund each key within a small scratch allowance`() {
+        val host = TrailWatchHost()
+        val charges = ArrayList<Long>()
+        for (keys in listOf(7, 17)) {
+            val store = FlatLearnedClauseStore(0)
+            repeat(LEARNED_COMPACTION_MIN_RETIRED) { i ->
+                val id = if (i < 17) {
+                    val left = MAX_DENSE_CLAUSE_LITERAL + 2 * (i % keys)
+                    val right = MAX_DENSE_CLAUSE_LITERAL + 2 * ((i + 1 + i / keys) % keys)
+                    store.add(intArrayOf(left, right), 1).also { store.attach(it, host) }
+                } else {
+                    store.add(intArrayOf(i * 2), 1)
+                }
+                store.retireScoped(id)
+            }
+
+            var work = 0L
+            repeat(400) {
+                if (store.shouldReclaim()) {
+                    try {
+                        store.advanceReclamation(SharedReclamationBudget(9, 64, { false }) { work++ }) {}
+                    } catch (_: SharedReclamationBudget.Stopped) {
+                        // The next window continues the same sweep.
+                    }
+                }
+            }
+
+            assertFalse(store.shouldReclaim())
+            charges.add(work)
+            val slots = store.allocatedSlots
+            repeat(slots) { store.add(intArrayOf(2 * it), 1) }
+            assertEquals(slots, store.allocatedSlots)
+            assertImplied(store, MAX_DENSE_CLAUSE_LITERAL, emptySet())
+        }
+        assertTrue(charges.last() > charges.first())
+    }
+
+    @Test
+    fun `a sliding clause should remain readable and movable through overlapping copies`() {
+        val store = FlatLearnedClauseStore(0)
+        val host = TrailWatchHost()
+        val hole = store.add(intArrayOf(0), 1)
+        val literals = IntArray(512) { 2 * it + 2 }
+        val live = store.add(literals, 4)
+        store.attach(live, host)
+        store.retireScoped(hole)
+        repeat(LEARNED_COMPACTION_MIN_RETIRED - 1) {
+            store.retireScoped(store.add(intArrayOf(2 * it + 4), 1))
+        }
+
+        var windows = 0
+        while (store.shouldReclaim() && windows < 100) {
+            stepReclamation(store, 32)
+            windows++
+            assertEquals(literals.toSet(), store.copyExplanation(live).literals.toSet())
+        }
+
+        assertFalse(store.shouldReclaim())
+        assertTrue(windows > 70)
+        assertEquals(-1, store.add(literals, 4))
+    }
+
+    @Test
+    fun `retired unit cleanup should pause before recycling the queued ids`() {
+        val store = FlatLearnedClauseStore(0)
+        val host = TrailWatchHost()
+        repeat(LEARNED_COMPACTION_MIN_RETIRED) {
+            val id = store.add(intArrayOf(2 * it), 1)
+            store.attach(id, host)
+            store.retireScoped(id)
+        }
+
+        stepReclamation(store, 16)
+
+        assertTrue(store.unitCount > 0)
+        for (window in 1..500) {
+            if (!store.reclaimActive) break
+            stepReclamation(store, 8)
+        }
+        assertFalse(store.reclaimActive)
+        assertEquals(0, store.unitCount)
     }
 }

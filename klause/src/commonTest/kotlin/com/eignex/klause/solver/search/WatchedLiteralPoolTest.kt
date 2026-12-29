@@ -204,4 +204,48 @@ class WatchedLiteralPoolTest {
             assertContentEquals(intArrayOf(2, 4, 6), resumingHost.impliedLiterals.toIntArray())
         }
     }
+
+    @Test
+    fun `short grants should reach the implication after satisfied learned blockers`() {
+        var work = 0L
+        val learning = SearchLearning(SearchLearnedDbParams(), WorkMeter { work += it })
+        val host = TrailWatchHost()
+        repeat(3 * CANCELLATION_POLL_MAX_INTERVAL) {
+            learning.learn(intArrayOf(1, 2, 6 + 2 * it), host)
+        }
+        learning.learn(intArrayOf(1, 4), host)
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail))
+        host.assignLiteral(2)
+        host.assignLiteral(0)
+
+        work = 0
+        assertIs<ComponentResult.Indeterminate>(learning.propagate(host, host.trail) { work >= 32 })
+        assertTrue(host.impliedLiterals.isEmpty())
+        for (grant in 1..40) {
+            work = 0
+            if (learning.propagate(host, host.trail) { work >= 32 } is ComponentResult.Consistent) break
+        }
+
+        assertEquals(listOf(4), host.impliedLiterals)
+    }
+
+    @Test
+    fun `a stopped Boolean trail should leave later assignments pending`() {
+        val learning = SearchLearning(SearchLearnedDbParams())
+        val host = TrailWatchHost()
+        learning.learn(intArrayOf(1, 2), host)
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail))
+        repeat(3 * CANCELLATION_POLL_MAX_INTERVAL) { host.assignLiteral(4 + 2 * it) }
+        host.assignLiteral(0)
+
+        var polls = 0
+        assertIs<ComponentResult.Indeterminate>(learning.propagate(host, host.trail) { ++polls > 1 })
+        assertTrue(host.impliedLiterals.isEmpty())
+        for (grant in 1..16) {
+            polls = 0
+            if (learning.propagate(host, host.trail) { ++polls > 64 } is ComponentResult.Consistent) break
+        }
+
+        assertEquals(listOf(2), host.impliedLiterals)
+    }
 }
