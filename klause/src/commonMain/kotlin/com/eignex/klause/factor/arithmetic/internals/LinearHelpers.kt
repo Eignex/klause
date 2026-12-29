@@ -26,6 +26,7 @@ import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.Int128
 import com.eignex.util.numbers.bigIntOf
@@ -50,13 +51,13 @@ internal fun collectHoleAndBoundAntecedents(
     includeExtraLit: Boolean = false,
 ): IntArray? {
     // Atom creation may build another explanation before this one is complete.
-    val scratch = state.holeReasonScratch ?: ReasonScratch()
+    val retained = state.holeReasonScratch
     state.holeReasonScratch = null
-    val out = scratch.literals
     val guard = if (includeExtraLit) extraLit else Lit.NONE
-    val slot = scratch.takeHoleCheckpoint(state)
-    val paused = slot?.pending?.takeIf { it.matches(state, vars, guard) }
-    slot?.pending = null
+    val slot = retained?.holeCheckpoint(state)
+    val paused = slot?.take(state.currentFactor)?.takeIf { it.matches(state, vars, guard) }
+    val scratch = paused?.scratch ?: retained?.takeIf { slot == null } ?: ReasonScratch()
+    val out = scratch.literals
     val seen = paused?.seen ?: scratch.resetSeen(maxOf(HOLE_REASON_CITATION_FLOOR, vars.size, out.size))
     if (paused == null) {
         out.clear()
@@ -96,14 +97,17 @@ internal fun collectHoleAndBoundAntecedents(
             val prefix = paused ?: HoleReasonPrefix(state, vars.copyOf(), guard, scratch, seen, aboveRoot)
             prefix.column = i
             prefix.next = next
-            checkpoint.pending = prefix
-            out.add(checkpoint.index.inv())
-            state.holeReasonScratch = scratch
+            checkpoint.park(state.currentFactor, prefix)
+            state.holeReasonScratch = checkpoint.handle
             throw stop
         }
     }
     val reason = if (out.isEmpty()) null else out.toIntArray()
-    if (out.size <= RETAINED_REASON_TERMS) state.holeReasonScratch = scratch
+    if (slot != null && slot.hasPending) {
+        state.holeReasonScratch = slot.handle
+    } else if (out.size <= RETAINED_REASON_TERMS) {
+        state.holeReasonScratch = scratch
+    }
     return reason
 }
 
@@ -151,29 +155,34 @@ private class HoleReasonPrefix(
         }
 }
 
-// A paused scan belongs to this trail. The scratch is private until completion, so a negative
-// suffix (never a literal) can name its reversible cell even if another cell is trailed meanwhile.
-private class HoleReasonCheckpoint(val index: Int) : Trailed {
-    var pending: HoleReasonPrefix? = null
+// Interrupted factors rejoin the back of the queue. Each needs its own prefix until it fires again.
+// Only the handle holds the negative trail index, so it cannot enter a reason or alias another trail cell.
+private class HoleReasonCheckpoint(index: Int) : Trailed {
+    val handle = ReasonScratch().also { it.literals.add(index.inv()) }
+    private val pending = MutableIntObjectMap<HoleReasonPrefix>()
+    val hasPending: Boolean get() = pending.size != 0
+
+    fun park(factor: Int, prefix: HoleReasonPrefix) {
+        pending.put(factor, prefix)
+    }
+
+    fun take(factor: Int): HoleReasonPrefix? = pending[factor]?.also { pending.remove(factor) }
 
     override fun restore() {
-        pending?.scratch?.literals?.clear()
-        pending = null
+        pending.clear()
     }
 }
 
 private fun PropagationState.holeCheckpoint(): HoleReasonCheckpoint {
     val last = undo.revTrail.lastOrNull() as? HoleReasonCheckpoint
-    if (last != null && last.pending == null) return last
+    if (last != null && !last.hasPending) return last
     return HoleReasonCheckpoint(undo.revTrail.size).also { logReversible(it) }
 }
 
-private fun ReasonScratch.takeHoleCheckpoint(state: PropagationState): HoleReasonCheckpoint? {
-    if (literals.isEmpty() || literals.last() >= 0) return null
-    val index = literals.last().inv()
-    literals.truncateTo(literals.size - 1)
-    val slot = state.undo.revTrail.getOrNull(index) as? HoleReasonCheckpoint
-    return slot?.takeIf { it.pending?.scratch === this }
+private fun ReasonScratch.holeCheckpoint(state: PropagationState): HoleReasonCheckpoint? {
+    if (literals.size != 1 || literals[0] >= 0) return null
+    val slot = state.undo.revTrail.getOrNull(literals[0].inv()) as? HoleReasonCheckpoint
+    return slot?.takeIf { it.handle === this }
 }
 
 // Whether any of `n` terms other than `excludeIdx` sits above the root.
