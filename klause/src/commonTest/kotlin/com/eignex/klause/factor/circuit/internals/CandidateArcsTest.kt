@@ -6,6 +6,7 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
@@ -27,18 +28,35 @@ class CandidateArcsTest {
     }
 
     @Test
+    fun `an oversized reverse index should distinguish indirect predecessors from isolated nodes`() {
+        val n = 70_000
+        val domains = arrayOf(IntDomain(1, 31_000), IntDomain(0, 0), IntDomain(n - 1L, n - 1L))
+        val state = recordingState(intProblem(domains))
+        val succ = IntArray(n)
+        succ[1] = 1
+        succ[n - 1] = 2
+        val arcs = CandidateArcs(succ)
+
+        arcs.indexReversed(state)
+
+        assertContentEquals(BooleanArray(n) { it != n - 1 }, arcs.reached(state, root = 0, forward = false))
+    }
+
+    @Test
     fun `reverse construction should stop within a pass and rebuild from the same domains`() {
         val n = 256
         val state = recordingState(intProblem(arrayOf(IntDomain(0, 63))))
         val arcs = CandidateArcs(IntArray(n))
-        var polls = 0
-        state.finiteWork.cancellation = ExecutionControl { ++polls >= 16 }
+        for (stop in listOf(16, 300)) {
+            var polls = 0
+            state.finiteWork.cancellation = ExecutionControl { ++polls >= stop }
 
-        assertFailsWith<FinitePropagationInterrupted> { arcs.indexReversed(state) }
-        state.finiteWork.cancellation = ExecutionControl.Never
+            assertFailsWith<FinitePropagationInterrupted> { arcs.indexReversed(state) }
+            state.finiteWork.cancellation = ExecutionControl.Never
 
-        arcs.indexReversed(state)
-        assertTrue(arcs.reached(state, root = 0, forward = false).all { it })
+            arcs.indexReversed(state)
+            assertTrue(arcs.reached(state, root = 0, forward = false).all { it })
+        }
     }
 
     @Test
