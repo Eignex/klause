@@ -19,6 +19,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.TWO_POW_63
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
@@ -37,6 +38,7 @@ internal class PolynomialGuide(
 ) {
     private val variables = HashMap<Int, GuideForm>()
     private val expressions = HashMap<PolynomialExpression, GuideForm>()
+    private val magnitudes = HashMap<PolynomialExpression, Double>()
     private val literals = HashMap<PolynomialRealFormula, Int>()
     private val shadows = HashMap<Int, Int>()
     var boolCount = source.boolCount
@@ -161,10 +163,11 @@ internal class PolynomialGuide(
         return result
     }
 
-    private fun comparisonLiteral(left: GuideForm, right: GuideForm, relation: PolynomialRelation): Int =
+    private fun comparisonLiteral(left: GuideForm?, right: GuideForm?, relation: PolynomialRelation): Int =
         newLiteral().also { compare(left, right, relation, it) }
 
-    private fun compare(left: GuideForm, right: GuideForm, relation: PolynomialRelation, lit: Int = Lit.NONE) {
+    private fun compare(left: GuideForm?, right: GuideForm?, relation: PolynomialRelation, lit: Int = Lit.NONE) {
+        if (left == null || right == null) return
         val difference = sum(listOf(left, right.scaled(BigFraction.MINUS_ONE)))
         if (difference.terms.isEmpty()) {
             if (lit != Lit.NONE) {
@@ -189,8 +192,22 @@ internal class PolynomialGuide(
     private fun variable(coordinate: Int): GuideForm =
         variables.getOrPut(coordinate) { column(newReal()) }
 
-    private fun expression(root: PolynomialExpression): GuideForm =
-        expressions.postOrder(root, {}, { it.children() }) { expr, args ->
+    // Check before emitting any definitions, including those beneath a disjunction. An unrepresentable
+    // comparison is left to source completion and its Boolean proxy, if any, stays free.
+    private fun expression(root: PolynomialExpression): GuideForm? {
+        val magnitude = magnitudes.postOrder(root, {}, { it.children() }) { expr, args ->
+            if (args.any { !it.isFinite() }) return@postOrder Double.POSITIVE_INFINITY
+            when (expr) {
+                is PolynomialExpression.Variable -> magnitude(variable(expr.id.index))
+                is PolynomialExpression.Constant -> abs(expr.fraction().toDouble())
+                is PolynomialExpression.Sum -> args.sum()
+                // Scalar factors are collected separately, so a small multiplier cannot protect a partial product.
+                is PolynomialExpression.Product -> args.fold(1.0) { a, b -> a * maxOf(1.0, b) }
+                is PolynomialExpression.Power -> args.single().pow(expr.exponent)
+            }
+        }
+        if (!magnitude.isFinite()) return null
+        return expressions.postOrder(root, {}, { it.children() }) { expr, args ->
             when (expr) {
                 is PolynomialExpression.Variable -> variable(expr.id.index)
                 is PolynomialExpression.Constant -> GuideForm(expr.fraction())
@@ -199,6 +216,22 @@ internal class PolynomialGuide(
                 is PolynomialExpression.Power -> power(args.single(), expr.exponent)
             }
         }
+    }
+
+    private fun magnitude(form: GuideForm): Double {
+        val ref = form.reference ?: return abs(form.offset.toDouble())
+        if (Term.isInt(ref)) {
+            val id = Term.intVar(ref)
+            val lo = columns.intLowers[id]?.toDouble() ?: -TWO_POW_63
+            val hi = columns.intUppers[id]?.toDouble() ?: TWO_POW_63
+            return maxOf(abs(lo), abs(hi))
+        }
+        // Real proposals are existential. Screen open sides at the same scale as the integer inputs.
+        val id = Term.realVar(ref)
+        val lo = columns.realLowers[id].takeIf(Double::isFinite) ?: -TWO_POW_63
+        val hi = columns.realUppers[id].takeIf(Double::isFinite) ?: TWO_POW_63
+        return maxOf(abs(lo), abs(hi))
+    }
 
     private fun newReal(): Int {
         val id = columns.realLowers.size
