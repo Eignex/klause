@@ -27,6 +27,22 @@ import kotlin.test.assertTrue
 class NValuePropagatorTest {
 
     @Test
+    fun `removing the first value should shift the forced representatives of later domains`() {
+        val problem = nvalueProblem(
+            arrayOf(IntDomain(1, 2), IntDomain(2, 3), IntDomain(3, 4)),
+            IntDomain(3, 3),
+            NValue.Mode.AtLeast,
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        check(state.setInt(0, 2))
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertEquals(IntDomain(4, 4), state.intDomains[2])
+    }
+
+    @Test
     fun `a smaller distinct count matching should force its own unique representative`() {
         val problem = intProblem(
             arrayOf(
