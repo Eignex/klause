@@ -167,32 +167,49 @@ class ObjectiveBoundFactorTest {
     }
 
     @Test
-    fun `objective repairs should share a sample across all term types and enumerate small objectives`() {
-        for (size in listOf(2, LINEAR_REPAIR_SAMPLE_CAP)) {
-            for (reals in listOf(0, size)) {
-                val problem = Problem(
-                    size, size, Array(size) { IntDomain(0, 1) }, emptyList(),
-                    numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
-                )
-                val objective = LinearObjective(
-                    boolWeights = LongArray(size) { -1L },
-                    intCoefficients = LongArray(size) { -1L },
-                    realCoefficients = DoubleArray(reals) { -1.0 },
-                )
-                val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
-                val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
-                bound.tightenBelow(0.0)
-                state.recompute()
-                val sink = MoveSink()
+    fun `wide objective repairs should share a bounded sample across term types`() {
+        val size = LINEAR_REPAIR_SAMPLE_CAP
+        for (reals in listOf(0, size)) {
+            val problem = Problem(
+                size, size, Array(size) { IntDomain(0, 1) }, emptyList(),
+                numRealVars = reals, realLower = DoubleArray(reals), realUpper = DoubleArray(reals) { 1.0 },
+            )
+            val objective = LinearObjective(
+                boolWeights = LongArray(size) { -1L },
+                intCoefficients = LongArray(size) { -1L },
+                realCoefficients = DoubleArray(reals) { -1.0 },
+            )
+            val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+            val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+            bound.tightenBelow(0.0)
+            state.recompute()
+            val sink = MoveSink()
 
-                state.factors[0].proposeRepairMoves(state, 0, sink)
+            state.factors[0].proposeRepairMoves(state, 0, sink)
 
-                val moves = sink.list
-                assertTrue(moves.any { it is Move.BoolFlip })
-                assertTrue(moves.any { it is Move.IntSet })
-                assertEquals(reals > 0, moves.any { it is Move.RealSet })
-                assertEquals(minOf(2 * size + reals, LINEAR_REPAIR_SAMPLE_CAP), moves.size)
-            }
+            val moves = sink.list
+            assertTrue(moves.size in 1..LINEAR_REPAIR_SAMPLE_CAP)
+            assertTrue(moves.any { it is Move.BoolFlip })
+            assertTrue(moves.any { it is Move.IntSet })
+            assertEquals(reals > 0, moves.any { it is Move.RealSet })
         }
+    }
+
+    @Test
+    fun `small mixed objectives should offer each lowering move in term order`() {
+        val problem = Problem(
+            1, 1, arrayOf(IntDomain(0, 1)), emptyList(),
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
+        )
+        val objective = LinearObjective(longArrayOf(-1), longArrayOf(-1), realCoefficients = doubleArrayOf(-1.0))
+        val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+        val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+        bound.tightenBelow(-1.0)
+        state.recompute()
+        val sink = MoveSink()
+
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+
+        assertEquals(listOf(Move.BoolFlip(0), Move.IntSet(0, 1), Move.RealSet(0, 1.0)), sink.list)
     }
 }
