@@ -25,6 +25,7 @@ internal class UndoLog(pagedBool: Boolean = false) {
     val minAnt = ArrayList<IntArray?>() // int: prior intMinAntecedents
     val maxAnt = ArrayList<IntArray?>() // int: prior intMaxAntecedents
     val holeHistLen = IntArrayList() // int: prior holeHist length for the var
+    val narrowingHistLen = IntArrayList() // int: prior narrowing-factor count for the var
 
     // Kept apart from the domain columns so the hot mutation path pays nothing; each cell holds its own typed
     // prior-value stack, so restore is box-free.
@@ -65,6 +66,7 @@ internal class UndoLog(pagedBool: Boolean = false) {
         while (minAnt.size > n) minAnt.removeAt(minAnt.size - 1)
         while (maxAnt.size > n) maxAnt.removeAt(maxAnt.size - 1)
         holeHistLen.truncateTo(n)
+        narrowingHistLen.truncateTo(n)
     }
 }
 

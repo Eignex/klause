@@ -116,6 +116,19 @@ class DeducedRestrictions internal constructor(
         )
     }
 
+    // Drop only bounds that `value` satisfies; bounds violated by `value` stay so the contradiction is enforced.
+    internal fun withoutBoundsSubsumedBy(id: Int, value: Long): DeducedRestrictions {
+        val minIdx = intMinKeys.binarySearchInt(id).takeIf { it >= 0 && intMinValues[it] <= value } ?: -1
+        val maxIdx = intMaxKeys.binarySearchInt(id).takeIf { it >= 0 && intMaxValues[it] >= value } ?: -1
+        if (minIdx < 0 && maxIdx < 0) return this
+        return copy(
+            intMinKeys = if (minIdx >= 0) intMinKeys.removedAt(minIdx) else intMinKeys,
+            intMinValues = if (minIdx >= 0) intMinValues.removedAt(minIdx) else intMinValues,
+            intMaxKeys = if (maxIdx >= 0) intMaxKeys.removedAt(maxIdx) else intMaxKeys,
+            intMaxValues = if (maxIdx >= 0) intMaxValues.removedAt(maxIdx) else intMaxValues,
+        )
+    }
+
     /** Drop all set-restrictions, keeping bound tightenings and holes; sound because it only loosens the seed. */
     fun withoutSetRestrictions(): DeducedRestrictions = if (intSetKeys.isEmpty()) {
         this
@@ -189,9 +202,9 @@ class DeducedRestrictions internal constructor(
         /** No bound tightenings, holes, or set-restrictions. */
         val None: DeducedRestrictions = DeducedRestrictions()
 
-        // Mins take the max, maxes the min, holes union, set-restrictions take the last scope on overlap; deductions
-        // on a pinned var are dropped because the exact pin subsumes them.
-        internal inline fun merge(scopes: Iterable<Assumptions>, pinned: (id: Int) -> Boolean): DeducedRestrictions {
+        // Mins take the max, maxes the min, holes union, set-restrictions take the last scope on overlap; a deduction
+        // on a pinned var is dropped only when the pin satisfies it, so a pin never silences a restriction it violates.
+        internal inline fun merge(scopes: Iterable<Assumptions>, pinnedValue: (id: Int) -> Long?): DeducedRestrictions {
             val minMap = MutableIntLongMap()
             val maxMap = MutableIntLongMap()
             val holeMap = MutableIntObjectMap<LongHashSet>()
@@ -199,15 +212,29 @@ class DeducedRestrictions internal constructor(
             for (scope in scopes) {
                 val restrictions = scope.deductions
                 restrictions.forEachIntMin { id, value ->
-                    if (!pinned(id)) minMap.put(id, maxOf(minMap.getOrDefault(id, Long.MIN_VALUE), value))
+                    val pin = pinnedValue(id)
+                    if (pin == null || pin < value) {
+                        minMap.put(id, maxOf(minMap.getOrDefault(id, Long.MIN_VALUE), value))
+                    }
                 }
                 restrictions.forEachIntMax { id, value ->
-                    if (!pinned(id)) maxMap.put(id, minOf(maxMap.getOrDefault(id, Long.MAX_VALUE), value))
+                    val pin = pinnedValue(id)
+                    if (pin == null || pin > value) {
+                        maxMap.put(id, minOf(maxMap.getOrDefault(id, Long.MAX_VALUE), value))
+                    }
                 }
                 restrictions.forEachIntHole { id, value ->
-                    if (!pinned(id)) holeMap.getOrPut(id) { LongHashSet() }.add(value)
+                    val pin = pinnedValue(id)
+                    if (pin == null || pin == value) holeMap.getOrPut(id) { LongHashSet() }.add(value)
                 }
-                restrictions.forEachIntSet { id, survivors -> if (!pinned(id)) setMap.put(id, survivors) }
+                restrictions.forEachIntSet { id, survivors ->
+                    val pin = pinnedValue(id)
+                    if (pin == null || survivors.binarySearchLong(pin) < 0) {
+                        setMap.put(id, survivors)
+                    } else {
+                        setMap.remove(id)
+                    }
+                }
             }
             return build(minMap, maxMap, holeMap, setMap)
         }

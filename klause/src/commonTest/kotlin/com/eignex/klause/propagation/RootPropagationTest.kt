@@ -226,6 +226,28 @@ class RootPropagationTest {
     }
 
     @Test
+    fun `propagation session should unwind integer narrowing factors on backtrack`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 9)),
+            Linear.implied(lit(0, true), longArrayOf(1), intArrayOf(0), LinearOp.NE, 6),
+            Linear.implied(lit(1, true), longArrayOf(1), intArrayOf(0), LinearOp.EQ, 6),
+            Linear.implied(lit(2, true), longArrayOf(1), intArrayOf(0), LinearOp.LE, 5),
+            numBoolVars = 3,
+        )
+        val session = PropagationSession(problem)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val withHole = assertIs<PropagationResult.Unsat>(session.pinBool(1, true))
+        assertEquals(setOf(0, 1), withHole.conflictFactors.toSet())
+        session.popLast()
+
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        val afterPop = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+        assertEquals(setOf(1, 2), afterPop.conflictFactors.toSet())
+    }
+
+    @Test
     fun `rootBake should deduce facts implied jointly by seed deductions and factors`() {
         val boolJoint = BakedProblem(
             numBoolVars = 2,

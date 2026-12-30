@@ -116,31 +116,36 @@ internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, privat
         hasSolution = true
     }
 
-    fun capture(varRef: VarRef, session: PropagationSession) = capture(
-        when (varRef) {
-            is VarRef.Bool -> varRef.varId
-            is VarRef.IntVar -> session.numBoolVars + varRef.varId
-        },
-        session,
-    )
+    fun capture(varRef: VarRef, session: PropagationSession) = when (varRef) {
+        is VarRef.Bool -> captureBool(varRef.varId, session)
+        is VarRef.IntVar -> captureInt(varRef.varId, session)
+    }
 
     fun capture(variable: Int, session: PropagationSession) {
         if (variable < session.numBoolVars) {
-            val dense = denseBoolPhase
-            if (dense != null) {
-                if (session.boolAssignedAt(variable)) dense[variable] = encodePhase(session.boolValueAt(variable))
-                return
-            }
-            if (boolPhase == null || !session.boolAssignedAt(variable)) return
-            boolPhase[variable] = encodePhase(session.boolValueAt(variable))
+            captureBool(variable, session)
         } else {
-            if (intPhase == null || intPhaseSet == null) return
-            val id = variable - session.numBoolVars
-            val domain = session.intDomain(id)
-            if (!domain.isFixed) return
-            intPhase[id] = domain.min
-            intPhaseSet[id] = true
+            captureInt(variable - session.numBoolVars, session)
         }
+    }
+
+    private fun captureBool(variable: Int, session: PropagationSession) {
+        if (variable !in 0 until session.numBoolVars) return
+        val dense = denseBoolPhase
+        if (dense != null) {
+            if (session.boolAssignedAt(variable)) dense[variable] = encodePhase(session.boolValueAt(variable))
+            return
+        }
+        if (boolPhase == null || !session.boolAssignedAt(variable)) return
+        boolPhase[variable] = encodePhase(session.boolValueAt(variable))
+    }
+
+    private fun captureInt(id: Int, session: PropagationSession) {
+        if (intPhase == null || intPhaseSet == null || id !in intPhase.indices) return
+        val domain = session.intDomain(id)
+        if (!domain.isFixed) return
+        intPhase[id] = domain.min
+        intPhaseSet[id] = true
     }
 
     // Unpinned variables keep their previous target entry; a deeper later descent fills them in.

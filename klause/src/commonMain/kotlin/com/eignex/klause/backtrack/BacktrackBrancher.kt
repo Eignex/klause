@@ -276,7 +276,7 @@ internal class BacktrackBrancher(
     override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
         branching.onCommit(decision, decisionLevel)
         branchObserver?.onCommit(decision, decisionLevel)
-        val (variable, value) = decision.asSelectorDecision() ?: return
+        val (variable, value) = decision.asSelectorDecision(session.numBoolVars) ?: return
         variables.onCommit(variable)
         values.onCommit(variable, value)
         recordCommittedIntLiteral(decision)
@@ -290,7 +290,7 @@ internal class BacktrackBrancher(
         phase.captureTargetIfDeeper(session, session.assignedBoolCount)
         // A prune without a decision, or a refuted hinted decision, shows the replayed point cannot lead further.
         if (decision == null || decision in hinted) clearHint()
-        val (variable, value) = decision?.asSelectorDecision() ?: return
+        val (variable, value) = decision?.asSelectorDecision(session.numBoolVars) ?: return
         val conflict = nativeConflict()
         val litSelector = intLiteralSelector
         if (litSelector != null && litSelector.supportsIntConflictLiterals) {
@@ -664,8 +664,11 @@ internal interface BacktrackBranching {
     data object Selectors : BacktrackBranching
 }
 
-private fun SearchDecision.asSelectorDecision(): Pair<VarRef, Long>? = when (this) {
-    is SearchDecision.Bool -> VarRef.Bool(literal ushr 1) to if (literal and 1 == 0) 1L else 0L
+private fun SearchDecision.asSelectorDecision(numBoolVars: Int): Pair<VarRef, Long>? = when (this) {
+    is SearchDecision.Bool -> {
+        val varId = literal ushr 1
+        if (varId in 0 until numBoolVars) VarRef.Bool(varId) to if (literal and 1 == 0) 1L else 0L else null
+    }
     is SearchDecision.IntAtMost -> VarRef.IntVar(variable) to upper
     is SearchDecision.IntAtLeast -> VarRef.IntVar(variable) to lower
     is SearchDecision.IntEqual -> VarRef.IntVar(variable) to value

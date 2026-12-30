@@ -585,4 +585,12 @@ class FlatZincGlobalConstraintsTest {
 
         assertIs<SolveResult.Sat>(result)
     }
+
+    @Test
+    fun `empty circuit and subcircuit should hold vacuously`() {
+        for (name in listOf("circuit", "klause_circuit", "subcircuit", "klause_subcircuit")) {
+            val result = solveFlatZinc("constraint $name([]); solve satisfy;")
+            assertIs<SolveResult.Sat>(result, name)
+        }
+    }
 }
