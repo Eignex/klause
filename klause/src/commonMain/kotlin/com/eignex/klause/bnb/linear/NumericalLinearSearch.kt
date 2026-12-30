@@ -752,9 +752,13 @@ internal class NumericalLinearSearch(
         NumericalLinearLpResult.Infeasible -> if (pointOnly) {
             NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
         } else {
-            fixedPose(frame.box, frame.condition)
+            fixedPose(frame.box, frame.condition, NumericalRepairExit.LP_INFEASIBLE)
         }
-        is NumericalLinearLpResult.Stopped -> NumericalRepairStep.Finished(NumericalRepairExit.LP_STOPPED)
+        is NumericalLinearLpResult.Stopped -> if (!pointOnly && solved.termination == LpFloatTermination.NUMERICAL) {
+            fixedPose(frame.box, frame.condition, NumericalRepairExit.LP_STOPPED)
+        } else {
+            NumericalRepairStep.Finished(NumericalRepairExit.LP_STOPPED)
+        }
     }
 
     private fun repairSplit(
@@ -824,14 +828,18 @@ internal class NumericalLinearSearch(
         else -> frac
     }
 
-    private fun fixedPose(box: BranchBox, condition: SourceCondition): NumericalRepairStep {
+    private fun fixedPose(
+        box: BranchBox,
+        condition: SourceCondition,
+        fallbackExit: NumericalRepairExit,
+    ): NumericalRepairStep {
         val model = source.problem
         val integers = LongArray(model.numIntVars)
         for (id in integers.indices) {
-            val value = box.lower[id] ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
-            if (value != box.upper[id]) return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+            val value = box.lower[id] ?: return NumericalRepairStep.Finished(fallbackExit)
+            if (value != box.upper[id]) return NumericalRepairStep.Finished(fallbackExit)
             integers[id] = value.numeratorLongOrNull()
-                ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+                ?: return NumericalRepairStep.Finished(fallbackExit)
         }
         val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         return NumericalRepairStep.FixedPose(

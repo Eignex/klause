@@ -558,9 +558,13 @@ class RevisedSimplexTest {
         builder.addRealRow(intArrayOf(x, t), doubleArrayOf(1.0, -1e16), Relation.EQ, 0.0)
         builder.addRealRow(intArrayOf(y, t), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
         val model = builder.build(Sense.MINIMIZE)
+        val warm = Basis(
+            intArrayOf(x, y),
+            arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.BASIC, VarStatus.FIXED, VarStatus.FIXED),
+        )
 
         RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
-            assertNull(solver.solve())
+            assertNull(solver.solve(warm))
             assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
             val direction = assertNotNull(solver.floatRecession).direction
             assertEquals(1.0, direction[t], 1e-12)
