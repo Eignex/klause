@@ -19,83 +19,238 @@ class SliceLadderTest {
         probeWork = 5_000,
     )
 
-    private fun matureLadder(
-        arms: List<SchedulingArm>,
-        observeArm: Int,
-        backend: String? = null,
-        lpProductive: Boolean = false,
-        segments: Int = TIMED_BACKTRACK_SCALE_MIN_SEGMENTS,
-        advances: Int = 10,
-    ): SliceLadder {
+    @Test
+    fun `unproved lp arm should stay capped at max slice work while proved lp can scale`() {
+        for (lpProductive in listOf(false, true)) {
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            )
+            val roster = SchedulingRoster(
+                arms,
+                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(arms.size),
+                BooleanArray(arms.size),
+            )
+            val ladder = SliceLadder(
+                roster,
+                SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
+            )
+            repeat(TIMED_BACKTRACK_SCALE_MIN_SEGMENTS) {
+                ladder.observe(
+                    PortfolioProgress(
+                        arm = 0,
+                        phase = PortfolioPhase.FEASIBILITY,
+                        work = 5_000L,
+                        nanos = 5.milliseconds.inWholeNanoseconds,
+                        checks = 0L,
+                        acceptedIncumbent = false,
+                        failed = false,
+                        credit = emptyMap(),
+                        ordinaryReward = 0.0,
+                    ),
+                    violation = null,
+                    backend = "backtrack",
+                    lpProductive = lpProductive,
+                )
+            }
+            repeat(10) { ladder.advance() }
+
+            val allowance = ladder.workAllowance(
+                0,
+                base = false,
+                continuingCore = false,
+                funded = false,
+                timeMillis = 6_000L,
+            )
+
+            if (lpProductive) {
+                assertTrue(allowance > DEFAULT_MAX_SLICE_WORK, "proved LP allowance=$allowance")
+            } else {
+                assertEquals(DEFAULT_MAX_SLICE_WORK, allowance)
+            }
+        }
+    }
+
+    @Test
+    fun `spatial bnb arm should stay capped at max slice work even after maturing`() {
+        for (backend in listOf("bt/spatial-bnb", "spatial-bnb")) {
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            )
+            val roster = SchedulingRoster(
+                arms,
+                Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(arms.size),
+                BooleanArray(arms.size),
+            )
+            val ladder = SliceLadder(
+                roster,
+                SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
+            )
+            repeat(TIMED_BACKTRACK_SCALE_MIN_SEGMENTS) {
+                ladder.observe(
+                    PortfolioProgress(
+                        arm = 0,
+                        phase = PortfolioPhase.FEASIBILITY,
+                        work = 5_000L,
+                        nanos = 5.milliseconds.inWholeNanoseconds,
+                        checks = 0L,
+                        acceptedIncumbent = false,
+                        failed = false,
+                        credit = emptyMap(),
+                        ordinaryReward = 0.0,
+                    ),
+                    violation = null,
+                    backend = backend,
+                    lpProductive = true,
+                )
+            }
+            repeat(10) { ladder.advance() }
+
+            val allowance = ladder.workAllowance(
+                0,
+                base = false,
+                continuingCore = false,
+                funded = false,
+                timeMillis = 6_000L,
+            )
+
+            assertEquals(DEFAULT_MAX_SLICE_WORK, allowance, "backend=$backend")
+        }
+    }
+
+    @Test
+    fun `complete arm below minimum observed segments should not scale past max slice work`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
         val roster = SchedulingRoster(
             arms,
             Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
             BooleanArray(arms.size),
             BooleanArray(arms.size),
         )
-        val settings = SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false)
-        val ladder = SliceLadder(roster, settings)
-        repeat(segments) {
+        val ladder = SliceLadder(
+            roster,
+            SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
+        )
+        ladder.observe(
+            PortfolioProgress(
+                arm = 0,
+                phase = PortfolioPhase.FEASIBILITY,
+                work = 5_000L,
+                nanos = 5.milliseconds.inWholeNanoseconds,
+                checks = 0L,
+                acceptedIncumbent = false,
+                failed = false,
+                credit = emptyMap(),
+                ordinaryReward = 0.0,
+            ),
+            violation = null,
+        )
+        repeat(10) { ladder.advance() }
+
+        val allowance = ladder.workAllowance(
+            0,
+            base = false,
+            continuingCore = false,
+            funded = false,
+            timeMillis = 6_000L,
+        )
+
+        assertEquals(DEFAULT_MAX_SLICE_WORK, allowance)
+    }
+
+    @Test
+    fun `complete arm before ladder reaches max slice work should follow ordinary ladder`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(arms.size),
+            BooleanArray(arms.size),
+        )
+        val ladder = SliceLadder(
+            roster,
+            SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
+        )
+        repeat(TIMED_BACKTRACK_SCALE_MIN_SEGMENTS) {
             ladder.observe(
                 PortfolioProgress(
-                    arm = observeArm,
+                    arm = 0,
                     phase = PortfolioPhase.FEASIBILITY,
                     work = 5_000L,
                     nanos = 5.milliseconds.inWholeNanoseconds,
-                    verificationWork = 0L,
-                    improved = false,
+                    checks = 0L,
+                    acceptedIncumbent = false,
                     failed = false,
                     credit = emptyMap(),
                     ordinaryReward = 0.0,
                 ),
                 violation = null,
-                backend = backend,
-                lpProductive = lpProductive,
             )
         }
-        repeat(advances) { ladder.advance() }
-        return ladder
+        repeat(2) { ladder.advance() }
+
+        val allowance = ladder.workAllowance(
+            0,
+            base = false,
+            continuingCore = false,
+            funded = false,
+            timeMillis = 6_000L,
+        )
+
+        assertTrue(allowance < DEFAULT_MAX_SLICE_WORK, "early ladder allowance=$allowance")
     }
 
     @Test
-    fun `unproved lp and spatial bnb arms should stay capped at max slice work while proved lp can scale`() {
-        val lpArm = SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.LpDefault)
-        val spatialArm = SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS)
-        val lsArm = SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS)
+    fun `mature complete arm scaling should cap at max timed backtrack work`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(arms.size),
+            BooleanArray(arms.size),
+        )
+        val ladder = SliceLadder(
+            roster,
+            SchedulerSettings(defaultLimits, TestTimeSource(), lanes = 1, workScheduled = false),
+        )
+        repeat(TIMED_BACKTRACK_SCALE_MIN_SEGMENTS) {
+            ladder.observe(
+                PortfolioProgress(
+                    arm = 0,
+                    phase = PortfolioPhase.FEASIBILITY,
+                    work = 5_000L,
+                    nanos = 5.milliseconds.inWholeNanoseconds,
+                    checks = 0L,
+                    acceptedIncumbent = false,
+                    failed = false,
+                    credit = emptyMap(),
+                    ordinaryReward = 0.0,
+                ),
+                violation = null,
+            )
+        }
+        repeat(10) { ladder.advance() }
 
-        val unprovedLp = matureLadder(listOf(lpArm, lsArm), observeArm = 0, backend = "backtrack", lpProductive = false)
-        val provedLp = matureLadder(listOf(lpArm, lsArm), observeArm = 0, backend = "backtrack", lpProductive = true)
-        val spatial = matureLadder(listOf(spatialArm, lsArm), observeArm = 0, backend = "bt/spatial-bnb",
-            lpProductive = true)
-        val spatialShort = matureLadder(listOf(spatialArm, lsArm), observeArm = 0, backend = "spatial-bnb",
-            lpProductive = true)
+        val allowance = ladder.workAllowance(
+            0,
+            base = false,
+            continuingCore = false,
+            funded = false,
+            timeMillis = 60_000L,
+        )
 
-        assertEquals(DEFAULT_MAX_SLICE_WORK, unprovedLp.workAllowance(0, base = false, continuingCore = false,
-            funded = false, timeMillis = 6_000L))
-        assertEquals(DEFAULT_MAX_SLICE_WORK, spatial.workAllowance(0, base = false, continuingCore = false,
-            funded = false, timeMillis = 6_000L))
-        assertEquals(DEFAULT_MAX_SLICE_WORK, spatialShort.workAllowance(0, base = false, continuingCore = false,
-            funded = false, timeMillis = 6_000L))
-        assertTrue(provedLp.workAllowance(0, base = false, continuingCore = false, funded = false,
-            timeMillis = 6_000L) > DEFAULT_MAX_SLICE_WORK)
-    }
-
-    @Test
-    fun `early phase complete arms should follow ordinary ladder before maturing to bounded scaled ceiling`() {
-        val cpArm = SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS, backtrackArm = BacktrackArm.SatOptimized)
-        val lsArm = SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS)
-
-        val earlyLadder = matureLadder(listOf(cpArm, lsArm), observeArm = 0, segments = 1, advances = 10)
-        val lowWorkLadder = matureLadder(listOf(cpArm, lsArm), observeArm = 0,
-            segments = TIMED_BACKTRACK_SCALE_MIN_SEGMENTS, advances = 2)
-        val mature = matureLadder(listOf(cpArm, lsArm), observeArm = 0,
-            segments = TIMED_BACKTRACK_SCALE_MIN_SEGMENTS, advances = 10)
-
-        assertEquals(DEFAULT_MAX_SLICE_WORK, earlyLadder.workAllowance(0, base = false, continuingCore = false,
-            funded = false, timeMillis = 6_000L))
-        assertTrue(lowWorkLadder.workAllowance(0, base = false, continuingCore = false, funded = false,
-            timeMillis = 6_000L) < DEFAULT_MAX_SLICE_WORK)
-        assertEquals(MAX_TIMED_BACKTRACK_WORK, mature.workAllowance(0, base = false, continuingCore = false,
-            funded = false, timeMillis = 60_000L))
+        assertEquals(MAX_TIMED_BACKTRACK_WORK, allowance)
     }
 }

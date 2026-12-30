@@ -133,7 +133,7 @@ internal class PortfolioScheduler(
         turnInterrupted: Boolean,
     ): ArmRetirement? {
         if (!workers[arm].standbyForLp) return null
-        if (work > 0L) {
+        if (work > 0L || claim.repaidWork > 0L || claim.includesWorkRepayment) {
             standbyZeroWorkSegments[arm] = 0
             return null
         }

@@ -531,39 +531,56 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
-    fun `promoted standby arm spinning zero work segments should retire`() {
-        val retired = BooleanArray(3)
-        val arms = listOf(
-            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-            SchedulingArm(
-                ArmFamily.Backtrack,
-                emptySet(),
-                backtrackArm = BacktrackArm.ConflictDriven,
-                standbyForLp = true,
-            ),
-        )
-        val snap = Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
-        val roster = SchedulingRoster(arms, snap, BooleanArray(arms.size), retired)
-        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true,
-            profile = cpProfile)
-        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
-        val stalled = SolveStats(
-            run = RunStats(backend = "bnb"),
-            search = SearchStats(nodes = SumResult(1.0)),
-            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
-        )
-        repeat(LP_UNPRODUCTIVE_SEGMENTS) { turn ->
-            runTurn(scheduler, stalled, newSearch = turn == 0)
-        }
-        retired[0] = true
+    fun `promoted standby arm spinning zero work segments should retire unless repaying work debt`() {
+        for (repaying in listOf(false, true)) {
+            val retired = BooleanArray(3)
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+                SchedulingArm(
+                    ArmFamily.Backtrack,
+                    emptySet(),
+                    backtrackArm = BacktrackArm.ConflictDriven,
+                    standbyForLp = true,
+                ),
+            )
+            val snap = Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+            val roster = SchedulingRoster(arms, snap, BooleanArray(arms.size), retired)
+            val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true,
+                profile = cpProfile)
+            val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
+            val stalled = SolveStats(
+                run = RunStats(backend = "bnb"),
+                search = SearchStats(nodes = SumResult(1.0)),
+                lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+            )
+            repeat(LP_UNPRODUCTIVE_SEGMENTS) { turn ->
+                runTurn(scheduler, stalled, newSearch = turn == 0)
+            }
+            retired[0] = true
 
-        repeat(STANDBY_ZERO_WORK_RETIRE_SEGMENTS - 1) { turn ->
-            assertNull(runTurn(scheduler, null, newSearch = turn == 0, arm = 2, work = 0L).retirement)
-        }
-        val spinExit = runTurn(scheduler, null, newSearch = false, arm = 2, work = 0L)
+            var lastExit: ArmRetirement? = null
+            repeat(STANDBY_ZERO_WORK_RETIRE_SEGMENTS) { turn ->
+                val claim = checkNotNull(scheduler.claim(0) { it == 2 })
+                if (repaying) claim.repaidWork = 10L
+                val settlement = scheduler.settle(
+                    claim,
+                    null,
+                    newSearch = turn == 0,
+                    work = 0L,
+                    failed = false,
+                    initializationCancelled = false,
+                )
+                scheduler.finish(claim, 0L)
+                lastExit = settlement.retirement
+            }
 
-        assertEquals(2, spinExit.retirement?.arm)
+            if (repaying) {
+                assertNull(lastExit)
+            } else {
+                assertEquals(2, lastExit?.arm)
+            }
+        }
     }
 
     @Test
