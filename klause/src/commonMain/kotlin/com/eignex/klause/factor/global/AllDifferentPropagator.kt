@@ -36,9 +36,12 @@ internal class AllDifferentPropagator(
         }
 
     // The Hall violators or Hall-implied bound tightening behind the last failure.
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        (state.refPayload[factorId] as? ReginCache)?.conflict?.toReason(state, presencePremises(state))
-            ?: hallReason(state, vars, presencePremises(state))
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        val premises = presencePremises(state)
+        val conflict = (state.refPayload[factorId] as? ReginCache)?.conflict
+            ?: return hallReason(state, vars, premises)
+        return conflict.toReason(state, premises)
+    }
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         explainBoundsHall(

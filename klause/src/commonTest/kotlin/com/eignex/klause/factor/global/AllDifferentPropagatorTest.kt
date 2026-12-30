@@ -32,6 +32,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AllDifferentPropagatorTest {
@@ -492,5 +493,21 @@ class AllDifferentPropagatorTest {
         )
         val citedBools = reason.filter { Lit.variable(it) < 5 }.toSet()
         assertEquals((0 until 4).map { Lit.make(it, false) }.toSet(), citedBools)
+    }
+
+    @Test
+    fun `root hall conflict with an unrelated wide domain should preserve a null conflict reason`() {
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = true),
+            IntDomain(1, 2),
+            IntDomain(1, 2),
+            IntDomain(1, 2),
+            IntDomain(0L, 1_099_511_627_776L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+        assertNull(state.factorAt(0).conflictReason(state, 0))
     }
 }
