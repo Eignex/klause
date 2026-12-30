@@ -99,6 +99,9 @@ internal object BlockedClauseElimination {
             if (index < start || index >= end) {
                 val limit = if (index < sweep.resumeAt) sweep.resumeAt else sweep.order.size
                 val lanes = minOf(team.width, (limit - index) / BCE_CLAUSES_PER_LANE)
+                // Near the end of a slice, spend the remaining grant in sweep order.
+                val available = control.admission?.quotaAvailable ?: return null
+                if (end != 0 && available < lanes.toLong() * BCE_CLAUSES_PER_LANE * 1024L) return null
                 if (lanes < 2) return null
                 start = index
                 end = start + lanes * BCE_CLAUSES_PER_LANE
@@ -189,6 +192,7 @@ internal object BlockedClauseElimination {
         control.charge(1L)
         // Read without compacting the shared index. Duplicate and stale slots are harmless.
         val slots = matrix.occurrences.rawBoolSlotList(v) ?: return true
+        val degree = matrix.occurrences.boolDegree(v)
         candidates@ for (i in 0 until slots.size) {
             val slot = slots[i]
             control.charge(1L)
@@ -207,6 +211,13 @@ internal object BlockedClauseElimination {
             for (dl in d.literals) {
                 if (!work.visit()) return false
                 if (Lit.negate(dl) in marks) continue@candidates
+            }
+            // The serial kernel collects every live peer before testing resolvents. Preserve that
+            // logical scan cost even when a snapshot finds a counterexample early.
+            val rest = degree - i - 1
+            if (rest > 0) {
+                val charge = rest * (1L + DEFAULT_PASS_WORK_WEIGHT)
+                control.charge(minOf(charge, checkNotNull(control.presolveBudget()).remaining()))
             }
             return false
         }
