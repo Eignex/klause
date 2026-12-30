@@ -80,15 +80,18 @@ internal class ContinuationPolicy(
         ))),
     )
 
-    fun recordAcceptedImprovement(claim: PortfolioClaim) {
-        // A probe that beats an existing incumbent has a promising retained tree. A newer improvement
-        // supersedes its cutoff and cancels its turn.
+    private fun eligibleImprovingProbe(claim: PortfolioClaim): Boolean {
         val worker = workers[claim.arm]
-        improvingProbe = claim.arm.takeIf {
-            settings.lanes == 1 && claim.initialProbe && claim.hadIncumbent &&
-                worker.family == ArmFamily.Backtrack && !worker.restartingSearch && worker.permitsSourceProofs &&
-                !worker.auxiliaryProof && !worker.improvementOnly
-        }
+        return settings.lanes == 1 && claim.initialProbe && claim.fault == null &&
+            worker.family == ArmFamily.Backtrack && worker.permitsSourceProofs &&
+            !worker.auxiliaryProof && !worker.improvementOnly &&
+            (!claim.hadIncumbent || !worker.restartingSearch)
+    }
+
+    fun recordAcceptedImprovement(claim: PortfolioClaim) {
+        // A complete-search probe that establishes or beats an incumbent has a promising retained tree.
+        // A newer improvement supersedes its cutoff and cancels its turn.
+        improvingProbe = claim.arm.takeIf { eligibleImprovingProbe(claim) }
         val budget = continuationBudget ?: return
         decisionContinuation = null
         claim.continuationCeiling = (budget.decisionsLeft() * (1.0 - IMPROVEMENT_PROOF_SHARE)).toLong()
@@ -97,10 +100,16 @@ internal class ContinuationPolicy(
     // A decision-heavy productive slice estimates the next turn's decision demand. Reserve
     // only discretionary decisions, after the retained proof share, and only for the same handle.
     fun recordDecisionContinuation(claim: PortfolioClaim, work: Long) {
-        if (claim.continuationCeiling <= 0L || work <= 0L || claim.fault != null) return
+        if (claim.fault != null) {
+            if (improvingProbe == claim.arm) improvingProbe = null
+            return
+        }
+        if (claim.foundFirst) improvingProbe = claim.arm.takeIf { eligibleImprovingProbe(claim) }
         val worker = workers[claim.arm]
-        if (worker.family != ArmFamily.Backtrack || worker.auxiliaryProof) return
-        if (!roster[claim.arm].canResumeDecisions) return
+        if (claim.continuationCeiling <= 0L || work <= 0L ||
+            worker.family != ArmFamily.Backtrack || worker.auxiliaryProof ||
+            !roster[claim.arm].canResumeDecisions
+        ) return
         val decisions = checkNotNull(continuationBudget).spent - claim.decisionStart
         if (decisions <= work - decisions) return
         decisionContinuation = DecisionContinuation(claim.arm, claim.continuationCeiling,
