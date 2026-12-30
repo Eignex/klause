@@ -512,10 +512,16 @@ private class CompactProgress : Trailed {
     }
 }
 
-private class CompactScan(val interruptible: Boolean) {
+internal interface CompactLinearRange {
+    val sumLo: Long
+    val sumHi: Long
+    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray?
+}
+
+private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
     private var scanned = 0
-    var sumLo = 0L
-    var sumHi = 0L
+    override var sumLo = 0L
+    override var sumHi = 0L
     var loOverflow = false
     var hiOverflow = false
     var productOverflow = false
@@ -597,7 +603,7 @@ private class CompactScan(val interruptible: Boolean) {
         return true
     }
 
-    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
+    override fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
         if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
         val pending = reason ?: ExclusionReason(
@@ -752,8 +758,7 @@ internal fun propagateIndicatedCompactLinear(
     vars: IntArray,
     factorId: Int,
     resumable: Boolean,
-    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
-    onUnsettled: () -> Boolean?,
+    indicator: IndicatedLinearPropagator,
     effectiveOp: LinearOp?,
     effectiveBound: Long,
     complementOverflow: Boolean,
@@ -767,8 +772,8 @@ internal fun propagateIndicatedCompactLinear(
     return try {
         scan.sum(state, coeffs, vars)
         val settled = if (!scan.enforcing) {
-            settleOrStartIndicatedCompact(
-                state, vars, scan, onRange, onUnsettled, effectiveOp, complementOverflow,
+            scan.settleOrStartIndicatedCompact(
+                state, factorId, coeffs, indicator, effectiveOp, complementOverflow,
             )
         } else {
             null
@@ -796,27 +801,22 @@ internal fun propagateIndicatedCompactLinear(
 }
 
 @Suppress("LongParameterList")
-private fun settleOrStartIndicatedCompact(
+private fun CompactScan.settleOrStartIndicatedCompact(
     state: PropagationState,
-    vars: IntArray,
-    scan: CompactScan,
-    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
-    onUnsettled: () -> Boolean?,
+    factorId: Int,
+    coeffs: LongArray,
+    indicator: IndicatedLinearPropagator,
     effectiveOp: LinearOp?,
     complementOverflow: Boolean,
 ): Boolean? {
-    val rangeSettled = if (!scan.productOverflow && !scan.loOverflow && !scan.hiOverflow) {
-        onRange(scan.sumLo, scan.sumHi) { scan.collectAllBoundsReason(state, vars) }
-    } else {
-        null
-    }
-    val decided = rangeSettled ?: onUnsettled()
+    val range = if (productOverflow || loOverflow || hiOverflow) null else this
+    val decided = indicator.settleCompact(state, factorId, coeffs, range)
     return when {
         decided != null -> decided
         effectiveOp == null -> true
         complementOverflow -> false
         else -> {
-            scan.enforcing = true
+            enforcing = true
             null
         }
     }
