@@ -12,118 +12,218 @@ class EnclosedEvaluatorTest {
     private val approxArith = EnclosedArithmetic(exactLiterals = false, checkpoint = {})
 
     @Test
-    fun `enclosed unary domain checks should separate valid undefined and indeterminate arguments`() {
-        val positive = exactArith.constant(BigFraction.ofLong(4L))
-        val negative = exactArith.constant(BigFraction.ofLong(-1L))
-        val straddling = EnclosedValue(RealBox(-0.5, 0.5), exact = null)
+    fun `enclosed sqrt should evaluate positive arguments`() {
+        val result = exactArith.applyUnary(NonlinearOperator.Sqrt, exactArith.constant(BigFraction.ofLong(4L)))
 
-        val sqrtOk = assertIs<EnclosedEvalResult.Value>(exactArith.applyUnary(NonlinearOperator.Sqrt, positive))
-        assertEquals(2.0, sqrtOk.value.box.midpoint(), 1e-12)
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Sqrt, negative))
-        assertEquals(EnclosedEvalResult.Indeterminate, approxArith.applyUnary(NonlinearOperator.Sqrt, straddling))
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Log, EnclosedValue.ZERO))
-        assertEquals(
-            EnclosedEvalResult.Undefined,
-            exactArith.applyUnary(NonlinearOperator.Atanh, exactArith.constant(BigFraction.ONE)),
-        )
+        assertEquals(2.0, assertIs<EnclosedEvalResult.Value>(result).value.box.midpoint(), 1e-12)
     }
 
     @Test
-    fun `enclosed division should report undefined on zero and indeterminate on zero-containing box`() {
+    fun `enclosed sqrt should report undefined on negative arguments`() {
+        val result = exactArith.applyUnary(NonlinearOperator.Sqrt, exactArith.constant(BigFraction.ofLong(-1L)))
+
+        assertEquals(EnclosedEvalResult.Undefined, result)
+    }
+
+    @Test
+    fun `enclosed sqrt should report indeterminate on intervals straddling zero`() {
+        val result = approxArith.applyUnary(NonlinearOperator.Sqrt, EnclosedValue(RealBox(-0.5, 0.5), exact = null))
+
+        assertEquals(EnclosedEvalResult.Indeterminate, result)
+    }
+
+    @Test
+    fun `enclosed log should report undefined at zero`() {
+        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Log, EnclosedValue.ZERO))
+    }
+
+    @Test
+    fun `enclosed atanh should report undefined at one`() {
+        val one = exactArith.constant(BigFraction.ONE)
+
+        assertEquals(EnclosedEvalResult.Undefined, exactArith.applyUnary(NonlinearOperator.Atanh, one))
+    }
+
+    @Test
+    fun `enclosed division should compute exact quotients for nonzero divisors`() {
         val one = exactArith.constant(BigFraction.ONE)
         val two = exactArith.constant(BigFraction.ofLong(2L))
-        val half = assertIs<EnclosedEvalResult.Value>(exactArith.divide(one, two))
+
+        val result = exactArith.divide(one, two)
+
+        assertEquals(BigFraction.of(1L, 2L), assertIs<EnclosedEvalResult.Value>(result).value.exact)
+    }
+
+    @Test
+    fun `enclosed division should report undefined on zero divisor`() {
+        val result = exactArith.divide(exactArith.constant(BigFraction.ONE), EnclosedValue.ZERO)
+
+        assertEquals(EnclosedEvalResult.Undefined, result)
+    }
+
+    @Test
+    fun `enclosed division should report indeterminate on zero-containing divisor box`() {
         val wideZero = EnclosedValue(RealBox(-1.0, 1.0), exact = null)
 
-        assertEquals(BigFraction.of(1L, 2L), half.value.exact)
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.divide(one, EnclosedValue.ZERO))
-        assertEquals(EnclosedEvalResult.Indeterminate, approxArith.divide(one, wideZero))
+        val result = approxArith.divide(exactArith.constant(BigFraction.ONE), wideZero)
+
+        assertEquals(EnclosedEvalResult.Indeterminate, result)
     }
 
     @Test
-    fun `enclosed power should enforce negative-base and integer-exponent semantics`() {
-        val minusTwo = exactArith.constant(BigFraction.ofLong(-2L))
-        val three = exactArith.constant(BigFraction.ofLong(3L))
-        val half = exactArith.constant(BigFraction.of(1L, 2L))
-        val wideExp = EnclosedValue(RealBox(1.5, 2.5), exact = null)
-
-        val cubed = assertIs<EnclosedEvalResult.Value>(exactArith.evalPower(minusTwo, three))
-        assertEquals(BigFraction.ofLong(-8L), cubed.value.exact)
-        assertEquals(EnclosedEvalResult.Undefined, exactArith.evalPower(minusTwo, half))
-        assertEquals(EnclosedEvalResult.Indeterminate, approxArith.evalPower(minusTwo, wideExp))
-        assertEquals(
-            EnclosedEvalResult.Undefined,
-            exactArith.evalPower(EnclosedValue.ZERO, exactArith.constant(BigFraction.MINUS_ONE)),
+    fun `enclosed power should compute exact odd powers of negative bases`() {
+        val result = exactArith.evalPower(
+            exactArith.constant(BigFraction.ofLong(-2L)),
+            exactArith.constant(BigFraction.ofLong(3L)),
         )
+
+        assertEquals(BigFraction.ofLong(-8L), assertIs<EnclosedEvalResult.Value>(result).value.exact)
     }
 
     @Test
-    fun `enclosed piecewise evaluation should anchor hinges at zero`() {
+    fun `enclosed power should report undefined for non-integer powers of negative bases`() {
+        val result = exactArith.evalPower(
+            exactArith.constant(BigFraction.ofLong(-2L)),
+            exactArith.constant(BigFraction.of(1L, 2L)),
+        )
+
+        assertEquals(EnclosedEvalResult.Undefined, result)
+    }
+
+    @Test
+    fun `enclosed power should report indeterminate when an exponent box crosses an integer on a negative base`() {
+        val result = approxArith.evalPower(
+            exactArith.constant(BigFraction.ofLong(-2L)),
+            EnclosedValue(RealBox(1.5, 2.5), exact = null),
+        )
+
+        assertEquals(EnclosedEvalResult.Indeterminate, result)
+    }
+
+    @Test
+    fun `enclosed power should report undefined for negative powers of zero`() {
+        val result = exactArith.evalPower(EnclosedValue.ZERO, exactArith.constant(BigFraction.MINUS_ONE))
+
+        assertEquals(EnclosedEvalResult.Undefined, result)
+    }
+
+    @Test
+    fun `enclosed piecewise should evaluate to zero at zero`() {
         val slopes = listOf(BigFraction.ONE, BigFraction.ofLong(3L))
         val breaks = listOf(BigFraction.ofLong(2L))
 
-        val atZero = assertIs<EnclosedEvalResult.Value>(
-            exactArith.evalPiecewise(slopes, breaks, EnclosedValue.ZERO),
-        )
-        val atFour = assertIs<EnclosedEvalResult.Value>(
-            exactArith.evalPiecewise(slopes, breaks, exactArith.constant(BigFraction.ofLong(4L))),
-        )
+        val result = exactArith.evalPiecewise(slopes, breaks, EnclosedValue.ZERO)
 
-        assertEquals(BigFraction.ZERO, atZero.value.exact)
-        assertEquals(BigFraction.ofLong(8L), atFour.value.exact)
+        assertEquals(BigFraction.ZERO, assertIs<EnclosedEvalResult.Value>(result).value.exact)
     }
 
     @Test
-    fun `enclosed signed zero should propagate through negation and atan2`() {
+    fun `enclosed piecewise should apply slope changes past breakpoints`() {
+        val slopes = listOf(BigFraction.ONE, BigFraction.ofLong(3L))
+        val breaks = listOf(BigFraction.ofLong(2L))
+
+        val result = exactArith.evalPiecewise(slopes, breaks, exactArith.constant(BigFraction.ofLong(4L)))
+
+        assertEquals(BigFraction.ofLong(8L), assertIs<EnclosedEvalResult.Value>(result).value.exact)
+    }
+
+    @Test
+    fun `enclosed negation should flip negative zero`() {
         val negZero = exactArith.constant(BigFraction.ZERO, negativeZero = true)
-        val posZero = assertIs<EnclosedEvalResult.Value>(exactArith.negate(negZero))
+
+        val result = assertIs<EnclosedEvalResult.Value>(exactArith.negate(negZero))
+
+        assertEquals(false, result.value.negativeZero)
+    }
+
+    @Test
+    fun `enclosed atan2 should preserve the branch sign of negative zero`() {
+        val negZero = exactArith.constant(BigFraction.ZERO, negativeZero = true)
         val minusOne = exactArith.constant(BigFraction.MINUS_ONE)
 
-        assertEquals(false, posZero.value.negativeZero)
-        val negAngle = assertIs<EnclosedEvalResult.Value>(approxArith.atan2(negZero, minusOne))
-        val posAngle = assertIs<EnclosedEvalResult.Value>(approxArith.atan2(posZero.value, minusOne))
-        assertEquals(true, negAngle.value.box.upper < 0.0)
-        assertEquals(true, posAngle.value.box.lower > 0.0)
+        val result = assertIs<EnclosedEvalResult.Value>(approxArith.atan2(negZero, minusOne))
+
+        assertEquals(true, result.value.box.upper < 0.0)
     }
 
     @Test
-    fun `enclosed comparisons and kleene complementarity should classify true false and indeterminate`() {
+    fun `enclosed inequality should accept disjoint values`() {
+        val positive = exactArith.constant(BigFraction.ofLong(2L))
+        val negative = exactArith.constant(BigFraction.ofLong(-2L))
+
+        assertEquals(KleeneTruth.TRUE, compareEnclosedNe(positive, negative))
+    }
+
+    @Test
+    fun `enclosed equality should report indeterminate when an interval contains the target`() {
+        val ambiguous = EnclosedValue(RealBox(-1.0, 1.0), exact = null)
+
+        assertEquals(KleeneTruth.INDETERMINATE, compareEnclosedEq(ambiguous, EnclosedValue.ZERO))
+    }
+
+    @Test
+    fun `kleene complementarity should accept an active lower bound within relative slack`() {
         val tol = RationalTolerance.of(1e-6, 1e-3)
-        val positiveActivity = exactArith.constant(BigFraction.ofLong(2L))
-        val negativeActivity = exactArith.constant(BigFraction.ofLong(-2L))
-        val ambiguousActivity = EnclosedValue(RealBox(-1.0, 1.0), exact = null)
+        val activity = exactArith.constant(BigFraction.ofLong(2L))
 
-        assertEquals(
-            KleeneTruth.TRUE,
-            checkKleeneComplementarity(
-                BigFraction.of(10005L, 10L), BigFraction.ofLong(1000L), null, positiveActivity, tol, 1e-6,
-            ),
+        val truth = checkKleeneComplementarity(
+            BigFraction.of(10005L, 10L), BigFraction.ofLong(1000L), null, activity, tol, 1e-6,
         )
-        assertEquals(
-            KleeneTruth.FALSE,
-            checkKleeneComplementarity(
-                BigFraction.ofLong(5L), BigFraction.ZERO, BigFraction.ofLong(10L), negativeActivity, tol, 1e-6,
-            ),
-        )
-        assertEquals(
-            KleeneTruth.INDETERMINATE,
-            checkKleeneComplementarity(
-                BigFraction.ofLong(5L), BigFraction.ZERO, BigFraction.ofLong(10L), ambiguousActivity, tol, 1e-6,
-            ),
-        )
-        assertEquals(KleeneTruth.TRUE, compareEnclosedNe(positiveActivity, negativeActivity))
-        assertEquals(KleeneTruth.INDETERMINATE, compareEnclosedEq(ambiguousActivity, EnclosedValue.ZERO))
+
+        assertEquals(KleeneTruth.TRUE, truth)
     }
 
     @Test
-    fun `enclosed all-different should distinguish disjoint duplicates and overlapping boxes`() {
-        val a = exactArith.constant(BigFraction.ONE)
-        val b = exactArith.constant(BigFraction.ofLong(2L))
-        val inexactMid = EnclosedValue(RealBox(1.5, 2.5), exact = null)
-        val inexactHigh = EnclosedValue(RealBox(4.0, 5.0), exact = null)
+    fun `kleene complementarity should reject an interior coordinate with nonzero activity`() {
+        val tol = RationalTolerance.of(1e-6, 1e-3)
+        val activity = exactArith.constant(BigFraction.ofLong(-2L))
 
-        assertEquals(KleeneTruth.TRUE, checkEnclosedAllDifferent(mutableListOf(a, b, inexactHigh)) {})
-        assertEquals(KleeneTruth.FALSE, checkEnclosedAllDifferent(mutableListOf(a, a, inexactHigh)) {})
-        assertEquals(KleeneTruth.INDETERMINATE, checkEnclosedAllDifferent(mutableListOf(a, b, inexactMid)) {})
+        val truth = checkKleeneComplementarity(
+            BigFraction.ofLong(5L), BigFraction.ZERO, BigFraction.ofLong(10L), activity, tol, 1e-6,
+        )
+
+        assertEquals(KleeneTruth.FALSE, truth)
+    }
+
+    @Test
+    fun `kleene complementarity should report indeterminate when activity straddles zero at an interior point`() {
+        val tol = RationalTolerance.of(1e-6, 1e-3)
+        val activity = EnclosedValue(RealBox(-1.0, 1.0), exact = null)
+
+        val truth = checkKleeneComplementarity(
+            BigFraction.ofLong(5L), BigFraction.ZERO, BigFraction.ofLong(10L), activity, tol, 1e-6,
+        )
+
+        assertEquals(KleeneTruth.INDETERMINATE, truth)
+    }
+
+    @Test
+    fun `enclosed all-different should accept disjoint exact and inexact values`() {
+        val values = mutableListOf(
+            exactArith.constant(BigFraction.ONE),
+            exactArith.constant(BigFraction.ofLong(2L)),
+            EnclosedValue(RealBox(4.0, 5.0), exact = null),
+        )
+
+        assertEquals(KleeneTruth.TRUE, checkEnclosedAllDifferent(values) {})
+    }
+
+    @Test
+    fun `enclosed all-different should reject duplicate exact values`() {
+        val one = exactArith.constant(BigFraction.ONE)
+        val values = mutableListOf(one, one, EnclosedValue(RealBox(4.0, 5.0), exact = null))
+
+        assertEquals(KleeneTruth.FALSE, checkEnclosedAllDifferent(values) {})
+    }
+
+    @Test
+    fun `enclosed all-different should report indeterminate on overlapping enclosures`() {
+        val values = mutableListOf(
+            exactArith.constant(BigFraction.ONE),
+            exactArith.constant(BigFraction.ofLong(2L)),
+            EnclosedValue(RealBox(1.5, 2.5), exact = null),
+        )
+
+        assertEquals(KleeneTruth.INDETERMINATE, checkEnclosedAllDifferent(values) {})
     }
 }

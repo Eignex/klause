@@ -155,11 +155,16 @@ internal inline fun <V : Any, M : Any> complementarityBranchMiss(
     admitBound: (bound: V, endpoint: V, wrongSign: V) -> M?,
 ): M? {
     var best = admitBodyZero(activity)
-    fun consider(candidate: M?) {
-        if (candidate != null && (best == null || order.compare(candidate, best) < 0)) best = candidate
+    if (lower != null) {
+        val candidate = admitBound(lower, subtract(value, lower), negate(activity))
+        val current = best
+        if (candidate != null && (current == null || order.compare(candidate, current) < 0)) best = candidate
     }
-    lower?.let { consider(admitBound(it, subtract(value, it), negate(activity))) }
-    upper?.let { consider(admitBound(it, subtract(it, value), activity)) }
+    if (upper != null) {
+        val candidate = admitBound(upper, subtract(upper, value), activity)
+        val current = best
+        if (candidate != null && (current == null || order.compare(candidate, current) < 0)) best = candidate
+    }
     return best
 }
 
