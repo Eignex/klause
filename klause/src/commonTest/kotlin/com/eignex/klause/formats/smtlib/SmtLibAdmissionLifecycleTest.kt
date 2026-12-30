@@ -5,6 +5,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -12,10 +13,14 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -250,20 +255,38 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `wide bitvector multiplication past the recorded clause limit should decline cleanly`() {
+    fun `wide bitvector multiplication past the recorded clause limit should route to the lazy session and solve`() {
         val wide = SmtLib.parse(
-            "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
-                "(assert (= (bvmul x y) (_ bv15 512))) (check-sat)",
-        )
-        val narrow = SmtLib.parse(
-            "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
-                "(assert (= (bvmul x y) (_ bv15 16))) (check-sat)",
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
         )
 
-        val declined = assertIs<DeferredSourceOutcome.Declined>(wide.prepare(ProblemSettings()))
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
 
-        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
-        assertIs<DeferredSourceOutcome.Ready>(narrow.prepare(ProblemSettings()))
+        assertEquals(SourceExecutionKind.SESSION, invocation.executionKind)
+        val satisfied = assertIs<SourceAnswer.Satisfied>(result.answer)
+        val problem = assertIs<SmtLibProblem>(invocation.deferredMetadata)
+        val model = problem.reconstructSessionModel(satisfied.point)
+        assertEquals("true", model.evaluate(SExprReader("(= (bvmul x y) (_ bv0 512))").readAll().single()))
+        assertEquals(2, problem.reconstructModel(satisfied.point).values.size)
+    }
+
+    @Test
+    fun `disabling the source session arm should decline a wide bitvector script cleanly`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.sourceArm(false))),
+        )
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertDeclined(result))
     }
 
     @Test

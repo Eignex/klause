@@ -22,6 +22,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -489,6 +490,8 @@ internal class OpenTheoryMinimizer(
         // recovered none leaves them to the witness underneath, at that route's own width.
         is OpenTheoryAssignment.Rebuilt ->
             assignment.ints?.let { recovered -> weighted { recovered[it] } } ?: valueOf(assignment.base)
+
+        is NativeSessionAssignment -> valueOf(assignment.base)
     }
 
     private inline fun LinearObjective.weighted(value: (Int) -> BigInt): BigInt {
@@ -532,6 +535,8 @@ internal fun OpenTheoryAssignment.exactWitness(realColumns: Int): ExactWitness? 
             recovered?.get(id)?.asFraction() ?: under.at(realColumns + id)
         }
     }
+
+    is NativeSessionAssignment -> base.exactWitness(realColumns)
 }
 
 private fun Sample.rationalRayWitness(realColumns: Int): ExactWitness? {

@@ -122,16 +122,28 @@ class SmtOpeningTurnTest {
 
     @Test
     fun `a live session taking over after declined lowering should report its own unknown result`() {
-        val replies = ArrayList<String>()
-        val script = "${pigeonScript(pigeons = 4, holes = 3)} (check-sat) (get-info :reason-unknown)"
+        val pigeon = pigeonScript(pigeons = 4, holes = 3)
+        val expected = SmtLiveSession(smtSessionScript(SExprReader(pigeon).readAll())).use { live ->
+            live.takeOpeningTurn(oneDecision)
+            assertTrue(live.runAlone(oneDecision))
+            live.result()
+        }
 
+        val takeoverReplies = ArrayList<String>()
+        var reportedIncremental = false
         SmtLibSession.forSingleQuery(
-            solve = { SmtSessionResult("unknown", reasonUnknown = "required representation declined") },
-            respond = replies::add,
+            solve = { SmtSessionResult("unknown", reasonUnknown = "lowered-side-decline") },
+            respond = takeoverReplies::add,
             queryControls = { oneDecision },
-        ).use { it.execute(SExprReader(script)) }
+            onIncrementalResult = { reportedIncremental = true },
+        ).use { it.execute(SExprReader("$pigeon (check-sat) (get-info :reason-unknown)")) }
 
-        assertEquals(listOf("unknown", "(:reason-unknown \"incomplete\")"), replies)
+        assertTrue(reportedIncremental)
+        assertEquals(
+            listOf(expected.status, "(:reason-unknown \"${expected.reasonUnknown}\")"),
+            takeoverReplies,
+        )
+        assertTrue(takeoverReplies.none { "lowered-side-decline" in it })
     }
 
     @Test

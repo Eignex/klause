@@ -36,6 +36,7 @@ internal class ProblemRecorder(
         require(maxClauses >= 0) { "maxClauses must be non-negative" }
         require(maxClauseLiterals >= 0) { "maxClauseLiterals must be non-negative" }
     }
+
     // The size of each clause, then its literals. Wide words state tens of millions of clauses, and an object for each
     // takes several times the memory.
     private val clauses = IntArrayList()
@@ -218,11 +219,11 @@ internal class ProblemRecorder(
         }
         if (open == 0) return false
         val clauseLiterals = (clauses.size - clauseCount).toLong()
-        if (clauseCount >= maxClauses ||
-            clauseLiterals + open > maxClauseLiterals.toLong() ||
-            clauses.size.toLong() + open + 1L > Int.MAX_VALUE
-        ) {
+        if (clauses.size.toLong() + open + 1L > Int.MAX_VALUE) {
             throw PolynomialSourceRepresentationDeclined("recorded clauses exceed representable size")
+        }
+        if (clauseCount >= maxClauses || clauseLiterals + open > maxClauseLiterals.toLong()) {
+            throw RecordedClauseLimitExceeded("recorded clauses exceed eager lowering limit")
         }
         val kept = if (open == literals.size) literals else openLiterals(literals, open)
         if (open == 1) truths[Lit.variable(kept[0])] = if (Lit.isPositive(kept[0])) TRUE else FALSE

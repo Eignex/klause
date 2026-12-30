@@ -92,7 +92,14 @@ fun OpenTheoryAssignment.algebraicRealValue(id: Int): AlgebraicReal? = when (thi
     is TranscendentalAssignment -> exactRealValue(id).algebraic
     is SourceCoordinateWitness -> real(id).algebraic
     is OpenTheoryAssignment.Rebuilt -> base.algebraicRealValue(id)
+    is NativeSessionAssignment -> base.algebraicRealValue(id)
 }
+
+// A checked witness produced directly by a source's native session, carrying its format-owned model.
+internal class NativeSessionAssignment(
+    val payload: Any,
+    internal val base: OpenTheoryAssignment,
+) : OpenTheoryAssignment by base
 
 // An exact witness value as a theory prints it: an integer or `numerator/denominator`.
 internal fun exactRational(text: String): BigFraction {

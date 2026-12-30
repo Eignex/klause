@@ -33,6 +33,10 @@ internal sealed interface AttachedSourceFormula {
     class Functions(val problem: TranscendentalProblem) : AttachedSourceFormula {
         override val source: SourceSemanticsOwner get() = problem
     }
+
+    class Session(val session: SourceNativeSession) : AttachedSourceFormula {
+        override val source: SourceSemanticsOwner get() = session
+    }
 }
 
 internal fun prepareNativeSource(
@@ -46,6 +50,7 @@ internal fun prepareNativeSource(
         is AttachedSourceFormula.Polynomial -> formula.problem.totalRealCount.toLong() + formula.problem.totalBoolCount
         is AttachedSourceFormula.IntegerPolynomial -> formula.problem.numericCount.toLong() + formula.problem.boolCount
         is AttachedSourceFormula.Functions -> formula.problem.numericCount.toLong() + formula.problem.boolCount
+        is AttachedSourceFormula.Session -> 1L
     }
     stop.charge(visits)
     if (stop()) return request.declined(stopReason(stop))
@@ -77,6 +82,8 @@ internal fun prepareNativeSource(
             TranscendentalTheoryRequest(formula.problem,
                 formula.problem.prepareExecutionPlan(request.providers, stop).bindObjective(request)),
         )
+
+        is AttachedSourceFormula.Session -> SourceProblemRoute.NativeSession(formula.session)
     }
     return if (stop()) request.declined(stopReason(stop)) else route
 }

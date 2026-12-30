@@ -62,7 +62,8 @@ internal fun sourceArithmetic(
             else -> exactOnly(tolerant)
         }
 
-        is SourceProblemRoute.UnsupportedOpen, is SourceProblemRoute.Functions, is SourceProblemRoute.Declined ->
+        is SourceProblemRoute.UnsupportedOpen, is SourceProblemRoute.Functions, is SourceProblemRoute.NativeSession,
+        is SourceProblemRoute.Declined ->
             exactOnly(tolerant)
     }
 }

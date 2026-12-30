@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
@@ -17,8 +18,12 @@ fun SmtLibProblem.reconstructSessionModel(
 /** Capture an owned interpretation while the native exact witness remains available. */
 fun SmtLibProblem.reconstructSessionModel(
     assignment: OpenTheoryAssignment, cancellation: ExecutionControl = ExecutionControl.Never,
-): SmtSessionModel = retainSmtSessionModel(this, assignment::boolValue, assignment::intValue,
-    { assignment.smtRealValue(it, cancellation) }, { assignment.smtExactRealValue(it, cancellation) }, cancellation)
+): SmtSessionModel = if (assignment is NativeSessionAssignment) {
+    (assignment.payload as SmtCapturedModel).under(cancellation)
+} else {
+    retainSmtSessionModel(this, assignment::boolValue, assignment::intValue,
+        { assignment.smtRealValue(it, cancellation) }, { assignment.smtExactRealValue(it, cancellation) }, cancellation)
+}
 
 private fun retainSmtSessionModel(
     problem: SmtLibProblem,

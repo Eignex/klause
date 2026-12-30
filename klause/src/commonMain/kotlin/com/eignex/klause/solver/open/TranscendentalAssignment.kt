@@ -24,6 +24,7 @@ fun OpenTheoryAssignment.symbolicRealValue(id: Int): ExactRealValue? = when (thi
     is TranscendentalAssignment -> exactRealValue(id)
     is SourceCoordinateWitness -> (real(id) as? SourceRealCoordinate.Expression)?.value
     is OpenTheoryAssignment.Rebuilt -> base.symbolicRealValue(id)
+    is NativeSessionAssignment -> base.symbolicRealValue(id)
     else -> null
 }
 

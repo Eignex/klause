@@ -431,7 +431,8 @@ class SourceStrategy internal constructor(
         val supported = when (route) {
             is SourceProblemRoute.Finite -> invocation.admission?.runnable == true
 
-            is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen -> scope.supportsOpen(engine)
+            is SourceProblemRoute.OpenTheory, is SourceProblemRoute.UnsupportedOpen,
+            is SourceProblemRoute.NativeSession -> scope.supportsOpen(engine)
 
             // A polynomial optimum needs the algebraic result of `optimize`.
             is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial ->

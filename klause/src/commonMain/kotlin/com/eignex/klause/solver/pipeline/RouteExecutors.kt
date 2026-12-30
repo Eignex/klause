@@ -7,6 +7,7 @@ import com.eignex.klause.solver.execution.refuted
 import com.eignex.klause.solver.pipeline.finite.FiniteRoute
 import com.eignex.klause.solver.pipeline.integer.IntegerRoute
 import com.eignex.klause.solver.pipeline.linear.DeclinedRoute
+import com.eignex.klause.solver.pipeline.linear.NativeSessionRoute
 import com.eignex.klause.solver.pipeline.linear.OpenLinearRoute
 import com.eignex.klause.solver.pipeline.linear.UnsupportedOpenRoute
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialRoute
@@ -19,6 +20,7 @@ internal fun SourceRouteRun<SourceProblemRoute>.executeRoute(): SourceExecutionR
     is SourceProblemRoute.Polynomial -> PolynomialRoute.execute(on(selected))
     is SourceProblemRoute.IntegerPolynomial -> IntegerRoute.execute(on(selected))
     is SourceProblemRoute.Functions -> FunctionRoute.execute(on(selected))
+    is SourceProblemRoute.NativeSession -> NativeSessionRoute.execute(on(selected))
     is SourceProblemRoute.UnsupportedOpen -> UnsupportedOpenRoute.execute(on(selected))
     is SourceProblemRoute.Declined -> DeclinedRoute.execute(on(selected))
     SourceProblemRoute.Refuted -> RefutedRoute.execute(on(SourceProblemRoute.Refuted))

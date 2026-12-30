@@ -162,7 +162,7 @@ class ProblemRecorderTest {
         assertTrue(recorder.add(intArrayOf(b, c)))
         assertTrue(recorder.add(intArrayOf(a, b)))
         assertFalse(recorder.add(intArrayOf(a xor 1)))
-        assertFailsWith<PolynomialSourceRepresentationDeclined> {
+        assertFailsWith<RecordedClauseLimitExceeded> {
             recorder.add(intArrayOf(b xor 1, c xor 1))
         }
         assertEquals(2, recorder.factors().size)
@@ -178,7 +178,7 @@ class ProblemRecorderTest {
 
         assertTrue(recorder.add(intArrayOf(a)))
         assertTrue(recorder.add(intArrayOf(a xor 1, b, c)))
-        assertFailsWith<PolynomialSourceRepresentationDeclined> {
+        assertFailsWith<RecordedClauseLimitExceeded> {
             recorder.add(intArrayOf(b, c, d))
         }
         assertTrue(recorder.add(intArrayOf(d)))
