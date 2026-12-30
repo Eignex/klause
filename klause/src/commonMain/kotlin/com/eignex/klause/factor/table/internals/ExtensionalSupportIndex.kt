@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.funded
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 
@@ -11,17 +12,17 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
     }
 
     internal class Column(
-        private val values: LongArray,
-        private val starts: IntArray,
-        private val rows: IntArray,
-        private val masks: LongArray,
-        private val words: Int,
+        internal val values: LongArray,
+        internal val starts: IntArray,
+        internal val rows: IntArray,
+        internal val masks: LongArray,
+        internal val words: Int,
         val retainedBytes: Long,
     ) {
         fun valueCount(lower: Long, upper: Long): Int =
             (partitionPoint(0, values.size) { values[it] <= upper } - lowerBound(lower)).coerceAtLeast(0)
 
-        fun forEachValue(lower: Long, upper: Long, visit: (Long, Int) -> Unit) {
+        inline fun forEachValue(lower: Long, upper: Long, visit: (Long, Int) -> Unit) {
             var bucket = lowerBound(lower)
             while (bucket < values.size && values[bucket] <= upper) {
                 visit(values[bucket], bucket)
@@ -29,7 +30,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             }
         }
 
-        fun forEachWord(bucket: Int, visit: (Int, Long) -> Unit, poll: () -> Unit) {
+        inline fun forEachWord(bucket: Int, visit: (Int, Long) -> Unit, poll: () -> Unit) {
             val start = starts[bucket]
             if (start >= 0) {
                 for (i in start until sparseLimit(bucket)) {
@@ -67,7 +68,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             return count
         }
 
-        private fun sparseLimit(bucket: Int): Int {
+        internal fun sparseLimit(bucket: Int): Int {
             var end = bucket + 1
             while (end < starts.size && starts[end] < 0) end++
             return if (end < starts.size) starts[end] else rows.size
@@ -132,7 +133,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             }
         }
 
-        private fun lowerBound(value: Long): Int = partitionPoint(0, values.size) { values[it] < value }
+        internal fun lowerBound(value: Long): Int = partitionPoint(0, values.size) { values[it] < value }
     }
 
     companion object {
@@ -141,11 +142,31 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             arity: Int,
             maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
             poll: () -> Unit = {},
+        ): ExtensionalSupportIndex? = buildImpl(tuples, arity, maxBytes, poll)
+
+        suspend fun SequenceScope<Boolean?>.buildFunded(
+            tuples: LongArray,
+            arity: Int,
+            state: PropagationState,
+            maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
+            earlyStop: () -> Boolean = { false },
+        ): ExtensionalSupportIndex? {
+            return buildImpl(tuples, arity, maxBytes) {
+                funded { state.checkFiniteWork() }
+                if (earlyStop()) return null
+            }
+        }
+
+        private inline fun buildImpl(
+            tuples: LongArray,
+            arity: Int,
+            maxBytes: Long,
+            poll: () -> Unit,
         ): ExtensionalSupportIndex? {
             val columns = ArrayList<Column>(arity)
             var retained = 0L
             for (col in 0 until arity) {
-                val column = buildColumn(tuples.size / arity, maxBytes - retained, poll) { row ->
+                val column = buildColumnImpl(tuples.size / arity, maxBytes - retained, poll) { row ->
                     tuples[row * arity + col]
                 } ?: return null
                 columns.add(column)
@@ -159,6 +180,13 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
             count: Int,
             maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
             poll: () -> Unit = {},
+            value: ColumnValue,
+        ): Column? = buildColumnImpl(count, maxBytes, poll, value)
+
+        private inline fun buildColumnImpl(
+            count: Int,
+            maxBytes: Long,
+            poll: () -> Unit,
             value: ColumnValue,
         ): Column? {
             poll()
@@ -229,7 +257,7 @@ internal class ExtensionalSupportIndex private constructor(val columns: Array<Co
     }
 }
 
-internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, last: Int) {
+internal inline fun setBitRange(bits: LongArray, first: Int, last: Int, poll: () -> Unit) {
     val firstWord = first ushr 6
     val lastWord = last ushr 6
     val firstMask = -1L shl (first and 63)
@@ -239,30 +267,39 @@ internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, l
     } else {
         bits[firstWord] = bits[firstWord] or firstMask
         for (word in firstWord + 1 until lastWord) {
-            state.checkFiniteWork()
+            poll()
             bits[word] = -1L
         }
         bits[lastWord] = bits[lastWord] or lastMask
     }
 }
 
+internal fun setBitRange(state: PropagationState, bits: LongArray, first: Int, last: Int) =
+    setBitRange(bits, first, last) { state.checkFiniteWork() }
+
 // The lowest set bit of the first `words` words, or -1 when they are empty.
-internal fun firstSetBit(state: PropagationState, bits: LongArray, words: Int): Int {
+internal inline fun firstSetBit(bits: LongArray, words: Int, poll: () -> Unit): Int {
     for (w in 0 until words) {
-        state.checkFiniteWork()
+        poll()
         if (bits[w] != 0L) return (w shl 6) + bits[w].countTrailingZeroBits()
     }
     return -1
 }
 
+internal fun firstSetBit(state: PropagationState, bits: LongArray, words: Int): Int =
+    firstSetBit(bits, words) { state.checkFiniteWork() }
+
 // The highest set bit of the first `words` words, or -1 when they are empty.
-internal fun lastSetBit(state: PropagationState, bits: LongArray, words: Int): Int {
+internal inline fun lastSetBit(bits: LongArray, words: Int, poll: () -> Unit): Int {
     for (w in words - 1 downTo 0) {
-        state.checkFiniteWork()
+        poll()
         if (bits[w] != 0L) return (w shl 6) + (63 - bits[w].countLeadingZeroBits())
     }
     return -1
 }
+
+internal fun lastSetBit(state: PropagationState, bits: LongArray, words: Int): Int =
+    lastSetBit(bits, words) { state.checkFiniteWork() }
 
 // Visits the positions of `seq` whose variable is in `dirty`; a variable may occupy several.
 internal inline fun forEachDirtyPosition(
