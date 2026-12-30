@@ -121,18 +121,39 @@ internal object MiniZincMode : CliMode {
                     .sumOf { it.length.toLong() } > 4 * 1024 * 1024 -> "name limit"
                 else -> null
             }
-            val point = if (decline == null) renderPoint().removeSuffix("----------\n") else null
-            val encodedSize = point?.lineSequence()?.filter { it.isNotEmpty() }
-                ?.sumOf { it.length.toLong() + "% klause-assignment: ".length + 1 }?.plus(100) ?: 0
-            val reason = decline ?: if (encodedSize > 8 * 1024 * 1024) "text limit" else null
-            val evidence = if (reason != null) "% klause-assignment-unavailable: $reason\n" else buildString {
+            val separator = "----------\n"
+            fun unavailable(reason: String): String =
+                rendered.removeSuffix(separator) + "% klause-assignment-unavailable: $reason\n" + separator
+
+            if (decline != null) return unavailable(decline)
+            val point = renderPoint()
+            val pointEnd = if (point.endsWith(separator)) point.length - separator.length else point.length
+            val prefix = "% klause-assignment: "
+            var encodedSize = 100L
+            forEachAssignmentLine(point, pointEnd) { start, end ->
+                encodedSize += end - start + prefix.length.toLong() + 1
+                if (encodedSize > 8 * 1024 * 1024) return unavailable("text limit")
+            }
+            val outputEnd = if (rendered.endsWith(separator)) rendered.length - separator.length else rendered.length
+            return buildString((outputEnd + encodedSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) {
+                appendRange(rendered, 0, outputEnd)
                 append("% klause-assignment-begin: flatzinc-integer-v1\n")
-                for (line in checkNotNull(point).lineSequence().filter { it.isNotEmpty() }) {
-                    append("% klause-assignment: ").append(line).append('\n')
+                forEachAssignmentLine(point, pointEnd) { start, end ->
+                    append(prefix).appendRange(point, start, end).append('\n')
                 }
                 append("% klause-assignment-end\n")
+                append(separator)
             }
-            return rendered.removeSuffix("----------\n") + evidence + "----------\n"
+        }
+
+        private inline fun forEachAssignmentLine(text: String, end: Int, visit: (Int, Int) -> Unit) {
+            var start = 0
+            for (i in 0 until end) {
+                if (text[i] != '\n' && text[i] != '\r') continue
+                if (i > start) visit(start, i)
+                start = i + 1
+            }
+            if (start < end) visit(start, end)
         }
 
         override fun output(context: RunContext): OutputProtocol =
