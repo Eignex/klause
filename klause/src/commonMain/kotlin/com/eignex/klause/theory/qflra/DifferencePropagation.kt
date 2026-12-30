@@ -79,9 +79,11 @@ internal class DifferencePropagation private constructor(
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private var activeDiseqFlag = BooleanArray(diseqSource.size)
+
     // Active disequalities linked by source node in LIFO activation order so retraction unlinks the head in O(1).
     private val activeDiseqBySourceHead = IntArray(engine.numNodes) { -1 }
     private var activeDiseqBySourceNext = IntArray(diseqSource.size) { -1 }
+
     // Tight non-strict edges whose newly merged SCCs still need their checked active disequalities rechecked.
     private val pendingTightEdges = IntArrayList()
     private val pendingTightLevels = IntArrayList()
