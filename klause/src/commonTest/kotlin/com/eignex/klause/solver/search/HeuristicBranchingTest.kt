@@ -343,6 +343,27 @@ class HeuristicBranchingTest {
     }
 
     @Test
+    fun `EMA search restart should unblock after a sustained deeper trail plateau`() {
+        val policy = EmaSearchRestart()
+        policy.beginRun()
+
+        repeat(2_000) {
+            policy.recordConflict(lbd = 10, trailSize = 100)
+        }
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+
+        policy.recordConflict(lbd = 50, trailSize = 300)
+        assertFalse(policy.shouldRestart(decisionsThisRun = 1L))
+
+        var steps = 0
+        while (steps < 200 && !policy.shouldRestart(decisionsThisRun = 1L)) {
+            policy.recordConflict(lbd = 50, trailSize = 300)
+            steps++
+        }
+        assertTrue(policy.shouldRestart(decisionsThisRun = 1L))
+    }
+
+    @Test
     fun `EMA search restart should reset fast LBD on restart`() {
         val policy = EmaSearchRestart(
             fastAlpha = 0.5,

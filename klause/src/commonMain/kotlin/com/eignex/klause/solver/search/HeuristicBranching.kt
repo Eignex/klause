@@ -183,10 +183,12 @@ internal class LubySearchRestart(private val base: Long) : SearchRestartPolicy {
 // LBD exponential-moving-average restart with trail blocking (Biere and Fröhlich, "Evaluating CDCL Restart
 // Schemes", POS 2015, https://doi.org/10.29007/89dw). Restarts when recent learned LBD exceeds the slow
 // average by [restartMargin] after [warmupConflicts], unless the current trail exceeds [blockingFactor] times
-// its slow average.
+// its recent moving average (tracked at [trailAlpha] so a sustained deep unsat plateau adapts instead of
+// suppressing restarts for thousands of conflicts).
 internal class EmaSearchRestart(
     private val fastAlpha: Double = EMA_RESTART_FAST_ALPHA,
     private val slowAlpha: Double = EMA_RESTART_SLOW_ALPHA,
+    private val trailAlpha: Double = EMA_RESTART_TRAIL_ALPHA,
     private val restartMargin: Double = EMA_RESTART_MARGIN,
     private val blockingFactor: Double = EMA_RESTART_BLOCKING_FACTOR,
     private val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
@@ -194,18 +196,20 @@ internal class EmaSearchRestart(
     init {
         require(fastAlpha in 0.0..1.0 && fastAlpha > 0.0) { "fastAlpha must be in (0, 1], got $fastAlpha" }
         require(slowAlpha in 0.0..1.0 && slowAlpha > 0.0) { "slowAlpha must be in (0, 1], got $slowAlpha" }
+        require(trailAlpha in 0.0..1.0 && trailAlpha > 0.0) { "trailAlpha must be in (0, 1], got $trailAlpha" }
         require(restartMargin > 0.0) { "restartMargin must be positive, got $restartMargin" }
         require(blockingFactor > 0.0) { "blockingFactor must be positive, got $blockingFactor" }
         require(warmupConflicts >= 0) { "warmupConflicts must be non-negative, got $warmupConflicts" }
     }
 
     // Biased moving sums paired with cumulative weights `1 - (1 - alpha)^n` so early conflicts are
-    // debiased to their true weighted mean instead of letting conflict #1 dominate the slow EMA.
+    // debiased to their true weighted mean instead of letting conflict #1 dominate the averages.
     private var fastLbd = 0.0
     private var fastWeight = 0.0
     private var slowLbd = 0.0
-    private var slowTrail = 0.0
     private var slowWeight = 0.0
+    private var trailEma = 0.0
+    private var trailWeight = 0.0
     private var totalConflicts = 0L
     private var conflictsSinceRestart = 0L
     private var restartRequested = false
@@ -234,10 +238,11 @@ internal class EmaSearchRestart(
         fastLbd += fastAlpha * (lbdValue - fastLbd)
         fastWeight += fastAlpha * (1.0 - fastWeight)
         slowLbd += slowAlpha * (lbdValue - slowLbd)
-        slowTrail += slowAlpha * (trailValue - slowTrail)
         slowWeight += slowAlpha * (1.0 - slowWeight)
+        trailEma += trailAlpha * (trailValue - trailEma)
+        trailWeight += trailAlpha * (1.0 - trailWeight)
         if (!activeThisRun) return
-        if (trailValue > blockingFactor * (slowTrail / slowWeight)) {
+        if (trailValue > blockingFactor * (trailEma / trailWeight)) {
             restartRequested = false
             return
         }
