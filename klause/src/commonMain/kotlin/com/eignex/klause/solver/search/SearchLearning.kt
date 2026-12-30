@@ -404,9 +404,7 @@ internal class SearchLearning(
     }
 
     private fun queueRecheck(id: Int) {
-        if (store.isPendingRecheck(id) || store.isRetired(id)) return
-        store.setPendingRecheck(id)
-        pendingRecheck.ids.add(id)
+        if (store.markPendingRecheck(id)) pendingRecheck.ids.add(id)
     }
 
     fun consumed(index: Int) {

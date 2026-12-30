@@ -215,10 +215,13 @@ internal class FlatLearnedClauseStore(
         page.flags[slot] = (page.flags[slot].toInt() and FLAG_PENDING_ATTACH.inv()).toByte()
     }
 
-    fun setPendingRecheck(id: Int) {
+    fun markPendingRecheck(id: Int): Boolean {
         val page = pageOf(id)
         val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() or FLAG_PENDING_RECHECK).toByte()
+        val flags = page.flags[slot].toInt()
+        if ((flags and (FLAG_RETIRED or FLAG_PENDING_RECHECK)) != 0) return false
+        page.flags[slot] = (flags or FLAG_PENDING_RECHECK).toByte()
+        return true
     }
 
     fun clearPendingRecheck(id: Int) {
