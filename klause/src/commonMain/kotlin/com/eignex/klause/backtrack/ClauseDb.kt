@@ -2,11 +2,11 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.ClauseTier
 import com.eignex.klause.propagation.LearnedReferenceScope
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.util.collections.IntArrayList
 

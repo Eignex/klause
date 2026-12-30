@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
+import com.eignex.klause.solver.search.LearnedPolicyRows
 import com.eignex.util.collections.IntArrayList
 
 // Every learned constraint is stored as a `Propagator`, so clauses and PB constraints share the policy columns
@@ -97,8 +98,6 @@ internal class LearnedClauseDb(
         val EMPTY_RETIRED_BITS = LongArray(0)
     }
 }
-
-internal const val OWN_ORIGIN = -1
 
 // Permanent clauses added incrementally to a persistent session's model (such as core-guided totalizers).
 internal const val INCREMENTAL_MODEL_ORIGIN = -4

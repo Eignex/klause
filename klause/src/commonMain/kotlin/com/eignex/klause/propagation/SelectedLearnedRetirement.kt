@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.ReclamationPreparation
 
 internal fun PropagationState.learnedAdmissionKey(index: Int): Long = learnedPolicy.admissionKeyOf(index)

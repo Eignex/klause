@@ -1,7 +1,30 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solver.search
 
-import com.eignex.klause.solver.search.ReclamationPreparation
-import com.eignex.klause.solver.search.pageCapacityFor
+// The policy columns every learned row store keeps, whichever engine owns the row's payload and watches.
+internal object LearnedRowColumn {
+    const val LBD = 0
+    const val PERMANENT = 1
+    const val TIER = 2
+    const val BOOL_REASONS = 3
+    const val STAGES = 4
+    const val ORIGIN = 5
+}
+
+// The bits of [LearnedRowColumn.STAGES].
+internal object LearnedRowStage {
+    const val ASSERTED = 1
+    const val CONSUMED = 2
+    const val PENDING_ATTACH = 4
+    const val RETIRED = 8
+    const val PURE_BOOL = 16
+    const val USED = 32
+    const val MISMATCHED_LEVEL_PIN = 64
+    const val RECHECK_QUEUED = 128
+    const val ATTACHED = 256
+    const val FREED = 512
+}
+
+internal const val OWN_ORIGIN = -1
 
 // The fixed-width policy columns of learned rows, by row index. A page goes with its last row.
 internal open class LearnedPolicyRows(
@@ -12,7 +35,7 @@ internal open class LearnedPolicyRows(
     private class Page(val index: Int, capacity: Int, columns: Int, objectColumns: Boolean) {
         var values = IntArray(capacity * columns)
         var admissions = LongArray(capacity)
-        var propagators: Array<LearnedPropagator?>? = if (objectColumns) arrayOfNulls(capacity) else null
+        var propagators: Array<Any?>? = if (objectColumns) arrayOfNulls(capacity) else null
         var payloads: Array<Any?>? = if (objectColumns) arrayOfNulls(capacity) else null
         var retained = 0
         var pending = 0
@@ -101,12 +124,11 @@ internal open class LearnedPolicyRows(
         if (page.retained and (1 shl slot) != 0) page.admissions[slot] else 0L
     } ?: 0L
 
-    fun propagator(index: Int): LearnedPropagator? = pageAt(index ushr PAGE_SHIFT)?.propagators
+    fun propagator(index: Int): Any? = pageAt(index ushr PAGE_SHIFT)?.propagators
         ?.getOrNull(index and PAGE_MASK)
 
-    fun setPropagator(index: Int, value: LearnedPropagator) {
-        checkNotNull(checkNotNull(pageAt(index ushr PAGE_SHIFT)).propagators)[index and PAGE_MASK] =
-            value.takeUnless { it === RetiredLearnedPropagator }
+    fun setPropagator(index: Int, value: Any?) {
+        checkNotNull(checkNotNull(pageAt(index ushr PAGE_SHIFT)).propagators)[index and PAGE_MASK] = value
     }
 
     fun payload(index: Int): Any? = pageAt(index ushr PAGE_SHIFT)?.payloads?.getOrNull(index and PAGE_MASK)
@@ -119,7 +141,7 @@ internal open class LearnedPolicyRows(
         return old
     }
 
-    fun add(stage: Int, lbd: Int, permanent: Boolean, origin: Int, admission: Long, value: LearnedPropagator?) {
+    fun add(stage: Int, lbd: Int, permanent: Boolean, origin: Int, admission: Long, value: Any?) {
         val slot = size and PAGE_MASK
         val page = pageFor(size ushr PAGE_SHIFT, slot + 1) {}
         page.retained = page.retained or (1 shl slot)
