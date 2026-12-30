@@ -1308,14 +1308,23 @@ internal class NativeSatState(
                     continue
                 }
                 val h = raw
-                val baseClause = h < baseCount
                 val lits: IntArray
                 val litStart: Int
                 val len: Int
-                if (baseClause) {
+                val learnedRow: IntArray?
+                val rowOffset: Int
+                val i0: Int
+                val i1: Int
+                val scanStart: Int
+                if (h < baseCount) {
                     lits = baseLitsOf(h)
                     litStart = 0
                     len = lits.size
+                    learnedRow = null
+                    rowOffset = 0
+                    i0 = watchPos[h, 0, len]
+                    i1 = watchPos[h, 1, len]
+                    scanStart = 0
                 } else {
                     val learnedIdx = h - baseCount
                     val page = learnedPayloads.pageFor(learnedIdx)
@@ -1323,13 +1332,12 @@ internal class NativeSatState(
                     lits = page.slab
                     litStart = page.offsets[pSlot]
                     len = page.lengths[pSlot]
+                    learnedRow = metadata.rowValues(learnedIdx)
+                    rowOffset = metadata.rowOffset(learnedIdx)
+                    i0 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_FIRST]
+                    i1 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_SECOND]
+                    scanStart = learnedRow[rowOffset + NativeLearnedMetadata.SCAN]
                 }
-                // One row lookup serves the watch positions and scan cursor of a learned clause.
-                val learnedRow = if (baseClause) null else metadata.rowValues(h - baseCount)
-                val learnedWatch = if (baseClause) 0
-                else metadata.rowOffset(h - baseCount) + NativeLearnedMetadata.WATCH_FIRST
-                val i0 = learnedRow?.get(learnedWatch) ?: watchPos[h, 0, len]
-                val i1 = learnedRow?.get(learnedWatch + 1) ?: watchPos[h, 1, len]
                 val slot0IsFalse = lits[litStart + i0] == falseLit
                 val lIdx = if (slot0IsFalse) i0 else i1
                 val otherIdx = if (slot0IsFalse) i1 else i0
@@ -1337,14 +1345,12 @@ internal class NativeSatState(
                 val otherTruth = watchTruth(otherLit, truthPage)
                 work++
                 if (otherTruth == 2 - (otherLit and 1)) {
-                    if (blocker != otherLit && (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L)) {
+                    if (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L) {
                         work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
                     }
                     wi++
                     continue
                 }
-                val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
-                val scanStart = learnedRow?.get(scan) ?: 0
                 val workBeforeScan = if (len > 3 && pollable) state.work else 0L
                 val replacement = findNonFalse(
                     lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, remaining,
@@ -1366,8 +1372,9 @@ internal class NativeSatState(
                     if (learnedRow == null) {
                         work += watchPos.move(h, slot, len, replacement)
                     } else {
-                        learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
-                        learnedRow[learnedWatch + slot] = replacement
+                        learnedRow[rowOffset + NativeLearnedMetadata.SCAN] =
+                            if (replacement + 1 == len) 0 else replacement + 1
+                        learnedRow[rowOffset + NativeLearnedMetadata.WATCH_FIRST + slot] = replacement
                     }
                     val newLit = lits[litStart + replacement]
                     // Swap-pop; the moved posting is processed at the same index. Only a list under the cleanup
@@ -1444,7 +1451,6 @@ internal class NativeSatState(
         polling: StopPolling?,
         pending: Int,
     ): Int {
-        if (len == 2) return -1
         if (len == 3) {
             val remaining = 3 - lIdx - otherIdx
             val lit = lits[litStart + remaining]
