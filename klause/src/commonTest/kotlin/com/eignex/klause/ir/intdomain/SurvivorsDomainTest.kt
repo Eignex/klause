@@ -117,8 +117,9 @@ class SurvivorsDomainTest {
     @Test
     fun `includeInteriorValues should transition to bitset when merged survivors reach parity`() {
         // Span 3001 needs 47 bitset words (2 * words = 94); merging to 101 scattered survivors crosses into bitset.
+        val storage = DomainStorageSettings(bitsetThreshold = 1_024)
         val base = LongArray(80) { i -> if (i == 79) 3_000L else i.toLong() * 2L }
-        val baseDomain = intDomainFromSurvivors(base)
+        val baseDomain = intDomainFromSurvivors(base, storage)
         assertTrue(baseDomain is SurvivorsDomain)
         val extra = LongArray(21) { i -> (79 + i).toLong() * 2L }
 
