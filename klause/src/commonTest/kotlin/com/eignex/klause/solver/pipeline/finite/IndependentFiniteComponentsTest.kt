@@ -300,10 +300,16 @@ class IndependentFiniteComponentsTest {
 
         val outcome = request.complete(onImprovement = { improvements.add(it.sample) })
 
-        assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
+        assertTrue(outcome.verdict == FiniteSolveVerdict.BEST_FOUND || outcome.verdict == FiniteSolveVerdict.OPTIMAL)
         val sample = assertNotNull(outcome.bestSample)
         assertEquals(sample, improvements.last())
+        assertTrue((0 until 43).all { sample.intValue(it) in 0L..1L })
+        for (i in 0 until 21) {
+            for (d in 1..4) assertTrue(sample.intValue(i) + sample.intValue((i + d) % 21) >= 1L)
+        }
         assertTrue((21 until 43).sumOf { sample.intValue(it) } >= 1L)
+        val score = cost.evaluateLong(sample)
+        if (outcome.verdict == FiniteSolveVerdict.OPTIMAL) assertEquals(18L, score) else assertTrue(score >= 18L)
     }
 
     @Test
