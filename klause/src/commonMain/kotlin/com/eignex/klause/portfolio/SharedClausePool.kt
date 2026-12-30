@@ -163,7 +163,8 @@ internal class SharedClausePool(
 
     private fun compact(budget: Budget) {
         val target = minOf(cap / 2, store.size / 2)
-        val replacement = preparedStore(target, budget)
+        // Allocate the full pool capacity so appending immediately after compaction does not trigger a second grow.
+        val replacement = preparedStore(cap, budget)
         if (target == 0) {
             budget.step()
             budget.checkpoint()

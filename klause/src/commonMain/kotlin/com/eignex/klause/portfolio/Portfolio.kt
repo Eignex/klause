@@ -1393,6 +1393,7 @@ class Portfolio(
             var pending: MutableList<DetachedHandle<H>>? = null
             var claimed: PortfolioClaim? = null
             var primaryFailure: Throwable? = null
+            var disposalFailure: Throwable? = null
             try {
                 claimed = locked {
                     if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
@@ -1417,22 +1418,19 @@ class Portfolio(
             } finally {
                 val disposals = pending
                 if (disposals != null) {
-                    if (primaryFailure != null) {
-                        try {
-                            disposeDetached(disposals)
-                        } catch (disposalFailure: Throwable) {
-                            primaryFailure.suppressSafely(disposalFailure)
-                        }
-                    } else {
-                        try {
-                            disposeDetached(disposals)
-                        } catch (disposalFailure: Throwable) {
+                    try {
+                        disposeDetached(disposals)
+                    } catch (caught: Throwable) {
+                        if (primaryFailure != null) {
+                            primaryFailure.suppressSafely(caught)
+                        } else {
                             if (claimed != null) locked { busy[claimed.arm] = false }
-                            throw disposalFailure
+                            disposalFailure = caught
                         }
                     }
                 }
             }
+            disposalFailure?.let { throw it }
             return claimed
         }
 

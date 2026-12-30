@@ -82,6 +82,7 @@ class SharedClausePoolReclamationTest {
         val expected = listOf(globalHighLbd, lbd1Len18, lbd1Len2, lbd2Len2, lbd1Len16, trigger).map { it.key }
         assertEquals(expected, pool.drainSince(0).clauses.map { it.key })
     }
+
     @Test
     fun `compaction should retain a global nogood ahead of better-LBD glue`() {
         val pool = SharedClausePool(cap = 4)
