@@ -114,8 +114,11 @@ internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
 internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
 
 // Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
-// (minShares > 0.0, without real columns) alongside an active non-LP complete peer. Twice LP_UNPRODUCTIVE_SEGMENTS
-// so linear MIP LP startup receives extra patience before retiring and releasing its reservation.
+// (minShares > 0.0, without real columns) alongside an active non-LP complete peer, and consecutive
+// completed segments without fresh LP deductions before expiring a reserved LP arm's pre-incumbent
+// preferential selection (including on real-column profiles where retirement is disabled). Twice
+// LP_UNPRODUCTIVE_SEGMENTS so linear MIP LP startup and branch-and-bound dives receive extra patience
+// before releasing preference or retiring.
 internal const val LP_RESERVED_UNPRODUCTIVE_SEGMENTS: Int = LP_UNPRODUCTIVE_SEGMENTS * 2
 
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
@@ -190,6 +193,21 @@ internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
 // Before feasibility a slow, unproductive LP can lend its reservation to another complete search.
 internal const val MAXSAT_CORE_SHARE: Double = 0.5
 internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
+
+// Minimum pre-incumbent share of covered effort owed to non-LP complete peers while a single-lane reserved LP arm
+// has proved LP productivity (pruning, fixing, backjumps, bound/floor improvement, or peer-used cuts/bounds) and is
+// responsive. Keeps backup complete search alive for combinatorial witnesses without forcing an even complete-family
+// split that caps a productive LP B&B search at LINEAR_MIP_LP_SHARE before it reaches a first witness.
+internal const val PRODUCTIVE_LP_PEER_COMPLETE_SHARE: Double = 0.1
+
+// Pre-incumbent share owed to an actively productive, responsive single-lane reserved LP arm before the first
+// witness. Computed as the complement of PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE and PRODUCTIVE_LP_PEER_COMPLETE_SHARE
+// so the three pre-incumbent floors partition one core without oversubscription, preventing stalled heuristics from
+// taking discretionary turns while LP is still advancing toward a first witness. If LP lacks evidence, slows down,
+// or stalls without fresh deductions or B&B node/LP progress, its reservation falls back to LINEAR_MIP_LP_SHARE
+// (or lends to a complete peer when slow) and peers regain full equal complete-family coverage.
+internal const val PRODUCTIVE_LP_PRE_INCUMBENT_SHARE: Double =
+    1.0 - PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE - PRODUCTIVE_LP_PEER_COMPLETE_SHARE
 
 // Minimum complete-search schedule floor on open, polynomial, quadratic, and transcendental mixed portfolios:
 // complete search retains 75% of the schedule for proofs and refutations while heuristics share the remaining 25%.

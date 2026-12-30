@@ -92,6 +92,8 @@ internal class PortfolioScheduler(
     fun handleClosed(arm: Int) {
         continuations.releaseDecisions(arm)
         ladder.handleClosed(arm)
+        coverage.handleClosed(arm)
+        lpRetirement.handleClosed(arm)
     }
 
     fun reseedAllowed(arm: Int): Boolean = !roster.retired(arm) &&
@@ -183,7 +185,8 @@ internal class PortfolioScheduler(
             ?: revisit
             ?: priorityPick(pool)
         val reserve = if (priority == null) continuations.reserve(pool, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(pool, coverage::elapsedOf, ladder)
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm
+            ?: rewards.pick(pool, coverage::completeSelectionCost, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
@@ -309,6 +312,7 @@ internal class PortfolioScheduler(
             publish(idle)
             coverage.observeIdleCredit(idle.arm, idle.credit, idle.ordinaryReward)
             lpRetirement.observeIdleCredit(idle)
+            coverage.observeLpEvidence(idle.arm, lpRetirement.hasActiveLpProgress(idle.arm))
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
         val eligibleAfter = coverage.eligibleArms(improving, feasibilityComplete)
@@ -321,6 +325,7 @@ internal class PortfolioScheduler(
         val lpExit = lpRetirement.settle(
             claim, stats, progress, newSearch, work, charge, failed, initializationCancelled, turnInterrupted,
         )
+        coverage.observeLpEvidence(arm, lpRetirement.hasActiveLpProgress(arm))
         if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) {
             ladder.observe(
                 progress,
@@ -395,10 +400,13 @@ private class LpRetirementPolicy(
     private val workers = roster.workers
     private val declinedSegments = IntArray(workers.size)
     private val unproductiveSegments = IntArray(workers.size)
+    private val lpStaleSegments = IntArray(workers.size)
     private val prevPruned = DoubleArray(workers.size)
     private val prevFixed = DoubleArray(workers.size)
     private val prevBackjumps = DoubleArray(workers.size)
     private val prevRootBound = DoubleArray(workers.size) { Double.NaN }
+    private val prevBnbNodes = DoubleArray(workers.size)
+    private val prevLpSolves = DoubleArray(workers.size)
     private val cspFirstSolveGranted = BooleanArray(workers.size)
     private val idleSharedUse = BooleanArray(workers.size)
     private val observedBnb = BooleanArray(workers.size)
@@ -406,9 +414,20 @@ private class LpRetirementPolicy(
 
     fun hasLpEvidence(arm: Int): Boolean = lpEvidence[arm]
 
+    fun hasActiveLpProgress(arm: Int): Boolean =
+        lpEvidence[arm] && lpStaleSegments[arm] < LP_RESERVED_UNPRODUCTIVE_SEGMENTS
+
+    fun handleClosed(arm: Int) {
+        resetBaseline(arm)
+    }
+
     fun observeIdleCredit(idle: PortfolioProgress) {
         if (Signal.CutUses.name in idle.credit || Signal.BoundUses.name in idle.credit) {
             idleSharedUse[idle.arm] = true
+            if (isLpBoundingArm(idle.arm)) {
+                lpEvidence[idle.arm] = true
+                lpStaleSegments[idle.arm] = 0
+            }
         }
     }
 
@@ -437,10 +456,13 @@ private class LpRetirementPolicy(
     private fun resetBaseline(arm: Int) {
         declinedSegments[arm] = 0
         unproductiveSegments[arm] = 0
+        lpStaleSegments[arm] = 0
         prevPruned[arm] = 0.0
         prevFixed[arm] = 0.0
         prevBackjumps[arm] = 0.0
         prevRootBound[arm] = Double.NaN
+        prevBnbNodes[arm] = 0.0
+        prevLpSolves[arm] = 0.0
         cspFirstSolveGranted[arm] = false
         idleSharedUse[arm] = false
         lpEvidence[arm] = false
@@ -486,7 +508,24 @@ private class LpRetirementPolicy(
         turnInterrupted: Boolean,
     ): ArmRetirement? {
         val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
-        val productive = recordLpProgress(arm, claim, stats, progress) ||
+        val lpProgressed = recordLpProgress(arm, claim, stats, progress)
+        val bnbNodes = stats.search.nodes.sum
+        val lpSolves = stats.lp.solves.sum
+        // Before a first witness, native B&B has no incumbent cutoff to prune by bound; keep its
+        // pre-incumbent preference active while it continues completing nodes and node LP solves after
+        // establishing LP evidence, and expire if either stops advancing.
+        val activeBnbDive = observedBnb[arm] && lpEvidence[arm] &&
+            bnbNodes > prevBnbNodes[arm] && lpSolves > prevLpSolves[arm]
+        prevBnbNodes[arm] = maxOf(prevBnbNodes[arm], bnbNodes)
+        prevLpSolves[arm] = maxOf(prevLpSolves[arm], lpSolves)
+        if (lpProgressed || activeBnbDive) {
+            lpStaleSegments[arm] = 0
+        } else if (!failed && !initializationCancelled && !turnInterrupted &&
+            claim.fault == null && !claim.closedProof && charge > 0L
+        ) {
+            if (lpStaleSegments[arm] < Int.MAX_VALUE) lpStaleSegments[arm]++
+        }
+        val productive = lpProgressed ||
             (reserved && (lpEvidence[arm] || observedBnb[arm]) && progress.ordinaryReward > 0.0)
         if (productive) {
             unproductiveSegments[arm] = 0

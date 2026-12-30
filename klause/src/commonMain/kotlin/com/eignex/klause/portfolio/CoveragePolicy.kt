@@ -20,7 +20,16 @@ internal class CoveragePolicy(
         settings.lanes == 1 && preIncumbentShares.getOrElse(it) { 0.0 } == 0.0 &&
             workers[it].backtrackArm == BacktrackArm.LpDefault
     }
+    private val preIncumbentReservedLp = reservedLp ?: preIncumbentShares.indices.singleOrNull {
+        preIncumbentShares[it] > 0.0
+    }?.takeIf {
+        settings.lanes == 1 && workers[it].backtrackArm == BacktrackArm.LpDefault
+    }
     private var slowLp = false
+    private var stalledReservedLp = false
+    private var prevReservedLpPruned = 0.0
+    private var prevReservedLpFixed = 0.0
+    private var productiveReservedLp = false
     private var lpSharedUse = false
     private var lending = false
     private var waivedDeficit = 0.0
@@ -63,6 +72,35 @@ internal class CoveragePolicy(
     private var totalNodeCharges = 0L
 
     fun elapsedOf(arm: Int): Double = elapsedNanos(arm)
+
+    // Before the first incumbent, complete-search arms ordinarily split discretionary turns by least elapsed effort.
+    // When a single-lane reserved LP arm has proved LP productivity and is not stalled, comparing raw elapsed effort
+    // against unreserved peers turns its reservation into a ceiling because the reserved arm always leads on elapsed
+    // effort; let it take discretionary complete turns once peer coverage is satisfied.
+    fun completeSelectionCost(arm: Int): Double =
+        if (isProductiveReservedLp(arm)) Double.NEGATIVE_INFINITY else elapsedNanos(arm)
+
+    fun observeLpEvidence(arm: Int, hasEvidence: Boolean) {
+        if (arm == preIncumbentReservedLp) productiveReservedLp = hasEvidence
+    }
+
+    fun handleClosed(arm: Int) {
+        if (arm == preIncumbentReservedLp) {
+            productiveReservedLp = false
+            stalledReservedLp = false
+            prevReservedLpPruned = 0.0
+            prevReservedLpFixed = 0.0
+        }
+    }
+
+    private fun isProductiveReservedLp(arm: Int): Boolean =
+        arm == preIncumbentReservedLp && incumbentElapsed == null &&
+            productiveReservedLp && !slowLp && !stalledReservedLp
+
+    private fun activeProductiveReservedLp(eligibleArms: List<Int>): Int? =
+        preIncumbentReservedLp?.takeIf { lp ->
+            isProductiveReservedLp(lp) && !roster.retired(lp) && lp in eligibleArms
+        }
 
     fun start(arm: Int) {
         activeSince[arm] = settings.timeSource.markNow()
@@ -255,7 +293,7 @@ internal class CoveragePolicy(
 
     fun observeIdleCredit(arm: Int, credit: Map<String, Double>, reward: Double) {
         if (reward > 0.0) armRewarded[arm] = true
-        if (arm == reservedLp && (Signal.CutUses.name in credit || Signal.BoundUses.name in credit)) {
+        if (arm == preIncumbentReservedLp && (Signal.CutUses.name in credit || Signal.BoundUses.name in credit)) {
             lpSharedUse = true
         }
     }
@@ -281,7 +319,7 @@ internal class CoveragePolicy(
             }
         }
         observeIncompleteProgress(arm, reward, loweredViolation)
-        if (arm != reservedLp || lp == null) return
+        if (arm != preIncumbentReservedLp || lp == null) return
         // Engines price LP operations differently. Measure in charged work and allow startup probe work before
         // judging how much of a complete peer's descent each relaxation costs, including opening solves that
         // stall past SLOW_LP_OPENING_PROBES without pruning, fixings, shared uses, or reward.
@@ -292,8 +330,12 @@ internal class CoveragePolicy(
         val requiredAfterStartup = initialProbeWork * maxOf(solves, SLOW_LP_OPENING_PROBES.toDouble())
         val hadSharedUse = lpSharedUse
         lpSharedUse = false
-        slowLp = reward == 0.0 && !hadSharedUse && lp.pruned.sum == 0.0 && fixed == 0.0 &&
-            lpWork > 0.0 && afterStartup >= requiredAfterStartup
+        val freshDeduction = lp.pruned.sum > prevReservedLpPruned || fixed > prevReservedLpFixed
+        prevReservedLpPruned = maxOf(prevReservedLpPruned, lp.pruned.sum)
+        prevReservedLpFixed = maxOf(prevReservedLpFixed, fixed)
+        val slowSolve = reward == 0.0 && !hadSharedUse && lpWork > 0.0 && afterStartup >= requiredAfterStartup
+        slowLp = slowSolve && lp.pruned.sum == 0.0 && fixed == 0.0
+        stalledReservedLp = slowSolve && !freshDeduction
     }
 
     @Suppress("LongParameterList")
@@ -377,7 +419,12 @@ internal class CoveragePolicy(
             } else {
                 0.0
             }
-            val share = mainShare + (if (activePre) preIncumbentShares[arm] else 0.0)
+            val baseShare = mainShare + (if (activePre) preIncumbentShares[arm] else 0.0)
+            val share = if (baseShare > 0.0 && !improving && isProductiveReservedLp(arm)) {
+                maxOf(baseShare, PRODUCTIVE_LP_PRE_INCUMBENT_SHARE)
+            } else {
+                baseShare
+            }
             if (share <= 0.0) continue
             val target = if (arm == reservedLp && substitute != null) substitute else arm
             val short = shortfall(target, share) - if (target == reservedLp) waivedDeficit else 0.0
@@ -421,7 +468,15 @@ internal class CoveragePolicy(
         val lag = if (workScheduled) baseSliceWork else settings.slices.baseMillis.milliseconds.inWholeNanoseconds
         val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
         val owed = covered / activeFamilyCount / complete.size
-        return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+        val productiveLp = activeProductiveReservedLp(active)
+        val candidate = free.minBy { elapsed.getValue(it) }
+        val floor = if (productiveLp != null && candidate != productiveLp) {
+            val nonLpPeers = (complete.size - 1).coerceAtLeast(1)
+            minOf(owed, covered * PRODUCTIVE_LP_PEER_COMPLETE_SHARE / nonLpPeers)
+        } else {
+            owed
+        }
+        return candidate.takeIf { elapsed.getValue(it) < floor }
     }
 
     fun owedProofArm(eligibleArms: List<Int>, awaitingTrial: (Int) -> Boolean): Int? {
