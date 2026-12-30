@@ -517,6 +517,7 @@ private class CompactScan(val interruptible: Boolean) {
     var loOverflow = false
     var hiOverflow = false
     var productOverflow = false
+
     // Ordered Long endpoints span at most ULong.MAX_VALUE. The widest span also records overflow.
     private var widest = 0uL
     val maxTermWidth: Long get() = widest.toLong()
