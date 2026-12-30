@@ -37,7 +37,7 @@ class ChannelingSinkTest {
 
     @Test
     fun `binary channels should track the final parity of repeated indicator flips`() {
-        for (flips in listOf(1, 2, 3)) {
+        for ((indicator, direct) in listOf(false to 1, false to 2, false to 3, true to 0, true to 1, true to 2)) {
             val problem = intProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
                 Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.EQ, 1),
@@ -48,12 +48,14 @@ class ChannelingSinkTest {
             state.assignment.setBool(0, false)
             state.recompute()
             val sink = ChannelingSink(0, 1)
-            repeat(flips) { sink.add(Move.BoolFlip(0)) }
+            if (indicator) sink.addIndicatorFlip(0)
+            repeat(direct) { sink.add(Move.BoolFlip(0)) }
 
             sink.carryBinaryChannels(state, state.moveSink)
             state.apply(sink.toMove())
 
-            assertEquals((flips % 2).toLong(), state.assignment.intValue(1))
+            val flipped = indicator xor (direct % 2 == 1)
+            assertEquals(if (flipped) 1L else 0L, state.assignment.intValue(1))
             assertEquals(0L, state.cost)
         }
     }
