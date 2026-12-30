@@ -221,14 +221,21 @@ class CumulativePropagatorProfileTest {
             capacity = 2L,
         )
         val unitState = recordingState(intProblem(unitDomains, unitFactor))
-        unitState.beginRootFixpoint().forEach { }
         var unitGrants = 0
-        while (unitState.rootFixpointPending && unitGrants < 2_000) {
-            unitState.workLimit = unitState.work + 1
-            assertNull(unitState.advanceRootFixpoint(ExecutionControl.Never))
+        var finished = false
+        while (unitGrants < 2_000) {
             unitGrants++
+            unitState.workLimit = unitState.work + 1
+            try {
+                assertTrue(unitState.factorAt(0).propagate(unitState, 0))
+                finished = true
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
+            }
         }
-        assertFalse(unitState.rootFixpointPending)
+        assertTrue(finished, "alternating edge finding did not finish under one work unit grants")
+        assertTrue(unitGrants > 1)
         for (i in unitBase until unitN) assertEquals(4L, unitState.intDomains[i].min)
     }
 
@@ -319,14 +326,21 @@ class CumulativePropagatorProfileTest {
             }
         }
         val smallState = recordingState(intProblem(smallDomains, smallFactor))
-        smallState.beginRootFixpoint().forEach { }
         var smallGrants = 0
-        while (smallState.rootFixpointPending && smallGrants < 2_000) {
-            smallState.workLimit = smallState.work + 1
-            assertNull(smallState.advanceRootFixpoint(ExecutionControl.Never))
+        var finished = false
+        while (smallGrants < 2_000) {
             smallGrants++
+            smallState.workLimit = smallState.work + 1
+            try {
+                assertTrue(smallState.factorAt(0).propagate(smallState, 0))
+                finished = true
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
+            }
         }
-        assertFalse(smallState.rootFixpointPending)
+        assertTrue(finished, "profile height pruning did not finish under one work unit grants")
+        assertTrue(smallGrants > 1)
         for (i in 0 until smallN) assertEquals(1L, smallState.intDomains[smallN + i].max)
     }
 
