@@ -74,6 +74,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val watchUndoKind = IntArrayList()
     private val watchUndoA = IntArrayList()
     private val watchUndoB = IntArrayList()
+
     // Only distinct moves need these extra fields. They unwind in the same order as the watch trail.
     private val distinctDestinations = IntArrayList()
     private val distinctMovedTerms = IntArrayList()
