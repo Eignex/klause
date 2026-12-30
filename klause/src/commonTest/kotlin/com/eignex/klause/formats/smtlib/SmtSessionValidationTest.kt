@@ -370,11 +370,14 @@ class SmtSessionValidationTest {
             (get-value (@u2))
         """.trimIndent()) {
             val id = "@u${checkIndex++}"
-            object : SmtSessionModel {
-                override fun render(): String = "()"
-                override fun evaluate(term: SExpr): String = id
-                override fun abstractValues(): Map<String, SmtSort> = mapOf(id to sort)
-            }
+            SmtSessionResult(
+                "sat",
+                object : SmtSessionModel {
+                    override fun render(): String = "()"
+                    override fun evaluate(term: SExpr): String = id
+                    override fun abstractValues(): Map<String, SmtSort> = mapOf(id to sort)
+                },
+            )
         }
 
         assertEquals("sat", replies[0])
