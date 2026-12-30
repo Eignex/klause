@@ -504,15 +504,72 @@ class LinearTest {
     }
 
     @Test
-    fun `strict integer intervals with mixed denominators should remap and round-trip through ProblemJson`() {
+    fun `strict integer intervals with mixed denominators should enumerate exact integer points`() {
+        for ((label, row, expected) in strictMixedDenominatorIntervals()) {
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+
+            val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.intValue(0) }.toSet()
+
+            assertEquals(expected, solutions, label)
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should preserve key and hash under remapping`() {
+        val forward = VarRemap(intArrayOf(), intArrayOf(1))
+        val back = VarRemap(intArrayOf(), intArrayOf(0, 0))
+        for ((label, row, _) in strictMixedDenominatorIntervals()) {
+            val remapped = row.remap(forward)
+
+            assertEquals(row.structuralKey(), remapped.remap(back).structuralKey(), "$label key")
+            assertEquals(remapped.structuralKey().hashCode(), row.remapStructuralHash(forward), "$label hash")
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should round-trip through ProblemJson`() {
         val json = ProblemJson()
+        for ((label, row, _) in strictMixedDenominatorIntervals()) {
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+
+            val reloaded = json.decodeFromString(json.encodeToString(problem))
+
+            val decoded = assertIs<Linear>(reloaded.factors.single(), label)
+            assertEquals(row.structuralKey(), decoded.structuralKey(), label)
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should retain exact authored tolerance rows`() {
+        for ((label, row, expected) in strictMixedDenominatorIntervals()) {
+            val authored = row.toleranceRows()
+
+            val authoredPoints = (0L..5L).filter { value ->
+                authored.all { side ->
+                    val c = side.constants as IntegralConstants
+                    val lhs = c.exactCoeff(0) * bigIntOf(value)
+                    when (side.relation) {
+                        LinearOp.LE -> lhs <= c.exactBound
+                        LinearOp.GE -> lhs >= c.exactBound
+                        LinearOp.EQ -> lhs == c.exactBound
+                        LinearOp.NE -> lhs != c.exactBound
+                    }
+                }
+            }.toSet()
+
+            assertEquals(expected, authoredPoints, label)
+        }
+    }
+
+    private fun strictMixedDenominatorIntervals(): List<Triple<String, Linear, Set<Long>>> {
         val half = BigFraction.of(BIG_ONE, bigIntOf(2))
         val third = BigFraction.of(BIG_ONE, bigIntOf(3))
         val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
         val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
         val threeHalves = BigFraction.of(bigIntOf(3), bigIntOf(2))
         val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
-        val cases = listOf(
+        return listOf(
             Triple(
                 "lower strict mixed denominators",
                 Linear.exactInterval(
@@ -578,36 +635,5 @@ class LinearTest {
                 emptySet<Long>(),
             ),
         )
-        for ((label, row, expected) in cases) {
-            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
-            val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-                .map { it.intValue(0) }.toSet()
-            assertEquals(expected, solutions, "$label solutions")
-
-            val forward = VarRemap(intArrayOf(), intArrayOf(1))
-            val back = VarRemap(intArrayOf(), intArrayOf(0, 0))
-            val remapped = row.remap(forward)
-            assertEquals(row.structuralKey(), remapped.remap(back).structuralKey(), "$label remap")
-            assertEquals(remapped.structuralKey().hashCode(), row.remapStructuralHash(forward), "$label hash")
-
-            val reloaded = json.decodeFromString(json.encodeToString(problem))
-            val decoded = assertIs<Linear>(reloaded.factors.single(), "$label json")
-            assertEquals(row.structuralKey(), decoded.structuralKey(), "$label json key")
-
-            val authored = row.toleranceRows()
-            val authoredPoints = (0L..5L).filter { value ->
-                authored.all { side ->
-                    val c = side.constants as IntegralConstants
-                    val lhs = c.exactCoeff(0) * bigIntOf(value)
-                    when (side.relation) {
-                        LinearOp.LE -> lhs <= c.exactBound
-                        LinearOp.GE -> lhs >= c.exactBound
-                        LinearOp.EQ -> lhs == c.exactBound
-                        LinearOp.NE -> lhs != c.exactBound
-                    }
-                }
-            }.toSet()
-            assertEquals(expected, authoredPoints, "$label toleranceRows")
-        }
     }
 }
