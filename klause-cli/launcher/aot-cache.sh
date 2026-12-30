@@ -5,6 +5,8 @@
 # is passed only when the cache exists, the running JDK's release file matches, and every jar still carries
 # that recorded time.
 select_klause_cache() {
+    # Lab-only control: use the JVM default archive on both arms across worker CPUs.
+    return 1
     # Gradle has prepended -classpath, the class path and the main class.
     shift 3
     # A plain version check only needs the build identity. Explicit JVM options can probe AOT or JFR.
