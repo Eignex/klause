@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -23,6 +22,7 @@ import com.eignex.klause.bnb.SpatialLinearRow
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpEngineTuning

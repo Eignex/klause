@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.ArithmeticResourceLimit
-import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.bnb.BnbTerminal
@@ -16,6 +15,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.ir.toNonlinearOperator
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.theory.qfnra.ExactPolynomialGraphBuild
 import com.eignex.klause.theory.qfnra.PolynomialAtom

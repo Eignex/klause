@@ -1,8 +1,8 @@
 package com.eignex.klause.bound
 
+import com.eignex.klause.factor.scheduling.SchedulingView
+import com.eignex.klause.factor.scheduling.schedulingViews
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.relaxation.SchedulingView
-import com.eignex.klause.lp.relaxation.schedulingViews
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchLong
