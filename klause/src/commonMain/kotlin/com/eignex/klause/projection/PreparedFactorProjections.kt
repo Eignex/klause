@@ -335,5 +335,8 @@ private inline fun <reified T> ProjectionTable<T>.keepingFirst(
     select: (Factor) -> T,
 ): ProjectionTable<T> = reselect(view.numFactors) { if (it < kept) get(it) else select(view.factors[it]) }
 
+internal fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
+    (this as? BakedProblem)?.factorProjections
+
 internal fun Problem.selectedFactorProjections(): PreparedFactorProjections =
-    (this as? BakedProblem)?.factorProjections ?: FactorProjectionProviders.Default.prepare(this)
+    attachedFactorProjections() ?: FactorProjectionProviders.Default.prepare(this)

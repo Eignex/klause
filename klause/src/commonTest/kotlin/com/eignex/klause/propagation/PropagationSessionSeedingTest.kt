@@ -61,7 +61,7 @@ class PropagationSessionSeedingTest {
             )
             assertIs<PropagationResult.Implied>(session.seed(assumptions))
 
-            val equality = session.equalityLit(0, 2L)
+            val equality = session.equalityLit(0, 2L, positive = true)
             val state = session.explanationState
 
             assertEquals(false, session.litTruth(equality))

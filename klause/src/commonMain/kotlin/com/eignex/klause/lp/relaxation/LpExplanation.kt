@@ -17,8 +17,8 @@ import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
 import com.eignex.klause.lp.engine.toCutPremises
-import com.eignex.klause.propagation.PremiseSink
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainPremiseView
+import com.eignex.klause.solver.search.PremiseSink
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -57,7 +57,7 @@ internal object LpExplanation {
 
     // For an optimal certificate the side follows the reduced cost's sign (d > 0 lower, d < 0 upper); for a
     // Farkas ray it follows the sign of ρ·A_j.
-    fun premiseLit(relaxation: LpRelaxation, session: PropagationSession, col: Int, lowerSide: Boolean): Int {
+    fun premiseLit(relaxation: LpRelaxation, session: DomainPremiseView, col: Int, lowerSide: Boolean): Int {
         if (col < relaxation.colRealId.size && relaxation.colRealId[col] >= 0) {
             val bounds = relaxation.model.exactBounds(col)
             val side = (if (lowerSide) bounds.lower else bounds.upper) ?: return PREMISE_AUX
@@ -80,7 +80,7 @@ internal object LpExplanation {
         lits: IntArrayList,
         seen: IntHashSet,
         relaxation: LpRelaxation,
-        session: PropagationSession,
+        session: DomainPremiseView,
         column: Int,
         lowerSide: Boolean,
     ): Boolean {
@@ -102,7 +102,7 @@ internal object LpExplanation {
     // until the reason is read. False when the premise has no expressible CP atom.
     fun addBoundPremise(
         relaxation: LpRelaxation,
-        session: PropagationSession,
+        session: DomainPremiseView,
         column: Int,
         lowerSide: Boolean,
         sink: PremiseSink,
@@ -134,7 +134,7 @@ internal object LpExplanation {
 
     private fun presencePremise(
         relaxation: LpRelaxation,
-        session: PropagationSession,
+        session: DomainPremiseView,
         column: Int,
         lowerSide: Boolean,
     ): Int {
@@ -159,7 +159,7 @@ internal object LpExplanation {
             if (variable !in 0L until session.problem.numIntVars.toLong()) return PREMISE_AUX
             val value = required[index + 1]
             if (!session.intDomain(variable.toInt()).contains(value)) {
-                return session.equalityLit(variable.toInt(), value)
+                return session.equalityLit(variable.toInt(), value, positive = true)
             }
         }
         return PREMISE_AUX
@@ -181,7 +181,7 @@ internal object LpExplanation {
     fun objectiveBoundReason(
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
-        session: PropagationSession,
+        session: DomainPremiseView,
         observer: LpCertificationObserver? = null,
     ): IntArray? {
         val lits = IntArrayList()
@@ -195,7 +195,7 @@ internal object LpExplanation {
         return lits.toIntArray()
     }
 
-    fun rowBoundReason(relaxation: LpRelaxation, cert: LpRowBound, session: PropagationSession): IntArray? {
+    fun rowBoundReason(relaxation: LpRelaxation, cert: LpRowBound, session: DomainPremiseView): IntArray? {
         if (!cert.belongsTo(relaxation.model)) return null
         var integralSupport = true
         cert.forEachIntegralSupport { column ->
@@ -232,7 +232,7 @@ internal object LpExplanation {
     fun infeasibilityClause(
         relaxation: LpRelaxation,
         cert: FloatFarkasCertificate,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): IntArray? {
         val model = relaxation.model
         if (!cert.belongsTo(model)) return null
@@ -264,7 +264,7 @@ internal object LpExplanation {
     fun infeasibilityClause(
         relaxation: LpRelaxation,
         ray: LongArray,
-        session: PropagationSession,
+        session: DomainPremiseView,
         componentColumns: IntArray? = null,
         numericalMode: Boolean = false,
     ): IntArray? {
@@ -312,7 +312,7 @@ internal object LpExplanation {
 
     // Theory lemma for an exact rational infeasibility over rows: their validity premises plus both bound
     // atoms of every column they touch are jointly real-infeasible, so the negated clause is globally valid.
-    fun premiseClauseForRows(relaxation: LpRelaxation, rows: IntArray, session: PropagationSession): IntArray? {
+    fun premiseClauseForRows(relaxation: LpRelaxation, rows: IntArray, session: DomainPremiseView): IntArray? {
         val lits = IntArrayList()
         val seen = IntHashSet()
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
@@ -337,7 +337,7 @@ internal object LpExplanation {
         seen: IntHashSet,
         relaxation: LpRelaxation,
         rows: IntArray,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): Boolean {
         val model = relaxation.model
         if (model.exactState == null && (model.rowGlobal.size != model.m || model.rowPremises.size != model.m)) {
@@ -369,7 +369,7 @@ internal object LpExplanation {
         seen: IntHashSet,
         relaxation: LpRelaxation,
         cert: LpDeductionCertificate,
-        session: PropagationSession,
+        session: DomainPremiseView,
         observer: LpCertificationObserver? = null,
     ): Boolean {
         if (!cert.belongsTo(relaxation.model, observer)) return false
@@ -391,7 +391,7 @@ internal object LpExplanation {
         lits: IntArrayList,
         seen: IntHashSet,
         premise: CutPremise,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): Boolean {
         if (premise is CutPremise.Fixed) {
             return addSourcePremise(lits, seen, premise.side(upper = false), session) &&
@@ -415,7 +415,7 @@ internal object LpExplanation {
                 }
                 val value = ExactLpNumber.of(premise.value).exactLong() ?: return false
                 if (session.intDomain(premise.source.id).contains(value)) return false
-                session.equalityLit(premise.source.id, value)
+                session.equalityLit(premise.source.id, value, positive = true)
             }
 
             is CutPremise.Bound -> {
@@ -441,7 +441,7 @@ internal object LpExplanation {
         value: BigFraction,
         upper: Boolean,
         strict: Boolean,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): Int = when (source.kind) {
         CutSourceKind.INTEGER -> integerBoundLiteral(source.id, integerEndpoint(value, upper, strict), upper, session)
         CutSourceKind.BOOLEAN -> booleanBoundLiteral(source.id, value, upper, strict, session)
@@ -462,7 +462,7 @@ internal object LpExplanation {
         variable: Int,
         threshold: BigInt,
         upper: Boolean,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): Int {
         if (variable !in 0 until session.problem.numIntVars) return PREMISE_AUX
         if (threshold < minimumLong) return if (upper) PREMISE_AUX else PREMISE_NONE
@@ -481,7 +481,7 @@ internal object LpExplanation {
         value: BigFraction,
         upper: Boolean,
         strict: Boolean,
-        session: PropagationSession,
+        session: DomainPremiseView,
     ): Int {
         if (variable !in 0 until session.problem.numBoolVars) return PREMISE_AUX
         fun holds(point: BigFraction): Boolean = if (upper) {

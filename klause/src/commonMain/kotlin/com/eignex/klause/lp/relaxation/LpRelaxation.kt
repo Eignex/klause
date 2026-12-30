@@ -1,8 +1,12 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.lp.Contribution
@@ -21,20 +25,15 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.rootDomainOf
-import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.selectedFactorProjections
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.theory.encodingSourceRealCount
-import com.eignex.klause.theory.finiteLinearModel
-import com.eignex.klause.theory.privateLinearCompletion
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
@@ -139,7 +138,7 @@ internal suspend fun SequenceScope<Unit>.prepareCandidateArcCount(
 }
 
 // The persistent simplex treats an unenforced row's slack as free, so the row never constrains.
-internal fun LpRelaxation.gatedEnforcement(session: PropagationSession, out: BooleanArray) {
+internal fun LpRelaxation.gatedEnforcement(session: DomainView, out: BooleanArray) {
     out.fill(true)
     for (k in gatedRows.indices) {
         if (session.boolValue(gatedAux[k]) != gatedWhenTrue[k]) out[gatedRows[k]] = false
@@ -254,7 +253,7 @@ internal class RootDomains(private val problem: Problem) : RelaxationDomains {
     override val honorsOpenSides: Boolean get() = true
 }
 
-internal class SessionDomains(private val session: PropagationSession) : RelaxationDomains {
+internal class SessionDomains(private val session: DomainView) : RelaxationDomains {
     override fun intDomain(varId: Int): IntDomain = session.intDomain(varId)
     override fun boolValue(varId: Int): Boolean? = session.boolValue(varId)
 }
@@ -262,6 +261,44 @@ internal class SessionDomains(private val session: PropagationSession) : Relaxat
 private class SampleDomains(private val sample: Sample) : RelaxationDomains {
     override fun intDomain(varId: Int): IntDomain = sample.intValue(varId).let { IntDomain(it, it) }
     override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
+}
+
+internal interface LeafLinearEncoding {
+    fun verify(point: Sample, cancellation: ExecutionControl): Boolean
+}
+
+internal fun interface LeafLinearEncodingProvider {
+    fun resolve(sample: Sample, cancellation: ExecutionControl): LeafLinearEncoding?
+}
+
+internal class DirectLeafLinearEncoding(private val problem: Problem) : LeafLinearEncoding {
+    override fun verify(point: Sample, cancellation: ExecutionControl): Boolean =
+        !cancellation() && verifyRealCoordinates(problem, point, cancellation) is Verification.Accepted
+}
+
+internal fun Problem.hasDirectLinearLeafSupport(): Boolean = factors.all { factor ->
+    factor.variables.reals.isEmpty() || when (factor) {
+        is Linear -> factor.hasFiniteRealLinearForm()
+        is Product -> factor.kind == Product.Kind.MIXED || factor.hasCompleteLpCompletion()
+        is Power -> factor.base is Power.Coordinate.Real && factor.exponent <= 1
+        else -> false
+    }
+}
+
+private fun Linear.hasFiniteRealLinearForm(): Boolean {
+    if (isImplied) return true
+    val form = linearForm ?: return false
+    return form.rows.all { row ->
+        when (val constants = row.constants) {
+            is IntegralConstants -> true
+            is RealConstants -> constants.bound.isFinite() &&
+                (0 until constants.intCoefficients.sourceSize).all {
+                    constants.intCoefficients.sourceAt(it).isFinite()
+                } && (0 until constants.realCoefficients.sourceSize).all {
+                    constants.realCoefficients.sourceAt(it).isFinite()
+                }
+        }
+    }
 }
 
 // Residual real-LP test at a full-assignment leaf: discrete rows already hold at the fixed values, so only
@@ -278,11 +315,11 @@ internal fun leafRealFeasibility(
     context: LpSolveContext = LpSolveContext.Production,
     pricing: LpPricingOptions = LpPricingOptions(),
     toleranceCheck: ((Sample) -> Boolean)? = null,
-    encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
-    sourceEncoding: Problem? = null,
+    sourceEncoding: LeafLinearEncoding? = null,
 ): LeafRealResult {
     problem.emptyRealDomainLeaf()?.let { return it }
-    val encoded = sourceEncoding ?: encoders.finiteLinearModel(sample, cancellation)
+    val encoded = sourceEncoding
+        ?: DirectLeafLinearEncoding(problem).takeIf { problem.hasDirectLinearLeafSupport() }
         ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     val relaxation = CpToLpRelaxation(problem, objective, projections = null).build(SampleDomains(sample))
     // A single leaf LP on a continuous-heavy model can outlast the budget, so the solve honors cancellation;
@@ -318,7 +355,7 @@ internal inline fun LpRelaxation.solveLeaf(
     problem: Problem,
     objective: LinearObjective?,
     sample: Sample,
-    encoded: Problem,
+    encoded: LeafLinearEncoding,
     cancellation: ExecutionControl,
     noinline toleranceCheck: ((Sample) -> Boolean)?,
     context: LpSolveContext,
@@ -527,18 +564,13 @@ internal fun Problem.emptyRealDomainLeaf(): LeafRealResult? = if (hasEmptyRealDo
 } else null
 
 internal fun LeafRealResult.checkedEncoding(
-    encoded: Problem,
+    encoded: LeafLinearEncoding,
     sample: Sample,
     cancellation: ExecutionControl,
 ): LeafRealResult {
     if (exactReals == null || verdict == LpVerdict.INFEASIBLE) return this
     val point = sample.copy(reals = reals, exactReals = exactReals)
-    if (encoded.encodingSourceRealCount != encoded.numRealVars) {
-        return if (privateLinearCompletion(encoded, point, cancellation) == true) this
-        else LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray(), uncertifiedReals = reals)
-    }
-    val checked = verifyRealCoordinates(encoded, point)
-    return if (!cancellation() && checked is Verification.Accepted) this
+    return if (encoded.verify(point, cancellation)) this
     else LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray(), uncertifiedReals = reals)
 }
 

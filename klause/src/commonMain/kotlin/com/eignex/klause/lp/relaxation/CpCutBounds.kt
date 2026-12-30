@@ -2,7 +2,7 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSourceKind
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.util.numbers.BigFraction
 
 internal class CpCutBounds private constructor(
@@ -29,7 +29,7 @@ internal class CpCutBounds private constructor(
     }
 
     companion object {
-        fun capture(session: PropagationSession, work: CutSourceWorkMeter): CpCutBounds {
+        fun capture(session: DomainView, work: CutSourceWorkMeter): CpCutBounds {
             val lower = LongArray(session.problem.numIntVars)
             val upper = LongArray(session.problem.numIntVars)
             for (variable in lower.indices) {

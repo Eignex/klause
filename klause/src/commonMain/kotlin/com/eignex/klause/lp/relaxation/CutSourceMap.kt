@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.LpLayoutWeight
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 
@@ -297,7 +298,7 @@ internal class CutSourceMap private constructor(
 
     fun withCpBounds(
         model: LpModel,
-        session: com.eignex.klause.propagation.PropagationSession,
+        session: DomainView,
         onWork: ((CutSourceWork) -> Unit)? = null,
     ): CutSourceMap = measureCutSourceWork(onWork) { work ->
         val lp = captureBounds(model, work)

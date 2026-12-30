@@ -9,6 +9,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.provesUnbounded
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -24,6 +25,7 @@ import com.eignex.klause.solver.validation.exactRealCosts
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.AbsRealCompletion
+import com.eignex.klause.theory.leafLinearEncodingProvider
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
@@ -135,7 +137,12 @@ internal class RealLeafCompletion(
     }
 
     private fun leafSolver(): LeafRealSolver = solver ?: LeafRealSolver(
-        problem, objective, sink, context, pricing,
+        problem,
+        objective,
+        sink,
+        context,
+        pricing,
+        encodingProvider = problem.selectedFactorProjections().leafLinearEncodingProvider(),
     ).also {
         resources.own(it)
         resources.own(AutoCloseable {

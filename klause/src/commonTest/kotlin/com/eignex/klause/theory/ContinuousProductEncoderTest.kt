@@ -12,6 +12,7 @@ import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
@@ -50,7 +51,12 @@ class ContinuousProductEncoderTest {
             { view, target, _ -> view is Product && view.isReal && target == EncodingTarget.LINEAR },
         ) { selected, projected, encoding -> selected.install(projected, encoding) }
         for (providers in listOf(FactorProjectionProviders.Default, replacement)) {
-            LeafRealSolver(source.bake(providers), null).use { owner ->
+            val baked = source.bake(providers)
+            LeafRealSolver(
+                baked,
+                null,
+                encodingProvider = baked.selectedFactorProjections().leafLinearEncodingProvider(),
+            ).use { owner ->
                 val first = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))
                 val second = owner.solve(Sample(booleanArrayOf(false, true), longArrayOf()))
                 val restored = owner.solve(Sample(booleanArrayOf(true, false), longArrayOf()))
@@ -71,7 +77,12 @@ class ContinuousProductEncoderTest {
         for (guards in listOf(booleanArrayOf(false, false), booleanArrayOf(true, true))) {
             val point = Sample(guards, longArrayOf())
 
-            val result = leafRealFeasibility(source, null, point)
+            val result = leafRealFeasibility(
+                source,
+                null,
+                point,
+                sourceEncoding = source.selectedFactorProjections().leafLinearEncoding(point),
+            )
 
             assertEquals(LpVerdict.INFEASIBLE, result.verdict)
         }
