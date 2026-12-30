@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling.internals
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -107,5 +108,58 @@ class MandatoryProfileTest {
                 ectI = 0L,
             ) { },
         )
+    }
+
+    @Test
+    fun `range peak query should match linear maximum across non power of two segments`() {
+        val profile = MandatoryProfile()
+        val count = 19
+        val starts = LongArray(count) { it * 3L + if (it >= 10) 4L else 0L }
+        val heights = LongArray(count) { ((it * 7 + 3) % 19 + 1).toLong() }
+        for (i in 0 until count) {
+            profile.addTask(starts[i], starts[i], 2L, heights[i])
+        }
+        assertTrue(profile.build(100L))
+        assertEquals(count, profile.segCount)
+
+        val probes = longArrayOf(-5L, 0L, 1L, 2L, 3L, 14L, 29L, 30L, 33L, 34L, 45L, 59L, 60L, 65L)
+        for (from in probes) {
+            for (to in probes) {
+                var expected = 0L
+                if (from < to) {
+                    for (i in 0 until count) {
+                        if (starts[i] + 2L > from && starts[i] < to && heights[i] > expected) {
+                            expected = heights[i]
+                        }
+                    }
+                }
+                assertEquals(expected, profile.maxLevelOver(from, to), "from=$from to=$to")
+            }
+        }
+    }
+
+    @Test
+    fun `repeated wide peak queries should scale logarithmically and survive interrupted build`() {
+        val m = 256
+        val profile = MandatoryProfile()
+        for (i in 0 until m) {
+            profile.addTask(i.toLong(), i.toLong(), 1L, (i % 17 + 1).toLong())
+        }
+        assertTrue(profile.build(100L))
+        assertEquals(m, profile.segCount)
+
+        var interruptSteps = 0
+        assertFailsWith<IllegalStateException> {
+            profile.maxLevelOver(0L, m.toLong()) {
+                if (++interruptSteps == 10) error("interrupt during tree build")
+            }
+        }
+
+        var steps = 0
+        repeat(m) {
+            assertEquals(17L, profile.maxLevelOver(0L, m.toLong()) { steps++ })
+        }
+
+        assertTrue(steps < m * 20, "expected O(m log m) steps for $m wide queries, got $steps")
     }
 }

@@ -490,7 +490,11 @@ internal class CumulativePropagator(
             val lst = start.max
             val ect = saturatedAdd(start.min, minDuration(state, i))
             if (lst >= ect) continue
-            val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
+            val resDom = state.intDomains[resourceVars[i]]
+            val minH = resDom.min
+            if (minH >= 0L && cap - (profile.maxLevel - minH) >= resDom.max) continue
+            val peak = profile.maxLevelOver(lst, ect) { funded { state.checkFiniteWork() } }
+            val newUb = cap - (peak - minH)
             if (!funded { tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) } }) return false
         }
         return true
@@ -504,7 +508,6 @@ internal class CumulativePropagator(
         val sorting = SchedulingSortScratch(m)
         val omega by lazy(LazyThreadSafetyMode.NONE) { OmegaScratch(m) }
         var windows: EdgeFindingOmegas? = null
-        var next = 0
     }
 
     private suspend fun SequenceScope<Boolean?>.edgeFindingPass(
@@ -604,19 +607,15 @@ internal class CumulativePropagator(
             }
             val envTheta = tree.envOfTheta()
             if (envTheta > effCap * tau) return fail(state) { thetaOverload(reverse, tau) }
-            buffers.next = k
-            val ok = funded {
-                scanCandidates(state, progress, buffers, lctOrder, reverse, k, tau, effCap, envTheta, thetaEnergy)
+            if (!scanCandidates(state, progress, buffers, lctOrder, reverse, k, tau, effCap, envTheta, thetaEnergy)) {
+                return false
             }
-            if (!ok) return false
         }
         return true
     }
 
-    // The quadratic loop needs only the next completion rank across grants. Repeating a
-    // tightening interrupted during atom maintenance is safe once the queue finishes it.
     @Suppress("LongParameterList")
-    private fun scanCandidates(
+    private suspend inline fun SequenceScope<Boolean?>.scanCandidates(
         state: PropagationState,
         progress: Progress,
         buffers: EdgeBuffers,
@@ -631,11 +630,9 @@ internal class CumulativePropagator(
         val ests = buffers.ests
         val energies = buffers.energies
         val limit = cap * tau
-        var lastDemand = 0L
-        var bound: Long? = null
-        while (buffers.next < ests.size) {
-            state.checkFiniteWork()
-            val i = order[buffers.next]
+        for (next in k until ests.size) {
+            funded { state.checkFiniteWork() }
+            val i = order[next]
             val est = ests[i]
             val energy = energies[i]
             // Each omega passed its own completion check, so its bound is at most tau.
@@ -649,16 +646,16 @@ internal class CumulativePropagator(
                 ).also { buffers.windows = it }
                 val task = progress.ids[i]
                 val demand = progress.res[task]
-                // Equal demands in this window share both the bound and its winning reason.
-                if (demand != lastDemand) {
-                    bound = windows.earliestStartAfter(k, demand, cap)
-                    lastDemand = demand
+                val bound = windows.earliestStartAfter(k, demand, cap) { funded { state.checkFiniteWork() } }
+                if (bound != null && bound > est) {
+                    val windowStart = windows.windowStart
+                    val windowEnd = windows.windowEnd
+                    val ok = funded {
+                        tightenEdge(state, task, reverse, tau, bound, progress.dur[task], windowStart, windowEnd)
+                    }
+                    if (!ok) return false
                 }
-                if (bound != null && bound > est &&
-                    !tightenEdge(state, task, reverse, tau, bound, progress.dur[task], windows)
-                ) return false
             }
-            buffers.next++
         }
         return true
     }
@@ -671,11 +668,12 @@ internal class CumulativePropagator(
         tau: Long,
         newEst: Long,
         duration: Long,
-        windows: EdgeFindingOmegas,
+        windowStart: Long,
+        windowEnd: Long,
     ): Boolean {
         if (!reverse) {
             return tightenMin(state, starts[task], newEst) {
-                packed(EDGE, task, tau, windows.windowStart, windows.windowEnd)
+                packed(EDGE, task, tau, windowStart, windowEnd)
             }
         }
         val newMax = try {
@@ -684,7 +682,7 @@ internal class CumulativePropagator(
             return true
         }
         return tightenMax(state, starts[task], newMax) {
-            packed(REVERSE_EDGE, task, tau, windows.windowStart, windows.windowEnd)
+            packed(REVERSE_EDGE, task, tau, windowStart, windowEnd)
         }
     }
 

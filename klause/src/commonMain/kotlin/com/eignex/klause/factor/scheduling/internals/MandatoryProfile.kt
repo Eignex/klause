@@ -16,6 +16,8 @@ internal class MandatoryProfile {
     internal var segFromA = emptyLongArray()
     internal var segToA = emptyLongArray()
     internal var segLevelA = emptyLongArray()
+    internal var segMaxTreeA = emptyLongArray()
+    internal var maxTreeBuilt = false
 
     // Demand of the parts that run over Long.MAX_VALUE itself, which no segment reaches. Negative once it leaves the
     // long range.
@@ -41,6 +43,7 @@ internal class MandatoryProfile {
         deltas.clear()
         segCount = 0
         maxLevel = 0L
+        maxTreeBuilt = false
         lastTimeLoad = 0L
         overloadTime = 0L
         shavedBound = 0L
@@ -63,6 +66,7 @@ internal class MandatoryProfile {
     fun build(cap: Long): Boolean {
         segCount = 0
         maxLevel = 0L
+        maxTreeBuilt = false
         val count = times.size
         if (count == 0) return lastTimeFits(cap)
         if (sort.capacity < count) {
@@ -106,13 +110,54 @@ internal class MandatoryProfile {
         return false
     }
 
-    fun maxLevelOver(from: Long, to: Long): Long {
-        if (from >= to) return 0
+    // Range maximum over overlapping segments via a lazily built bottom-up segment tree, charging `onStep`
+    // across tree construction and query levels so height pruning stays O(log segCount) per query.
+    @Suppress("ReturnCount")
+    inline fun maxLevelOver(from: Long, to: Long, onStep: () -> Unit = {}): Long {
+        if (from >= to || segCount == 0) return 0L
+        val first = firstSegmentEndingAfter(from)
+        if (first >= segCount || segFromA[first] >= to) return 0L
+        val last = lastSegmentStartingBefore(to)
+        if (first == last) return segLevelA[first]
+        if (!maxTreeBuilt) buildMaxTree(onStep)
+        return queryMaxTree(first, last, onStep)
+    }
+
+    internal inline fun buildMaxTree(onStep: () -> Unit) {
+        val m = segCount
+        val needed = m * 2
+        if (segMaxTreeA.size < needed) {
+            segMaxTreeA = LongArray(maxOf(needed, segMaxTreeA.size * 2))
+        }
+        for (i in 0 until m) {
+            onStep()
+            segMaxTreeA[m + i] = segLevelA[i]
+        }
+        for (i in m - 1 downTo 1) {
+            onStep()
+            val left = segMaxTreeA[i shl 1]
+            val right = segMaxTreeA[(i shl 1) or 1]
+            segMaxTreeA[i] = if (left >= right) left else right
+        }
+        maxTreeBuilt = true
+    }
+
+    internal inline fun queryMaxTree(first: Int, last: Int, onStep: () -> Unit): Long {
+        var left = first + segCount
+        var right = last + 1 + segCount
         var best = 0L
-        var k = firstSegmentEndingAfter(from)
-        while (k < segCount && segFromA[k] < to) {
-            if (segLevelA[k] > best) best = segLevelA[k]
-            k++
+        while (left < right) {
+            onStep()
+            if ((left and 1) != 0) {
+                val level = segMaxTreeA[left++]
+                if (level > best) best = level
+            }
+            if ((right and 1) != 0) {
+                val level = segMaxTreeA[--right]
+                if (level > best) best = level
+            }
+            left = left ushr 1
+            right = right ushr 1
         }
         return best
     }

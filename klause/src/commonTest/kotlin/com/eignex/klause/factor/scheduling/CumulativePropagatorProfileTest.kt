@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -146,5 +148,156 @@ class CumulativePropagatorProfileTest {
             return
         }
         error("The reverse sweep never completed")
+    }
+
+    @Test
+    fun `alternating edge finding demands should match grouped work and finish under short grants`() {
+        val base = 256
+        val tail = 128
+        val n = base + tail
+        val domains = Array(n) { i ->
+            if (i < base) IntDomain(0, 127) else IntDomain(0, (384 + (i - base)).toLong())
+        }
+        val grouped = Cumulative(
+            starts = IntArray(n) { it },
+            durations = LongArray(n) { 1L },
+            resources = LongArray(n) { i ->
+                when {
+                    i < base -> 1L
+                    i < base + tail / 2 -> 1L
+                    else -> 2L
+                }
+            },
+            capacity = 2L,
+        )
+        val alternating = Cumulative(
+            starts = IntArray(n) { it },
+            durations = LongArray(n) { 1L },
+            resources = LongArray(n) { i ->
+                if (i < base || (i - base) % 2 == 0) 1L else 2L
+            },
+            capacity = 2L,
+        )
+
+        val groupedState = recordingState(intProblem(domains, grouped))
+        val groupedStart = groupedState.work
+        assertTrue(groupedState.factorAt(0).propagate(groupedState, 0))
+        val groupedWork = groupedState.work - groupedStart
+
+        val altState = recordingState(intProblem(domains, alternating))
+        val altStart = altState.work
+        assertTrue(altState.factorAt(0).propagate(altState, 0))
+        val altWork = altState.work - altStart
+        assertTrue(
+            altWork <= groupedWork + 64,
+            "expected alternating demands ($altWork) to match grouped demands ($groupedWork)",
+        )
+        for (i in base until n) assertEquals(128L, altState.intDomains[i].min)
+
+        val granted = recordingState(intProblem(domains, alternating))
+        granted.beginRootFixpoint().forEach { }
+        var grants = 0
+        while (granted.rootFixpointPending && grants < 50_000) {
+            granted.workLimit = granted.work + 16
+            assertNull(granted.advanceRootFixpoint(ExecutionControl.Never))
+            grants++
+        }
+        assertFalse(granted.rootFixpointPending)
+        for (i in base until n) assertEquals(128L, granted.intDomains[i].min)
+    }
+
+    @Test
+    fun `alternating edge finding deductions should be implied by their reasons`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3, 4, 5),
+            durations = longArrayOf(1, 1, 1, 1, 1, 1),
+            resources = longArrayOf(1, 1, 1, 2, 1, 2),
+            capacity = 2,
+        )
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 3), IntDomain(0, 3),
+                IntDomain(0, 5), IntDomain(0, 6), IntDomain(0, 7), IntDomain(0, 8),
+            ),
+            factor,
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "alternating-edge-deduction") { state ->
+                state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0)
+            },
+        )
+    }
+
+    @Test
+    fun `profile height pruning over many segments should respect short grants and tighten bounds`() {
+        val m = 64
+        val n = 2 * m
+        val starts = IntArray(n) { it }
+        val durations = LongArray(n) { if (it < m) 1L else m.toLong() }
+        val resources = LongArray(n) { 2L }
+        val resourceVars = IntArray(n) { n + it }
+        val domains = Array(2 * n) { idx ->
+            when {
+                idx < m -> IntDomain(idx.toLong(), idx.toLong())
+                idx < n -> IntDomain(0, 0)
+                else -> IntDomain(1, 2)
+            }
+        }
+        val active = Cumulative(starts, durations, resources, (m + 1).toLong(), resourceVars = resourceVars)
+        val state = recordingState(intProblem(domains, active))
+        state.beginRootFixpoint().forEach { }
+
+        var polls = 0
+        val limit = 12
+        assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= limit }))
+        assertTrue(state.rootFixpointPending)
+        assertFalse(state.runCancelled)
+        assertEquals(limit, polls)
+
+        var grants = 0
+        while (state.rootFixpointPending && grants < 5_000) {
+            state.workLimit = state.work + 12
+            assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+            grants++
+        }
+        assertFalse(state.rootFixpointPending)
+        for (i in 0 until n) assertEquals(1L, state.intDomains[n + i].max)
+
+        val slack = Cumulative(starts, durations, resources, (m + 2).toLong(), resourceVars = resourceVars)
+        val slackState = recordingState(intProblem(domains, slack))
+        val before = slackState.work
+        assertTrue(slackState.factorAt(0).propagate(slackState, 0))
+        val slackWork = slackState.work - before
+        assertTrue(slackWork < m * m, "expected sub-quadratic work on slack profile, got $slackWork")
+        for (i in 0 until n) assertEquals(2L, slackState.intDomains[n + i].max)
+    }
+
+    @Test
+    fun `multi segment height pruning deductions should be implied by their reasons`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3),
+            durations = longArrayOf(3, 1, 1, 1),
+            resources = longArrayOf(3, 3, 3, 3),
+            capacity = 4,
+            resourceVars = intArrayOf(4, 5, 6, 7),
+        )
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2),
+                IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3), IntDomain(1, 3),
+            ),
+            factor,
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "multi-segment-height-deduction") { state ->
+                state.setInt(0, 0) &&
+                    state.setInt(1, 0) &&
+                    state.setInt(2, 1) &&
+                    state.setInt(3, 2) &&
+                    state.tightenIntMin(6, 2)
+            },
+        )
     }
 }
