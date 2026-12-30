@@ -1,7 +1,7 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.SymmetricAllDifferent
+import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -88,14 +88,15 @@ class AllDifferentSeparatorTest {
     }
 
     @Test
-    fun `symmetric all different should feed the Hall cut`() {
-        val p = intProblem(Array(3) { IntDomain(0, 4) }, SymmetricAllDifferent(intArrayOf(0, 1, 2)))
+    fun `a self-inverse should feed the Hall cut once`() {
+        val successors = intArrayOf(0, 1, 2)
+        val p = intProblem(Array(3) { IntDomain(0, 4) }, Inverse(successors, successors))
         val relaxation = CpToLpRelaxation(p, LinearObjective(intCoefficients = LongArray(3) { 1L }))
             .build(PropagationSession(p))
         val solution = requireNotNull(RevisedSimplex(relaxation.model).solve())
 
         val geCut = AllDifferentSeparator().separate(CutContext(p, relaxation, solution.primal, PropagationSession(p)))
-            .first { it.rel == Relation.GE }
+            .single { it.rel == Relation.GE }
 
         assertEquals(3L, geCut.rhs)
         assertEquals(3, geCut.cols.size)

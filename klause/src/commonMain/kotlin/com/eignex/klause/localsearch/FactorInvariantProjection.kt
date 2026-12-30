@@ -156,8 +156,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Sort -> SortInvariant(xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentInvariant(xs, indexOffset)
-
     is Table -> tableInvariantProjection()
 
     is ValuePrecedeChain -> ValuePrecedeChainInvariant(values, xs, covered)

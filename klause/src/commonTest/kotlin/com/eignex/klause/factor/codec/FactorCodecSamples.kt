@@ -29,7 +29,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -188,7 +187,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     ),
     "lexLess" to LexLess(intArrayOf(0, 1), intArrayOf(2, 3), false),
     "inverse" to Inverse(intArrayOf(0, 1), intArrayOf(2, 3), 1, 0),
-    "symmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(0, 1, 2, 3), 1),
     "circuit" to Circuit(intArrayOf(0, 1, 2), subcircuit = true),
     "binPacking" to BinPacking(intArrayOf(0, 1), longArrayOf(2, 3), 4),
     "rootedTree" to RootedTree(

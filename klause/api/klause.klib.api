@@ -8271,19 +8271,6 @@ final class com.eignex.klause.factor.global/Sort : com.eignex.klause.ir/KeyedFac
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/Sort.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
 }
 
-final class com.eignex.klause.factor.global/SymmetricAllDifferent : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/SymmetricAllDifferent|null[0]
-    constructor <init>(kotlin/IntArray, kotlin/Int = ...) // com.eignex.klause.factor.global/SymmetricAllDifferent.<init>|<init>(kotlin.IntArray;kotlin.Int){}[0]
-
-    final val indexOffset // com.eignex.klause.factor.global/SymmetricAllDifferent.indexOffset|{}indexOffset[0]
-        final fun <get-indexOffset>(): kotlin/Int // com.eignex.klause.factor.global/SymmetricAllDifferent.indexOffset.<get-indexOffset>|<get-indexOffset>(){}[0]
-    final val variables // com.eignex.klause.factor.global/SymmetricAllDifferent.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.global/SymmetricAllDifferent.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.global/SymmetricAllDifferent.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/SymmetricAllDifferent.xs.<get-xs>|<get-xs>(){}[0]
-
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/SymmetricAllDifferent.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-}
-
 final class com.eignex.klause.factor.global/ValuePrecedeChain : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/ValuePrecedeChain|null[0]
     constructor <init>(kotlin/LongArray, kotlin/IntArray, kotlin/Boolean = ...) // com.eignex.klause.factor.global/ValuePrecedeChain.<init>|<init>(kotlin.LongArray;kotlin.IntArray;kotlin.Boolean){}[0]
 

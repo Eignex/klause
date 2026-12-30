@@ -108,7 +108,6 @@ class FactorExecutionCapabilitiesTest {
             Reified(2, NValue(0, intArrayOf(1, 2))) to filtering,
             Reified(2, Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)) to filtering,
             Inverse(intArrayOf(0, 1), intArrayOf(2, 3)) to domain,
-            SymmetricAllDifferent(intArrayOf(0, 1)) to domainLp,
             ValuePrecedeChain(longArrayOf(0, 1, 2), intArrayOf(0, 1, 2)) to domain,
             ArrayMinMax(0, intArrayOf(1, 2), true) to boundsLp,
             ArrayMinMax(0, intArrayOf(1, 2), false) to boundsLp,

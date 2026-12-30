@@ -2,7 +2,6 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Inverse
-import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
@@ -12,8 +11,8 @@ import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.addExact
 
-// Pairwise all-different variable groups: plain AllDifferent, SymmetricAllDifferent, and each side of Inverse,
-// all injective. Both Hall-set and assignment-objective cuts are valid over any such group.
+// Pairwise all-different variable groups: plain AllDifferent and each side of Inverse, all injective.
+// Both Hall-set and assignment-objective cuts are valid over any such group.
 internal fun allDifferentGroups(problem: Problem): List<IntArray> {
     val groups = ArrayList<IntArray>()
     for (factor in problem.factors) {
@@ -22,11 +21,9 @@ internal fun allDifferentGroups(problem: Problem): List<IntArray> {
                 groups.add(factor.vars)
             }
 
-            is SymmetricAllDifferent -> groups.add(factor.xs)
-
             is Inverse -> {
                 groups.add(factor.f)
-                groups.add(factor.g)
+                if (!factor.g.contentEquals(factor.f)) groups.add(factor.g)
             }
 
             else -> Unit

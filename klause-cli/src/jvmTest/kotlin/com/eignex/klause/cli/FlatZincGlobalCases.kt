@@ -4,7 +4,7 @@ internal val flatZincGlobalCases: List<Triple<String, String, String?>> = listOf
     Triple("all_different_int", "all_different_int([x,0])", "AllDifferent"),
     Triple("alldifferent_except_0", "alldifferent_except_0([v,1,0,0])", "AllDifferent"),
     Triple("all_equal_int", "all_equal_int([x,1])", "Linear"),
-    Triple("symmetric_all_different", "symmetric_all_different([2,x])", "SymmetricAllDifferent"),
+    Triple("symmetric_all_different", "symmetric_all_different([2,x])", "Inverse"),
     Triple("member_int", "member_int([1],x)", "Cardinality"),
     Triple("sort", "sort([x,0],[0,1])", "Sort"),
     Triple("global_cardinality", "global_cardinality([x],[1],[1])", "GlobalCardinality"),

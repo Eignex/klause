@@ -90,7 +90,6 @@ import com.eignex.klause.factor.global.Increasing as IncreasingFactor
 import com.eignex.klause.factor.global.Inverse as InverseFactor
 import com.eignex.klause.factor.global.NValue as NValueFactor
 import com.eignex.klause.factor.global.Sort as SortFactor
-import com.eignex.klause.factor.global.SymmetricAllDifferent as SymmetricAllDifferentFactor
 import com.eignex.klause.factor.scheduling.Cumulative as CumulativeFactor
 import com.eignex.klause.factor.scheduling.Diffn as DiffnFactor
 import com.eignex.klause.factor.table.Regular as RegularFactor
@@ -432,7 +431,7 @@ private fun bareColumns(lifted: List<IntExpr>, context: String, role: String): I
 
 internal fun Lowering.assertSymmetricAllDifferent(expr: SymmetricAllDifferent) {
     val ids = IntArray(expr.terms.size) { varIdOfLifted(expr.terms[it]) }
-    factors += SymmetricAllDifferentFactor(ids, indexOffset = expr.indexOffset)
+    factors += InverseFactor(ids, ids, fOffset = expr.indexOffset, gOffset = expr.indexOffset)
 }
 
 internal fun Lowering.assertInverse(expr: InverseChannel) {

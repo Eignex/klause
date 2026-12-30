@@ -18,7 +18,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
@@ -86,7 +85,6 @@ class FactorRemapTest {
             "Sort" to Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
             "LexLess" to LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true),
             "Inverse" to Inverse(intArrayOf(0, 1), intArrayOf(2, 3), fOffset = 0, gOffset = 0),
-            "SymmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(0, 1, 2)),
             "NValue" to NValue(0, intArrayOf(1, 2, 3)),
             "Circuit" to Circuit(intArrayOf(1, 2, 0)),
             "Subcircuit" to Circuit(intArrayOf(0, 1, 2), subcircuit = true),
@@ -229,7 +227,6 @@ class FactorRemapTest {
         "Circuit" to Circuit(intArrayOf(3, 1, 5)),
         "Subcircuit" to Circuit(intArrayOf(4, 2, 6), subcircuit = true),
         "LexLess" to LexLess(intArrayOf(1, 3), intArrayOf(5, 0), strict = true),
-        "SymmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(2, 4, 6), indexOffset = 0),
         "ValuePrecedeChain" to ValuePrecedeChain(longArrayOf(2L, 5L, 7L), intArrayOf(1, 3, 0), covered = true),
         "ReifiedCardinality" to ReifiedCardinality(0, intArrayOf(pos(4), neg(1), pos(6)), 1, 2),
         "ReifiedPseudoBoolean" to
