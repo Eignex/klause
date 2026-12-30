@@ -295,13 +295,14 @@ private class ReginRows(state: PropagationState, val vars: IntArray) {
             val domain = domains[row]
             if (values[row].isEmpty()) {
                 val span = domain.values
-                if (unlimited) {
-                    val ids = IntArray(span.size)
+                if (unlimited && span.size <= Long.SIZE_BITS) {
+                    val count = span.size
+                    state.finiteWork.check(count)
+                    val ids = IntArray(count)
                     var idx = 0
                     val r = row
                     span.forEachValue { v -> ids[idx++] = cache.idFor(r, v) }
-                    state.work += ids.size.toLong()
-                    state.finiteWork.check()
+                    state.work += count.toLong()
                     values[r] = ids
                     row = r + 1
                     continue

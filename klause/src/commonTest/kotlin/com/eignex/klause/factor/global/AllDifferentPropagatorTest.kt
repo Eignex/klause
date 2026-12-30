@@ -514,7 +514,7 @@ class AllDifferentPropagatorTest {
     }
 
     @Test
-    fun `hall explanation on dense hole domain should collapse shared fixed owner holes and stay sound`() {
+    fun `hall explanation on dense hole domain should collapse shared fixed owner holes`() {
         val n = 16
         val problem = intProblem(AllDifferent(IntArray(n) { it }), *Array(n) { IntDomain(0, n - 1L) })
         val state = recordingState(problem, level = 1)
@@ -538,10 +538,12 @@ class AllDifferentPropagatorTest {
         val reason = assertNotNull(state.holeReasonFor(13, 12L))
         // 10 shared fixed-owner literals + 6 bound literals on vars 10..12, never 30 separate hole atoms.
         assertTrue(reason.size <= 16, "expected collapsed Hall reason, got ${reason.size} literals")
+    }
 
-        // Soundness check on a representative dense-hole fixture within the brute-force oracle cap.
-        val oracleProblem = intProblem(AllDifferent(IntArray(5) { it }), *Array(5) { IntDomain(0, 4L) })
-        val outcome = PropagationReasonOracle.assertReasonsImply(oracleProblem, "dense hole Hall") { s ->
+    @Test
+    fun `collapsed fixed owner hall reasons should stay sound on dense holes`() {
+        val problem = intProblem(AllDifferent(IntArray(5) { it }), *Array(5) { IntDomain(0, 4L) })
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "dense hole Hall") { s ->
             s.setInt(0, 2L) &&
                 s.factorAt(0).propagate(s, 0) &&
                 (1..2).all { v -> s.excludeIntValue(v, 0L) && s.excludeIntValue(v, 4L) }

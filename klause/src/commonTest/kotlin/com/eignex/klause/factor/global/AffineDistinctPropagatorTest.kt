@@ -247,10 +247,12 @@ class AffineDistinctPropagatorTest {
         val reason = requireNotNull(state.reasonOf(state.holeReasonFor(8, 8L)))
         // 6 shared fixed-owner literals + 4 bound literals on vars 6..7, never 12 separate hole atoms.
         assertTrue(reason.size <= 10, "expected collapsed affine Hall reason, got ${reason.size} literals")
+    }
 
-        // Soundness check on a representative dense-hole affine fixture within the brute-force oracle cap.
-        val oracleProblem = Problem(0, 5, Array(5) { IntDomain(0, 4L) }, arrayOf(translatedDistinct(0, 1, 2, 3, 4)))
-        val outcome = PropagationReasonOracle.assertReasonsImply(oracleProblem, "affine dense hole Hall") { s ->
+    @Test
+    fun `collapsed affine fixed owner hall reasons should stay sound on dense holes`() {
+        val problem = Problem(0, 5, Array(5) { IntDomain(0, 4L) }, arrayOf(translatedDistinct(0, 1, 2, 3, 4)))
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "affine dense hole Hall") { s ->
             s.setInt(0, 4L) && s.setInt(1, 4L) &&
                 s.factorAt(0).propagate(s, 0) &&
                 s.tightenIntMin(2, 1L) && s.tightenIntMax(3, 3L)

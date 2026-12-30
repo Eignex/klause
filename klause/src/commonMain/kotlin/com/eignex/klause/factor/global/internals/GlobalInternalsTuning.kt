@@ -23,5 +23,8 @@ internal const val REGIN_RETAINED_TARJAN_NODES: Int = 2048
 internal const val REGIN_COMPACT_VALUE_RANGE: Int = 512
 
 // Maximum surviving values of a narrowed variable probed for an `i -> w -> j -> v` reachability detour in
-// reginDelta; exceeding falls through cleanly to the incremental SCC/reachability pass without losing pruning.
+// tryFastPreservedDelta / reginDelta. Eight O(1) peer domain probes find a detour with probability > 99% whenever
+// at least half of matched peers still hold the removed value, while keeping miss overhead well below rebuilding a
+// row or running Tarjan SCC; exceeding falls through cleanly to the incremental SCC/reachability pass without
+// losing pruning.
 internal const val REGIN_DETOUR_MAX_PROBES: Int = 8
