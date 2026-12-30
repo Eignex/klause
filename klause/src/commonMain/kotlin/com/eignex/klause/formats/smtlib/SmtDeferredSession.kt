@@ -83,7 +83,7 @@ internal fun deferredSmtSessionProblem(
     )
 }
 
-private class SmtDeferredSession(
+internal class SmtDeferredSession(
     private val commands: List<SExpr>,
     private val boolVarNames: Map<String, Int>,
     private val intVarNames: Map<String, Int>,
