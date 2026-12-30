@@ -1448,24 +1448,21 @@ class PropagationSession private constructor(
             ) {
                 return false
             }
+            val rows = state.learnedPolicy
+            if (rows.retiredCount <= rows.activeCount) return false
             val native = state.nativeEngine
-            if (native != null) {
-                val live = native.activeCount
-                return native.count - live > live && !native.capWindowPending && native.isQuiescentAtRoot
-            }
-            val live = state.learned.activeCount
-            return state.learned.size - live > live &&
-                !state.factorQueue.pending && state.dirtyBools.isEmpty() && state.dirtyInts.isEmpty() &&
+            if (native != null) return !rows.capRanking.hasPending && native.isQuiescentAtRoot
+            return !state.factorQueue.pending && state.dirtyBools.isEmpty() && state.dirtyInts.isEmpty() &&
                 state.atoms.dirtyFactors.isEmpty()
         }
 
     internal val activeLearnedClauseCount: Int
-        get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
+        get() = retainedState?.learnedPolicy?.activeCount ?: 0
 
     // The rows a cap counts: native excludes incremental model clauses, general excludes permanent rows.
     internal val reducibleLearnedClauseCount: Int
         get() = retainedState?.let { state ->
-            state.nativeEngine?.let { it.activeCount - it.incrementalCount } ?: state.learned.let {
+            state.nativeEngine?.let { it.policy.activeCount - it.incrementalCount } ?: state.learned.let {
                 it.activeCount - it.permanentClauseCount - it.permanentArithmeticCount
             }
         } ?: 0
@@ -1584,25 +1581,18 @@ class PropagationSession private constructor(
         if (cancelled is CleanupCancellation && cancelled.session === this) cancelled
         else CleanupCancellation(this, polling ?: cancellation.stopPolling, cancelled)
 
-    internal val nativeCapWindowPending: Boolean get() = state.nativeEngine?.capWindowPending == true
-    internal val nativeCapTraversalVisits: Long get() = state.nativeEngine?.capTraversalVisits ?: 0L
-    internal val nativeCapContinuationCursor: Long get() = state.nativeEngine?.capContinuationCursor ?: 0L
-    internal val nativeCapContinuationHeap: Long get() = state.nativeEngine?.capContinuationHeap ?: 0L
-    internal val nativeCapContinuationOperation: Long get() = state.nativeEngine?.capContinuationOperation ?: 0L
+    internal val nativeCapWindowPending: Boolean get() = state.nativeEngine?.policy?.capRanking?.hasPending == true
+    internal val nativeCapTraversalVisits: Long get() = state.nativeEngine?.policy?.capVisits ?: 0L
 
     internal val learnedCapWindowPending: Boolean
-        get() = retainedState?.let { it.nativeEngine?.capWindowPending ?: it.learned.capRanking.hasPending } == true
+        get() = retainedState?.learnedPolicy?.capRanking?.hasPending == true
     internal val learnedCapPasses: Long
-        get() = retainedState?.let { it.nativeEngine?.capPasses ?: it.learned.capRanking.passes } ?: 0L
+        get() = retainedState?.learnedPolicy?.capRanking?.passes ?: 0L
 
     // Changes whenever a window step of either store moves its cursor, heap or pending operation.
     internal val learnedCapPosition: Triple<Long, Long, Long>?
-        get() = retainedState?.let { owner ->
-            owner.nativeEngine?.let {
-                Triple(it.capContinuationCursor, it.capContinuationHeap, it.capContinuationOperation)
-            } ?: owner.learned.capRanking.let {
-                Triple(it.continuationCursor, it.continuationHeap, it.continuationOperation)
-            }
+        get() = retainedState?.learnedPolicy?.capRanking?.let {
+            Triple(it.continuationCursor, it.continuationHeap, it.continuationOperation)
         }
 
     /** Admission keys issued so far; each learned row takes the next one, so this counts admissions. */
@@ -1617,7 +1607,7 @@ class PropagationSession private constructor(
     internal val exportedLearnedAdmissions: Long get() = retainedState?.exportedLearnedAdmissions ?: 0L
 
     internal fun learnedClauseAdmission(learnedIndex: Int): Long =
-        state.nativeEngine?.admissionKeyOf(learnedIndex) ?: state.learned.store.admission(learnedIndex)
+        state.learnedPolicy.admissionKeyOf(learnedIndex)
 
     /**
      * Run the handle-preserving retired-row cleanup: integer-row cache entries, metadata pages and retired watch
@@ -1701,8 +1691,8 @@ class PropagationSession private constructor(
         val counts = it.learned.lifecycle.snapshot() +
             (it.nativeEngine?.capWindowStatistics() ?: it.learned.capWindowStatistics()) +
             (it.factorQueue.schedule?.snapshot() ?: emptyMap()) +
-            (if (it.learned.retainedQueryUses == 0L) emptyMap()
-            else mapOf("coreQueryLearningConsumed" to it.learned.retainedQueryUses)) + conflictAccounting(it)
+            (if (it.learnedPolicy.retainedQueryUses == 0L) emptyMap()
+            else mapOf("coreQueryLearningConsumed" to it.learnedPolicy.retainedQueryUses)) + conflictAccounting(it)
         if (it.integerRowLearning) counts + IntegerLearningDecline.entries.associate { cause ->
             cause.key to it.integerRowDeclines[cause.ordinal]
         } + integerDeclineCauses(it) + mapOf(
@@ -1760,7 +1750,7 @@ class PropagationSession private constructor(
 
     /** Retained learned-constraint slot count, including PB constraints and integer rows.
      * Retired slots remain addressable until a funded compaction remaps their generation. */
-    val learnedClauseCount: Int get() = retainedState?.let { it.nativeEngine?.count ?: it.learnedClauses.size } ?: 0
+    val learnedClauseCount: Int get() = retainedState?.learnedPolicy?.size ?: 0
 
     /** LBD of the learned clause at [learnedIndex]. */
     fun learnedClauseLbd(learnedIndex: Int): Int = state.learnedClauseLbd(learnedIndex)
@@ -1819,9 +1809,8 @@ class PropagationSession private constructor(
     }
 
     internal fun isLearnedClause(learnedIndex: Int): Boolean =
-        state.nativeEngine?.let { !it.retiredOf(learnedIndex) }
-            ?: (!state.learned.retiredOf(learnedIndex) &&
-                state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator)
+        !state.learnedPolicy.retiredOf(learnedIndex) &&
+            (state.nativeEngine != null || state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator)
 
     internal fun learnedClauseTier(learnedIndex: Int): ClauseTier = state.learnedClauseTier(learnedIndex)
 
@@ -1944,7 +1933,7 @@ class PropagationSession private constructor(
         if (lbd > maxLbd) return initialTokens
         var tokens = initialTokens
         if (native != null) {
-            if (native.retiredOf(i)) return tokens
+            if (native.policy.retiredOf(i)) return tokens
             val length = native.literalCountOf(i)
             if (length > maxLen) return tokens
             if (tokens.size < length) tokens = LongArray(length)
@@ -2089,8 +2078,7 @@ class PropagationSession private constructor(
      * counts: a clause counts once per reduction window in which it detects a conflict or forces a unit.
      */
     fun drainImportUses(action: (origin: Int, uses: Long) -> Unit) {
-        state.learned.importUses.drain(action)
-        state.nativeEngine?.importUses?.drain(action)
+        state.learnedPolicy.importUses.drain(action)
     }
 
     private fun pushBool(v: Int, value: Boolean, reportImplied: Boolean = true): PropagationResult {

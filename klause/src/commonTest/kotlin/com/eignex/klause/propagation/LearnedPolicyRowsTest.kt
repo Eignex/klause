@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 class LearnedPolicyRowsTest {
     @Test
     fun `queued metadata release should finish beside a surviving first page`() {
-        val rows = LearnedPolicyRows(6, 8, true)
+        val rows = LearnedPolicyRows(6, true)
         val clause = FlatLearnedClausePropagator
         repeat(16) { rows.add(16, 2, true, -1, it.toLong(), clause) }
         repeat(20_000) { rows.add(16, 9, false, 7, it.toLong() + 16L, clause) }
@@ -32,7 +32,7 @@ class LearnedPolicyRowsTest {
         assertFalse(rows.hasRetiredRows)
         assertEquals(20_016, rows.size)
         assertEquals(15L, rows.admission(15))
-        assertEquals(8, rows[16, GeneralLearnedRows.STAGES])
+        assertEquals(8, rows[16, LearnedRowColumn.STAGES])
     }
 
     @Test
@@ -62,7 +62,7 @@ class LearnedPolicyRowsTest {
         rows.sweepDirectory(ReclamationPreparation(1_000_000L, 256L, { false }, {}))
 
         assertTrue(sweepFinished(rows::sweepDirectory))
-        assertEquals(9, rows[32_767, NativeLearnedMetadata.LBD])
+        assertEquals(9, rows[32_767, LearnedRowColumn.LBD])
     }
 
     @Test
@@ -74,7 +74,7 @@ class LearnedPolicyRowsTest {
 
         rows.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
 
-        assertEquals(32, rows[16, NativeLearnedMetadata.LBD])
+        assertEquals(32, rows[16, LearnedRowColumn.LBD])
         assertEquals(33L, rows.admission(16))
     }
 }

@@ -98,7 +98,7 @@ internal fun <T> PropagationState.withLearnedOwnershipBudget(budget: Reclamation
 
 internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation): Boolean {
     return try {
-        if (nativeEngine?.sweepRetiredMetadata(budget) == false) return false
+        nativeEngine?.sweepRetiredMetadata(budget)
         nativeEngine?.sweepRetiredWatches(budget)
         sweepRetiredGeneralIntegerRows(budget)
         sweepRetiredGeneralMetadata(budget)
@@ -117,7 +117,7 @@ internal fun PropagationState.prepareReclamation(
     budget: ReclamationPreparation,
     keep: (Int, Int) -> Boolean,
 ): BooleanArray {
-    val count = nativeEngine?.count ?: learned.size
+    val count = learnedPolicy.size
     budget.visit(scratchBytes = count.toLong() * 29L + baseFactorCount.toLong() * Long.SIZE_BYTES)
     budget.atomic(baseFactorCount.toLong())
     budget.atomic(count.toLong() * 16L)
@@ -130,7 +130,7 @@ internal fun PropagationState.prepareReclamation(
     for (i in 0 until count) {
         budget.visit()
         val kept = !learned.retiredOf(i) &&
-            (learned.store[i, GeneralLearnedRows.PERMANENT] == 1 || keep(i, learned.store[i, GeneralLearnedRows.LBD]))
+            (learned.permanentOf(i) || keep(i, learned.lbdOf(i)))
         retained[i] = retained[i] || i <= objectiveCutoffIndex || kept
     }
     budget.atomic(factorQueue.size.toLong() * 3L + atoms.dirtyFactors.size * 3L + learned.pendingAttach.size,

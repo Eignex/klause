@@ -21,13 +21,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
         learned.capBoundaryDefers++
         return 0
     }
-    val budget = ReclamationPreparation(maxWork, maxScratchBytes, cancelled) {
-        work += it
-        learned.capWork += it
-    }
-    val retiredBefore = learned.retiredCount
-    val completed = try {
-        budget.visit(0L, 64L)
+    return runCapWindow(learned, maxWork, maxScratchBytes, cancelled) { budget ->
         // Permanent rows (model blockers, channeling clauses, the objective cutoff) never retire and sit outside the
         // cap; counting them would retire every reducible row once they outgrow it.
         // A shared snapshot is scanned once for all windows of its reduction, so it is funded whole: a trail longer
@@ -35,12 +29,7 @@ internal fun PropagationState.maintainGeneralCapWindow(
         val scan = if (references == null) budget else wholeScan(maxScratchBytes, cancelled)
         val policy = generalCapPolicy(budget, scan, canDrop, keep, references)
         learned.capRanking.advance(cap, 0, budget, policy, retiredPerMille)
-    } catch (_: ReclamationPreparation.Deferred) {
-        // Completed row transactions retain their handles; each resumed row rechecks its current owners.
-        false
     }
-    if (completed) learnedCapPassAdmissions = nextLearnedAdmissionKey else learned.capPreparationDefers++
-    return learned.retiredCount - retiredBefore
 }
 
 private fun PropagationState.wholeScan(maxScratchBytes: Long, cancelled: () -> Boolean) =
@@ -55,18 +44,17 @@ private fun PropagationState.generalCapPolicy(
     mayDrop: (Int) -> Boolean,
     retain: (Int) -> Boolean,
     scope: LearnedReferenceScope?,
-): LearnedCapPolicy = object : LearnedCapPolicy {
-    override fun alive(index: Int): Boolean = !learned.retiredOf(index)
+): LearnedCapPolicy = object : LearnedRowCapPolicy(learned) {
     private var references: LearnedReferences? = null
     private var unfunded = false
     private var prepared = -1
     private var protected = false
     private fun retainedReason(index: Int): Boolean {
-        val stages = learned.store[index, GeneralLearnedRows.STAGES]
-        if (stages and 16 != 0 || learned.store[index] === FlatLearnedClausePropagator) {
-            return learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
-                stages and 4 != 0 ||
-                stages and GeneralLearnedClauses.RECHECK_QUEUED_STAGE != 0
+        if (learned.hasStage(index, LearnedRowStage.PURE_BOOL) ||
+            learned.store[index] === FlatLearnedClausePropagator
+        ) {
+            return learned.boolReasonsOf(index) > 0 ||
+                learned.hasStage(index, LearnedRowStage.PENDING_ATTACH or LearnedRowStage.RECHECK_QUEUED)
         }
         val shared = scope?.references?.takeIf { it.storeSize == learned.size }
         val scanWork = booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L +
@@ -96,7 +84,6 @@ private fun PropagationState.generalCapPolicy(
         }
         return index in snapshot.rows
     }
-    override fun lbd(index: Int): Int = learned.store[index, GeneralLearnedRows.LBD]
     override fun prepare(index: Int): Boolean {
         budget.visit(CAP_ROW_POLICY_WORK)
         protected = retainedReason(index)
@@ -109,16 +96,13 @@ private fun PropagationState.generalCapPolicy(
         val retained = retain(index)
         val prop = learned.store[index]
         return retained || protected || isUnitLearnedClause(index, prop) ||
-            learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
-    }
-    override fun visited() {
-        learned.capVisits++
+            !learned.hasStage(index, LearnedRowStage.ASSERTED)
     }
     override fun retire(index: Int): Boolean {
         val prop = learned.store[index]
         val pinned = if (prepared == index) protected else retainedReason(index)
         if (!mayDrop(index) || pinned || isUnitLearnedClause(index, prop) ||
-            learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
+            !learned.hasStage(index, LearnedRowStage.ASSERTED)
         ) {
             return false
         }
@@ -141,8 +125,8 @@ private fun PropagationState.hasLearnedReason(factor: Int, budget: ReclamationPr
     }
     budget.visit(2L)
     val index = factor - baseFactorCount
-    val stage = learned.store[index, GeneralLearnedRows.STAGES]
-    return !learned.retiredOf(index) && stage and 4 != 0 && stage and 2 == 0
+    return !learned.retiredOf(index) && learned.hasStage(index, LearnedRowStage.PENDING_ATTACH) &&
+        !learned.hasStage(index, LearnedRowStage.CONSUMED)
 }
 
 private fun containsLearnedReason(reasons: IntArray, factor: Int, budget: ReclamationPreparation): Boolean {

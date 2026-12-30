@@ -261,17 +261,17 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             val entry = rows[slot]
             val learnedIdx = entry.factorId - base
             if (learnedIdx !in 0 until state.learned.size || state.learned.retiredOf(learnedIdx)) continue
-            if (store[learnedIdx, GeneralLearnedRows.PERMANENT] == 1) continue
-            val stages = store[learnedIdx, GeneralLearnedRows.STAGES]
-            if (stages and 1 == 0 || stages and 4 != 0) continue
-            if (store[learnedIdx, GeneralLearnedRows.BOOL_REASONS] > 0) continue
-            val lbd = store[learnedIdx, GeneralLearnedRows.LBD]
+            if (state.learned.permanentOf(learnedIdx)) continue
+            if (!state.learned.hasStage(learnedIdx, LearnedRowStage.ASSERTED) ||
+                state.learned.hasStage(learnedIdx, LearnedRowStage.PENDING_ATTACH)
+            ) continue
+            if (state.learned.boolReasonsOf(learnedIdx) > 0) continue
+            val lbd = state.learned.lbdOf(learnedIdx)
             val used = state.learned.usedOf(learnedIdx)
             var tier: ClauseTier? = null
             if (tiered) {
-                tier = ClauseTier.entries[store[learnedIdx, GeneralLearnedRows.TIER]]
-                    .resolved(lbd, glueThreshold, midThreshold)
-                store[learnedIdx, GeneralLearnedRows.TIER] = tier.afterReduction(used).ordinal
+                tier = state.learned.tierOf(learnedIdx).resolved(lbd, glueThreshold, midThreshold)
+                state.learned.setTierOf(learnedIdx, tier.afterReduction(used))
             }
             state.learned.clearUsed(learnedIdx)
             candidates.add(slot, lbd, used, tier)
@@ -301,13 +301,13 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
     }
 
     override fun compareWorstFirst(a: Entry, b: Entry): Int {
-        val store = state.learned.store
+        val rows = state.learned
         val first = a.factorId - state.baseFactorCount
         val second = b.factorId - state.baseFactorCount
-        val lbd = store[second, GeneralLearnedRows.LBD].compareTo(store[first, GeneralLearnedRows.LBD])
+        val lbd = rows.lbdOf(second).compareTo(rows.lbdOf(first))
         if (lbd != 0) return lbd
         val size = b.size.compareTo(a.size)
-        return if (size != 0) size else store.admission(first).compareTo(store.admission(second))
+        return if (size != 0) size else rows.admissionKeyOf(first).compareTo(rows.admissionKeyOf(second))
     }
 
     fun sweepRetiredWatches(budget: ReclamationPreparation) {

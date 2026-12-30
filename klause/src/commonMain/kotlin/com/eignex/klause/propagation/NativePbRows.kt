@@ -332,7 +332,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
             state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Consumed)
         }
         if (!row.used) {
-            state.nativeEngine?.importUses?.note(row.origin)
+            state.learnedPolicy.importUses.note(row.origin)
         }
         row.used = true
     }

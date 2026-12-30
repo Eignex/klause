@@ -137,9 +137,7 @@ internal abstract class FiniteTraversalPolicy(
     }
 
     private fun maintain(context: SearchContext, restarting: Boolean): SearchRunDisposition {
-        var cursor = state.nativeCapContinuationCursor
-        var heap = state.nativeCapContinuationHeap
-        var operation = state.nativeCapContinuationOperation
+        var position = state.learnedCapPosition
         if (restarting || (context.decisionLevel == 0 && continueCap(context) && state.nativeCapWindowPending)) {
             forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true, learnedStore::capInterval)
         }
@@ -150,14 +148,9 @@ internal abstract class FiniteTraversalPolicy(
             if (result != SearchRunDisposition.Continue) return result
         }
         // Keep advancing productive windows in this slice so admissions cannot outrun retirement.
-        while (state.nativeCapWindowPending && continueCap(context) &&
-            (state.nativeCapContinuationCursor != cursor || state.nativeCapContinuationHeap != heap ||
-                state.nativeCapContinuationOperation != operation)
-        ) {
+        while (state.nativeCapWindowPending && continueCap(context) && state.learnedCapPosition != position) {
             if (controls.cancellation.pollStop()) return interruptedCap()
-            cursor = state.nativeCapContinuationCursor
-            heap = state.nativeCapContinuationHeap
-            operation = state.nativeCapContinuationOperation
+            position = state.learnedCapPosition
             forgetIfOverCap(state, maintenance, inprocessing?.retainsPublication == true, learnedStore::capInterval)
         }
         return SearchRunDisposition.Continue

@@ -54,7 +54,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
     // Trail of active integer-atom pins made by flat clauses: `atomReasonPinPos[k]` packs
     // `(pinPos shl 2) | (rootBit shl 1) | lazyBit` and `atomReasonIndex[k]` holds `learnedIndex`. Keeps
-    // `GeneralLearnedRows.BOOL_REASONS` exact for both Boolean and atom reasons so cap-window retirement stays O(1).
+    // `LearnedRowColumn.BOOL_REASONS` exact for both Boolean and atom reasons so cap-window retirement stays O(1).
     private val atomReasonPinPos = IntArrayList()
     private val atomReasonIndex = IntArrayList()
     private var liveLazyAtomReasons = 0
@@ -242,7 +242,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
         val numBools = state.problem.numBoolVars
-        var initialStage = PURE_BOOL_STAGE
+        var initialStage = LearnedRowStage.PURE_BOOL
         for (literal in literals) {
             state.work++
             if (Lit.variable(literal) >= numBools) {
@@ -318,9 +318,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             unitCursor = 0
             return
         }
-        val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-        if (stages and PENDING_ATTACH_STAGE != 0) return
-        state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages or PENDING_ATTACH_STAGE
+        if (state.learned.hasStage(learnedIndex, LearnedRowStage.PENDING_ATTACH)) return
+        state.learned.addStage(learnedIndex, LearnedRowStage.PENDING_ATTACH)
         pendingAttach.add(learnedIndex)
     }
 
@@ -329,10 +328,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         while (pendingAttachHead < pendingAttach.size) {
             val learnedIndex = pendingAttach[pendingAttachHead++]
             if (learnedIndex !in 0 until learned.size || learned.retiredOf(learnedIndex)) continue
-            val stages = learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-            if (stages and PENDING_ATTACH_STAGE != 0) {
-                learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages and PENDING_ATTACH_STAGE.inv()
-            }
+            learned.clearStage(learnedIndex, LearnedRowStage.PENDING_ATTACH)
             enqueueRecheck(learnedIndex)
         }
         pendingAttach.clear()
@@ -366,16 +362,14 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             unitCursor = 0
             return
         }
-        val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-        if (stages and RECHECK_QUEUED_STAGE != 0) return
-        state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages or RECHECK_QUEUED_STAGE
+        if (state.learned.hasStage(learnedIndex, LearnedRowStage.RECHECK_QUEUED)) return
+        state.learned.addStage(learnedIndex, LearnedRowStage.RECHECK_QUEUED)
         rechecks.add(learnedIndex)
     }
 
     private fun markMismatchedLevelPin(learnedIndex: Int) {
-        val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-        if (stages and MISMATCHED_LEVEL_PIN_STAGE == 0) {
-            state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages or MISMATCHED_LEVEL_PIN_STAGE
+        if (!state.learned.hasStage(learnedIndex, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
+            state.learned.addStage(learnedIndex, LearnedRowStage.MISMATCHED_LEVEL_PIN)
             mismatchedLevelPins++
         }
     }
@@ -388,8 +382,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
         val index = fid - state.baseFactorCount
         if (!isFlatClause(index)) return
-        val stages = state.learned.store[index, GeneralLearnedRows.STAGES]
-        if (stages and PENDING_ATTACH_STAGE != 0 || literalCountOf(index) <= 1) return
+        if (state.learned.hasStage(index, LearnedRowStage.PENDING_ATTACH) || literalCountOf(index) <= 1) return
         enqueueRecheck(index)
     }
 
@@ -397,15 +390,13 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         val index = fid - state.baseFactorCount
         if (!isFlatClause(index)) return false
         if (mismatchedLevelPins == 0) return true
-        val stages = state.learned.store[index, GeneralLearnedRows.STAGES]
-        if (stages and MISMATCHED_LEVEL_PIN_STAGE == 0) return true
+        val learned = state.learned
+        if (!learned.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) return true
         mismatchedLevelPins--
-        val cleared = stages and MISMATCHED_LEVEL_PIN_STAGE.inv()
-        if (cleared and (PENDING_ATTACH_STAGE or RECHECK_QUEUED_STAGE) != 0 || literalCountOf(index) <= 1) {
-            state.learned.store[index, GeneralLearnedRows.STAGES] = cleared
-            return true
-        }
-        state.learned.store[index, GeneralLearnedRows.STAGES] = cleared or RECHECK_QUEUED_STAGE
+        learned.clearStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)
+        val queued = learned.hasStage(index, LearnedRowStage.PENDING_ATTACH or LearnedRowStage.RECHECK_QUEUED)
+        if (queued || literalCountOf(index) <= 1) return true
+        learned.addStage(index, LearnedRowStage.RECHECK_QUEUED)
         rechecks.add(index)
         return true
     }
@@ -438,10 +429,9 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     fun retire(learnedIndex: Int) {
-        val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-        if (stages and MISMATCHED_LEVEL_PIN_STAGE != 0) {
+        if (state.learned.hasStage(learnedIndex, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
             mismatchedLevelPins--
-            state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages and MISMATCHED_LEVEL_PIN_STAGE.inv()
+            state.learned.clearStage(learnedIndex, LearnedRowStage.MISMATCHED_LEVEL_PIN)
         }
         val page = payloads.pageOrNull(learnedIndex)
         if (page != null) {
@@ -703,10 +693,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     private fun clearRecheckBit(learnedIndex: Int) {
-        val stages = state.learned.store[learnedIndex, GeneralLearnedRows.STAGES]
-        if (stages and RECHECK_QUEUED_STAGE != 0) {
-            state.learned.store[learnedIndex, GeneralLearnedRows.STAGES] = stages and RECHECK_QUEUED_STAGE.inv()
-        }
+        state.learned.clearStage(learnedIndex, LearnedRowStage.RECHECK_QUEUED)
     }
 
     @Suppress("ReturnCount") // Hot 2WL sweep returns directly on cancellation, binary conflict, and n-ary conflict.
@@ -1030,7 +1017,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             visit()
             val idx = pendingAttach[i]
             if (idx in 0 until count && !state.learned.retiredOf(idx) &&
-                store[idx, GeneralLearnedRows.STAGES] and 2 == 0
+                !state.learned.hasStage(idx, LearnedRowStage.CONSUMED)
             ) reference(idx)
         }
         for (i in recheckHead until rechecks.size) {
@@ -1205,7 +1192,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 continue
             }
             if (literalCountOf(i) <= 1) learnedUnits.add(i)
-            if (state.learned.store[i, GeneralLearnedRows.STAGES] and MISMATCHED_LEVEL_PIN_STAGE != 0) {
+            if (state.learned.hasStage(i, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
                 mismatchedLevelPins++
             }
         }
@@ -1275,9 +1262,5 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
 
         private const val BINARY_FLAG = 0x80000000L
 
-        private const val PENDING_ATTACH_STAGE = 4
-        private const val PURE_BOOL_STAGE = 16
-        internal const val MISMATCHED_LEVEL_PIN_STAGE = 64
-        internal const val RECHECK_QUEUED_STAGE = 128
     }
 }

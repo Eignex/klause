@@ -883,7 +883,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     private inline fun lowerLearnedLbd(fid: Int, recompute: () -> Int) {
         val learnedIndex = fid - state.problem.numFactors
-        val count = state.nativeEngine?.count ?: state.learned.size
+        val count = state.learnedPolicy.size
         if (learnedIndex !in 0 until count) return
         val oldLbd = state.learnedClauseLbd(learnedIndex)
         if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
