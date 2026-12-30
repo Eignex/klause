@@ -728,13 +728,13 @@ class FlatLearnedClauseStoreTest {
         host.assignLiteral(lits.last())
 
         var firstChecks = 0
-        var result = store.unassignedPermanentLiteral(host, cancelled = { ++firstChecks > 2 })
+        var result = store.unassignedPermanentLiteral(host.trail, cancelled = { ++firstChecks > 2 })
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED, result)
 
         var rounds = 1
         while (result == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED && rounds < 64) {
             var checks = 0
-            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 2 })
+            result = store.unassignedPermanentLiteral(host.trail, cancelled = { ++checks > 2 })
             rounds++
         }
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_NONE, result)
@@ -755,19 +755,19 @@ class FlatLearnedClauseStoreTest {
         }
 
         var firstChecks = 0
-        var result = store.unassignedPermanentLiteral(host, cancelled = { ++firstChecks > 2 })
+        var result = store.unassignedPermanentLiteral(host.trail, cancelled = { ++firstChecks > 2 })
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED, result)
 
         var rounds = 1
         while (result == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED && rounds < 64) {
             var checks = 0
-            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 2 })
+            result = store.unassignedPermanentLiteral(host.trail, cancelled = { ++checks > 2 })
             rounds++
         }
         assertEquals(lits[0], result)
 
         host.assignLiteral(lits[0] xor 1)
-        val afterFalsify = store.unassignedPermanentLiteral(host)
+        val afterFalsify = store.unassignedPermanentLiteral(host.trail)
         assertEquals(lits[1], afterFalsify)
     }
 }

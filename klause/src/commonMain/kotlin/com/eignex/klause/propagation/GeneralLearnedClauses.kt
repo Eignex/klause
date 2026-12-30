@@ -1243,10 +1243,11 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     private fun remapLiveLazyAtomReasons(remap: IntArray) {
-        // Two-pass bit-inversion handles aliased marker arrays (shared across `atoms.ant`, `intMinAntecedents`,
+        // Two-pass encoding handles aliased marker arrays (shared across `atoms.ant`, `intMinAntecedents`,
         // `undo`, and `boundHistory`) so each array is remapped strictly once without allocating a visited set.
-        forEachLiveAtomReason { stageRemapFlatClauseMarker(it, remap) }
-        forEachLiveAtomReason { finishRemapFlatClauseMarker(it) }
+        val base = state.baseFactorCount
+        forEachLiveAtomReason { stageRemapLearnedLazyMarker(it, remap, base) }
+        forEachLiveAtomReason { finishRemapLearnedLazyMarker(it) }
         state.lazyReasonMemo.clear()
     }
 

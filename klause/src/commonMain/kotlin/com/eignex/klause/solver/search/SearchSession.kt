@@ -255,7 +255,7 @@ class SearchSession(
     }
 
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
-        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+        val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             requestCancellationPoll()
             return null
@@ -770,7 +770,7 @@ class SearchSession(
             when (val outcome = checkForRun()) {
                 is LeafCheckResult.Check -> return outcome.result
                 LeafCheckResult.Rebranch -> {
-                    val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+                    val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
                     if (literal >= 0 || literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
                         return ComponentCheck.Indeterminate
                     }
@@ -817,7 +817,7 @@ class SearchSession(
         } finally {
             inLeafCheck = false
         }
-        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+        val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             return LeafCheckResult.Check(ComponentCheck.Indeterminate)
         }

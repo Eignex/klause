@@ -34,6 +34,10 @@ private const val NATIVE_PB_ROW = -5
 // The factor slot of a lazy reason for an atom pin a flat general-lane learned clause made ([flatClauseReason]).
 private const val FLAT_LEARNED_CLAUSE = -6
 
+// Negative values strictly below every special owner tag (-1..-6) stage a remapped learned factor id during
+// two-pass compaction so aliased marker arrays are updated strictly once without allocating a visited set.
+private const val REMAPPED_OWNER_BIAS = 16
+
 // A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
 private const val PREMISE_BOUND_SLOTS = 3
 
@@ -154,42 +158,83 @@ internal fun isFlatClauseLazyReason(reason: IntArray?): Boolean =
 
 internal fun flatClauseLazyIndex(reason: IntArray): Int = reason[LAZY_PAYLOAD]
 
-internal fun stageRemapFlatClauseMarker(reason: IntArray?, remap: IntArray) {
-    if (!isLazyReason(reason)) return
+internal fun learnedRowIndexOfLazyMarker(reason: IntArray?, baseFactorCount: Int): Int {
+    if (!isLazyReason(reason)) return -1
     val marker = requireNotNull(reason)
     var offset = 0
     while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
-        when (marker[offset + 1]) {
-            FLAT_LEARNED_CLAUSE -> {
-                val oldIdx = marker[offset + LAZY_PAYLOAD]
-                if (oldIdx >= 0 && oldIdx in remap.indices && remap[oldIdx] >= 0) {
-                    marker[offset + LAZY_PAYLOAD] = remap[oldIdx].inv()
-                }
-                return
-            }
-            EXTENDED -> {
+        val owner = marker[offset + 1]
+        when {
+            owner == FLAT_LEARNED_CLAUSE -> return marker[offset + LAZY_PAYLOAD]
+            owner >= baseFactorCount -> return owner - baseFactorCount
+            owner == EXTENDED -> {
                 val count = marker[offset + HEADER]
                 offset = offset + HEADER + 1 + count
             }
-            else -> return
+            else -> return -1
         }
     }
+    return -1
 }
 
-internal fun finishRemapFlatClauseMarker(reason: IntArray?) {
+internal fun stageRemapLearnedLazyMarker(reason: IntArray?, remap: IntArray, baseFactorCount: Int): Boolean {
+    if (!isLazyReason(reason)) return false
+    val marker = requireNotNull(reason)
+    var offset = 0
+    while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
+        val owner = marker[offset + 1]
+        when {
+            owner == FLAT_LEARNED_CLAUSE -> {
+                val oldIdx = marker[offset + LAZY_PAYLOAD]
+                if (oldIdx >= 0 && oldIdx in remap.indices) {
+                    val nextIdx = remap[oldIdx]
+                    check(nextIdx >= 0) { "compaction dropped a flat learned clause referenced by a lazy reason" }
+                    marker[offset + LAZY_PAYLOAD] = nextIdx.inv()
+                    return true
+                }
+                return false
+            }
+            owner >= baseFactorCount -> {
+                val oldIdx = owner - baseFactorCount
+                if (oldIdx in remap.indices) {
+                    val nextIdx = remap[oldIdx]
+                    check(nextIdx >= 0) { "compaction dropped a learned row referenced by a lazy reason" }
+                    val nextFid = baseFactorCount + nextIdx
+                    check(nextFid <= Int.MAX_VALUE - REMAPPED_OWNER_BIAS)
+                    marker[offset + 1] = -(nextFid + REMAPPED_OWNER_BIAS)
+                    return true
+                }
+                return false
+            }
+            owner == EXTENDED -> {
+                val count = marker[offset + HEADER]
+                offset = offset + HEADER + 1 + count
+            }
+            else -> return false
+        }
+    }
+    return false
+}
+
+internal fun finishRemapLearnedLazyMarker(reason: IntArray?) {
     if (!isLazyReason(reason)) return
     val marker = requireNotNull(reason)
     var offset = 0
     while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
-        when (marker[offset + 1]) {
-            FLAT_LEARNED_CLAUSE -> {
+        val owner = marker[offset + 1]
+        when {
+            owner == FLAT_LEARNED_CLAUSE -> {
                 val encoded = marker[offset + LAZY_PAYLOAD]
                 if (encoded < 0) {
                     marker[offset + LAZY_PAYLOAD] = encoded.inv()
                 }
                 return
             }
-            EXTENDED -> {
+            owner <= -REMAPPED_OWNER_BIAS -> {
+                marker[offset + 1] = -owner - REMAPPED_OWNER_BIAS
+                return
+            }
+            owner == EXTENDED -> {
                 val count = marker[offset + HEADER]
                 offset = offset + HEADER + 1 + count
             }
