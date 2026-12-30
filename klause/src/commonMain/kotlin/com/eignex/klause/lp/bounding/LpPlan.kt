@@ -97,11 +97,6 @@ data class LpPlan(
     /** One-hot value hull per NValue, giving the distinct-count target an LP bound. Requires [bounding]. */
     val nValue: Boolean = false,
     /**
-     * Layer-expanded DFA flow hull per Regular, the exact convex hull of its accepting strings. Skipped when
-     * the unfolding exceeds the arc cap. Requires [bounding].
-     */
-    val regular: Boolean = false,
-    /**
      * Layered flow hull per Mdd with value and cost channels, the exact convex hull of its accepting paths.
      * Skipped when the unfolding exceeds the arc cap. Requires [bounding].
      */

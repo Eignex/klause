@@ -22,6 +22,3 @@ internal const val MDD_MAX_WIDE_GAP_WALK: Int = 4096
 internal const val MDD_PATH_WEIGHT_MAX_STATES: Int = 8192
 internal const val MDD_PATH_WEIGHT_MAX_EDGES: Int = 8192
 internal const val MDD_PATH_WEIGHT_MAX_CELLS: Int = 1_048_576
-
-// Largest regular-explanation scratch that a state keeps between calls; larger scratch is allocated transiently.
-internal const val REGULAR_MAX_RETAINED_CELLS: Int = 1 shl 16

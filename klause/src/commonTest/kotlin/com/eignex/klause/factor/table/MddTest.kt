@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.reasonOf
@@ -254,6 +255,15 @@ class MddTest {
         assertEquals(2, out.transitions.size / out.recordStride)
 
         assertEquals(FactorReduction.Unchanged, diagram.structuralReduce(domains, ExecutionControl { true }))
+    }
+
+    @Test
+    fun `relabelling an ordered diagram by its value symmetry should keep its key`() {
+        val diagram = Automaton(1, longArrayOf(0, 1, 0, 0, 2, 0), 0, intArrayOf(0)).toMdd(intArrayOf(0, 1))
+
+        val relabelled = diagram.remapValues { 3L - it }
+
+        assertEquals(diagram.structuralKey(), relabelled?.structuralKey())
     }
 
     @Test

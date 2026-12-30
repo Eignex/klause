@@ -109,8 +109,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ConflictTable -> ConflictTableInvariant(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularInvariant(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
-
     is ObjectiveBoundFactor ->
         if (realVars.isEmpty() && (domains == null || !objectiveSumIsWide(boolWeights, intVars, intCoeffs, domains))) {
             ObjectiveBoundInvariant(boolVars, boolWeights, intVars, intCoeffs, bound)
@@ -151,8 +149,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op, auxBoolVar)
     }
-
-    is Regular -> RegularInvariant(seq, numStates, alphabetSize, transitions, q0, accepting)
 
     is Sort -> SortInvariant(xs, ys)
 

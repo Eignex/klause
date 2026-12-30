@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AffineDistinctInvariant
 import com.eignex.klause.factor.global.AllDifferentInvariant
-import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
@@ -133,8 +132,6 @@ class LocalSearchState private constructor(
     /** Per-factor `Double` scratch for rows over continuous columns, which keep their running sum in
      *  floating point; empty for a model with no continuous column. */
     val doublePayload: DoubleArray = buffers.doublePayload
-
-    internal var sparseRegularScratch: SparseRegularInvariant.Scratch? = null
 
     // Factors that read a continuous column; their floating-point sums drift and are refreshed from scratch.
     private val realFactors: IntArray by lazy(LazyThreadSafetyMode.NONE) {

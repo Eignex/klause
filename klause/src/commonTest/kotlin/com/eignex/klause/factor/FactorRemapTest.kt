@@ -25,7 +25,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -116,7 +115,6 @@ class FactorRemapTest {
             ),
             "GlobalCardinality(counts)" to
                 GlobalCardinality(intArrayOf(0, 1, 2), longArrayOf(0, 1), countVars = intArrayOf(3, 4)),
-            "Regular" to Regular(intArrayOf(0, 1), 2, 2, longArrayOf(1, 2, 2, 1), 1, intArrayOf(2)),
             "GaussianXor" to GaussianXor(
                 listOf(Xor(intArrayOf(pos(0), pos(1)), 1), Xor(intArrayOf(pos(1), pos(2)), 0)),
             ),
@@ -215,13 +213,14 @@ class FactorRemapTest {
         "Binary Clause" to Clause(intArrayOf(pos(4), neg(1))),
         "Xor" to Xor(intArrayOf(pos(3), neg(5), pos(0)), 1),
         "PseudoBoolean" to PseudoBoolean(longArrayOf(2, 1, 3), intArrayOf(pos(4), neg(2), pos(7)), PbOp.LE, 2),
-        "Regular" to Regular(
+        "Mdd(shared layer)" to Mdd(
             intArrayOf(6, 2),
-            numStates = 2,
-            alphabetSize = 2,
-            transitions = longArrayOf(1, 2, 2, 1),
-            q0 = 1,
-            accepting = intArrayOf(1),
+            intArrayOf(2, 2, 2),
+            intArrayOf(0, 12),
+            longArrayOf(0, 1, 0, 0, 2, 1, 1, 1, 1, 1, 2, 0),
+            0,
+            intArrayOf(0),
+            3,
         ),
         "Table" to Table(intArrayOf(3, 7), longArrayOf(0, 0, 1, 4, 2, 2)),
         "Circuit" to Circuit(intArrayOf(3, 1, 5)),

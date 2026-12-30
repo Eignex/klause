@@ -611,7 +611,6 @@ internal class LpEngine(
                 diffn = plan.diffn,
                 cumulativeTimeIndexed = plan.cumulativeTimeIndexed,
                 nValueHull = plan.nValue,
-                regularHull = plan.regular,
                 mddHull = plan.mdd,
                 gccCountHull = plan.gccCount,
                 circuitArcs = plan.circuit,

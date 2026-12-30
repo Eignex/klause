@@ -72,7 +72,6 @@ internal enum class FactorKind {
     SORT,
     ELEMENT,
     TABLE,
-    REGULAR,
     MDD,
     CIRCUIT,
     CUMULATIVE,
@@ -102,7 +101,6 @@ internal enum class FactorKind {
     REIFIED,
     BIN_PACKING,
     CONFLICT_TABLE,
-    SPARSE_REGULAR,
     BOX_PACKING,
     VALUE_PRECEDE_CHAIN,
 }

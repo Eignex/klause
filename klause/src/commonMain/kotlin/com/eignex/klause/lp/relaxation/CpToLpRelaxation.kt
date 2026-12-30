@@ -78,7 +78,7 @@ import kotlin.time.TimeSource
 //    with a nonzero objective coefficient gets a column even if no constraint mentions it, so the
 //    LP objective is the complete relaxed objective and its optimum is a valid bound.
 //
-// The column-heavy hulls (Element, Table, NValue, Regular, Mdd, GCC counts, Circuit arcs, the
+// The column-heavy hulls (Element, Table, NValue, Mdd, GCC counts, Circuit arcs, the
 // scheduling rows, McCormick products, Boolean RLT) are each gated by a constructor flag.
 //
 // What is skipped:
@@ -106,8 +106,6 @@ internal class CpToLpRelaxation(
     private val cumulativeTimeIndexed: Boolean = false,
     // One-hot per-value "used" indicators, O(Σ|domain|) columns.
     private val nValueHull: Boolean = false,
-    // Layer-expanded DFA flow hull, the exact hull of the accepting strings; O(len·states·alphabet) columns.
-    private val regularHull: Boolean = false,
     // Layered flow hull of the accepting paths, so a cost-MDD's cost variable gets an exact lower bound.
     private val mddHull: Boolean = false,
     // One-hot selector model for each count-variable `GlobalCardinality`, an exact count bound;
@@ -500,7 +498,6 @@ internal class CpToLpRelaxation(
             element = elementHull,
             table = tableHull,
             nValue = nValueHull,
-            regular = regularHull,
             mdd = mddHull,
             gccCount = gccCountHull,
             arrayMinMax = linMaxTightFace,

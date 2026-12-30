@@ -107,7 +107,7 @@ class PreparedFactorSupportTest(
             "exactRealEquality", "realFunction", "xor", "gaussianXor", "reifiedCardinality", "allDifferentTuples",
             "globalCardinality", "nValue", "reified", "binPacking", "sort", "valuePrecedeChain",
             "lexLess", "inverse", "circuit", "rootedTree", "cumulative", "diffn",
-            "boxPacking", "table", "conflictTable", "regular", "sparseRegular", "mdd", "symmetryHandling",
+            "boxPacking", "table", "conflictTable", "mdd", "symmetryHandling",
         )
         val kind = name.substringBeforeLast("-")
         val completeEncoding = kind !in nativeOnly

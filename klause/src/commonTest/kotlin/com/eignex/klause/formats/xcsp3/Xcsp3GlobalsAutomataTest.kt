@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.table.Regular
-import com.eignex.klause.factor.table.SparseRegular
+import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
@@ -98,7 +97,7 @@ class Xcsp3GlobalsAutomataTest {
     }
 
     @Test
-    fun `sparse regular with large state by alphabet product should parse compactly and solve`() {
+    fun `regular with large state by alphabet product should parse compactly and solve`() {
         val count = 1500
         val transitions = buildString {
             for (k in 0 until count) {
@@ -111,8 +110,7 @@ class Xcsp3GlobalsAutomataTest {
                 "<start>q0</start><final>q2</final></regular>",
             """<var id="x">1000000000..1000000002</var><var id="y">1000000000..1000000002</var>""",
         )
-        assertEquals(1, parsed.problem.factors.filterIsInstance<SparseRegular>().size)
-        assertEquals(0, parsed.problem.factors.filterIsInstance<Regular>().size)
+        assertEquals(3 * count, parsed.problem.factors.filterIsInstance<Mdd>().single().transitions.size)
         assertEquals(2, parsed.problem.numIntVars)
 
         val x = parsed.intVarNames.getValue("x")
@@ -140,27 +138,7 @@ class Xcsp3GlobalsAutomataTest {
     }
 
     @Test
-    fun `small dense sparse regular should lower to dense regular in budgeted presolve`() {
-        val parsed = parse(
-            "<regular><list>x y</list><transitions>(a,1,b)(b,2,c)</transitions>" +
-                "<start>a</start><final>c</final></regular>",
-            """<var id="x">1..2</var><var id="y">1..2</var>""",
-        )
-        assertEquals(1, parsed.problem.factors.filterIsInstance<SparseRegular>().size)
-
-        val completed = parsed.problem.structurallyPresolved()
-        assertEquals(0, completed.factors.filterIsInstance<SparseRegular>().size)
-        assertEquals(1, completed.factors.filterIsInstance<Regular>().size)
-
-        val x = parsed.intVarNames.getValue("x")
-        val y = parsed.intVarNames.getValue("y")
-        val sat = assertIs<SolveResult.Sat>(completed.bake().solve()).assignment
-        assertEquals(1L, sat.intValue(x))
-        assertEquals(2L, sat.intValue(y))
-    }
-
-    @Test
-    fun `sparse regular should keep every self loop label on an accepting state`() {
+    fun `regular should keep every self loop label on an accepting state`() {
         val parsed = parse(
             "<regular><list>x</list><transitions>(a,-1,a)(a,0,a)</transitions>" +
                 "<start>a</start><final>a</final></regular>",

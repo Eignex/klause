@@ -102,8 +102,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ConflictTable -> ConflictTablePropagator(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularPropagator(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
-
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
     is Product -> ProductPropagator(a, b, result, intVars)
@@ -144,8 +142,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
             ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
         }
     }
-
-    is Regular -> RegularPropagator(seq, numStates, alphabetSize, transitions, q0, accepting)
 
     is Sort -> SortPropagator(intVars, xs, ys)
 

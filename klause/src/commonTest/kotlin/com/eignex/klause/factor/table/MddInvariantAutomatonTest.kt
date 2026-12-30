@@ -6,25 +6,17 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class RegularInvariantTest {
+class MddInvariantAutomatonTest {
 
-    // Accepts words ending in 2.
-    private val transitions = longArrayOf(1, 2, 1, 2)
-
-    private fun endsWith2Factor(n: Int): Factor = Regular(
-        seq = IntArray(n) { it },
-        numStates = 2,
-        alphabetSize = 2,
-        transitions = transitions,
-        q0 = 1,
-        accepting = intArrayOf(2),
-    )
+    private fun endsWith2Factor(n: Int): Factor =
+        Automaton.ofTable(2, 2, longArrayOf(1, 2, 1, 2), 1, intArrayOf(2)).toMdd(IntArray(n) { it })
 
     @Test
     fun `reinitialization should forget accepting paths from the previous assignment`() {
@@ -64,5 +56,22 @@ class RegularInvariantTest {
                 "step $step",
             )
         }
+    }
+
+    @Test
+    fun `automaton distance should forget earlier trials and score every repeated position`() {
+        val automaton = Automaton(3, longArrayOf(0, -2, 1, 1, -2, 2), 0, intArrayOf(2))
+        val problem = Problem(0, 1, arrayOf(IntDomain(-2, 5)), listOf(automaton.toMdd(intArrayOf(0, 0))))
+        val state = LocalSearchState(problem.bake(), Random(7))
+        state.assignment.setInt(0, 5)
+        state.recompute()
+        val factor = state.factors[0]
+        assertEquals(-2, factor.deltaIfIntSet(state, 0, 0, -2))
+        assertEquals(0, factor.deltaIfIntSet(state, 0, 0, 1))
+
+        state.apply(Move.IntSet(0, -2))
+
+        assertEquals(0L, state.cost)
+        assertEquals(2, factor.deltaIfIntSet(state, 0, 0, 5))
     }
 }
