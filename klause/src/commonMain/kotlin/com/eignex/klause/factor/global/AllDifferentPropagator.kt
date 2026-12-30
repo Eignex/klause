@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.factor.global.internals.AllDifferentConflict
 import com.eignex.klause.factor.global.internals.ExceptValueIndex
 import com.eignex.klause.factor.global.internals.ReginCache
 import com.eignex.klause.factor.global.internals.boundsAllDifferentFilter
@@ -34,9 +35,10 @@ internal class AllDifferentPropagator(
             null
         }
 
-    // The Hall violators behind the last failure: their domains' union holds fewer values than they need.
+    // The Hall violators or Hall-implied bound tightening behind the last failure.
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        hallReason(state, (state.refPayload[factorId] as? ReginCache)?.conflictVars ?: vars, presencePremises(state))
+        (state.refPayload[factorId] as? ReginCache)?.conflict?.toReason(state, presencePremises(state))
+            ?: hallReason(state, vars, presencePremises(state))
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         explainBoundsHall(
@@ -56,11 +58,12 @@ internal class AllDifferentPropagator(
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (boundsConsistent && presents.isEmpty() && exceptSet.isEmpty()) {
-            val hall = boundsAllDifferentFilter(state, vars)
-            if (hall != null) {
-                val cache = (state.refPayload[factorId] as? ReginCache)
-                    ?: ReginCache().also { state.refPayload[factorId] = it }
-                cache.conflictVars = hall
+            val cache = state.refPayload[factorId] as? ReginCache
+            cache?.conflict = null
+            val conflict = boundsAllDifferentFilter(state, vars)
+            if (conflict != null) {
+                val target = cache ?: ReginCache().also { state.refPayload[factorId] = it }
+                target.conflict = conflict
                 return false
             }
             return true
@@ -84,21 +87,21 @@ internal class AllDifferentPropagator(
             ?: ReginCache(if (exceptSet.isEmpty()) null else ExceptValueIndex(exceptValues)).also {
                 state.refPayload[factorId] = it
             }
-        cache.conflictVars = null
+        cache.conflict = null
         if (cache.fixpointHolds(state, filteredVars)) return true
         val premises = presencePremises(state)
         val singles = cache.newlyFixed(state, filteredVars)
         if (!singles.isEmpty()) {
             val conflict = filterFixed(state, filteredVars, singles, premises)
             if (conflict != null) {
-                cache.conflictVars = conflict
+                cache.conflict = AllDifferentConflict.Hall(conflict)
                 return false
             }
             if (singles.size == filteredVars.size) return true
         }
-        val hall = reginFilter(state, filteredVars, exceptValues, cache, premises)
-        if (hall != null) {
-            cache.conflictVars = hall
+        val conflict = reginFilter(state, filteredVars, exceptValues, cache, premises)
+        if (conflict != null) {
+            cache.conflict = conflict
             return false
         }
         return true
