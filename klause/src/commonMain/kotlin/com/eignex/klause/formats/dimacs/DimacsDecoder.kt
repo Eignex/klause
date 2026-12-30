@@ -24,8 +24,15 @@ internal fun lowerCnfDocument(
     cancellation: ExecutionControl,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numBoolVars
+    require(numVars in 0..Lit.MAX_BOOL_VARS) { "Boolean variable count out of range: $numVars" }
+    if (document.triviallyUnsat) {
+        return if (validateClauses(document.clauses, numVars, "clause", cancellation)) {
+            DeferredSourceOutcome.Refuted(document.semantics)
+        } else {
+            DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
+    }
     val ids = BooleanSourceLayout.Builder(numVars)
     if (!ids.includeClauses(document.clauses, cancellation)) {
         return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -41,36 +48,27 @@ internal fun lowerWcnfDocument(
     cancellation: ExecutionControl,
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numOriginalBoolVars
+    require(numVars in 0..Lit.MAX_BOOL_VARS) { "Boolean variable count out of range: $numVars" }
+    require(document.fixedCost >= 0L) { "WCNF fixed cost must be non-negative: ${document.fixedCost}" }
+    if (document.triviallyUnsat) {
+        return if (
+            validateClauses(document.hardClauses, numVars, "hard clause", cancellation) &&
+            validateSoftClauses(document.softClauses, numVars, cancellation)
+        ) {
+            DeferredSourceOutcome.Refuted(document.semantics)
+        } else {
+            DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
+    }
     val ids = BooleanSourceLayout.Builder(numVars)
     if (!ids.includeClauses(document.hardClauses, cancellation)) {
         return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     }
     val softAccumulator = WeightedClauseAccumulator(document.softClauses.size)
-    var fixedCost = document.fixedCost
-    for (soft in document.softClauses) {
-        if (cancellation.stoppedAfter(soft.literals.size.toLong().coerceAtLeast(1L))) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        }
-        if (soft.weight == 0L) continue
-        if (soft.literals.isEmpty()) {
-            if (fixedCost > Long.MAX_VALUE - soft.weight) {
-                return DeferredSourceOutcome.Declined(
-                    TerminationReason.RepresentationDeclined,
-                    "DIMACS wcnf fixed objective cost exceeds the supported 64-bit range",
-                )
-            }
-            fixedCost += soft.weight
-            continue
-        }
-        val literals = Lit.distinctOrNull(soft.literals)
-        if (literals != null) {
-            ids.includeLiterals(literals)
-            if (!softAccumulator.addNormalized(literals, soft.weight, cancellation)) {
-                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-            }
-        }
+    val fixedCost = when (val collected = collectSoftClauses(document, numVars, ids, softAccumulator, cancellation)) {
+        is SoftCollection.Collected -> collected.fixedCost
+        is SoftCollection.Declined -> return collected.outcome
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     val coalesced = softAccumulator.build()
@@ -78,14 +76,8 @@ internal fun lowerWcnfDocument(
     val layout = ids.build()
     val problem = clauseProblem(numVars, layout, document.hardClauses, settings, document.semantics, cancellation)
         ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    if (layout != null) {
-        for (index in softLiterals.indices) {
-            val clause = softLiterals[index]
-            if (cancellation.stoppedAfter(clause.size.toLong())) {
-                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-            }
-            softLiterals[index] = layout.literals(clause)
-        }
+    if (layout != null && !remapSoftLiterals(softLiterals, layout, cancellation)) {
+        return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     }
     val weighted = WeightedClauseSource(
         problem,
@@ -99,6 +91,105 @@ internal fun lowerWcnfDocument(
         SourceAttachment(weighted),
         exactObjectiveValue = weighted::evaluateCost,
     )
+}
+
+private sealed interface SoftCollection {
+    class Collected(val fixedCost: Long) : SoftCollection
+    class Declined(val outcome: DeferredSourceOutcome.Declined) : SoftCollection
+}
+
+private fun collectSoftClauses(
+    document: WcnfDocument,
+    numVars: Int,
+    ids: BooleanSourceLayout.Builder,
+    softAccumulator: WeightedClauseAccumulator,
+    cancellation: ExecutionControl,
+): SoftCollection {
+    var fixedCost = document.fixedCost
+    for (index in document.softClauses.indices) {
+        val soft = document.softClauses[index]
+        if (cancellation.stoppedAfter(soft.literals.size.toLong().coerceAtLeast(1L))) {
+            return SoftCollection.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
+        }
+        validateSoftClause(soft, numVars, index)
+        if (soft.weight == 0L) continue
+        if (soft.literals.isEmpty()) {
+            if (fixedCost > Long.MAX_VALUE - soft.weight) {
+                return SoftCollection.Declined(
+                    DeferredSourceOutcome.Declined(
+                        TerminationReason.RepresentationDeclined,
+                        "DIMACS wcnf fixed objective cost exceeds the supported 64-bit range",
+                    ),
+                )
+            }
+            fixedCost += soft.weight
+            continue
+        }
+        val literals = Lit.distinctOrNull(soft.literals)
+        if (literals != null) {
+            ids.includeLiterals(literals)
+            if (!softAccumulator.addNormalized(literals, soft.weight, cancellation)) {
+                return SoftCollection.Declined(DeferredSourceOutcome.Declined(TerminationReason.Cancelled))
+            }
+        }
+    }
+    return SoftCollection.Collected(fixedCost)
+}
+
+private fun remapSoftLiterals(
+    softLiterals: Array<IntArray>,
+    layout: BooleanSourceLayout,
+    cancellation: ExecutionControl,
+): Boolean {
+    for (index in softLiterals.indices) {
+        val clause = softLiterals[index]
+        if (cancellation.stoppedAfter(clause.size.toLong())) return false
+        softLiterals[index] = layout.literals(clause)
+    }
+    return true
+}
+
+private fun validateClauses(
+    clauses: List<IntArray>,
+    numVars: Int,
+    role: String,
+    cancellation: ExecutionControl,
+): Boolean {
+    for (index in clauses.indices) {
+        val clause = clauses[index]
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return false
+        validateClauseLiterals(clause, numVars, role, index)
+    }
+    return true
+}
+
+private fun validateSoftClauses(
+    clauses: List<WeightedCnfClause>,
+    numVars: Int,
+    cancellation: ExecutionControl,
+): Boolean {
+    for (index in clauses.indices) {
+        val soft = clauses[index]
+        if (cancellation.stoppedAfter(soft.literals.size.toLong().coerceAtLeast(1L))) return false
+        validateSoftClause(soft, numVars, index)
+    }
+    return true
+}
+
+private fun validateSoftClause(soft: WeightedCnfClause, numVars: Int, index: Int) {
+    require(soft.weight >= 0L) {
+        "WCNF soft clause $index penalty must be non-negative: ${soft.weight}"
+    }
+    validateClauseLiterals(soft.literals, numVars, "soft clause", index)
+}
+
+private fun validateClauseLiterals(literals: IntArray, numVars: Int, role: String, index: Int) {
+    for (literal in literals) {
+        val variable = Lit.variable(literal)
+        require(variable in 0 until numVars) {
+            "$role $index references Boolean variable $variable outside [0, $numVars)"
+        }
+    }
 }
 
 private fun BooleanSourceLayout.Builder.includeClauses(

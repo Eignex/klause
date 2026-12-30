@@ -28,7 +28,8 @@ internal class WeightedClauseAccumulator(initialCapacity: Int = 0) {
     private var mergedAny = false
 
     fun addNormalized(literals: IntArray, weight: Long, cancellation: ExecutionControl): Boolean {
-        if (weight <= 0L) return true
+        require(weight >= 0L) { "weighted clause penalty must be non-negative: $weight" }
+        if (weight == 0L) return true
         if (cancellation.stoppedAfter(literals.size.toLong().coerceAtLeast(1L))) return false
         val existing = when (literals.size) {
             1 -> unitSlot.getOrDefault(literals[0], -1)
@@ -118,7 +119,8 @@ internal fun coalesceWeightedClauses(
     var dropped = false
     for (index in softWeights.indices) {
         val weight = softWeights[index]
-        if (weight <= 0L) {
+        require(weight >= 0L) { "weighted clause penalty must be non-negative: $weight" }
+        if (weight == 0L) {
             dropped = true
             continue
         }

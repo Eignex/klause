@@ -52,7 +52,8 @@ private class SoftClauseRemapper(
     fun remap(cancellation: ExecutionControl): WeightedClauseSource? {
         for (index in source.softWeights.indices) {
             val weight = source.softWeights[index]
-            if (weight <= 0L) {
+            require(weight >= 0L) { "weighted clause penalty must be non-negative: $weight" }
+            if (weight == 0L) {
                 anyChanged = true
                 continue
             }
