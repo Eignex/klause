@@ -16,7 +16,11 @@ internal fun joinOznType(a: OznType, b: OznType): OznType = when {
     b == OznType.Bottom -> a
     a == OznType.Any || b == OznType.Any -> OznType.Any
     a is OznType.Opt || b is OznType.Opt -> OznType.Opt(joinOznType(unwrapOptType(a), unwrapOptType(b)))
-    a is OznType.Array && b is OznType.Array -> OznType.Array(joinOznType(a.element, b.element))
+    a is OznType.Array && b is OznType.Array -> if (a.rank != null && b.rank != null && a.rank != b.rank) {
+        OznType.Any
+    } else {
+        OznType.Array(joinOznType(a.element, b.element), rank = a.rank ?: b.rank)
+    }
     a is OznType.Set && b is OznType.Set -> OznType.Set(joinOznType(a.element, b.element))
     else -> joinScalarType(a, b)
 }
@@ -42,7 +46,7 @@ internal fun runtimeOznType(value: OznValue): OznType = when (value) {
     OznValue.AbsentV -> OznType.Opt(OznType.Bottom)
     is OznValue.OptV -> OznType.Opt(runtimeOznType(value.value))
     is OznValue.RangeV, is OznValue.SetV -> OznType.Set(OznType.Int)
-    is OznValue.ArrayV -> OznType.Array(joinOznTypes(value.elements.map(::runtimeOznType)))
+    is OznValue.ArrayV -> OznType.Array(joinOznTypes(value.elements.map(::runtimeOznType)), value.axes.size)
 }
 
 internal fun refineOznType(staticType: OznType, value: OznValue): OznType = when (staticType) {
@@ -54,11 +58,14 @@ internal fun refineOznType(staticType: OznType, value: OznValue): OznType = when
     } else {
         staticType
     }
-    is OznType.Array -> if (
-        (staticType.element == OznType.Bottom || staticType.element == OznType.Any) &&
-        value is OznValue.ArrayV && value.elements.isNotEmpty()
-    ) {
-        runtimeOznType(value)
+    is OznType.Array -> if (value is OznValue.ArrayV) {
+        val unknownElem = staticType.element == OznType.Bottom || staticType.element == OznType.Any
+        val elem = if (unknownElem && value.elements.isNotEmpty()) {
+            joinOznTypes(value.elements.map(::runtimeOznType))
+        } else {
+            staticType.element
+        }
+        OznType.Array(elem, staticType.rank ?: value.axes.size, staticType.rankVar)
     } else {
         staticType
     }
@@ -119,12 +126,15 @@ internal fun resolveOverload(
     if (decl.params.size != argTypes.size) return null
     val resolvedParams = decl.params.map { resolveType(it.type) }
     val bindings = HashMap<String, OznType>()
-    val bound = resolvedParams.indices.all { collectTypeVarBindings(resolvedParams[it], argTypes[it], bindings) }
-    val instantiated = if (bound) resolvedParams.map { substituteTypeVars(it, bindings) } else emptyList()
+    val rankBindings = HashMap<String, Int>()
+    val bound = resolvedParams.indices.all {
+        collectTypeVarBindings(resolvedParams[it], argTypes[it], bindings, rankBindings)
+    }
+    val instantiated = if (bound) resolvedParams.map { substituteTypeVars(it, bindings, rankBindings) } else emptyList()
     val verified = bound && instantiated.indices.all { matchStaticTypeScore(instantiated[it], argTypes[it]) != null }
     val score = if (verified) matchTypeListScore(resolvedParams, argTypes) else null
     return score?.let {
-        ResolvedOverload(it, instantiated, substituteTypeVars(resolveType(decl.returnType), bindings))
+        ResolvedOverload(it, instantiated, substituteTypeVars(resolveType(decl.returnType), bindings, rankBindings))
     }
 }
 
@@ -132,26 +142,51 @@ private fun collectTypeVarBindings(
     param: OznType,
     arg: OznType,
     bindings: MutableMap<String, OznType>,
+    rankBindings: MutableMap<String, Int>,
 ): Boolean = when (param) {
     is OznType.TypeVar -> bindTypeVar(param, arg, bindings)
     is OznType.Opt -> if (arg is OznType.Opt && arg.inner == OznType.Bottom) {
         true
     } else {
-        collectTypeVarBindings(param.inner, unwrapOptType(arg), bindings)
+        collectTypeVarBindings(param.inner, unwrapOptType(arg), bindings, rankBindings)
     }
-    is OznType.Array -> collectContainerBindings(param.element, (arg as? OznType.Array)?.element, bindings)
-    is OznType.Set -> collectContainerBindings(param.element, (arg as? OznType.Set)?.element, bindings)
+    is OznType.Array -> collectArrayBindings(param, arg as? OznType.Array, bindings, rankBindings)
+    is OznType.Set -> collectContainerBindings(param.element, (arg as? OznType.Set)?.element, bindings, rankBindings)
     else -> true
+}
+
+private fun collectArrayBindings(
+    param: OznType.Array,
+    arg: OznType.Array?,
+    bindings: MutableMap<String, OznType>,
+    rankBindings: MutableMap<String, Int>,
+): Boolean {
+    if (arg == null) return false
+    val rankOk = when {
+        param.rank != null && arg.rank != null -> param.rank == arg.rank
+        param.rankVar != null && arg.rank != null -> {
+            val prev = rankBindings[param.rankVar]
+            if (prev == null) {
+                rankBindings[param.rankVar] = arg.rank
+                true
+            } else {
+                prev == arg.rank
+            }
+        }
+        else -> true
+    }
+    return rankOk && collectContainerBindings(param.element, arg.element, bindings, rankBindings)
 }
 
 private fun collectContainerBindings(
     paramElem: OznType,
     argElem: OznType?,
     bindings: MutableMap<String, OznType>,
+    rankBindings: MutableMap<String, Int>,
 ): Boolean = when (argElem) {
     null -> false
     OznType.Bottom -> true
-    else -> collectTypeVarBindings(paramElem, argElem, bindings)
+    else -> collectTypeVarBindings(paramElem, argElem, bindings, rankBindings)
 }
 
 private fun bindTypeVar(
@@ -167,11 +202,18 @@ private fun bindTypeVar(
     return compatible
 }
 
-private fun substituteTypeVars(type: OznType, bindings: Map<String, OznType>): OznType = when (type) {
+private fun substituteTypeVars(
+    type: OznType,
+    bindings: Map<String, OznType>,
+    rankBindings: Map<String, Int>,
+): OznType = when (type) {
     is OznType.TypeVar -> bindings[type.name] ?: OznType.Any
-    is OznType.Opt -> liftOptType(substituteTypeVars(type.inner, bindings))
-    is OznType.Array -> OznType.Array(substituteTypeVars(type.element, bindings))
-    is OznType.Set -> OznType.Set(substituteTypeVars(type.element, bindings))
+    is OznType.Opt -> liftOptType(substituteTypeVars(type.inner, bindings, rankBindings))
+    is OznType.Array -> OznType.Array(
+        substituteTypeVars(type.element, bindings, rankBindings),
+        rank = type.rank ?: type.rankVar?.let { rankBindings[it] },
+    )
+    is OznType.Set -> OznType.Set(substituteTypeVars(type.element, bindings, rankBindings))
     else -> type
 }
 
@@ -223,8 +265,15 @@ private fun matchNonOptStaticScore(param: OznType, arg: OznType): Int? = when (p
     } else {
         null
     }
-    is OznType.Set -> matchContainerTypeScore(param.element, if (arg is OznType.Set) arg.element else null)
-    is OznType.Array -> matchContainerTypeScore(param.element, if (arg is OznType.Array) arg.element else null)
+    is OznType.Set -> matchContainerTypeScore(param.element, (arg as? OznType.Set)?.element)
+    is OznType.Array -> matchArrayTypeScore(param, arg as? OznType.Array)
+}
+
+private fun matchArrayTypeScore(param: OznType.Array, arg: OznType.Array?): Int? {
+    if (arg == null) return null
+    val rankCompatible = param.rank == null || arg.rank == null || param.rank == arg.rank
+    val elemScore = if (rankCompatible) matchContainerTypeScore(param.element, arg.element) else null
+    return elemScore?.let { if (param.rank != null) it + SCORE_RANK_MATCH else it }
 }
 
 private fun matchContainerTypeScore(paramElem: OznType, argElem: OznType?): Int? = when (argElem) {
@@ -267,7 +316,7 @@ internal class OznTypeInferrer(
     private fun resolveType(type: OznType, scope: TypeScope): OznType = when (type) {
         is OznType.Domain -> resolveDomainType(type.expr, scope)
         is OznType.Opt -> liftOptType(resolveType(type.inner, scope))
-        is OznType.Array -> OznType.Array(resolveType(type.element, scope))
+        is OznType.Array -> OznType.Array(resolveType(type.element, scope), type.rank, type.rankVar)
         is OznType.Set -> OznType.Set(resolveType(type.element, scope))
         else -> type
     }
@@ -281,8 +330,11 @@ internal class OznTypeInferrer(
         is OznExpr.Range -> inferRangeType(expr, scope)
         is OznExpr.SetLit -> inferSetLitType(expr, scope)
         is OznExpr.Ident -> inferIdentType(expr.name, scope)
-        is OznExpr.ArrayLit -> OznType.Array(joinOznTypes(expr.elements.map { infer(it, scope) }))
-        is OznExpr.IndexedArrayLit -> OznType.Array(joinOznTypes(expr.entries.map { infer(it.second, scope) }))
+        is OznExpr.ArrayLit -> OznType.Array(joinOznTypes(expr.elements.map { infer(it, scope) }), rank = 1)
+        is OznExpr.IndexedArrayLit -> OznType.Array(
+            joinOznTypes(expr.entries.map { infer(it.second, scope) }),
+            rank = expr.entries.firstOrNull()?.first?.size ?: 1,
+        )
         is OznExpr.Comprehension -> inferComprehension(expr, scope)
         is OznExpr.Call -> inferCall(expr, scope)
         is OznExpr.Subscript -> inferSubscript(expr, scope)
@@ -346,7 +398,10 @@ internal class OznTypeInferrer(
                 innerLocals.remove(name)
             }
         }
-        return OznType.Array(infer(expr.body, innerScope))
+        return OznType.Array(
+            infer(expr.body, innerScope),
+            rank = if (expr.indices.isNotEmpty()) expr.indices.size else 1,
+        )
     }
 
     private fun inferLet(expr: OznExpr.Let, scope: TypeScope): OznType {
@@ -388,7 +443,7 @@ internal class OznTypeInferrer(
             "/" -> if (opt) OznType.Opt(OznType.Float) else OznType.Float
             "div", "mod" -> if (opt) OznType.Opt(OznType.Int) else OznType.Int
             "++" -> if (lt is OznType.Array && rt is OznType.Array) {
-                OznType.Array(joinOznType(lt.element, rt.element))
+                OznType.Array(joinOznType(lt.element, rt.element), rank = 1)
             } else {
                 OznType.String
             }
@@ -410,7 +465,11 @@ internal class OznTypeInferrer(
             "bool2int" -> if (argTypes.singleOrNull() is OznType.Opt) OznType.Opt(OznType.Int) else OznType.Int
             "int2float" -> if (argTypes.singleOrNull() is OznType.Opt) OznType.Opt(OznType.Float) else OznType.Float
             "to_enum" -> if (argTypes.getOrNull(1) is OznType.Opt) OznType.Opt(OznType.Int) else OznType.Int
-            "array1d", "array2d", "array3d", "array4d", "array5d", "array6d" -> argTypes.lastOrNull() ?: OznType.Any
+            "array1d", "array2d", "array3d", "array4d", "array5d", "array6d" -> {
+                val dims = expr.name[5].digitToInt()
+                val elem = (argTypes.lastOrNull()?.let(::unwrapOptType) as? OznType.Array)?.element ?: OznType.Any
+                OznType.Array(elem, rank = dims)
+            }
             "min", "max", "sum", "product" -> inferReductionType(argTypes)
             else -> inferFallbackCall(expr.name, argTypes, scope)
         }
@@ -483,6 +542,7 @@ private val STRING_BUILTINS: Set<String> = setOf(
     "showJSON", "show_json", "show2d", "show3d", "concat", "join",
 )
 
+private const val SCORE_RANK_MATCH = 1
 private const val SCORE_ANY_MATCH = 1
 private const val SCORE_OPT_MATCH = 2
 private const val SCORE_NON_OPT_BONUS = 2

@@ -8,7 +8,11 @@ internal sealed interface OznType {
     data object Bool : OznType
     data object String : OznType
     data class Set(val element: OznType) : OznType
-    data class Array(val element: OznType) : OznType
+    data class Array(
+        val element: OznType,
+        val rank: kotlin.Int? = null,
+        val rankVar: kotlin.String? = null,
+    ) : OznType
     data class Opt(val inner: OznType) : OznType
     data class TypeVar(val name: kotlin.String, val allowOpt: Boolean = false) : OznType
     data class Domain(val expr: OznExpr) : OznType

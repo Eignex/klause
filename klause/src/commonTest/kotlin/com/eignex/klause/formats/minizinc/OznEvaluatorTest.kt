@@ -537,7 +537,7 @@ class OznEvaluatorTest {
                 forwardOpt(1), " ", forwardDeopt(1), " ", pickOpt(returnOpt()), " ",
                 f(if true then 1 else 2.0 endif), " ", pickOpt(if true then 1 else <> endif), " ",
                 f([1, 2.0][1]), " ", show(first(1, 2.0)), " ", f(first(1, 2.0)), " ",
-                showInRange(1)
+                showInRange(1), " ", byRank(array2d(1..1, 1..1, [1]))
             ];
             float: lo = 0.0;
             float: hi = 2.0;
@@ -558,9 +558,11 @@ class OznEvaluatorTest {
             function opt int : returnOpt() = 1;
             function ${"$"}T : first(${"$"}T: x, ${"$"}T: y) = x;
             function string : showInRange(lo..hi: x) = show(x);
+            function string : byRank(array [int] of int: x) = "one";
+            function string : byRank(array [int,int] of float: x) = "two:" ++ show(x[1, 1]);
         """.trimIndent()
         assertEquals(
-            "int bool float string float float 1.0 [2.0] nonopt opt int opt float opt float 1.0 float 1.0\n",
+            "int bool float string float float 1.0 [2.0] nonopt opt int opt float opt float 1.0 float 1.0 two:1.0\n",
             render(overloaded),
         )
 

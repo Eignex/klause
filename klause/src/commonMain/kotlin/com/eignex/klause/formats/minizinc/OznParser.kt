@@ -117,10 +117,17 @@ internal class OznParser(private val tokens: List<OznToken>) {
         val base: OznType = when {
             acceptKeyword("array") -> {
                 expectPunct("[")
-                parseExprs()
+                val indices = parseExprs()
                 expectPunct("]")
                 expectKeyword("of")
-                OznType.Array(parseType())
+                val polyName = (indices.singleOrNull() as? OznExpr.Ident)
+                    ?.name
+                    ?.takeIf { it.startsWith("$") && !it.startsWith("$$") }
+                OznType.Array(
+                    element = parseType(),
+                    rank = if (polyName == null) indices.size else null,
+                    rankVar = polyName,
+                )
             }
             acceptKeyword("set") -> {
                 expectKeyword("of")
