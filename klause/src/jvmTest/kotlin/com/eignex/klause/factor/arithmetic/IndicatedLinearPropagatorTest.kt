@@ -266,9 +266,9 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         val coeffs = LongArray(n) { 1L }
         val vars = IntArray(n) { it }
         val row = if (reified) {
-            Linear.reified(guard, coeffs, vars, LinearOp.LE, 100L)
+            Linear.reified(guard, coeffs, vars, LinearOp.LE, 20L)
         } else {
-            Linear.implied(guard, coeffs, vars, LinearOp.LE, 100L)
+            Linear.implied(guard, coeffs, vars, LinearOp.LE, 20L)
         }
         val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1))
         assertTrue(state.pinBool(0, true))
