@@ -296,4 +296,127 @@ class OriginalClauseSubsumptionTest {
         assertTrue(matrix.isLive(0))
         assertFalse(matrix.isLive(1))
     }
+
+    @Test
+    fun `short grants should resume subsumption inside a long superset clause`() {
+        val width = 257
+        val base = clause(0, 2)
+        val superset = Clause(IntArray(width) { 2 * it })
+        val problem = Problem(width, 0, emptyArray(), listOf(base, superset))
+
+        val singleMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val singleGrant = PresolveBudget(81_920L)
+        val singleRes = OriginalClauseSubsumption.simplifyOnMatrix(
+            singleMatrix,
+            singleMatrix.newCursor(),
+            singleGrant.orSpent(ExecutionControl.Never),
+            ClauseSubsumptionState(),
+        )
+        assertTrue(singleRes.changed)
+        assertFalse(singleRes.interrupted)
+        assertFalse(singleMatrix.isLive(1))
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
+        var finished = false
+        for (grant in 0 until 128) {
+            val budget = PresolveBudget(640L)
+            val res = OriginalClauseSubsumption.simplifyOnMatrix(
+                matrix, cursor, budget.orSpent(ExecutionControl.Never), state,
+            )
+            assertTrue(budget.spent() <= 640L)
+            if (!res.interrupted) {
+                finished = true
+                break
+            }
+        }
+        assertTrue(finished)
+        assertTrue(matrix.isLive(0))
+        assertFalse(matrix.isLive(1))
+    }
+
+    @Test
+    fun `external clause replacement during a paused comparison should invalidate intra-clause progress`() {
+        val width = 257
+        val problem = Problem(width, 0, emptyArray(), listOf(clause(0, 2), Clause(IntArray(width) { 2 * it })))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
+
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(
+            matrix, cursor, PresolveBudget(640L).orSpent(ExecutionControl.Never), state,
+        )
+        assertTrue(first.interrupted)
+        assertTrue(matrix.isLive(1))
+
+        // Replace slot 1 with a clause that drops literal 2 so it is no longer subsumed by [0, 2].
+        val nonSuperset = Clause(IntArray(width - 1) { idx -> if (idx == 0) 0 else 2 * (idx + 1) })
+        matrix.replaceFactor(1, nonSuperset)
+
+        val resumed = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertFalse(resumed.changed)
+        assertFalse(resumed.interrupted)
+        assertTrue(matrix.isLive(0))
+        assertTrue(matrix.isLive(1))
+    }
+
+    @Test
+    fun `resuming subsumption across disjoint clauses should stay bounded without suffix copies`() {
+        val disjointCount = 256
+        val disjoint = List(disjointCount) { i -> clause(4 * i, 4 * i + 2) }
+        val disjointProblem = Problem(2 * disjointCount, 0, emptyArray(), disjoint)
+        val disjointMatrix = assertNotNull(PresolveMatrixCodec.load(disjointProblem, foldSingleVar = false))
+        val disjointCursor = disjointMatrix.newCursor()
+        val disjointState = ClauseSubsumptionState()
+        var totalDisjointSpent = 0L
+        var disjointDone = false
+        for (grant in 0 until 2048) {
+            val budget = PresolveBudget(30L)
+            val res = OriginalClauseSubsumption.simplifyOnMatrix(
+                disjointMatrix, disjointCursor, budget.orSpent(ExecutionControl.Never), disjointState,
+            )
+            assertTrue(budget.spent() <= 30L)
+            totalDisjointSpent += budget.spent()
+            if (!res.interrupted) {
+                disjointDone = true
+                break
+            }
+        }
+        assertTrue(disjointDone)
+        assertEquals(disjointCount, disjointMatrix.liveSlotCount)
+        assertTrue(totalDisjointSpent < disjointCount * 100L)
+    }
+
+    @Test
+    fun `resuming subsumption across a shared posting should reuse cached peer entries`() {
+        val sharedCount = 128
+        val sharedClauses = ArrayList<Clause>(sharedCount + 2)
+        sharedClauses.add(clause(0, 2))
+        for (i in 0 until sharedCount) {
+            sharedClauses.add(clause(0, 2 * (i + 2), 2 * (i + 3)))
+        }
+        sharedClauses.add(clause(0, 2, 2 * (sharedCount + 4)))
+        val sharedProblem = Problem(sharedCount + 6, 0, emptyArray(), sharedClauses)
+        val sharedMatrix = assertNotNull(PresolveMatrixCodec.load(sharedProblem, foldSingleVar = false))
+        val sharedCursor = sharedMatrix.newCursor()
+        val sharedState = ClauseSubsumptionState()
+        var sharedDone = false
+        var totalSharedSpent = 0L
+        for (grant in 0 until 128) {
+            val budget = PresolveBudget(640L)
+            val res = OriginalClauseSubsumption.simplifyOnMatrix(
+                sharedMatrix, sharedCursor, budget.orSpent(ExecutionControl.Never), sharedState,
+            )
+            assertTrue(budget.spent() <= 640L)
+            totalSharedSpent += budget.spent()
+            if (!res.interrupted) {
+                sharedDone = true
+                break
+            }
+        }
+        assertTrue(sharedDone)
+        assertFalse(sharedMatrix.isLive(sharedClauses.lastIndex))
+        assertTrue(totalSharedSpent < 81_920L)
+    }
 }

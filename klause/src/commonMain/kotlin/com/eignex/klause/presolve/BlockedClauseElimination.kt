@@ -24,14 +24,14 @@ internal object BlockedClauseElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
-        resume: SweepResume = SweepResume(),
+        resume: ClauseSweepResume = ClauseSweepResume(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult.UNCHANGED
         matrix.resultWithoutPass(
             cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
         )?.let { return it }
 
-        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
+        val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control, resume.columns)
         if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)
         val sweep = resume.begin(matrix, bools = true) { scope.clauseSlots }
         if (scope.changed) sweep.markChanged()
@@ -55,7 +55,9 @@ internal object BlockedClauseElimination {
             true
         }
         if (removed.isNotEmpty()) matrix.pushRebuild(removed.asRebuilds())
-        return resume.end(matrix, cursor, sweep, completed && !control())
+        val result = resume.end(matrix, cursor, sweep, completed && !control())
+        if (result.interrupted) resume.columns.acknowledgeOwnEdits(matrix)
+        return result
     }
 
     private fun blockingLiteralOnMatrix(

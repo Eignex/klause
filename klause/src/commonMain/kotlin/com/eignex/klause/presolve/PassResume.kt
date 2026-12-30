@@ -28,11 +28,11 @@ internal open class PassResume {
 
 // The resume point of a pass that visits an ordered candidate list. The list is retained with the point, and an
 // unchanged matrix continues it, while a changed one needs a new list.
-internal class SweepResume : PassResume() {
+internal open class SweepResume : PassResume() {
     private var pendingOrder: IntArray? = null
     private var wrapAfter = false
 
-    val hasPending: Boolean get() = pendingOrder != null
+    open val hasPending: Boolean get() = pendingOrder != null
 
     inline fun begin(
         matrix: PresolveMatrix,
