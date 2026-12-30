@@ -3,11 +3,14 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceColumns
 import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourcePoint
@@ -92,6 +95,43 @@ class SmtOpeningTurnTest {
         }
 
         assertTrue(replies.none { it == "sat" || it == "unsat" })
+    }
+
+    @Test
+    fun `a single query whose lowering declines wide words should hand back to the live session`() {
+        val script = "(set-logic QF_BV) " +
+            "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+            "(declare-const a Bool) (declare-const b Bool) (declare-const c Bool) " +
+            "(assert (or a b)) (assert (or (not a) c)) " +
+            "(assert (or (= x (_ bv3 512)) (= x (_ bv7 512)))) " +
+            "(assert (or (= y (_ bv5 512)) (= y (_ bv9 512)))) " +
+            "(assert (= (bvmul x y) (_ bv15 512))) (check-sat)"
+        var declinedLowering = false
+
+        val replies = repliesTo(script, SmtIncrementalQueryControls(maxDecisions = 16L)) { snapshot ->
+            val outcome = snapshot.parse().prepare(ProblemSettings())
+            val declined = assertIs<DeferredSourceOutcome.Declined>(outcome)
+            assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
+            declinedLowering = true
+            SmtSessionResult("unknown", reasonUnknown = "required representation declined")
+        }
+
+        assertEquals(listOf("sat"), replies)
+        assertTrue(declinedLowering)
+    }
+
+    @Test
+    fun `a live session taking over after declined lowering should report its own unknown result`() {
+        val replies = ArrayList<String>()
+        val script = "${pigeonScript(pigeons = 4, holes = 3)} (check-sat) (get-info :reason-unknown)"
+
+        SmtLibSession.forSingleQuery(
+            solve = { SmtSessionResult("unknown", reasonUnknown = "required representation declined") },
+            respond = replies::add,
+            queryControls = { oneDecision },
+        ).use { it.execute(SExprReader(script)) }
+
+        assertEquals(listOf("unknown", "(:reason-unknown \"incomplete\")"), replies)
     }
 
     @Test

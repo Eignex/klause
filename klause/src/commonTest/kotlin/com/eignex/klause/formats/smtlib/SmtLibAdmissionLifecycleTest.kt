@@ -250,6 +250,23 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
+    fun `wide bitvector multiplication past the recorded clause limit should decline cleanly`() {
+        val wide = SmtLib.parse(
+            "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv15 512))) (check-sat)",
+        )
+        val narrow = SmtLib.parse(
+            "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
+                "(assert (= (bvmul x y) (_ bv15 16))) (check-sat)",
+        )
+
+        val declined = assertIs<DeferredSourceOutcome.Declined>(wide.prepare(ProblemSettings()))
+
+        assertEquals(TerminationReason.RepresentationDeclined, declined.reason)
+        assertIs<DeferredSourceOutcome.Ready>(narrow.prepare(ProblemSettings()))
+    }
+
+    @Test
     fun `bound cancellation during factor lowering should stop bound inference without failing preparation`() {
         val document = SmtLib.parse(
             "(declare-const x Int) (assert (>= x 0)) (assert (<= x 10)) (assert (= x 5)) (check-sat)",

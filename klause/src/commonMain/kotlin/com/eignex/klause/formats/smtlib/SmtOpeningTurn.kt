@@ -35,16 +35,22 @@ internal fun SmtLiveSession.takeOpeningTurn(
 }
 
 // Runs the session to its end where no worker took it over, as when nothing else can hold the script, and tells whether
-// an answer came of that. All it spends counts against [controls].
-internal fun SmtLiveSession.finishAlone(controls: SmtIncrementalQueryControls): Boolean {
+// this session took over the run. All it spends counts against [controls].
+internal fun SmtLiveSession.runAlone(controls: SmtIncrementalQueryControls): Boolean {
+    if (!isResumable || !claim()) return false
     val spent = ExecutionControl {
         (controls.workLimit > 0L && work >= controls.workLimit) || decisions >= controls.maxDecisions
     }
-    if (isResumable && claim()) {
-        do {
-            val state = advance(controls.cancellation, spent) { spent() }
-        } while (state == SmtLiveState.Paused && !spent())
-    }
+    do {
+        val state = advance(controls.cancellation, spent) { spent() }
+    } while (state == SmtLiveState.Paused && !spent())
+    return true
+}
+
+// Runs the session to its end where no worker took it over, as when nothing else can hold the script, and tells whether
+// an answer came of that. All it spends counts against [controls].
+internal fun SmtLiveSession.finishAlone(controls: SmtIncrementalQueryControls): Boolean {
+    runAlone(controls)
     return result().status != "unknown"
 }
 

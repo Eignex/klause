@@ -563,8 +563,8 @@ class SmtLibSession private constructor(
             else attempt({ live.finishAlone(controls) }) {
                 solve(SmtSessionSnapshot(snapshot.commands, session = live))
             }
-            if (lowered?.status == "unknown") live.finishAlone(controls)
-            if (lowered != null && !live.outdoes(lowered)) return lowered
+            val tookOver = lowered?.status == "unknown" && !controls.cancellation() && live.runAlone(controls)
+            if (lowered != null && !tookOver && !live.outdoes(lowered)) return lowered
             live.result().also { onIncrementalResult?.invoke(it) }
         }
     }

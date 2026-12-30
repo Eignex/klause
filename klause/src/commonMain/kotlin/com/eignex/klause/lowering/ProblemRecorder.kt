@@ -27,7 +27,15 @@ import com.eignex.util.numbers.toLongExact
 // Booleans and integer and real columns that are each numbered in the order they were asked for. A clause of one
 // literal fixes it, and later clauses are stated over what is still open. The clauses that fix literals stay, so the
 // recorded factors have the models of all that was stated.
-internal class ProblemRecorder(private val control: ExecutionControl) {
+internal class ProblemRecorder(
+    private val control: ExecutionControl,
+    private val maxClauses: Int = RECORDED_CLAUSE_LIMIT,
+    private val maxClauseLiterals: Int = RECORDED_CLAUSE_LITERAL_LIMIT,
+) {
+    init {
+        require(maxClauses >= 0) { "maxClauses must be non-negative" }
+        require(maxClauseLiterals >= 0) { "maxClauseLiterals must be non-negative" }
+    }
     // The size of each clause, then its literals. Wide words state tens of millions of clauses, and an object for each
     // takes several times the memory.
     private val clauses = IntArrayList()
@@ -209,6 +217,13 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
             if (truth == OPEN) open++
         }
         if (open == 0) return false
+        val clauseLiterals = (clauses.size - clauseCount).toLong()
+        if (clauseCount >= maxClauses ||
+            clauseLiterals + open > maxClauseLiterals.toLong() ||
+            clauses.size.toLong() + open + 1L > Int.MAX_VALUE
+        ) {
+            throw PolynomialSourceRepresentationDeclined("recorded clauses exceed representable size")
+        }
         val kept = if (open == literals.size) literals else openLiterals(literals, open)
         if (open == 1) truths[Lit.variable(kept[0])] = if (Lit.isPositive(kept[0])) TRUE else FALSE
         if (open == 2 && followsConverse(kept)) equalLiterals.addAll(intArrayOf(kept[0], Lit.negate(kept[1])))
@@ -266,10 +281,11 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
 
     // Lets go of the clauses and the rows, which a caller that still reads the terms over them has no use for.
     fun release() {
-        for (statements in listOf(clauses, rows)) {
+        for (statements in listOf(clauses, rows, equalLiterals)) {
             statements.clear()
             statements.trim()
         }
+        truths = ByteArray(0)
         clauseCount = 0
         atoms.clear()
         reifiedDistincts.clear()

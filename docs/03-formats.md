@@ -236,7 +236,9 @@ multiplication and division. A script that holds words, functions, arrays or dat
 model from the incremental session: the clauses of its circuits, and beside them a linear row for
 every comparison of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
-every operation out, since the engines of the portfolio know nothing of what was put off.
+every operation out, since the engines of the portfolio know nothing of what was put off, and
+declines the model when its clauses outgrow the lowering limit so wide-word scripts hand back to
+the session or end as `unknown` instead of exhausting memory.
 A script of numbers and truth values alone needs no session: its comparisons become rows and
 polynomials directly.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
