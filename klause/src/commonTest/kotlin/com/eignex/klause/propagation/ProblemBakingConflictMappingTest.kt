@@ -30,7 +30,12 @@ class ProblemBakingConflictMappingTest {
 
     @Test
     fun `propagating a dimacs source with unused variables should report source conflict ids`() {
-        val problem = prepareDimacs("p cnf 4 1\n3 4 0\n")
+        val problem = prepareDimacs(
+            """
+            p cnf 4 1
+            3 4 0
+            """.trimIndent(),
+        )
 
         val result = problem.propagate(Assumptions(bools = mapOf(2 to false, 3 to false)))
 
@@ -40,7 +45,13 @@ class ProblemBakingConflictMappingTest {
 
     @Test
     fun `propagating a wcnf source with unused variables should report source conflict ids`() {
-        val problem = prepareWcnf("p wcnf 4 2 10\n10 3 4 0\n1 -3 0\n")
+        val problem = prepareWcnf(
+            """
+            p wcnf 4 2 10
+            10 3 4 0
+            1 -3 0
+            """.trimIndent(),
+        )
 
         val result = problem.propagate(Assumptions(bools = mapOf(0 to true, 2 to false, 3 to false)))
 
@@ -50,7 +61,12 @@ class ProblemBakingConflictMappingTest {
 
     @Test
     fun `propagating an opb source with unused variables should report source conflict ids`() {
-        val problem = prepareOpb("* #variable= 4 #constraint= 1\n+1 x3 +1 x4 >= 1 ;\n")
+        val problem = prepareOpb(
+            """
+            * #variable= 4 #constraint= 1
+            +1 x3 +1 x4 >= 1 ;
+            """.trimIndent(),
+        )
 
         val result = problem.propagate(Assumptions(bools = mapOf(1 to false, 2 to false, 3 to false)))
 
@@ -60,7 +76,12 @@ class ProblemBakingConflictMappingTest {
 
     @Test
     fun `propagating a baked source with unused variables should remap seeded conflicts to source ids`() {
-        val baked = prepareDimacs("p cnf 4 1\n3 0\n").bake()
+        val baked = prepareDimacs(
+            """
+            p cnf 4 1
+            3 0
+            """.trimIndent(),
+        ).bake()
 
         val result = baked.propagate(Assumptions(bools = mapOf(2 to false)))
 

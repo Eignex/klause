@@ -33,7 +33,7 @@ class SymmetryRefinementTest {
         val wideGap = RunsDomain(0L, 200_000_000L, longArrayOf(0L, 5L, 100_000_000L, 200_000_000L))
         val problem = intProblem(
             arrayOf(wideGap, wideGap),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
         assertEquals(wideGap, problem.rootIntDomain(0))
         assertEquals(wideGap, problem.rootIntDomain(1))
@@ -67,7 +67,7 @@ class SymmetryRefinementTest {
         """.trimIndent()
         val parsed = Xcsp3.parse(xml, settings = ProblemSettings())
 
-        val presolved = Presolver.run(parsed.problem.bake())
+        val presolved = Presolver.run(parsed.problem.bake(), PresolveConfig.DEFAULT)
         val solved = BacktrackSolver(presolved.problem).solve(BacktrackParams(randomSeed = 0L))
 
         val sat = assertIs<SolveResult.Sat>(solved)
@@ -86,7 +86,7 @@ class SymmetryRefinementTest {
         val right = RunsDomain(0L, 200_000_000L, longArrayOf(0L, 6L, 100_000_000L, 200_000_000L))
         val problem = intProblem(
             arrayOf(left, right),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
         assertEquals(left, problem.rootIntDomain(0))
         assertEquals(right, problem.rootIntDomain(1))
@@ -101,7 +101,7 @@ class SymmetryRefinementTest {
         val manyRuns = multiRunDomain(500)
         val problem = intProblem(
             arrayOf(manyRuns, manyRuns),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val columns = SymmetryColumns(matrix)
@@ -119,7 +119,7 @@ class SymmetryRefinementTest {
         val manyRuns = multiRunDomain(500)
         val problem = intProblem(
             arrayOf(manyRuns, manyRuns),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7),
         ).bake()
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val columns = SymmetryColumns(matrix)
