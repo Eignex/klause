@@ -309,7 +309,8 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
         var bestRow = -1
         var bestColumn = -1
         var bestCost = Long.MAX_VALUE
-        forEachNonzero(k, meter, values) { i, j ->
+        // Zero is minimal and ties keep the first pivot. Keep charging the scan at the same poll boundaries.
+        forEachNonzero(k, meter, values, needsValues = { bestCost != 0L }) { i, j ->
             val cost = (rowCounts[i] - 1L) * (columnCounts[j] - 1L)
             if (cost < bestCost) {
                 bestCost = cost
@@ -331,6 +332,7 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
         k: Int,
         meter: RationalMeter,
         values: Array<BigFraction>,
+        needsValues: () -> Boolean = { true },
         visit: (Int, Int) -> Unit,
     ) {
         for (i in k until n) {
@@ -338,8 +340,10 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
             var first = k
             while (first < n) {
                 val end = first + meter.stepBatch(n - first)
-                for (j in first until end) {
-                    if (!values[row + columns[j]].isZero) visit(i, j)
+                if (needsValues()) {
+                    for (j in first until end) {
+                        if (!values[row + columns[j]].isZero) visit(i, j)
+                    }
                 }
                 first = end
             }
