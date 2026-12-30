@@ -908,7 +908,7 @@ class SearchSession(
 
     internal fun restartAt(decisionLevel: Int): ComponentResult {
         popTo(decisionLevel)
-        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(1L) }
+        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(it) }
         if (decisionLevel == 0 && bindingTop == 0) {
             exchangeClausesAtRoot()
         }

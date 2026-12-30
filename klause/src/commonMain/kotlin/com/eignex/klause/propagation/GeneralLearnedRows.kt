@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
+
 internal class GeneralLearnedRows(
     private val rows: LearnedPolicyRows = LearnedPolicyRows(columns = 6, objectColumns = true),
 ) : AbstractList<LearnedPropagator>() {

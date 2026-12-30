@@ -20,7 +20,7 @@ class SearchLearningReductionTest {
 
         repeat(40) {
             var charged = 0L
-            learning.onRestart({ false }) { charged++ }
+            learning.onRestart({ false }) { charged += it }
             assertTrue(charged <= grant)
         }
 
@@ -204,7 +204,7 @@ class SearchLearningReductionTest {
 
         repeat(excess / 10) {
             var charged = 0L
-            learning.onRestart({ false }) { charged++ }
+            learning.onRestart({ false }) { charged += it }
             assertTrue(charged <= params.reclamationWork)
         }
 
@@ -291,7 +291,7 @@ class SearchLearningReductionTest {
 
         repeat(200) {
             var charged = 0L
-            learning.onRestart({ false }) { charged++ }
+            learning.onRestart({ false }) { charged += it }
             assertTrue(charged <= grant)
         }
 
@@ -345,7 +345,7 @@ class SearchLearningReductionTest {
             }
 
             var charged = 0L
-            repeat(500) { learning.onRestart { charged++ } }
+            repeat(500) { learning.onRestart { charged += it } }
 
             work.add(charged)
             assertEquals(0, learning.usedLiteralInts)

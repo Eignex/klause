@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.RECLAMATION_ATOMIC_PRICE
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.MutableIntObjectIndex
 import com.eignex.util.arrays.emptyIntArray
 

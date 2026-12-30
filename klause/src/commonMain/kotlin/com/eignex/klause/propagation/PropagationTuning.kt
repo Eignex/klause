@@ -91,11 +91,9 @@ internal const val PB_POSTING_REDUCE_DIVISOR: Long = 2L
 // MaxSAT rows), partition heavy terms ahead of the uniform tail instead of sorting the full array.
 internal const val PB_HEAVY_SORT_RATIO: Int = 4
 
-// Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted; remaining
-// work defers to the next cleanup pass.
+// Learned row reclamation: the work charged per row; remaining work defers to the next cleanup pass.
 internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
 internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK
-internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
 
 // Reasons and explanations: wider hole blocks fall back to the decision-cut reason; wider sparse historical domains
 // decline raw endpoint support; replay visits past the limit return SearchAtomPremise.Unavailable.
