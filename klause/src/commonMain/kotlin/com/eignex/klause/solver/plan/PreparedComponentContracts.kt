@@ -91,14 +91,15 @@ internal fun Problem.finiteRealFactorSupported(index: Int, projections: Prepared
         intBounds.hasUpper(factor.intOperand) &&
         intBounds.lower(factor.intOperand) >= -MAX_EXACT_INTEGER &&
         intBounds.upper(factor.intOperand) <= MAX_EXACT_INTEGER
+    val form = if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm
     return (factor is Abs && factor.isReal) || (factor is Element && factor.isReal) ||
         factor is RealFiniteDomain ||
         (factor is ArrayMinMax && factor.isReal && factor.leafEnforced) ||
         (factor is Product && factor.isReal &&
             (factor.hasCompleteLpCompletion() || factor.finiteChoices?.hasGuards == false)) ||
         (factor is Power && factor.base is Power.Coordinate.Real && factor.exponent <= 1) ||
-        ((factor.linearForm is LinearForm.Conjunction || factor.linearForm is LinearForm.Disjunction) &&
-            factor.linearForm!!.rows.none { it.strict })
+        ((form is LinearForm.Conjunction || form is LinearForm.Disjunction) &&
+            form.rows.none { it.strict })
 }
 
 internal fun Problem.finiteComponentContract(

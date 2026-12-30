@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.complemented
 import com.eignex.klause.lowering.lowerRealExtremum
 import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.presolve.SourceMapping
@@ -82,6 +83,44 @@ internal fun Problem.withNumericalRealSemantics(
                     changed = true
                 }
 
+                factor is Linear && factor.isSingleComparison && factor.realConstants != null &&
+                    factor.realVars.isNotEmpty() &&
+                    ((factor.isImplied && factor.strict) ||
+                        (factor.isEquivalent && (factor.op == LinearOp.LE || factor.op == LinearOp.GE))) -> {
+                    val scale = strictScale ?: return null
+                    if (!scan.visit(factor.size.toLong())) return null
+                    val rowMargin = strictRowMargin(margin, scale, index)
+                    if (factor.isImplied) {
+                        rewritten += factor.marginRow(rowMargin)
+                    } else {
+                        val posLit = Lit.make(factor.activatorBoolVar, true)
+                        val negLit = Lit.make(factor.activatorBoolVar, false)
+                        val compOp = factor.op.complemented()
+                        rewritten += if (factor.strict) {
+                            factor.marginRow(rowMargin, factor.op, Linear.Reification.IMPLIED, posLit)
+                        } else {
+                            factor.impliedNonStrictCopy(factor.op, posLit)
+                        }
+                        rewritten += if (!factor.strict) {
+                            factor.marginRow(rowMargin, compOp, Linear.Reification.IMPLIED, negLit)
+                        } else {
+                            factor.impliedNonStrictCopy(compOp, negLit)
+                        }
+                    }
+                    changed = true
+                }
+
+                lowerChoices && factor is Linear && factor.isSingleComparison && factor.realConstants != null &&
+                    factor.realVars.isNotEmpty() &&
+                    (factor.op == LinearOp.NE || (factor.isEquivalent && factor.op == LinearOp.EQ)) -> {
+                    val scale = strictScale ?: return null
+                    if (!scan.visit(factor.size.toLong())) return null
+                    val rowMargin = strictRowMargin(margin, scale, index)
+                    lowerRealDisequalityMargin(factor, rowMargin, rewritten) { numBools++ }
+                    loweredChoices = true
+                    changed = true
+                }
+
                 factor is ArrayMinMax && factor.isReal -> {
                     if (!scan.visit(factor.xs.size.toLong())) return null
                     if (lowerChoices) {
@@ -147,6 +186,37 @@ internal fun Problem.withNumericalRealSemantics(
         val relations = rewritten.toTypedArray()
         val model = copy(numBoolVars = numBools, factors = relations, impliedFactorMask = mask)
         return if (scan.check()) NumericalRealView(model, loweredChoices) else null
+    }
+}
+
+private fun lowerRealDisequalityMargin(
+    factor: Linear,
+    rowMargin: BigFraction,
+    emitted: MutableList<Factor>,
+    allocBool: () -> Int,
+) {
+    when {
+        factor.isUnconditional -> {
+            val sel = Lit.make(allocBool(), true)
+            emitted += factor.marginRow(rowMargin, LinearOp.LE, Linear.Reification.IMPLIED, sel)
+            emitted += factor.marginRow(rowMargin, LinearOp.GE, Linear.Reification.IMPLIED, Lit.negate(sel))
+        }
+        factor.isImplied -> {
+            val left = Lit.make(allocBool(), true)
+            val right = Lit.make(allocBool(), true)
+            emitted += Clause(intArrayOf(Lit.negate(factor.activatorLit), left, right))
+            emitted += factor.marginRow(rowMargin, LinearOp.LE, Linear.Reification.IMPLIED, left)
+            emitted += factor.marginRow(rowMargin, LinearOp.GE, Linear.Reification.IMPLIED, right)
+        }
+        else -> {
+            val eqLit = Lit.make(factor.activatorBoolVar, factor.op == LinearOp.EQ)
+            val left = Lit.make(allocBool(), true)
+            val right = Lit.make(allocBool(), true)
+            emitted += factor.impliedNonStrictCopy(LinearOp.EQ, eqLit)
+            emitted += Clause(intArrayOf(eqLit, left, right))
+            emitted += factor.marginRow(rowMargin, LinearOp.LE, Linear.Reification.IMPLIED, left)
+            emitted += factor.marginRow(rowMargin, LinearOp.GE, Linear.Reification.IMPLIED, right)
+        }
     }
 }
 

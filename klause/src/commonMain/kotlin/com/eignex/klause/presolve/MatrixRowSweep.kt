@@ -895,11 +895,12 @@ internal object MatrixRowSweep {
         }
         if (lowerViolated || upperViolated) return settleRow(matrix, row, holds = false, scan)
 
-        // Vacuousness uses zero slack so nominal constraints are never weakened.
+        // Vacuousness uses zero slack so nominal constraints are never weakened. Strict real rows keep a
+        // positive margin under tolerance, so they are retained rather than settled as vacuous.
         val loUp = lo.unroundedUp()
         val hiDown = hi.unroundedDown()
-        val lowerVacuous = !hasLo || if (row.lowerStrict) least > loUp else least >= loUp
-        val upperVacuous = !hasHi || if (row.upperStrict) greatest < hiDown else greatest <= hiDown
+        val lowerVacuous = !hasLo || (!row.lowerStrict && least >= loUp)
+        val upperVacuous = !hasHi || (!row.upperStrict && greatest <= hiDown)
         if (lowerVacuous && upperVacuous) return settleRow(matrix, row, holds = true, scan)
 
         if (!row.isUnconditional || !canRefuteRel) return RowOutcome.Keep(row)

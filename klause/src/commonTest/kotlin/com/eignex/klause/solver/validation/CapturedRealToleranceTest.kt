@@ -198,6 +198,33 @@ class CapturedRealToleranceTest {
     }
 
     @Test
+    fun `a conditional strict real comparison and disequality should keep the strict margin`() {
+        val defaultTolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val reifiedLe = Linear.reified(
+            Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+            LinearOp.LE, 0.25, strict = false,
+        )
+        val disequality = realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 0.25)
+        val reifiedAccepts = assertNotNull(
+            capturedRealAcceptance(source(reifiedLe, tolerance = defaultTolerance, bools = 1), ExecutionControl.Never),
+        )
+        val neAccepts = assertNotNull(
+            capturedRealAcceptance(source(disequality, tolerance = defaultTolerance), ExecutionControl.Never),
+        )
+
+        assertFalse(reifiedAccepts(point(0.25, bools = booleanArrayOf(false))))
+        assertFalse(reifiedAccepts(point(0.2500005, bools = booleanArrayOf(false))))
+        assertTrue(reifiedAccepts(point(0.250001, bools = booleanArrayOf(false))))
+        assertTrue(reifiedAccepts(point(0.5, bools = booleanArrayOf(false))))
+
+        assertFalse(neAccepts(point(0.25)))
+        assertFalse(neAccepts(point(0.2500005)))
+        assertFalse(neAccepts(point(0.2499995)))
+        assertTrue(neAccepts(point(0.250001)))
+        assertTrue(neAccepts(point(0.249999)))
+    }
+
+    @Test
     fun `a strict row should keep exact strictness at zero tolerance`() {
         val policy = SourceTolerance()
         val model = source(row(LinearOp.LE, 0.25, strict = true), tolerance = policy)

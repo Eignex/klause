@@ -236,7 +236,8 @@ internal fun Problem.pipelineRoute(
     val finiteProjections by lazy {
         when {
             finite === routed -> projections
-            numericalView?.loweredChoices == true -> selection.forProblem(finite)
+            numericalView?.loweredChoices == true || finite.numFactors != routed.numFactors ->
+                selection.forProblem(finite)
             else -> selection.forEngineView(finite)
         }
     }

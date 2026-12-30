@@ -42,7 +42,10 @@ internal fun strictRowMargin(
     margin: BigFraction,
     rowScale: ToleranceRowScale?,
     factorId: Int,
-): BigFraction = if (margin.isZero) BigFraction.ZERO else absoluteRowSlack(margin, rowScale?.exponent(factorId) ?: 0)
+    position: Int = 0,
+): BigFraction = if (margin.isZero) BigFraction.ZERO else {
+    absoluteRowSlack(margin, rowScale?.exponent(factorId, position) ?: 0)
+}
 
 // Whether this relation is an unconditional strict row over real coordinates that a positive `margin` states as a
 // closed margin row `a·x <= b - margin * 2^-p`. Acceptance caps its slack at a tenth of that margin so the boundary
@@ -58,12 +61,30 @@ internal fun ExactComparison.withMargin(margin: BigFraction): ExactComparison {
 }
 
 // The closed source row a strict `Linear` states under a positive `margin`, over the same coordinates.
-internal fun Linear.marginRow(margin: BigFraction): Linear {
+internal fun Linear.marginRow(
+    margin: BigFraction,
+    targetOp: LinearOp = this.op,
+    targetReification: Linear.Reification = this.reification,
+    targetActivatorLit: Int = this.activatorLit,
+): Linear {
     val constants = checkNotNull(realConstants) { "only a real row keeps a margin" }
     val coefficients = List(size) { index -> checkNotNull(constants.exactCoeff(index)) }
     val bound = checkNotNull(BigFraction.ofDouble(constants.bound))
-    val shifted = if (op == LinearOp.LE) bound - margin else bound + margin
-    return Linear.exact(IntArray(size, ::ref), coefficients, op, shifted)
+    val shifted = when {
+        margin.isZero -> bound
+        targetOp == LinearOp.LE -> bound - margin
+        targetOp == LinearOp.GE -> bound + margin
+        else -> error("only an inequality row keeps a margin")
+    }
+    return Linear.exact(
+        IntArray(size, ::ref),
+        coefficients,
+        targetOp,
+        shifted,
+        strict = false,
+        reification = targetReification,
+        activatorLit = targetActivatorLit,
+    )
 }
 
 // `max(absolute * 2^-rowExponent, relative * max(abs(bound), magnitude))`: a row of equilibrated exponent
@@ -144,12 +165,12 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 // The tolerance reading of each relation over real coordinates, and which real coordinates hold exactly.
 //
 // Rows read the slack as MPS rows do: an active non-strict row holds within `max(absolute * 2^-p, relative *
-// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. An
-// unconditional strict row `a·x < b` over real coordinates holds in every component as the closed row
-// `a·x <= b - 1e-6 * 2^-p`, reading its feasibility slack capped at a tenth of that margin so binary64 rounding on
-// the margin boundary is admitted while `a·x = b` stays refused. A strict row under an activator, a disequality and
-// a row whose activator is false hold exactly. A finite membership admits a value within the slack of a member,
-// measured as a declaration bound.
+// max(abs(bound), sum(abs(a(i) * x(i)))))`, where `p` is the row's exponent in `Problem.toleranceRowScale`. A strict
+// row `a·x < b` over real coordinates (unconditional, implied, the strict complement of a reified comparison, or a
+// side of a disequality) holds in every component as the closed row `a·x <= b - 1e-6 * 2^-p`, reading its feasibility
+// slack capped at a tenth of that margin so binary64 rounding on the margin boundary is admitted while `a·x = b` stays
+// refused. A non-strict complement of a false activator reads the feasibility slack symmetrically. A finite membership
+// admits a value within the slack of a member, measured as a declaration bound.
 // Absolute value, minimum and maximum, selection over variables, an integer times a real, a real product and a
 // power state `r = f(x)` and read the slack as the row `r - f(x) = 0`: the residual `abs(r - f(x))` must stay
 // within `max(absolute, relative * (abs(r) + abs(f(x))))`. Selection from constants reads it as the row `r = c`.
@@ -201,7 +222,7 @@ internal class RealToleranceScope private constructor(
         if (integerRows) {
             for (id in this.integerRows) {
                 if (cancellation.stoppedAfter()) return Verification.Indeterminate("tolerance row check cancelled")
-                check.rows(id, source.factors[id], exact = false)?.let { return it }
+                check.rows(id, source.factors[id], exact = false, applyStrictMargin = false)?.let { return it }
             }
         }
         val margin = policy.strictMargin()
