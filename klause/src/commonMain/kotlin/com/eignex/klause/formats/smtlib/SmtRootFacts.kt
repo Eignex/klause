@@ -71,6 +71,40 @@ internal class SmtRootFacts(
         val upper: Map<Int, BigInt>,
     )
 
+    // Precomputed quotient candidates sharing one coefficient magnitude inside a single equality row.
+    private class QuotientBucket(val first: Int, sign: Int) {
+        var count: Int = 1
+        var posColumn: Int = if (sign > 0) first else -1
+        var posCount: Int = if (sign > 0) 1 else 0
+        var negColumn: Int = if (sign < 0) first else -1
+        var negCount: Int = if (sign < 0) 1 else 0
+
+        fun add(column: Int, sign: Int) {
+            count++
+            if (sign > 0) {
+                posColumn = column
+                posCount++
+            } else {
+                negColumn = column
+                negCount++
+            }
+        }
+
+        fun uniqueWithSign(sign: Int): Int? = when {
+            sign > 0 && posCount == 1 -> posColumn
+            sign < 0 && negCount == 1 -> negColumn
+            else -> null
+        }
+    }
+
+    // Per-row index of columns with `|coeff| >= 2`, allowing O(1) quotient matching per bounded unit-coeff column.
+    private class RowQuotientIndex(
+        val byMagnitude: Map<BigInt, QuotientBucket>,
+        val largestColumn: Int,
+        val largestMagnitude: BigInt,
+        val secondMagnitude: BigInt,
+    )
+
     // The literal a variable equals, and the column a column equals, up to a root that has no entry.
     private val literalParents = MutableIntIntMap()
     private val columnParents = MutableIntIntMap()
@@ -182,6 +216,7 @@ internal class SmtRootFacts(
         val negate = s.signum() > 0
         val dividendTerms = HashMap<Int, BigInt>(form.terms.size)
         for ((column, coefficient) in form.terms) {
+            control.polynomialSourceCheckpoint(1)
             if (column == q || column == r) continue
             dividendTerms[column] = if (negate) -coefficient.num else coefficient.num
         }
@@ -255,7 +290,13 @@ internal class SmtRootFacts(
         bounds: DivisionBounds,
         out: MutableList<Division>,
     ) {
+        val quotients = indexRowQuotients(form) ?: return
+        var single: Division? = null
+        var singleCount = 0
+        var adjacent: Division? = null
+        var adjacentCount = 0
         for ((column, coefficient) in form.terms) {
+            control.polynomialSourceCheckpoint(1)
             if (coefficient.num.abs() != BIG_ONE) continue
             val lo = bounds.lower[column] ?: continue
             val hi = bounds.upper[column] ?: continue
@@ -263,9 +304,45 @@ internal class SmtRootFacts(
                 session.assertRootClause(emptyList())
                 return
             }
-            val quotient = matchQuotientColumn(column, coefficient.num.signum(), bounds, form) ?: continue
-            out.add(Division(row, quotient, column, lo, hi))
+            val quotient = matchQuotientColumn(column, coefficient.num.signum(), bounds, form, quotients) ?: continue
+            val candidate = Division(row, quotient, column, lo, hi)
+            singleCount++
+            if (single == null) single = candidate
+            if (Term.intVar(column) == Term.intVar(quotient) + 1) {
+                adjacentCount++
+                adjacent = candidate
+            }
         }
+        val chosen = when {
+            adjacentCount == 1 -> adjacent
+            singleCount == 1 -> single
+            else -> null
+        }
+        if (chosen != null) out.add(chosen)
+    }
+
+    private fun indexRowQuotients(form: Form): RowQuotientIndex? {
+        var byMagnitude: HashMap<BigInt, QuotientBucket>? = null
+        var largestColumn = -1
+        var largestMagnitude = BIG_ZERO
+        var secondMagnitude = BIG_ZERO
+        for ((column, coefficient) in form.terms) {
+            control.polynomialSourceCheckpoint(1)
+            val mag = coefficient.num.abs()
+            if (mag < BIG_TWO) continue
+            val map = byMagnitude ?: HashMap<BigInt, QuotientBucket>().also { byMagnitude = it }
+            val sign = coefficient.num.signum()
+            val bucket = map[mag]
+            if (bucket == null) map[mag] = QuotientBucket(column, sign) else bucket.add(column, sign)
+            if (mag > largestMagnitude) {
+                secondMagnitude = largestMagnitude
+                largestMagnitude = mag
+                largestColumn = column
+            } else if (mag > secondMagnitude) {
+                secondMagnitude = mag
+            }
+        }
+        return byMagnitude?.let { RowQuotientIndex(it, largestColumn, largestMagnitude, secondMagnitude) }
     }
 
     private fun matchQuotientColumn(
@@ -273,6 +350,7 @@ internal class SmtRootFacts(
         remainderSign: Int,
         bounds: DivisionBounds,
         form: Form,
+        quotients: RowQuotientIndex,
     ): Int? {
         val lo = bounds.lower.getValue(remainder)
         val hi = bounds.upper.getValue(remainder)
@@ -283,56 +361,40 @@ internal class SmtRootFacts(
             else -> null
         }
         if (exactDivisor != null) {
-            val matched = uniqueOrAdjacentQuotient(remainder, remainderSign, form) { coeff ->
-                coeff.abs() == exactDivisor
+            val bucket = quotients.byMagnitude[exactDivisor]
+            if (bucket != null) {
+                val matched = matchBucket(remainder, remainderSign, exactDivisor, form, bucket)
+                if (matched != null) return matched
             }
-            if (matched != null) return matched
         }
         val span = hi - lo
-        var unique: Int? = null
-        for ((column, coefficient) in form.terms) {
-            if (column == remainder) continue
-            val mag = coefficient.num.abs()
-            if (mag < BIG_TWO || span >= mag) continue
-            if (unique != null) return null
-            unique = column
+        return if (span < quotients.largestMagnitude && span >= quotients.secondMagnitude) {
+            quotients.largestColumn
+        } else {
+            null
         }
-        return unique
     }
 
-    private inline fun uniqueOrAdjacentQuotient(
+    private fun matchBucket(
         remainder: Int,
         remainderSign: Int,
+        divisor: BigInt,
         form: Form,
-        predicate: (BigInt) -> Boolean,
+        bucket: QuotientBucket,
     ): Int? {
-        var first: Int? = null
-        var count = 0
-        var adjacent: Int? = null
-        var sameSign: Int? = null
-        var sameSignCount = 0
+        if (bucket.count == 1) return bucket.first
         val expectedId = Term.intVar(remainder) - 1
-        for ((column, coefficient) in form.terms) {
-            if (column == remainder || !predicate(coefficient.num)) continue
-            count++
-            if (first == null) first = column
-            if (Term.intVar(column) == expectedId) adjacent = column
-            if (coefficient.num.signum() == remainderSign) {
-                sameSign = column
-                sameSignCount++
-            }
+        if (expectedId >= 0) {
+            val adjacent = Term.ofIntVar(expectedId)
+            if (form.terms[adjacent]?.num?.abs() == divisor) return adjacent
         }
-        return when {
-            count == 1 -> first
-            adjacent != null -> adjacent
-            sameSignCount == 1 -> sameSign
-            else -> null
-        }
+        return bucket.uniqueWithSign(remainderSign)
     }
 
     private fun isIntegerForm(form: Form): Boolean {
         if (!form.constant.isInteger) return false
         for ((column, coefficient) in form.terms) {
+            control.polynomialSourceCheckpoint(1)
             if (!Term.isInt(column) || !coefficient.isInteger) return false
         }
         return true

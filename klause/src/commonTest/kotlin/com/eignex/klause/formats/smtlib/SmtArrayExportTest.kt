@@ -109,6 +109,48 @@ class SmtArrayExportTest {
     }
 
     @Test
+    fun `nested modulo over equal array reads should select the outer remainder and stay congruent`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (mod (+ (mod (select a i) 16) (mod (select b i) 16)) 16) " +
+                "(mod (+ (mod (select a j) 16) (mod (select b j) 16)) 16)))",
+        )
+    }
+
+    @Test
+    fun `wide bounded integer equality rows without divisions should export linearly`() {
+        fun exportWork(termCount: Int): Long {
+            val script = buildString {
+                appendLine("(declare-const a (Array Int Int))")
+                for (i in 0 until termCount) {
+                    appendLine("(declare-const x$i Int)")
+                    appendLine("(assert (<= 0 x$i)) (assert (<= x$i 1))")
+                }
+                append("(assert (= (+ ")
+                for (i in 0 until termCount) append("x$i ")
+                appendLine(") ${termCount / 2}))")
+                appendLine("(assert (= (select a 0) x0))")
+            }
+            var work = 0L
+            val control = ExecutionControl(accounting = WorkMeter { work += it })
+            assertNotNull(
+                exportSmtBitVectors(
+                    captureSmtSource(SExprReader(script).readAll(), control),
+                    ProblemSettings(),
+                    control,
+                    smtLibSemantics.resolve(),
+                ),
+            )
+            return work
+        }
+
+        val smallWork = exportWork(32)
+        val largeWork = exportWork(128)
+
+        assertTrue(largeWork < smallWork * 8, "expected linear export work, got $smallWork -> $largeWork")
+    }
+
+    @Test
     fun `a read should see a store at an equal index`() {
         assertUnsat("$INTEGERS $SAME_INDEX (assert (distinct (select (store a i 1) j) 1))")
     }
