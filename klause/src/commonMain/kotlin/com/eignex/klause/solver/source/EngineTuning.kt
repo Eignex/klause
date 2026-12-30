@@ -411,6 +411,9 @@ private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
     intTuningField("gated-update-limit", min = 1) { t, v -> t.copy(gatedUpdateLimit = v) },
     longTuningField("root-primal-guidance-bytes", min = 0L) { t, v -> t.copy(rootPrimalGuidanceBytes = v) },
     longTuningField("root-progress-check-work", min = 0L) { t, v -> t.copy(rootProgressCheckWork = v) },
+    longTuningField("root-rounding-unproductive-work-divisor", min = 1L) { t, v ->
+        t.copy(rootRoundingUnproductiveWorkDivisor = v)
+    },
     intTuningField("gomory-cuts-per-round", min = 0) { t, v -> t.copy(gomoryCutsPerRound = v) },
     intTuningField("search-cut-rounds", min = 0) { t, v -> t.copy(searchCutRounds = v) },
     intTuningField("min-row-generation-batch", min = 1) { t, v -> t.copy(minRowGenerationBatch = v) },
