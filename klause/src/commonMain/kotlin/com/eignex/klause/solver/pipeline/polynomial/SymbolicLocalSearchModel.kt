@@ -127,6 +127,27 @@ internal class SourceColumns(
     }
 }
 
+// The middle or the finite end of every real column, with the introduced columns computed from their inputs.
+internal fun SourceColumns.realSeed(
+    bools: BooleanArray,
+    ints: LongArray,
+    steps: List<(Sample, DoubleArray) -> Unit>,
+): DoubleArray {
+    val reals = DoubleArray(realLowers.size) { id ->
+        val lo = realLowers[id]
+        val hi = realUppers[id]
+        when {
+            lo.isFinite() && hi.isFinite() -> 0.5 * (lo + hi)
+            lo.isFinite() -> lo
+            hi.isFinite() -> hi
+            else -> 0.0
+        }
+    }
+    val seed = Sample(bools, ints, reals)
+    for (step in steps) step(seed, reals)
+    return reals
+}
+
 private fun BigFraction.ceilLong(): Long? = ceilInteger().takeIf(BigInt::fitsLong)?.toLongExact()
 
 internal fun buildNonlinearIntegerLocalSearchModel(
@@ -178,20 +199,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
         }
         lsModel.domains[id].clamp(raw)
     }
-    val initReals = DoubleArray(columns.realLowers.size) { id ->
-        val lo = columns.realLowers[id]
-        val hi = columns.realUppers[id]
-        when {
-            lo.isFinite() && hi.isFinite() -> 0.5 * (lo + hi)
-            lo.isFinite() -> lo
-            hi.isFinite() -> hi
-            else -> 0.0
-        }
-    }
-    if (auxSteps.isNotEmpty()) {
-        val seed = Sample(initBools, initInts, initReals)
-        for (step in auxSteps) step(seed, initReals)
-    }
+    val initReals = columns.realSeed(initBools, initInts, auxSteps)
     return SymbolicLocalSearchModel(
         model = lsModel,
         initialAssignment = Sample(initBools, initInts, initReals),

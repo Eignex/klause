@@ -10,6 +10,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.children
+import com.eignex.klause.ir.complement
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
@@ -25,14 +26,7 @@ internal data class PolynomialAtom(val polynomial: Polynomial, val relation: Pol
     // The atom that holds when this one is [truth].
     fun asserted(truth: Boolean): PolynomialAtom = if (truth) this else complemented()
 
-    fun complemented(): PolynomialAtom = copy(relation = when (relation) {
-        PolynomialRelation.EQ -> PolynomialRelation.NE
-        PolynomialRelation.NE -> PolynomialRelation.EQ
-        PolynomialRelation.LT -> PolynomialRelation.GE
-        PolynomialRelation.LE -> PolynomialRelation.GT
-        PolynomialRelation.GT -> PolynomialRelation.LE
-        PolynomialRelation.GE -> PolynomialRelation.LT
-    })
+    fun complemented(): PolynomialAtom = copy(relation = relation.complement())
 
     fun holds(sign: Int): Boolean = relation.holds(sign)
 

@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.Power
-import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -13,8 +11,9 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.ir.children
+import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.complement
+import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
@@ -30,13 +29,10 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.TWO_POW_63
-import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.pow
 
 // Best rational approximation to a finite binary64 value with denominator at most [maxDenominator], via
 // continued-fraction convergents.
@@ -88,52 +84,29 @@ internal fun snapRational(value: Double, maxDenominator: Long = QFNRA_LS_SNAP_MA
     return BigFraction.of(bigIntOf(if (neg) -bestP else bestP), bigIntOf(bestQ))
 }
 
-// Lowers an exact `SharedPolynomialModel`'s polynomial constraints into a real-column `LocalSearchModel` with
-// `Product.real`, `Power`, and `Linear` DAG factors so `LocalSearchEngine`'s `ContinuousPolish` can descend
-// directly over real coordinates before snapping to exact `QfNra` verification.
-internal fun buildPolynomialRealLocalSearchModel(
-    shared: SharedPolynomialModel,
-    assumptions: Assumptions,
-): SymbolicLocalSearchModel? {
+// Lowers the constraints of a model without discrete variables into a local search guide, so that the engine's
+// continuous polish descends over real coordinates before a point is snapped for the exact check. Null when the model
+// has discrete variables or gives the search no real constraint.
+internal fun buildPolynomialRealLocalSearchModel(shared: SharedPolynomialModel): SymbolicLocalSearchModel? {
     val source = shared.source
-    val lowerer = PolynomialRealDagLowerer(shared)
-    lowerer.lowerFormula(shared.service.formula)
-    if (lowerer.hasUnloweredRealAtom || lowerer.factors.none { it.variables.reals.isNotEmpty() }) return null
-    val problem = Problem(
-        numBoolVars = lowerer.boolVarCount,
-        intBounds = source.intBounds,
-        factors = (shared.finite.factors.toList() + lowerer.factors).toTypedArray(),
-        numRealVars = lowerer.realLowers.size,
-        realLower = lowerer.realLowers.toDoubleArray(),
-        realUpper = lowerer.realUppers.toDoubleArray(),
-        semantics = source.semantics,
-    )
+    if (source.numBoolVars > 0 || source.numIntVars > 0 || source.numRealVars == 0) return null
+    val columns = SourceColumns(emptyList(), source.realLower.indices.toList(), PolynomialCondition()) { null }
+    for (id in 0 until source.numRealVars) {
+        columns.realLowers[id] = source.realLower[id]
+        columns.realUppers[id] = source.realUpper[id]
+    }
+    val guide = PolynomialRealGuide(columns)
+    guide.lower(shared.service.formula)
+    if (guide.factors.none { it.variables.reals.isNotEmpty() }) return null
+    val problem = columns.problem(guide.boolCount, shared.finite.factors.toList() + guide.factors, source.semantics)
     val lsModel = LocalSearchModel.open(problem)
     if (!localSearchSupports(lsModel, completes = true)) return null
-    val initBools = BooleanArray(lowerer.boolVarCount) { id ->
-        if (id < source.numBoolVars) assumptions.boolValueOrNull(id) ?: false else false
-    }
-    val initInts = LongArray(source.numIntVars) { id ->
-        val pinned = assumptions.intValueOrNull(id)
-        lsModel.domains[id].clamp(pinned ?: 0L)
-    }
-    val initReals = DoubleArray(lowerer.realLowers.size) { id ->
-        val lo = lowerer.realLowers[id]
-        val hi = lowerer.realUppers[id]
-        when {
-            lo.isFinite() && hi.isFinite() -> 0.5 * (lo + hi)
-            lo.isFinite() -> lo
-            hi.isFinite() -> hi
-            else -> 0.0
-        }
-    }
-    val discreteSeed = Sample(initBools, initInts, initReals)
-    for (step in lowerer.auxInitSteps) step(discreteSeed, initReals)
+    val bools = BooleanArray(guide.boolCount)
     return SymbolicLocalSearchModel(
         model = lsModel,
-        initialAssignment = Sample(initBools, initInts, initReals),
+        initialAssignment = Sample(bools, LongArray(0), columns.realSeed(bools, LongArray(0), guide.realSteps)),
         wideIntPins = emptyMap(),
-        sourceIntCount = source.numIntVars,
+        sourceIntCount = 0,
         sourceRealCount = source.numRealVars,
     )
 }
@@ -300,57 +273,29 @@ private fun relationToLinearOp(relation: PolynomialRelation): LinearOp? = when (
     PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
 }
 
-private fun exactConstantSatisfies(
-    left: BigFraction,
-    right: BigFraction,
-    relation: PolynomialRelation,
-): Boolean = when (relation) {
-    PolynomialRelation.EQ -> left == right
-    PolynomialRelation.NE -> left != right
-    PolynomialRelation.LE -> left <= right
-    PolynomialRelation.LT -> left < right
-    PolynomialRelation.GE -> left >= right
-    PolynomialRelation.GT -> left > right
-}
-
-private fun negateRelation(relation: PolynomialRelation): PolynomialRelation = when (relation) {
-    PolynomialRelation.EQ -> PolynomialRelation.NE
-    PolynomialRelation.NE -> PolynomialRelation.EQ
-    PolynomialRelation.LE -> PolynomialRelation.GT
-    PolynomialRelation.LT -> PolynomialRelation.GE
-    PolynomialRelation.GE -> PolynomialRelation.LT
-    PolynomialRelation.GT -> PolynomialRelation.LE
-}
-
+// The formula as a relaxed guide: an atom or subformula is only implied by its guard, disequalities are left out and
+// strict rows are closed, so every exact solution keeps violation zero and exact completion enforces the rest.
 @Suppress("TooManyFunctions")
-private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
-    private val source = shared.source
-    private val coordToInt = HashMap<Int, Int>(shared.integerColumns.size).apply {
-        for ((intId, column) in shared.integerColumns) put(column, intId)
-    }
-    private val intShadows = HashMap<Int, Int>()
-    private val opaqueCoords = HashMap<Int, Int>()
-    private val productCache = HashMap<Long, Int>()
-    private val powerCache = HashMap<Long, Int>()
-    private val magnitudes = HashMap<PolynomialExpression, Double>()
+private class PolynomialRealGuide(columns: SourceColumns) {
+    val factors = ArrayList<Factor>()
+    val realSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
+    var boolCount = 0
+        private set
+    private val forms = PolynomialGuideTerms(
+        columns, factors, realSteps,
+        columns.realLowers.indices.associateWithTo(HashMap<Int, GuideForm>()) { column(Term.ofRealVar(it)) }, step = {},
+    )
+
     private data class VisitKey(val formula: PolynomialRealFormula, val negated: Boolean, val guard: Int)
 
     private val posReps = HashMap<PolynomialRealFormula, Int>()
     private val negReps = HashMap<PolynomialRealFormula, Int>()
     private val visited = HashSet<VisitKey>()
     private val pending = ArrayDeque<VisitKey>()
-    val realLowers = MutableList(source.numRealVars) { source.realLower[it] }
-    val realUppers = MutableList(source.numRealVars) { source.realUpper[it] }
-    val factors = ArrayList<Factor>()
-    val auxInitSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
-    var boolVarCount = source.numBoolVars
-        private set
-    var hasUnloweredRealAtom = false
-        private set
 
-    private fun allocBool(): Int = boolVarCount++
+    private fun allocBool(): Int = boolCount++
 
-    fun lowerFormula(root: PolynomialRealFormula) {
+    fun lower(root: PolynomialRealFormula) {
         enqueue(root, negated = false, guard = Lit.NONE)
         while (pending.isNotEmpty()) {
             val (formula, negated, guard) = pending.removeFirst()
@@ -475,220 +420,25 @@ private class PolynomialRealDagLowerer(shared: SharedPolynomialModel) {
     }
 
     private fun lowerAtom(atom: PolynomialRealFormula.Atom, negated: Boolean, guard: Int) {
-        val relation = if (negated) negateRelation(atom.relation) else atom.relation
+        val relation = if (negated) atom.relation.complement() else atom.relation
         // Disequalities exclude a neighborhood around the hyperplane in binary64, which can make near-boundary exact
         // solutions unreachable in the guide; leave them relaxed here so exact completion enforces them.
         val op = relationToLinearOp(relation) ?: return
-        // Screen expression magnitudes before emitting any auxiliary product/power definitions so an overflowing
-        // term (including inside an inactive disjunctive branch) cannot make the guide infeasible.
-        if (!expressionFitsFloat(atom.left) || !expressionFitsFloat(atom.right)) return
-        val coeffs = LinkedHashMap<Int, BigFraction>()
-        val rhs = arrayOf(BigFraction.ZERO)
-        if (!accumulate(atom.left, BigFraction.ONE, coeffs, rhs) ||
-            !accumulate(atom.right, BigFraction.MINUS_ONE, coeffs, rhs)
-        ) {
-            hasUnloweredRealAtom = true
-            return
-        }
-        val nonZero = coeffs.entries.filter { !it.value.isZero }
-        if (nonZero.isEmpty()) {
-            if (!exactConstantSatisfies(BigFraction.ZERO, rhs[0], relation) && guard != Lit.NONE) {
+        val left = forms.expression(atom.left) ?: return
+        val right = forms.expression(atom.right) ?: return
+        val difference = left - right
+        if (difference.terms.isEmpty()) {
+            if (!relation.holds(difference.offset.signum()) && guard != Lit.NONE) {
                 factors += Clause(intArrayOf(Lit.negate(guard)))
             }
             return
         }
-        val rhsDouble = rhs[0].toDouble()
-        val weights = DoubleArray(nonZero.size) { nonZero[it].value.toDouble() }
-        if (!rhsDouble.isFinite() || weights.any { !it.isFinite() || it == 0.0 }) return
-        val reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED
         // Strict inequalities stay closed in the binary64 guide so solutions within float rounding of a boundary
         // still reach violation zero; exact completion enforces strictness inside the isolating box.
-        factors += Linear.real(
-            intVars = IntArray(0),
-            intCoeffs = DoubleArray(0),
-            realVars = IntArray(nonZero.size) { nonZero[it].key },
-            realCoeffs = weights,
-            op = op,
-            bound = rhsDouble,
-            strict = false,
-            reification = reification,
+        factors += difference.row(
+            op,
+            reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
             activatorLit = guard,
         )
-    }
-
-    private fun expressionFitsFloat(root: PolynomialExpression): Boolean {
-        val magnitude = magnitudes.postOrder(root, {}, { it.children() }) { expr, args ->
-            if (args.any { !it.isFinite() }) return@postOrder Double.POSITIVE_INFINITY
-            when (expr) {
-                is PolynomialExpression.Variable -> coordMagnitude(expr.id.index)
-                is PolynomialExpression.Constant -> abs(expr.fraction().toDouble())
-                is PolynomialExpression.Sum -> args.sum()
-                is PolynomialExpression.Product -> args.fold(1.0) { a, b -> a * maxOf(1.0, b) }
-                is PolynomialExpression.Power -> args.single().pow(expr.exponent)
-            }
-        }
-        return magnitude.isFinite()
-    }
-
-    private fun coordMagnitude(coord: Int): Double {
-        if (coord in 0 until source.numRealVars) {
-            val lo = source.realLower[coord].takeIf(Double::isFinite) ?: -TWO_POW_63
-            val hi = source.realUpper[coord].takeIf(Double::isFinite) ?: TWO_POW_63
-            return maxOf(abs(lo), abs(hi))
-        }
-        val intId = coordToInt[coord]
-        if (intId != null) {
-            val lo = if (source.intBounds.hasLower(intId)) source.intBounds.lower(intId).toDouble() else -TWO_POW_63
-            val hi = if (source.intBounds.hasUpper(intId)) source.intBounds.upper(intId).toDouble() else TWO_POW_63
-            return maxOf(abs(lo), abs(hi))
-        }
-        return TWO_POW_63
-    }
-
-    private fun realVarOfCoord(coord: Int): Int {
-        if (coord in 0 until source.numRealVars) return coord
-        val intId = coordToInt[coord]
-        if (intId != null) {
-            return intShadows.getOrPut(intId) {
-                val aux = allocAux()
-                factors += Linear(
-                    intArrayOf(intId),
-                    doubleArrayOf(1.0),
-                    intArrayOf(aux),
-                    doubleArrayOf(-1.0),
-                    LinearOp.EQ,
-                    0.0,
-                )
-                auxInitSteps += { sample, reals -> reals[aux] = sample.intValue(intId).toDouble() }
-                aux
-            }
-        }
-        return opaqueCoords.getOrPut(coord) { allocAux() }
-    }
-
-    private fun allocAux(): Int {
-        val id = realLowers.size
-        realLowers += Double.NEGATIVE_INFINITY
-        realUppers += Double.POSITIVE_INFINITY
-        return id
-    }
-
-    private fun productVar(a: Int, b: Int): Int {
-        val lo = minOf(a, b)
-        val hi = maxOf(a, b)
-        val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
-        return productCache.getOrPut(key) {
-            val aux = allocAux()
-            factors += Product.real(lo, hi, aux)
-            auxInitSteps += { _, reals -> reals[aux] = reals[lo] * reals[hi] }
-            aux
-        }
-    }
-
-    private fun powerVar(base: Int, exponent: Int): Int {
-        val key = (base.toLong() shl 32) or (exponent.toLong() and 0xFFFF_FFFFL)
-        return powerCache.getOrPut(key) {
-            val aux = allocAux()
-            factors += Power(
-                Power.Coordinate.Real(SourceRealId(base)),
-                exponent,
-                Power.Coordinate.Real(SourceRealId(aux)),
-            )
-            auxInitSteps += { _, reals -> reals[aux] = reals[base].pow(exponent) }
-            aux
-        }
-    }
-
-    private fun materialize(expr: PolynomialExpression): Int? {
-        if (expr is PolynomialExpression.Variable) return realVarOfCoord(expr.id.index)
-        val coeffs = LinkedHashMap<Int, BigFraction>()
-        val rhs = arrayOf(BigFraction.ZERO)
-        if (!accumulate(expr, BigFraction.ONE, coeffs, rhs)) return null
-        val nonZero = coeffs.entries.filter { !it.value.isZero }
-        if (rhs[0].isZero && nonZero.size == 1 && nonZero[0].value == BigFraction.ONE) return nonZero[0].key
-        val rhsDouble = rhs[0].toDouble()
-        val termWeights = DoubleArray(nonZero.size) { nonZero[it].value.toDouble() }
-        if (!rhsDouble.isFinite() || termWeights.any { !it.isFinite() || it == 0.0 }) return null
-        val aux = allocAux()
-        val vars = IntArray(nonZero.size + 1) { if (it < nonZero.size) nonZero[it].key else aux }
-        val weights = DoubleArray(nonZero.size + 1) { if (it < nonZero.size) termWeights[it] else -1.0 }
-        // `sum(w_i * v_i) - aux == rhsDouble` means `aux == sum(w_i * v_i) - rhsDouble`.
-        factors += Linear(IntArray(0), DoubleArray(0), vars, weights, LinearOp.EQ, rhsDouble)
-        val constant = -rhsDouble
-        auxInitSteps += { _, reals ->
-            var sum = constant
-            for (i in nonZero.indices) sum += termWeights[i] * reals[nonZero[i].key]
-            reals[aux] = sum
-        }
-        return aux
-    }
-
-    private fun accumulate(
-        expr: PolynomialExpression,
-        scale: BigFraction,
-        coeffs: MutableMap<Int, BigFraction>,
-        rhs: Array<BigFraction>,
-    ): Boolean {
-        if (scale.isZero) return true
-        return when (expr) {
-            is PolynomialExpression.Constant -> {
-                rhs[0] = rhs[0] - expr.fraction() * scale
-                true
-            }
-            is PolynomialExpression.Variable -> {
-                val r = realVarOfCoord(expr.id.index)
-                coeffs[r] = (coeffs[r] ?: BigFraction.ZERO) + scale
-                true
-            }
-            is PolynomialExpression.Sum -> expr.operands.all { accumulate(it, scale, coeffs, rhs) }
-            is PolynomialExpression.Product -> accumulateProduct(expr.operands, scale, coeffs, rhs)
-            is PolynomialExpression.Power -> when (expr.exponent) {
-                0 -> {
-                    rhs[0] = rhs[0] - scale
-                    true
-                }
-                1 -> accumulate(expr.base, scale, coeffs, rhs)
-                else -> {
-                    val baseVar = materialize(expr.base) ?: return false
-                    val p = powerVar(baseVar, expr.exponent)
-                    coeffs[p] = (coeffs[p] ?: BigFraction.ZERO) + scale
-                    true
-                }
-            }
-        }
-    }
-
-    private fun accumulateProduct(
-        operands: List<PolynomialExpression>,
-        scale: BigFraction,
-        coeffs: MutableMap<Int, BigFraction>,
-        rhs: Array<BigFraction>,
-    ): Boolean {
-        var factorScale = scale
-        val dynamic = ArrayList<PolynomialExpression>(operands.size)
-        for (op in operands) {
-            if (op is PolynomialExpression.Constant) {
-                factorScale *= op.fraction()
-                if (factorScale.isZero) return true
-            } else {
-                dynamic += op
-            }
-        }
-        return when (dynamic.size) {
-            0 -> {
-                rhs[0] = rhs[0] - factorScale
-                true
-            }
-            1 -> accumulate(dynamic[0], factorScale, coeffs, rhs)
-            else -> {
-                var acc = materialize(dynamic[0]) ?: return false
-                for (i in 1 until dynamic.size) {
-                    val nextVar = materialize(dynamic[i]) ?: return false
-                    acc = productVar(acc, nextVar)
-                }
-                coeffs[acc] = (coeffs[acc] ?: BigFraction.ZERO) + factorScale
-                true
-            }
-        }
     }
 }

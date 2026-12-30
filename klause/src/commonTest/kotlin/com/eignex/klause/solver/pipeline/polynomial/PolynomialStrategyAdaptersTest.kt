@@ -417,7 +417,7 @@ class PolynomialStrategyAdaptersTest {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (or (= (* x x) 100) (= (* x x) 400))) (assert (> x 0))",
         ).realSource().pipelineRequest()
-        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel()))
         assertTrue(lowered.model.problem.numBoolVars >= 2)
 
         val sat = assertIs<OpenTheoryResult.Sat>(
@@ -436,7 +436,7 @@ class PolynomialStrategyAdaptersTest {
         val request = SmtLibPolynomial.parse(
             "(declare-const x Real) (assert (not (= x 0))) (assert (not (> (* x x) 9))) (assert (= (* x x) 9))",
         ).realSource().pipelineRequest()
-        assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+        assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel()))
 
         val sat = assertIs<OpenTheoryResult.Sat>(
             OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
@@ -591,7 +591,7 @@ class PolynomialStrategyAdaptersTest {
             "(declare-const x Real) (assert (xor $chain))",
         ).realSource().pipelineRequest()
 
-        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel()))
 
         assertTrue(lowered.model.problem.numFactors < 500)
     }
