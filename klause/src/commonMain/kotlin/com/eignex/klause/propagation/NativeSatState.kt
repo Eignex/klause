@@ -108,8 +108,13 @@ internal class NativeSatState(
             field = value
         }
 
-    private fun watchPollDue(polling: StopPolling?): Boolean =
-        polling?.due(1) ?: (++watchVisits and NATIVE_CANCEL_POLL_MASK == 0)
+    private fun watchPollDue(polling: StopPolling?, units: Int): Boolean {
+        if (polling != null) return polling.due(units)
+        watchVisits += units
+        if (watchVisits <= NATIVE_CANCEL_POLL_MASK) return false
+        watchVisits = 0
+        return true
+    }
 
     private fun pauseWatch(cursor: WatchResume): Boolean {
         resume = cursor
@@ -259,9 +264,8 @@ internal class NativeSatState(
     }
 
     // Live postings keep their order, so the sweep that follows meets them as it would without the retired ones.
-    private fun dropRetiredPostings(lit: Int, cancellation: ExecutionControl): Int {
+    private fun dropRetiredPostings(lit: Int, cancellation: ExecutionControl, polling: StopPolling?): Int {
         val pollable = cancellation !== ExecutionControl.Never
-        val polling = cancellation.stopPolling
         val cursor = resume?.takeIf { it.cleanupRead >= 0 }
         var write = cursor?.index ?: 0
         var size = watches.size(lit)
@@ -269,31 +273,41 @@ internal class NativeSatState(
             watchCleanupIndex = 0
             watchCleanupScan = 0
         }
-        for (read in (cursor?.cleanupRead ?: 0) until size) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
-                pauseWatch(WatchResume(write, cleanupRead = read))
-                return -1
-            }
+        var read = cursor?.cleanupRead ?: 0
+        var pollLeft = NATIVE_WATCH_POLL_STRIDE
+        while (read < size) {
             state.work++
             val entry = watches[lit, read]
-            if (isRetired(entry.toInt() and Int.MAX_VALUE)) continue
-            if (write != read) {
-                // A rewind may abandon this scan. Leave each live posting present exactly once.
-                state.work += 3L + watches.prefixWriteWork(lit, write) + watches.prefixWriteWork(lit, read)
-                val retired = watches[lit, write]
-                watches[lit, write] = entry
-                watches[lit, read] = retired
+            if (!isRetired(entry.toInt() and Int.MAX_VALUE)) {
+                if (write != read) {
+                    // A rewind may abandon this scan. Leave each live posting present exactly once.
+                    state.work += 3L + watches.prefixWriteWork(lit, write) + watches.prefixWriteWork(lit, read)
+                    val retired = watches[lit, write]
+                    watches[lit, write] = entry
+                    watches[lit, read] = retired
+                }
+                write++
             }
-            write++
+            read++
+            if (pollable && read < size && --pollLeft == 0) {
+                pollLeft = NATIVE_WATCH_POLL_STRIDE
+                if (watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE) && cancellation()) {
+                    pauseWatch(WatchResume(write, cleanupRead = read))
+                    return -1
+                }
+            }
         }
         while (size > write) {
-            if (pollable && watchPollDue(polling) && cancellation()) {
-                pauseWatch(WatchResume(write, cleanupRead = size))
-                return -1
-            }
             state.work += watches.removalWork(lit)
             watches.removeLast(lit)
             size--
+            if (pollable && size > write && --pollLeft == 0) {
+                pollLeft = NATIVE_WATCH_POLL_STRIDE
+                if (watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE) && cancellation()) {
+                    pauseWatch(WatchResume(write, cleanupRead = size))
+                    return -1
+                }
+            }
         }
         state.work += 3L
         watches.clearRetired(lit)
@@ -1098,6 +1112,7 @@ internal class NativeSatState(
     }
 
     private fun recheck(cancellation: ExecutionControl): Boolean {
+        if (recheckHead >= rechecks.size) return true
         val pollable = cancellation !== ExecutionControl.Never
         val polling = cancellation.stopPolling
         var checked = 0
@@ -1197,12 +1212,12 @@ internal class NativeSatState(
         val pollable = cancellation !== ExecutionControl.Never
         val polling = cancellation.stopPolling
         var fireCount = 0
-        watchVisits = if (resume == null) 0 else -1
+        watchVisits = 0
         val trail = state.boolPinOrder
         val truthPage = boolTruth.borrowContiguous()
         while (true) {
             while (bcpHead < trail.size) {
-                if (pollable && resume == null) {
+                if (pollable) {
                     val due = polling?.due(1) ?: ((fireCount and NATIVE_CANCEL_POLL_MASK) == 0)
                     if (due && cancellation()) {
                         state.runCancelled = true
@@ -1213,7 +1228,7 @@ internal class NativeSatState(
                 val v = trail[bcpHead]
                 val value = if (truthPage != null) truthPage[v] == 2.toByte() else state.boolValueAt(v)
                 val falseLit = Lit.make(v, !value)
-                val consistent = propagateFalse(falseLit, truthPage, cancellation)
+                val consistent = propagateFalse(falseLit, truthPage, cancellation, polling)
                 if (state.runCancelled) return null
                 bcpHead++
                 if (!consistent) return state.conflictLevels
@@ -1230,14 +1245,18 @@ internal class NativeSatState(
         }
     }
 
-    private fun propagateFalse(falseLit: Int, truthPage: ByteArray?, cancellation: ExecutionControl): Boolean {
+    private fun propagateFalse(
+        falseLit: Int,
+        truthPage: ByteArray?,
+        cancellation: ExecutionControl,
+        polling: StopPolling?,
+    ): Boolean {
         val pollable = cancellation !== ExecutionControl.Never
-        val polling = cancellation.stopPolling
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
         val size = watches.sizeForScan(falseLit, sourceCapacity)
         val cleaning = size < 0 || (resume?.cleanupRead ?: -1) >= 0
-        val initialSize = if (cleaning) dropRetiredPostings(falseLit, cancellation) else size
+        val initialSize = if (cleaning) dropRetiredPostings(falseLit, cancellation, polling) else size
         if (initialSize < 0) return false
         val cursor = if (cleaning) null else resume
         val cleaned = cleaning || cursor?.trim == true
@@ -1250,125 +1269,151 @@ internal class NativeSatState(
         var wi = cursor?.index ?: 0
         var pendingScan = cursor?.remaining ?: 0
         val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
+        var pollLeft = NATIVE_WATCH_POLL_STRIDE
         while (wi < listSize) {
-            // The posting can become satisfied during a pause, or swap another posting into its slot.
-            val remaining = pendingScan
-            pendingScan = 0
-            if (pollable && remaining == 0 && watchPollDue(polling)) {
-                state.work += work
-                work = 0L
-                if (cancellation()) return pauseWatch(WatchResume(wi, cleaned || initialSize != listSize))
-            }
-            val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
-            val raw = entry.toInt()
-            // A satisfied blocker settles the posting without reading the clause.
-            val blocker = (entry ushr 32).toInt()
-            work += 2L
-            val blockerTruth = watchTruth(blocker, truthPage)
-            if (blockerTruth == 2 - (blocker and 1)) {
-                wi++
-                continue
-            }
-            // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
-            if (raw < 0) {
-                val h = raw and Int.MAX_VALUE
+            val remainingPostings = listSize - wi
+            val chunkStart = if (!pollable || remainingPostings < pollLeft) remainingPostings else pollLeft
+            var chunk = chunkStart
+            while (chunk > 0) {
+                chunk--
+                // The posting can become satisfied during a pause, or swap another posting into its slot.
+                val remaining = pendingScan
+                pendingScan = 0
+                val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
+                val raw = entry.toInt()
+                // A satisfied blocker settles the posting without reading the clause.
+                val blocker = (entry ushr 32).toInt()
+                work += 2L
+                val blockerTruth = watchTruth(blocker, truthPage)
+                if (blockerTruth == 2 - (blocker and 1)) {
+                    wi++
+                    continue
+                }
+                // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
+                if (raw < 0) {
+                    val h = raw and Int.MAX_VALUE
+                    state.work += work + 1L
+                    work = 0L
+                    if (blockerTruth == 1 + (blocker and 1)) {
+                        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                        recordConflict(h)
+                        return false
+                    }
+                    if (!pinUnit(h, blocker, falseLitLevel)) {
+                        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                        return false
+                    }
+                    reasons.recordBinaryAntecedent(Lit.variable(blocker), falseLit)
+                    wi++
+                    continue
+                }
+                val h = raw
+                val baseClause = h < baseCount
+                val lits: IntArray
+                val litStart: Int
+                val len: Int
+                if (baseClause) {
+                    lits = baseLitsOf(h)
+                    litStart = 0
+                    len = lits.size
+                } else {
+                    val learnedIdx = h - baseCount
+                    val page = learnedPayloads.pageFor(learnedIdx)
+                    val pSlot = learnedIdx and NativeLearnedPayloads.PAGE_MASK
+                    lits = page.slab
+                    litStart = page.offsets[pSlot]
+                    len = page.lengths[pSlot]
+                }
+                // One row lookup serves the watch positions and scan cursor of a learned clause.
+                val learnedRow = if (baseClause) null else metadata.rowValues(h - baseCount)
+                val learnedWatch = if (baseClause) 0
+                else metadata.rowOffset(h - baseCount) + NativeLearnedMetadata.WATCH_FIRST
+                val i0 = learnedRow?.get(learnedWatch) ?: watchPos[h, 0, len]
+                val i1 = learnedRow?.get(learnedWatch + 1) ?: watchPos[h, 1, len]
+                val slot0IsFalse = lits[litStart + i0] == falseLit
+                val lIdx = if (slot0IsFalse) i0 else i1
+                val otherIdx = if (slot0IsFalse) i1 else i0
+                val otherLit = lits[litStart + otherIdx]
+                val otherTruth = watchTruth(otherLit, truthPage)
+                work++
+                if (otherTruth == 2 - (otherLit and 1)) {
+                    if (blocker != otherLit && (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L)) {
+                        work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                    }
+                    wi++
+                    continue
+                }
+                val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
+                val scanStart = learnedRow?.get(scan) ?: 0
+                val workBeforeScan = if (len > 3 && pollable) state.work else 0L
+                val replacement = findNonFalse(
+                    lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, remaining,
+                )
+                if (replacement < -1) {
+                    state.work += work
+                    return pauseWatch(
+                        WatchResume(wi, cleaned || initialSize != listSize, remaining = replacement.inv()),
+                    )
+                }
+                if (len > 3 && pollable) {
+                    val scanned = (state.work - workBeforeScan).toInt()
+                    val unpolled = if (scanned <= NATIVE_WATCH_POLL_STRIDE) scanned
+                    else scanned and (NATIVE_WATCH_POLL_STRIDE - 1)
+                    pollLeft -= unpolled
+                }
+                if (replacement >= 0) {
+                    val slot = if (slot0IsFalse) 0 else 1
+                    if (learnedRow == null) {
+                        work += watchPos.move(h, slot, len, replacement)
+                    } else {
+                        learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
+                        learnedRow[learnedWatch + slot] = replacement
+                    }
+                    val newLit = lits[litStart + replacement]
+                    // Swap-pop; the moved posting is processed at the same index. Only a list under the cleanup
+                    // cursor has scan state to keep.
+                    if (falseLit == watchCleanupLiteral) {
+                        state.work += watchRemovalWork(falseLit, wi)
+                        removeWatchAt(falseLit, wi)
+                    } else {
+                        work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
+                        val last = listSize - 1
+                        val tail = flat?.get(last)
+                            ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
+                        watches[falseLit, wi] = tail
+                        watches.removeLast(falseLit)
+                    }
+                    listSize--
+                    addWatch(newLit, h, otherLit, pendingWork = work)
+                    if (pollable && pollLeft <= chunkStart - chunk) break
+                    continue
+                }
                 state.work += work + 1L
                 work = 0L
-                if (blockerTruth == 1 + (blocker and 1)) {
+                if (otherTruth == 1 + (otherLit and 1)) {
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     recordConflict(h)
                     return false
                 }
-                if (!pinUnit(h, blocker, falseLitLevel)) {
+                if (!pinUnit(h, otherLit, falseLitLevel)) {
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     return false
                 }
-                reasons.recordBinaryAntecedent(Lit.variable(blocker), falseLit)
                 wi++
-                continue
+                if (pollable && pollLeft <= chunkStart - chunk) break
             }
-            val h = raw
-            val baseClause = h < baseCount
-            val lits: IntArray
-            val litStart: Int
-            val len: Int
-            if (baseClause) {
-                lits = baseLitsOf(h)
-                litStart = 0
-                len = lits.size
-            } else {
-                val learnedIdx = h - baseCount
-                val page = learnedPayloads.pageFor(learnedIdx)
-                val pSlot = learnedIdx and NativeLearnedPayloads.PAGE_MASK
-                lits = page.slab
-                litStart = page.offsets[pSlot]
-                len = page.lengths[pSlot]
-            }
-            // One row lookup serves the watch positions and scan cursor of a learned clause.
-            val learnedRow = if (baseClause) null else metadata.rowValues(h - baseCount)
-            val learnedWatch = if (baseClause) 0
-            else metadata.rowOffset(h - baseCount) + NativeLearnedMetadata.WATCH_FIRST
-            val i0 = learnedRow?.get(learnedWatch) ?: watchPos[h, 0, len]
-            val i1 = learnedRow?.get(learnedWatch + 1) ?: watchPos[h, 1, len]
-            val slot0IsFalse = lits[litStart + i0] == falseLit
-            val lIdx = if (slot0IsFalse) i0 else i1
-            val otherIdx = if (slot0IsFalse) i1 else i0
-            val otherLit = lits[litStart + otherIdx]
-            val otherTruth = watchTruth(otherLit, truthPage)
-            work++
-            if (otherTruth == 2 - (otherLit and 1)) {
-                if (blocker != otherLit && (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L)) {
-                    work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+            if (pollable && wi < listSize) {
+                pollLeft -= chunkStart - chunk
+                if (pollLeft <= 0) {
+                    val spent = NATIVE_WATCH_POLL_STRIDE - pollLeft
+                    pollLeft = NATIVE_WATCH_POLL_STRIDE
+                    if (watchPollDue(polling, spent)) {
+                        state.work += work
+                        work = 0L
+                        if (cancellation()) return pauseWatch(WatchResume(wi, cleaned || initialSize != listSize))
+                    }
                 }
-                wi++
-                continue
             }
-            val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
-            val scanStart = learnedRow?.get(scan) ?: 0
-            val replacement = findNonFalse(
-                lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, remaining,
-            )
-            if (replacement < -1) {
-                state.work += work
-                return pauseWatch(WatchResume(wi, cleaned || initialSize != listSize, remaining = replacement.inv()))
-            }
-            if (replacement >= 0) {
-                val slot = if (slot0IsFalse) 0 else 1
-                if (learnedRow == null) {
-                    work += watchPos.move(h, slot, len, replacement)
-                } else {
-                    learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
-                    learnedRow[learnedWatch + slot] = replacement
-                }
-                val newLit = lits[litStart + replacement]
-                // Swap-pop; the moved posting is processed at the same index. Only a list under the cleanup
-                // cursor has scan state to keep.
-                if (falseLit == watchCleanupLiteral) {
-                    state.work += watchRemovalWork(falseLit, wi)
-                    removeWatchAt(falseLit, wi)
-                } else {
-                    work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                    val last = listSize - 1
-                    val tail = flat?.get(last) ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
-                    watches[falseLit, wi] = tail
-                    watches.removeLast(falseLit)
-                }
-                listSize--
-                addWatch(newLit, h, otherLit, pendingWork = work)
-                continue
-            }
-            state.work += work + 1L
-            work = 0L
-            if (otherTruth == 1 + (otherLit and 1)) {
-                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
-                recordConflict(h)
-                return false
-            }
-            if (!pinUnit(h, otherLit, falseLitLevel)) {
-                if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
-                return false
-            }
-            wi++
         }
         state.work += work
         if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
@@ -1396,6 +1441,7 @@ internal class NativeSatState(
         scanStart: Int,
         truthPage: ByteArray?,
         cancellation: ExecutionControl,
+        polling: StopPolling?,
         pending: Int,
     ): Int {
         if (len == 2) return -1
@@ -1405,32 +1451,39 @@ internal class NativeSatState(
             state.work++
             return if (watchTruth(lit, truthPage) != 1 + (lit and 1)) remaining else -1
         }
-        var found = -1
         var inspected = 0L
         val pollable = cancellation !== ExecutionControl.Never
-        val polling = cancellation.stopPolling
         // Backtracking can reopen a prefix that an earlier scan passed while every literal was false.
         var remaining = if (pending == 0) len else pending
-        var k = if (scanStart >= remaining) scanStart - remaining else len - remaining + scanStart
+        var k = if (pending == 0) {
+            scanStart
+        } else if (scanStart >= remaining) {
+            scanStart - remaining
+        } else {
+            len - remaining + scanStart
+        }
         while (remaining > 0) {
-            if (pollable && watchPollDue(polling)) {
+            var chunk = if (!pollable || remaining <= NATIVE_WATCH_POLL_STRIDE) remaining else NATIVE_WATCH_POLL_STRIDE
+            remaining -= chunk
+            while (chunk-- > 0) {
+                if (k != lIdx && k != otherIdx) {
+                    val lit = lits[litStart + k]
+                    inspected++
+                    if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
+                        state.work += inspected
+                        return k
+                    }
+                }
+                if (++k == len) k = 0
+            }
+            if (remaining > 0 && watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE)) {
                 state.work += inspected
                 inspected = 0L
                 if (cancellation()) return remaining.inv()
             }
-            remaining--
-            if (k != lIdx && k != otherIdx) {
-                val lit = lits[litStart + k]
-                inspected++
-                if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
-                    found = k
-                    break
-                }
-            }
-            if (++k == len) k = 0
         }
         state.work += inspected
-        return found
+        return -1
     }
 
     private companion object {
