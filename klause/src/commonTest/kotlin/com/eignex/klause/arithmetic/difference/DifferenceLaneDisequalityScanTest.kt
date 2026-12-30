@@ -10,34 +10,6 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class DifferenceLaneDisequalityScanTest {
-    private class UnmeteredBudgetStop(initialBudget: Int) : ExecutionControl() {
-        var remaining: Int = initialBudget
-            private set
-
-        override fun unmeteredSteps(): Int = remaining
-
-        override fun consumeUnmeteredSteps(steps: Int) {
-            remaining -= steps
-        }
-    }
-
-    private fun buildChains(
-        fragment: RealDifferenceFragment,
-        disequalities: List<RealDifferenceDisequality>,
-    ): Triple<IntArray, IntArray, IntArray> {
-        val head = IntArray(fragment.numNodes) { -1 }
-        val next = IntArray(disequalities.size) { -1 }
-        val target = IntArray(disequalities.size)
-        for (i in disequalities.indices) {
-            val s = fragment.nodeOf(disequalities[i].source)
-            val t = fragment.nodeOf(disequalities[i].target)
-            target[i] = t
-            next[i] = head[s]
-            head[s] = i
-        }
-        return Triple(head, next, target)
-    }
-
     @Test
     fun `scc disequality scan stops on matching zero bound across empty and consistent nodes`() {
         val edges = listOf(
@@ -57,8 +29,22 @@ class DifferenceLaneDisequalityScanTest {
         }
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
-        val (head, next, target) = buildChains(fragment, disequalities)
-        val stop = UnmeteredBudgetStop(64)
+        val head = IntArray(fragment.numNodes) { -1 }
+        val next = IntArray(disequalities.size) { -1 }
+        val target = IntArray(disequalities.size)
+        for (i in disequalities.indices) {
+            val s = fragment.nodeOf(disequalities[i].source)
+            target[i] = fragment.nodeOf(disequalities[i].target)
+            next[i] = head[s]
+            head[s] = i
+        }
+        var remaining = 64
+        val stop = object : ExecutionControl() {
+            override fun unmeteredSteps(): Int = remaining
+            override fun consumeUnmeteredSteps(steps: Int) {
+                remaining -= steps
+            }
+        }
 
         val packed = engine.advanceConsistentSccDisequalities(
             scc = scc,
@@ -75,7 +61,7 @@ class DifferenceLaneDisequalityScanTest {
         val hitDiseq = unpackSccDiseq(packed)
         assertEquals(1, hitDiseq)
         assertEquals(fragment.nodeOf(1), engine.zeroReducedSccNode(hitPos))
-        assertTrue(stop.remaining < 64)
+        assertTrue(remaining < 64)
     }
 
     @Test
@@ -95,20 +81,34 @@ class DifferenceLaneDisequalityScanTest {
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
         val sccEnd = engine.zeroReducedSccEnd(scc)
-        val (head, next, target) = buildChains(fragment, disequalities)
+        val head = IntArray(fragment.numNodes) { -1 }
+        val next = IntArray(disequalities.size) { -1 }
+        val target = IntArray(disequalities.size)
+        for (i in disequalities.indices) {
+            val s = fragment.nodeOf(disequalities[i].source)
+            target[i] = fragment.nodeOf(disequalities[i].target)
+            next[i] = head[s]
+            head[s] = i
+        }
 
         var pos = engine.zeroReducedSccStart(scc)
         var diseq = -1
         var slices = 0
         while (pos < sccEnd && slices < 16) {
-            val stop = UnmeteredBudgetStop(3)
+            var remaining = 3
+            val stop = object : ExecutionControl() {
+                override fun unmeteredSteps(): Int = remaining
+                override fun consumeUnmeteredSteps(steps: Int) {
+                    remaining -= steps
+                }
+            }
             val packed = engine.advanceConsistentSccDisequalities(
                 scc, sccEnd, pos, diseq, head, next, target, stop,
             )
             pos = unpackSccNodePos(packed)
             diseq = unpackSccDiseq(packed)
             slices++
-            if (diseq >= 0 && stop.remaining > 0) break
+            if (diseq >= 0 && remaining > 0) break
         }
 
         assertEquals(0, diseq)
@@ -135,8 +135,22 @@ class DifferenceLaneDisequalityScanTest {
         val allDiseqs = disequalities + RealDifferenceDisequality(0, 1, BigFraction.ONE)
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
-        val (head, next, target) = buildChains(fragment, allDiseqs)
-        val stop = UnmeteredBudgetStop(64)
+        val head = IntArray(fragment.numNodes) { -1 }
+        val next = IntArray(allDiseqs.size) { -1 }
+        val target = IntArray(allDiseqs.size)
+        for (i in allDiseqs.indices) {
+            val s = fragment.nodeOf(allDiseqs[i].source)
+            target[i] = fragment.nodeOf(allDiseqs[i].target)
+            next[i] = head[s]
+            head[s] = i
+        }
+        var remaining = 64
+        val stop = object : ExecutionControl() {
+            override fun unmeteredSteps(): Int = remaining
+            override fun consumeUnmeteredSteps(steps: Int) {
+                remaining -= steps
+            }
+        }
 
         val packed = engine.advanceConsistentSccDisequalities(
             scc, engine.zeroReducedSccEnd(scc), engine.zeroReducedSccStart(scc), -1, head, next, target, stop,
@@ -156,8 +170,22 @@ class DifferenceLaneDisequalityScanTest {
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
-        val (head, next, target) = buildChains(fragment, disequalities)
-        val stop = UnmeteredBudgetStop(64)
+        val head = IntArray(fragment.numNodes) { -1 }
+        val next = IntArray(disequalities.size) { -1 }
+        val target = IntArray(disequalities.size)
+        for (i in disequalities.indices) {
+            val s = fragment.nodeOf(disequalities[i].source)
+            target[i] = fragment.nodeOf(disequalities[i].target)
+            next[i] = head[s]
+            head[s] = i
+        }
+        var remaining = 64
+        val stop = object : ExecutionControl() {
+            override fun unmeteredSteps(): Int = remaining
+            override fun consumeUnmeteredSteps(steps: Int) {
+                remaining -= steps
+            }
+        }
 
         val packed = engine.advanceConsistentSccDisequalities(
             scc, engine.zeroReducedSccEnd(scc), engine.zeroReducedSccStart(scc), -1, head, next, target, stop,
@@ -167,7 +195,7 @@ class DifferenceLaneDisequalityScanTest {
     }
 
     @Test
-    fun `exact lane disequality scans match both scc and active lists`() {
+    fun `exact lane scc disequality scan detects matching rational bound`() {
         val edges = listOf(
             RealDifferenceEdge(0, 1, BigFraction.of(1L, 3L)),
             RealDifferenceEdge(1, 0, BigFraction.of(-1L, 3L)),
@@ -183,26 +211,69 @@ class DifferenceLaneDisequalityScanTest {
         }
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         val scc = engine.zeroReducedSccOf(fragment.nodeOf(0))
-        val (head, next, target) = buildChains(fragment, disequalities)
-        val source = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].source) }
-        val active = IntArrayList().apply {
-            add(0)
-            add(1)
+        val head = IntArray(fragment.numNodes) { -1 }
+        val next = IntArray(disequalities.size) { -1 }
+        val target = IntArray(disequalities.size)
+        for (i in disequalities.indices) {
+            val s = fragment.nodeOf(disequalities[i].source)
+            target[i] = fragment.nodeOf(disequalities[i].target)
+            next[i] = head[s]
+            head[s] = i
+        }
+        var remaining = 64
+        val stop = object : ExecutionControl() {
+            override fun unmeteredSteps(): Int = remaining
+            override fun consumeUnmeteredSteps(steps: Int) {
+                remaining -= steps
+            }
         }
 
         val sccPacked = engine.advanceConsistentSccDisequalities(
             scc, engine.zeroReducedSccEnd(scc), engine.zeroReducedSccStart(scc), -1,
-            head, next, target, UnmeteredBudgetStop(64),
+            head, next, target, stop,
         )
+
+        assertEquals(1, unpackSccDiseq(sccPacked))
+    }
+
+    @Test
+    fun `exact lane active disequality scan detects matching rational bound`() {
+        val edges = listOf(
+            RealDifferenceEdge(0, 1, BigFraction.of(1L, 3L)),
+            RealDifferenceEdge(1, 0, BigFraction.of(-1L, 3L)),
+        )
+        val disequalities = listOf(
+            RealDifferenceDisequality(0, 1, BigFraction.of(2L, 3L)),
+            RealDifferenceDisequality(0, 1, BigFraction.of(1L, 3L)),
+        )
+        val fragment = RealDifferenceFragment(edges, disequalities)
+        val engine = assertNotNull(DifferenceEngine.create(fragment, scale = null, ExecutionControl.Never))
+        for (e in edges.indices) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(e, 0, ExecutionControl.Never))
+        }
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        val source = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].source) }
+        val target = IntArray(disequalities.size) { fragment.nodeOf(disequalities[it].target) }
+        val active = IntArrayList().apply {
+            add(0)
+            add(1)
+        }
+        var remaining = 64
+        val stop = object : ExecutionControl() {
+            override fun unmeteredSteps(): Int = remaining
+            override fun consumeUnmeteredSteps(steps: Int) {
+                remaining -= steps
+            }
+        }
+
         val activePos = engine.advanceConsistentActiveDisequalities(
             start = 0,
             activeDiseq = active,
             diseqSource = source,
             diseqTarget = target,
-            stop = UnmeteredBudgetStop(64),
+            stop = stop,
         )
 
-        assertEquals(1, unpackSccDiseq(sccPacked))
         assertEquals(1, activePos)
     }
 
@@ -216,17 +287,16 @@ class DifferenceLaneDisequalityScanTest {
                     add(RealDifferenceEdge(1, 0, targetBound.negated()))
                     if (strict) add(RealDifferenceEdge(1, 2, BigFraction.ONE, strict = true))
                 }
-                val disequalities = listOf(
-                    RealDifferenceDisequality(0, 1, if (nonZeroBound) BigFraction.ofLong(2L) else BigFraction.ZERO),
-                    RealDifferenceDisequality(0, 1, targetBound),
-                )
                 val finalDiseqs = if (!nonZeroBound) {
                     listOf(
                         RealDifferenceDisequality(0, 2, BigFraction.ZERO),
                         RealDifferenceDisequality(0, 1, BigFraction.ZERO),
                     )
                 } else {
-                    disequalities
+                    listOf(
+                        RealDifferenceDisequality(0, 1, BigFraction.ofLong(2L)),
+                        RealDifferenceDisequality(0, 1, targetBound),
+                    )
                 }
                 val (fragment, engine) = differenceEngineOf(edges, finalDiseqs)
                 for (e in edges.indices) {
@@ -239,13 +309,20 @@ class DifferenceLaneDisequalityScanTest {
                     add(0)
                     add(1)
                 }
+                var remaining = 64
+                val stop = object : ExecutionControl() {
+                    override fun unmeteredSteps(): Int = remaining
+                    override fun consumeUnmeteredSteps(steps: Int) {
+                        remaining -= steps
+                    }
+                }
 
                 val pos = engine.advanceConsistentActiveDisequalities(
                     start = 0,
                     activeDiseq = active,
                     diseqSource = source,
                     diseqTarget = target,
-                    stop = UnmeteredBudgetStop(64),
+                    stop = stop,
                 )
 
                 assertEquals(1, pos)

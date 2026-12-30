@@ -641,6 +641,7 @@ class DifferencePropagationComponentTest {
         assertIs<ComponentResult.Indeterminate>(paused)
 
         allowCancel = false
+        operation.begin()
         val conflict = assertIs<ComponentResult.Conflict>(
             graph.propagate(trail, values, levels, session, operation, null),
         )
