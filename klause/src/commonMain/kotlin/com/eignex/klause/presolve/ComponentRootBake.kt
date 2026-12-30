@@ -555,32 +555,11 @@ internal object ComponentRootBake {
             }
             if (!scan.visit(numBools.toLong() + numInts + numReals)) return null
             val boolMap = IntArray(numBools) { -1 }
-            val localBoolsList = IntArrayList()
-            for (v in 0 until numBools) {
-                if (boolSeen[v]) {
-                    boolMap[v] = localBoolsList.size
-                    localBoolsList.add(v)
-                }
-            }
             val intMap = IntArray(numInts) { -1 }
-            val localIntsList = IntArrayList()
-            for (v in 0 until numInts) {
-                if (intSeen[v]) {
-                    intMap[v] = localIntsList.size
-                    localIntsList.add(v)
-                }
-            }
             val realMap = IntArray(numReals) { -1 }
-            val localRealsList = IntArrayList()
-            for (r in 0 until numReals) {
-                if (realSeen[r]) {
-                    realMap[r] = localRealsList.size
-                    localRealsList.add(r)
-                }
-            }
-            val localBools = localBoolsList.toIntArray()
-            val localInts = localIntsList.toIntArray()
-            val localReals = localRealsList.toIntArray()
+            val localBools = numberSeen(boolSeen, boolMap)
+            val localInts = numberSeen(intSeen, intMap)
+            val localReals = numberSeen(realSeen, realMap)
             val remap = VarRemap.borrowed(boolMap, intMap, realMap)
             val subFactors = Array(indices.size) { k ->
                 if (!scan.visit(1)) return null
@@ -617,6 +596,17 @@ internal object ComponentRootBake {
             if (!scan.check()) return null
             return ProjectedSubProblem(subProblem, localBools, localInts, localReals)
         }
+    }
+
+    // The seen ids in increasing order; `localOf` receives the position of each.
+    private fun numberSeen(seen: BooleanArray, localOf: IntArray): IntArray {
+        val ids = IntArrayList()
+        for (id in seen.indices) {
+            if (!seen[id]) continue
+            localOf[id] = ids.size
+            ids.add(id)
+        }
+        return ids.toIntArray()
     }
 
     // One-shot level-0 two-watched-literal BCP over pure clauses using flat primitive watch lists, avoiding

@@ -255,7 +255,7 @@ internal class QuadraticCandidates(private val control: QuadraticControl = Quadr
             for (r in model.rows.indices) {
                 val row = model.rows[r]
                 if (row.relation == QuadraticRowRelation.EQ) continue
-                val residual = exactResidual(row, point)
+                val residual = control.dot(row.coefficients, point) - row.rhs
                 val sign = residual.signum()
                 if (row.relation == QuadraticRowRelation.LT) {
                     if (sign >= 0) strictViolated = true
@@ -285,22 +285,6 @@ internal class QuadraticCandidates(private val control: QuadraticControl = Quadr
             }
         }
         return null
-    }
-
-    private fun exactResidual(row: QuadraticRow, point: List<BigFraction>): BigFraction {
-        var sum = row.rhs.negated()
-        val coeffs = row.coefficients
-        for (i in coeffs.indices) {
-            val c = coeffs[i]
-            val p = point[i]
-            if (c.isZero || p.isZero) {
-                control.step()
-                continue
-            }
-            control.exactStep(c, p)
-            sum += c * p
-        }
-        return sum
     }
 
     // Uses the numerical primal-dual IPM to suggest tight LE active sets; exact arithmetic certifies or rejects them.

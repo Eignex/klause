@@ -15,11 +15,13 @@ import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 
 internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryParams = copy(
-    cancellation = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else invocation.cancellation,
-    ).includingStop( invocation.cancellation),
-    timeout = timeout.includingStop( invocation.containingDeadline(timeout)),
+    cancellation = invocation.containingCancellation(cancellation),
+    timeout = timeout.includingStop(invocation.containingDeadline(timeout)),
 )
+
+// `own` with the invocation's stop, accounted to the invocation when it carries no accounting itself.
+internal fun PreparedSourceInvocation.containingCancellation(own: ExecutionControl): ExecutionControl =
+    own.withAccounting(if (own.accounting != null) own else cancellation).includingStop(cancellation)
 
 // Why no engine may run `plan`, or null when one may.
 internal fun PreparedSourceInvocation.declineReason(plan: PreparedSourcePlan): TerminationReason? {

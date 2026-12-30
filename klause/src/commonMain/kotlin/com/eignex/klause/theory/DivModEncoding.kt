@@ -3,6 +3,7 @@ package com.eignex.klause.theory
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.WideAffineInt
+import com.eignex.klause.factor.arithmetic.scaledSum
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -17,8 +18,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 
 internal fun wideDivModLinearFormula(relation: DivMod): LinearEncodingFormula {
     val dividend = checkNotNull(relation.wideDividend)
@@ -30,14 +29,7 @@ internal fun wideDivModLinearFormula(relation: DivMod): LinearEncodingFormula {
         op: LinearOp,
         bound: BigInt = BIG_ZERO,
     ): LinearEncodingFormula {
-        val terms = LinkedHashMap<Int, BigInt>()
-        var constant = BIG_ZERO
-        for ((expression, scale) in operands) {
-            constant += expression.constant * scale
-            for ((variable, coefficient) in expression.coefficients) {
-                terms[variable] = (terms[variable] ?: BIG_ZERO) + coefficient * scale
-            }
-        }
+        val (terms, constant) = scaledSum(operands)
         val expr = EncodingAffineExpression(
             terms.entries.filter { !it.value.isZero() }.map { (v, coeff) ->
                 EncodingLinearTerm.source(Term.ofIntVar(v), BigFraction.ofInteger(coeff))

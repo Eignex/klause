@@ -72,3 +72,16 @@ internal class WideAffineInt(coefficients: Map<Int, BigInt>, val constant: BigIn
         sink.constInts(constantDigits)
     }
 }
+
+// The coefficients and the constant of `Σ scale·expression`, with the variables in the order they first occur.
+internal fun scaledSum(operands: List<Pair<WideAffineInt, BigInt>>): Pair<Map<Int, BigInt>, BigInt> {
+    val terms = LinkedHashMap<Int, BigInt>()
+    var constant = BIG_ZERO
+    for ((expression, scale) in operands) {
+        constant += expression.constant * scale
+        for ((variable, coefficient) in expression.coefficients) {
+            terms[variable] = (terms[variable] ?: BIG_ZERO) + coefficient * scale
+        }
+    }
+    return terms to constant
+}
