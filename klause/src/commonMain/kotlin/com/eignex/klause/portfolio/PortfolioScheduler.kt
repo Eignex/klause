@@ -476,7 +476,8 @@ private class SingleCoreFastStart(
         }
         val totalNanos = claim.started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0L)
         val progressed = hasProgress(claim, progress)
-        if (claim.preparing) {
+        val observablePaidWork = workers[claim.arm].family.observable && work > 0L
+        if (claim.preparing && !observablePaidWork) {
             prepNanos = saturatedAdd(prepNanos, totalNanos)
             prepWork = saturatedAdd(prepWork, charge)
             if (progressed) extendLimits()
