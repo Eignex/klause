@@ -1,6 +1,9 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.factor.objective.FloatObjectiveBoundInvariant
+import com.eignex.klause.factor.objective.MutableObjectiveBound
+import com.eignex.klause.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
@@ -328,18 +331,23 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
             val currentBest = bestSample
             val weightedExactImprovement = weighted != null && obj == bestObj && obj >= MAX_EXACT_INTEGER_DOUBLE &&
                 bestWeightedCost?.let { weighted.exactCost() < it } == true
-            val wideLinearImprovement = liveSnapshot != null && wideObjective && objective is LinearObjective &&
-                currentBest != null && obj == bestObj && abs(obj) >= MAX_EXACT_INTEGER_DOUBLE &&
-                currentBest.symbolicReals == null && currentBest.algebraicReals == null &&
-                !hasSameCoordinates(liveSnapshot, currentBest) &&
-                objective.evaluateExact(liveSnapshot) < objective.evaluateExact(currentBest)
-            if ((startWitness != null || obj < bestObj || weightedExactImprovement || wideLinearImprovement) &&
+            val tieSnapshot = linearExactTieImprovement(
+                weighted == null && startWitness == null,
+                objective,
+                state,
+                liveSnapshot,
+                currentBest,
+                obj,
+                bestObj,
+            )
+            val exactLinearImprovement = tieSnapshot != null
+            if ((startWitness != null || obj < bestObj || weightedExactImprovement || exactLinearImprovement) &&
                 scored?.isRefused() != true && state.intValuesInDomain()
             ) {
                 val decided = startWitness ?: decide(
                     engine,
                     state,
-                    liveSnapshot ?: state.assignment.snapshot(),
+                    tieSnapshot ?: liveSnapshot ?: state.assignment.snapshot(),
                     params.cancellation,
                     sink.ls,
                     checkpoint,
@@ -363,12 +371,11 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
                 val solved = if (scorer != null) scorer.incumbentScore(solution) ?: Double.POSITIVE_INFINITY
                 else if (completer != null || wideObjective) objective.evaluate(solution)
                 else obj
-                val previous = bestSample
-                val improves = if (weightedExactImprovement) true else if ((completer != null || wideObjective) &&
-                    objective is LinearObjective && previous != null &&
-                    solution.symbolicReals == null && solution.algebraicReals == null &&
-                    previous.symbolicReals == null && previous.algebraicReals == null
-                ) objective.evaluateExact(solution) < objective.evaluateExact(previous) else solved < bestObj
+                val improves = if (weightedExactImprovement) {
+                    true
+                } else {
+                    linearImproves(objective, solution, bestSample, solved, bestObj, completer != null || wideObjective)
+                }
                 if (improves) {
                     completionMisses = 0
                     bestObj = solved
@@ -403,8 +410,7 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
                 // Without a bound there is nothing to optimize, so restart.
                 FeasibleDescent.RatchetAsConstraint -> {
                     if (ratchetBound != null) {
-                        ratchetBound.tightenBelow(obj)
-                        state.reevaluateFactor(problem.numFactors - 1)
+                        tightenRatchetBound(state, ratchetBound, problem.numFactors - 1, obj)
                         totalFlips++
                         continue
                     }
@@ -595,4 +601,56 @@ private fun hasSameCoordinates(a: Sample, b: Sample): Boolean {
         if (a.approximateRealValue(r).toRawBits() != b.approximateRealValue(r).toRawBits()) return false
     }
     return true
+}
+
+private fun tightenRatchetBound(
+    state: LocalSearchState,
+    bound: MutableObjectiveBound,
+    boundFactorId: Int,
+    objectiveValue: Double,
+) {
+    state.reevaluateFactor(boundFactorId) {
+        when (val invariant = state.factors[boundFactorId]) {
+            is ObjectiveBoundInvariant -> bound.tightenBelowSum(state.longPayload[boundFactorId])
+            is FloatObjectiveBoundInvariant -> bound.tightenBelowRealSum(invariant.currentSum(state, boundFactorId))
+            else -> bound.tightenBelow(objectiveValue)
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+private fun linearExactTieImprovement(
+    eligible: Boolean,
+    objective: Objective,
+    state: LocalSearchState,
+    liveSnapshot: Sample?,
+    incumbent: Sample?,
+    score: Double,
+    incumbentScore: Double,
+): Sample? {
+    if (!eligible || objective !is LinearObjective || incumbent == null) return null
+    if (score != incumbentScore || abs(score) < MAX_EXACT_INTEGER_DOUBLE) return null
+    if (incumbent.symbolicReals != null || incumbent.algebraicReals != null) return null
+    val candidate = liveSnapshot ?: state.assignment.snapshot()
+    if (hasSameCoordinates(candidate, incumbent)) return null
+    return candidate.takeIf { objective.evaluateExact(it) < objective.evaluateExact(incumbent) }
+}
+
+@Suppress("LongParameterList")
+private fun linearImproves(
+    objective: Objective,
+    candidate: Sample,
+    incumbent: Sample?,
+    candidateScore: Double,
+    incumbentScore: Double,
+    exactAlways: Boolean,
+): Boolean {
+    if (objective is LinearObjective && incumbent != null &&
+        (exactAlways || (candidateScore == incumbentScore && abs(candidateScore) >= MAX_EXACT_INTEGER_DOUBLE)) &&
+        candidate.symbolicReals == null && candidate.algebraicReals == null &&
+        incumbent.symbolicReals == null && incumbent.algebraicReals == null
+    ) {
+        return objective.evaluateExact(candidate) < objective.evaluateExact(incumbent)
+    }
+    return candidateScore < incumbentScore
 }
