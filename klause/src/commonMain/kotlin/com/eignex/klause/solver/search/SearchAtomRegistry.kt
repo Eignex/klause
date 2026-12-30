@@ -125,8 +125,6 @@ sealed interface SearchAtomPremise {
     ) : SearchAtomPremise {
         constructor(premises: List<SearchAtomPremise>) : this(premises.toList(), null)
 
-        internal constructor(first: SearchAtomPremise, second: SearchAtomPremise) : this(listOf(first, second), null)
-
         internal companion object {
             fun deferred(
                 prefix: SearchTrail.PremisePrefix,

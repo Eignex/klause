@@ -13,13 +13,8 @@ internal class SmtSearchRestart(
     private val decisionBase: Long = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
     private val clauseGrowthLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
     private val ema: EmaSearchRestart = EmaSearchRestart(),
-    private val clauseCount: ClauseCount,
+    private val clauseCount: () -> Int,
 ) : SearchRestartPolicy {
-    // Restart checks read the count at every decision. Keep the result unboxed.
-    fun interface ClauseCount {
-        operator fun invoke(): Int
-    }
-
     private val decisionSchedule = LubySearchRestart(decisionBase)
     private var clausesAtRunStart = 0
     private var conflictsThisRun = 0L

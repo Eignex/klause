@@ -202,14 +202,6 @@ internal class RationalMeter(val limits: RationalBasisLimits, private val cancel
         work += units
     }
 
-    // The first visit still polls before checking its allowance. No later visit may cross either boundary.
-    fun stepBatch(remaining: Int): Int {
-        step()
-        val extra = stride.takeBeforePoll(minOf(remaining - 1L, limits.work - work).toInt())
-        work += extra
-        return 1 + extra
-    }
-
     fun allocate(bytes: Long) {
         pollIfDue()
         if (bytes > limits.allocationBytes - allocation) throw RationalStop(RationalBasisDecline.MEMORY)
@@ -302,20 +294,29 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
             rowCounts[i] = 0
             columnCounts[i] = 0
         }
-        forEachNonzero(k, meter, values) { i, j ->
-            rowCounts[i]++
-            columnCounts[j]++
+        for (i in k until n) {
+            for (j in k until n) {
+                meter.step()
+                if (!values[index(i, j)].isZero) {
+                    rowCounts[i]++
+                    columnCounts[j]++
+                }
+            }
         }
         var bestRow = -1
         var bestColumn = -1
         var bestCost = Long.MAX_VALUE
-        // Zero is minimal and ties keep the first pivot. Keep charging the scan at the same poll boundaries.
-        forEachNonzero(k, meter, values, needsValues = { bestCost != 0L }) { i, j ->
-            val cost = (rowCounts[i] - 1L) * (columnCounts[j] - 1L)
-            if (cost < bestCost) {
-                bestCost = cost
-                bestRow = i
-                bestColumn = j
+        for (i in k until n) {
+            for (j in k until n) {
+                meter.step()
+                if (!values[index(i, j)].isZero) {
+                    val cost = (rowCounts[i] - 1L) * (columnCounts[j] - 1L)
+                    if (cost < bestCost) {
+                        bestCost = cost
+                        bestRow = i
+                        bestColumn = j
+                    }
+                }
             }
         }
         if (bestRow < 0) throw RationalRank(k)
@@ -326,28 +327,6 @@ private class RationalLayout(val n: Int, order: RationalBasisOrder?, meter: Rati
         val column = columns[k]
         columns[k] = columns[bestColumn]
         columns[bestColumn] = column
-    }
-
-    private inline fun forEachNonzero(
-        k: Int,
-        meter: RationalMeter,
-        values: Array<BigFraction>,
-        needsValues: () -> Boolean = { true },
-        visit: (Int, Int) -> Unit,
-    ) {
-        for (i in k until n) {
-            val row = rows[i] * n
-            var first = k
-            while (first < n) {
-                val end = first + meter.stepBatch(n - first)
-                if (needsValues()) {
-                    for (j in first until end) {
-                        if (!values[row + columns[j]].isZero) visit(i, j)
-                    }
-                }
-                first = end
-            }
-        }
     }
 }
 

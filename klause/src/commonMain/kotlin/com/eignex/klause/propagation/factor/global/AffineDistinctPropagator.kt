@@ -394,7 +394,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         }
 
     @Suppress("LongParameterList")
-    private inline fun filterRowAgainstBatch(
+    private fun filterRowAgainstBatch(
         state: PropagationState,
         singles: IntArrayList,
         initialCount: Int,

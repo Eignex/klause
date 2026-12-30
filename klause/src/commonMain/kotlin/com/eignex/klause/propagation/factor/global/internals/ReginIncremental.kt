@@ -334,8 +334,8 @@ private fun reginDelta(
         if (!trackDirty && !preserved) {
             val matchedSource = cache.sourceValueForRowOrNull(i, matchedId)
             val prevMask = prev.singleWordMaskAt(prev.min)
-            val curMask = if (prevMask != 0L) cur.singleWordMaskAt(prev.min) else 0L
-            if (curMask != 0L && matchedSource != null) {
+            val curMask = if (prevMask != null) cur.singleWordMaskAt(prev.min) else null
+            if (prevMask != null && curMask != null && matchedSource != null) {
                 if ((curMask and prevMask.inv()) != 0L) {
                     return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
                 }
@@ -492,9 +492,8 @@ private fun repairMultipleBrokenMatches(
 ): MatchingRepairOutcome {
     val n = inc.n
     val cap = inc.valueCap
-    // Repair finishes before SCC labeling, which overwrites both prefixes before reading them.
-    val workMatchVar = scratch?.compact ?: IntArray(n)
-    val workMatchVal = scratch?.canonical ?: IntArray(cap)
+    val workMatchVar = IntArray(n)
+    val workMatchVal = IntArray(cap)
     inc.matchVar.copyInto(workMatchVar)
     inc.matchVal.copyInto(workMatchVal)
     val broken = BooleanArray(n)
@@ -623,8 +622,7 @@ private fun reginSccReachPrune(
             val (forward, reverse) = cache.graph(state, total).buffers(total)
             orientMatchedGraph(state, inc, valuesPerVar, forward, reverse)
             adj = forward
-            val queue = state.dirtyScratch(total)?.bfsQueue ?: IntArray(total)
-            reached = ReginReachability(inc.n, total, queue).also { r ->
+            reached = ReginReachability(inc.n, total).also { r ->
                 r.markFreePaths(reverse, state) { inc.matchVal[it] == -1 }
             }
         } else {

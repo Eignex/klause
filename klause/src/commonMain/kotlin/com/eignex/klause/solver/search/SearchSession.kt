@@ -132,10 +132,9 @@ class SearchSession(
         learning.unassigned(variable)
         unassignListener?.onUnassign(variable, value)
     }
-    private val cancellationRequested: () -> Boolean = ::cancelled
     private val conflictAnalyzer = SearchConflictAnalyzer(
         charge = { executionControls.cancellation.charge(it) },
-        cancelled = cancellationRequested,
+        cancelled = ::cancelled,
     )
     private var clauseExchange: SearchClauseExchange? = null
     private var importingPeerClause = false
@@ -255,7 +254,7 @@ class SearchSession(
     }
 
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
-        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             requestCancellationPoll()
             return null
@@ -770,7 +769,7 @@ class SearchSession(
             when (val outcome = checkForRun()) {
                 is LeafCheckResult.Check -> return outcome.result
                 LeafCheckResult.Rebranch -> {
-                    val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+                    val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
                     if (literal >= 0 || literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
                         return ComponentCheck.Indeterminate
                     }
@@ -817,7 +816,7 @@ class SearchSession(
         } finally {
             inLeafCheck = false
         }
-        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
+        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             return LeafCheckResult.Check(ComponentCheck.Indeterminate)
         }
@@ -950,7 +949,7 @@ class SearchSession(
 
     internal fun restartAt(decisionLevel: Int): ComponentResult {
         popTo(decisionLevel)
-        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(it) }
+        learning.onRestart(::cancelled) { executionControls.cancellation.charge(it) }
         if (decisionLevel == 0 && bindingTop == 0) {
             exchangeClausesAtRoot()
         }
@@ -1289,7 +1288,7 @@ class SearchSession(
         conflictOwner = null
         val stop = executionControls.cancellation
         val bounded = !stop.workScheduled && stop.stopPolling != null
-        return learning.propagate(learnedHost, trail, bounded, cancellationRequested)
+        return learning.propagate(learnedHost, trail, bounded, ::cancelled)
     }
 
     override fun truth(literal: Int): Boolean? = trail.truth(literal)

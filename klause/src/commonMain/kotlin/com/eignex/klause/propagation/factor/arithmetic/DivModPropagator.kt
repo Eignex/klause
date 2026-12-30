@@ -9,14 +9,14 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.klause.propagation.RETAINED_REASON_TERMS
-import com.eignex.klause.propagation.ReasonScratch
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -43,12 +43,8 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         atTrail: Int,
         atLevel: Int,
     ): IntArray {
-        // Establishing a historical atom can trigger a nested explanation.
-        val scratch = state.divModReasonScratch ?: ReasonScratch()
-        state.divModReasonScratch = null
-        val out = scratch.literals
-        val seen = scratch.resetSeen(maxOf(relation.intVars.size, out.size))
-        out.clear()
+        val seen = IntHashSet()
+        val out = IntArrayList()
         for (v in relation.intVars) {
             state.checkFiniteWork()
             val d = state.domainAt(v, atTrail)
@@ -87,9 +83,7 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
                 }
             }
         }
-        val reason = out.toIntArray()
-        if (reason.size <= RETAINED_REASON_TERMS) state.divModReasonScratch = scratch
-        return reason
+        return out.toIntArray()
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {

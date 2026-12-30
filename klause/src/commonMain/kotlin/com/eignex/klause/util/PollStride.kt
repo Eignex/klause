@@ -7,15 +7,6 @@ internal class PollStride(private val calls: Int = 64, private val units: Long =
     private var callsLeft = 0
     private var unitsLeft = 0L
 
-    // Consume only unit calls for which due() would return false. Leave the next poll to the caller.
-    fun takeBeforePoll(limit: Int): Int {
-        if (limit <= 0 || callsLeft <= 1 || unitsLeft <= 1L) return 0
-        val count = minOf(minOf(limit, callsLeft - 1).toLong(), unitsLeft - 1L).toInt()
-        callsLeft -= count
-        unitsLeft -= count
-        return count
-    }
-
     fun due(work: Long = 1L): Boolean {
         callsLeft--
         unitsLeft -= work

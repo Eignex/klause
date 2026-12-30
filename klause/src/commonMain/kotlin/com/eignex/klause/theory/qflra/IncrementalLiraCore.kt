@@ -1797,23 +1797,10 @@ internal class IncrementalLiraCore(
     }
 
     // Only a relation reduced to integral terms may tighten a disequality by one.
-    private fun NormalizedLinearRelation.compacted(compactColumns: IntArray): ExactComparison =
-        ExactComparison(ordered.remap(compactColumns), rhs, op, strict, hasReals = !(allInteger && integerReduced))
-
-    // Grouping reals before integers can change the order of mixed rows. A monotone remap
-    // keeps every coefficient in its original position.
-    private fun ExactOrderedTerms.remap(compactColumns: IntArray): ExactOrderedTerms {
-        val mapped = IntArray(size)
-        for (i in columns.indices) {
-            val column = compactColumns[columns[i]]
-            if ((i > 0 && column <= mapped[i - 1]) || coefficients[i].isZero) {
-                val terms = HashMap<Int, BigFraction>()
-                forEach { source, coefficient -> terms[compactColumns[source]] = coefficient }
-                return ExactOrderedTerms(terms)
-            }
-            mapped[i] = column
-        }
-        return ExactOrderedTerms(mapped, coefficients)
+    private fun NormalizedLinearRelation.compacted(compactColumns: IntArray): ExactComparison {
+        val terms = HashMap<Int, BigFraction>()
+        ordered.forEach { column, coefficient -> terms[compactColumns[column]] = coefficient }
+        return ExactComparison(terms, rhs, op, strict, hasReals = !(allInteger && integerReduced))
     }
 
     private fun compactToStructuralColumn(compact: Int): Int =
