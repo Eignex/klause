@@ -254,6 +254,9 @@ class SearchSession(
         if (inLeafCheck) leafStateChanged = true
     }
 
+    // Restarts often revisit the same literal at the same depth. Only the immutable choices are shared.
+    private val lemmaChoices = ArrayList<BooleanAlternatives?>()
+
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
         val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
@@ -266,7 +269,11 @@ class SearchSession(
         return if (positive != null && negative != null) {
             listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
         } else {
-            BooleanAlternatives(literal)
+            val level = decisionLevel
+            while (lemmaChoices.size <= level) lemmaChoices.add(null)
+            val choices = lemmaChoices[level]
+            if (choices != null && choices.first.literal == literal) choices
+            else BooleanAlternatives(literal).also { lemmaChoices[level] = it }
         }
     }
 
@@ -1171,6 +1178,7 @@ class SearchSession(
     internal fun releaseLearning() {
         clauseExchange?.onClose()
         learning.release()
+        lemmaChoices.clear()
         trail.releaseLearning()
         conflictAnalyzer.release()
     }
