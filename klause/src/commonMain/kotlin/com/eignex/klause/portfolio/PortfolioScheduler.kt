@@ -241,6 +241,7 @@ internal class PortfolioScheduler(
         }
         rewards.settleIdle(claim, progress, phase) { idle ->
             publish(idle)
+            lpRetirement.observeIdleCredit(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
         if (ordinary && !claim.probing && !claim.preparationRevisit && !claim.turnCapped && !turnInterrupted) {
@@ -292,12 +293,6 @@ internal class PortfolioScheduler(
 
 private const val NANOS_PER_MILLI: Long = 1_000_000L
 
-// Consecutive completed non-improving segments in which an unreserved LP-bounding or native B&B arm produces no
-// LP pruning, domain fixing, backjumps, bound progress, or peer-used cuts/bounds before retiring it alongside an
-// active non-LP complete peer. Exceeding it retires the unproductive arm so surviving peers keep the lane budget
-// while giving LP startup and post-root search multiple full segments to prove value.
-private const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
-
 private class LpRetirementPolicy(
     private val roster: SchedulingRoster,
     private val settings: SchedulerSettings,
@@ -309,10 +304,17 @@ private class LpRetirementPolicy(
     private val prevPruned = DoubleArray(workers.size)
     private val prevFixed = DoubleArray(workers.size)
     private val prevBackjumps = DoubleArray(workers.size)
-    private val prevSolves = DoubleArray(workers.size)
     private val prevPivots = DoubleArray(workers.size)
     private val prevRootBound = DoubleArray(workers.size) { Double.NaN }
+    private val cspFirstSolveGranted = BooleanArray(workers.size)
+    private val idleSharedUse = BooleanArray(workers.size)
     private val observedBnb = BooleanArray(workers.size)
+
+    fun observeIdleCredit(idle: PortfolioProgress) {
+        if (Signal.CutUses.name in idle.credit || Signal.BoundUses.name in idle.credit) {
+            idleSharedUse[idle.arm] = true
+        }
+    }
 
     @Suppress("LongParameterList")
     fun settle(
@@ -342,9 +344,10 @@ private class LpRetirementPolicy(
         prevPruned[arm] = 0.0
         prevFixed[arm] = 0.0
         prevBackjumps[arm] = 0.0
-        prevSolves[arm] = 0.0
         prevPivots[arm] = 0.0
         prevRootBound[arm] = Double.NaN
+        cspFirstSolveGranted[arm] = false
+        idleSharedUse[arm] = false
     }
 
     private fun isLpBoundingArm(arm: Int): Boolean =
@@ -394,7 +397,7 @@ private class LpRetirementPolicy(
         if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) return null
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_UNPRODUCTIVE_SEGMENTS) {
+        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_DECLINED_POST_ROOT_SEGMENTS) {
             ArmRetirement(arm, "lp-unproductive")
         } else {
             null
@@ -412,15 +415,20 @@ private class LpRetirementPolicy(
         val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum
         val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
         val backjumps = lp.backjumps.sum
-        val solves = lp.solves.sum
         val totalPivots = lp.pivots.sum + lp.rootPivots.sum + lp.componentPivots.sum + lp.standalonePivots.sum
         val rootBound = lp.rootBound
         val prevBound = prevRootBound[arm]
         val rootBoundRaised = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
-        val firstPivotingSolve = !prevBound.isFinite() && !rootBound.isFinite() &&
-            prevSolves[arm] == 0.0 && solves > 0.0 && lp.pivots.sum > 0.0
+        // Native B&B increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
+        // completed node evaluations after rollback on slice pauses.
+        val firstSolveCompleted = if (observedBnb[arm]) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
+        val firstPivotingSolve = !cspFirstSolveGranted[arm] && !prevBound.isFinite() && !rootBound.isFinite() &&
+            firstSolveCompleted && lp.pivots.sum > 0.0
+        if (firstPivotingSolve) cspFirstSolveGranted[arm] = true
         val lpPivoted = totalPivots > prevPivots[arm]
-        val sharedUse = Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
+        val sharedUse = idleSharedUse[arm] ||
+            Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
+        idleSharedUse[arm] = false
         val floorProgress = Signal.Floor.name in progress.credit &&
             (observedBnb[arm] || lpPivoted || rootBoundRaised)
         val productive = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
@@ -429,7 +437,6 @@ private class LpRetirementPolicy(
         prevPruned[arm] = maxOf(prevPruned[arm], pruned)
         prevFixed[arm] = maxOf(prevFixed[arm], fixed)
         prevBackjumps[arm] = maxOf(prevBackjumps[arm], backjumps)
-        prevSolves[arm] = maxOf(prevSolves[arm], solves)
         prevPivots[arm] = maxOf(prevPivots[arm], totalPivots)
         if (rootBoundRaised) prevRootBound[arm] = rootBound
         return productive

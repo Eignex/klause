@@ -7,6 +7,7 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.RunStats
+import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
@@ -43,15 +44,17 @@ class PortfolioSchedulerLpRetirementTest {
 
     private fun runTurn(
         scheduler: PortfolioScheduler,
-        stats: SolveStats,
+        stats: SolveStats?,
         newSearch: Boolean,
+        arm: Int = 0,
         work: Long = 10L,
         preparing: Boolean = false,
+        creditArm: Int? = null,
         creditSignal: Signal? = null,
     ): SegmentSettlement {
-        val claim = checkNotNull(scheduler.claim(0) { it == 0 })
+        val claim = checkNotNull(scheduler.claim(0) { it == arm })
         claim.preparing = preparing
-        if (creditSignal != null) scheduler.credit(0, creditSignal, 1.0)
+        if (creditSignal != null) scheduler.credit(creditArm ?: arm, creditSignal, 1.0)
         val settlement = scheduler.settle(
             claim,
             stats,
@@ -73,6 +76,7 @@ class PortfolioSchedulerLpRetirementTest {
         val scheduler = schedulerFor(arms)
         fun bnbStats(turn: Int) = SolveStats(
             run = RunStats(backend = "bnb"),
+            search = SearchStats(nodes = SumResult((turn + 1).toDouble())),
             lp = LpStats(
                 nodePasses = SumResult((turn + 1).toDouble()),
                 solves = SumResult((turn + 2).toDouble()),
@@ -82,11 +86,11 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        // Segment 0 establishes the root bound; the following three post-root segments make no bound or prune progress.
         assertNull(runTurn(scheduler, bnbStats(0), newSearch = true).retirement)
-        assertNull(runTurn(scheduler, bnbStats(1), newSearch = false).retirement)
-        assertNull(runTurn(scheduler, bnbStats(2), newSearch = false).retirement)
-        val retired = runTurn(scheduler, bnbStats(3), newSearch = false)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { offset ->
+            assertNull(runTurn(scheduler, bnbStats(offset + 1), newSearch = false).retirement)
+        }
+        val retired = runTurn(scheduler, bnbStats(LP_DECLINED_POST_ROOT_SEGMENTS), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
@@ -109,9 +113,10 @@ class PortfolioSchedulerLpRetirementTest {
         )
 
         assertNull(runTurn(scheduler, zeroPivotStats(0), newSearch = true).retirement)
-        assertNull(runTurn(scheduler, zeroPivotStats(1), newSearch = false).retirement)
-        assertNull(runTurn(scheduler, zeroPivotStats(2), newSearch = false).retirement)
-        val retired = runTurn(scheduler, zeroPivotStats(3), newSearch = false)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { offset ->
+            assertNull(runTurn(scheduler, zeroPivotStats(offset + 1), newSearch = false).retirement)
+        }
+        val retired = runTurn(scheduler, zeroPivotStats(LP_DECLINED_POST_ROOT_SEGMENTS), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
@@ -129,8 +134,9 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        assertNull(runTurn(scheduler, stalledPrep, newSearch = true, work = 0L, preparing = true).retirement)
-        assertNull(runTurn(scheduler, stalledPrep, newSearch = false, work = 0L, preparing = true).retirement)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(scheduler, stalledPrep, newSearch = turn == 0, work = 0L, preparing = true).retirement)
+        }
         val retired = runTurn(scheduler, stalledPrep, newSearch = false, work = 0L, preparing = true)
 
         assertEquals(0, retired.retirement?.arm)
@@ -153,7 +159,7 @@ class PortfolioSchedulerLpRetirementTest {
         val modes = listOf("prune", "fix", "backjump", "root-bound", "bnb-floor", "cut-use", "bound-use")
         for (mode in modes) {
             val scheduler = schedulerFor(arms)
-            repeat(6) { turn ->
+            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
                 val count = (turn + 1).toDouble()
                 val stats = SolveStats(
                     run = RunStats(backend = if (mode == "bnb-floor") "bnb" else "backtrack"),
@@ -180,85 +186,123 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
-    fun `lp arm should never retire when sole complete arm reserved or solving continuous columns`() {
-        val stalled = SolveStats(
-            run = RunStats(backend = "bnb"),
-            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
-        )
-        val scenarios = listOf(
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-                ),
-            ),
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpAggressive),
-                ),
-            ),
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(
-                        ArmFamily.Backtrack,
-                        emptySet(),
-                        backtrackArm = BacktrackArm.SatOptimized,
-                        permitsSourceProofs = false,
-                    ),
-                ),
-            ),
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                retired = booleanArrayOf(false, true),
-            ),
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0),
-            ),
-            schedulerFor(
-                listOf(
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
-                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-                ),
-                profile = ProblemProfile(
-                    ProblemClass.MixedInteger,
-                    optimizing = true,
-                    wide = false,
-                    scheduling = false,
-                ),
-            ),
-        )
+    fun `lp arm should stay active when idle peer settlements consume its shared cut or bound credit`() {
+        for (signal in listOf(Signal.CutUses, Signal.BoundUses)) {
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, setOf(signal), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, setOf(signal), backtrackArm = BacktrackArm.SatOptimized),
+            )
+            val scheduler = schedulerFor(arms)
+            val staticStats = SolveStats(
+                run = RunStats(backend = "bnb"),
+                search = SearchStats(nodes = SumResult(1.0)),
+                lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+            )
 
-        for ((index, scheduler) in scenarios.withIndex()) {
-            repeat(6) { turn ->
-                val settlement = runTurn(scheduler, stalled, newSearch = turn == 0)
-                assertNull(settlement.retirement, "scenario=$index turn=$turn")
+            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+                // Peer turn credits arm 0 while arm 0 is idle, so settleIdle drains the pending ledger entry first.
+                runTurn(scheduler, null, newSearch = turn == 0, arm = 1, creditArm = 0, creditSignal = signal)
+                val settlement = runTurn(scheduler, staticStats, newSearch = turn == 0, arm = 0)
+                assertNull(settlement.retirement, "signal=$signal turn=$turn")
             }
         }
     }
 
     @Test
-    fun `unreserved csp lp arm should get post solve turns after finishing its first pivoting solve`() {
+    fun `lp arm should never retire without an active proof capable non lp complete peer`() {
+        val stalled = SolveStats(
+            run = RunStats(backend = "bnb"),
+            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+        )
+        val peers = listOf(
+            SchedulingArm(ArmFamily.LocalSearch, emptySet()) to false,
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpAggressive) to false,
+            SchedulingArm(
+                ArmFamily.Backtrack,
+                emptySet(),
+                backtrackArm = BacktrackArm.SatOptimized,
+                permitsSourceProofs = false,
+            ) to false,
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized) to true,
+        )
+
+        for ((index, peerCase) in peers.withIndex()) {
+            val (peer, peerRetired) = peerCase
+            val scheduler = schedulerFor(
+                listOf(SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault), peer),
+                retired = booleanArrayOf(false, peerRetired),
+            )
+            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+                val settlement = runTurn(scheduler, stalled, newSearch = turn == 0)
+                assertNull(settlement.retirement, "peerCase=$index turn=$turn")
+            }
+        }
+    }
+
+    @Test
+    fun `lp arm with a reserved minimum share should never retire`() {
+        val stalled = SolveStats(
+            run = RunStats(backend = "bnb"),
+            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+        )
+        val scheduler = schedulerFor(
+            listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            ),
+            minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0),
+        )
+
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+            assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
+        }
+    }
+
+    @Test
+    fun `lp arm on a model with continuous columns should never retire as unproductive`() {
+        val stalled = SolveStats(
+            run = RunStats(backend = "bnb"),
+            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+        )
+        val scheduler = schedulerFor(
+            listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            ),
+            profile = ProblemProfile(
+                ProblemClass.MixedInteger,
+                optimizing = true,
+                wide = false,
+                scheduling = false,
+            ),
+        )
+
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+            assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
+        }
+    }
+
+    @Test
+    fun `unreserved csp native bnb arm should get post solve turns only after first node solve completes`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
         )
         val cspProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
-        val scheduler = schedulerFor(arms, preparing = true, profile = cspProfile)
-        val stillOpening = SolveStats(
+        val scheduler = schedulerFor(arms, profile = cspProfile)
+        // Paused multi-slice node solve: lp.solves is already 1 while search.nodes remains 0 until completion.
+        val pausedFirstSolve = SolveStats(
             run = RunStats(backend = "bnb"),
-            lp = LpStats(rootRoute = LpRouteSolveStats(passes = SumResult(1.0), pivots = SumResult(500.0))),
+            search = SearchStats(nodes = SumResult(0.0)),
+            lp = LpStats(
+                nodePasses = SumResult(1.0),
+                solves = SumResult(1.0),
+                nodeRoute = LpRouteSolveStats(pivots = SumResult(500.0)),
+            ),
         )
-        val firstSolved = SolveStats(
+        val completedFirstSolve = SolveStats(
             run = RunStats(backend = "bnb"),
+            search = SearchStats(nodes = SumResult(1.0)),
             lp = LpStats(
                 nodePasses = SumResult(1.0),
                 solves = SumResult(1.0),
@@ -266,20 +310,22 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        assertNull(runTurn(scheduler, stillOpening, newSearch = true, preparing = true).retirement)
-        assertNull(runTurn(scheduler, stillOpening, newSearch = false, preparing = true).retirement)
-        // Completing the first pivoting solve resets the unproductive streak on a satisfaction model.
-        assertNull(runTurn(scheduler, firstSolved, newSearch = false, preparing = false).retirement)
-        assertNull(runTurn(scheduler, firstSolved, newSearch = false, preparing = false).retirement)
-        assertNull(runTurn(scheduler, firstSolved, newSearch = false, preparing = false).retirement)
-        val retired = runTurn(scheduler, firstSolved, newSearch = false, preparing = false)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(scheduler, pausedFirstSolve, newSearch = turn == 0).retirement)
+        }
+        // Completing the first node solve resets the unproductive streak and opens the full post-solve window.
+        assertNull(runTurn(scheduler, completedFirstSolve, newSearch = false).retirement)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) {
+            assertNull(runTurn(scheduler, completedFirstSolve, newSearch = false).retirement)
+        }
+        val retired = runTurn(scheduler, completedFirstSolve, newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
 
     @Test
     fun `reproducible portfolio should deterministically retire unproductive native bnb and keep complete peer`() {
-        val countsByClock = listOf(1L, 750L).map { stepMillis ->
+        fun runPortfolio(stepMillis: Long, productive: Boolean): List<Int> {
             val clock = TestTimeSource()
             val slices = IntArray(2)
             val bnbHandle = object : ResumableSearch {
@@ -289,9 +335,11 @@ class PortfolioSchedulerLpRetirementTest {
                 override val stats: SolveStats
                     get() = SolveStats(
                         run = RunStats(backend = "bnb"),
+                        search = SearchStats(nodes = SumResult(slices[0].toDouble())),
                         lp = LpStats(
                             nodePasses = SumResult(slices[0].toDouble()),
                             solves = SumResult(slices[0].toDouble()),
+                            pruned = SumResult(if (productive) slices[0].toDouble() else 0.0),
                             rootBound = 2.0,
                             nodeRoute = LpRouteSolveStats(pivots = SumResult(slices[0] * 100.0)),
                         ),
@@ -346,13 +394,17 @@ class PortfolioSchedulerLpRetirementTest {
                 it.reproducible = true
                 it.runTimeSource = clock
             }.use {
-                it.minimize(ExecutionControl { slices.sum() >= 12 })
+                it.minimize(ExecutionControl { slices.sum() >= 20 })
             }
-            slices.toList()
+            return slices.toList()
         }
 
-        assertEquals(countsByClock[0], countsByClock[1])
-        assertEquals(4, countsByClock[0][0])
-        assertTrue(countsByClock[0][1] >= 8)
+        val fastClock = runPortfolio(stepMillis = 1L, productive = false)
+        val slowClock = runPortfolio(stepMillis = 750L, productive = false)
+        val productiveControl = runPortfolio(stepMillis = 1L, productive = true)
+
+        assertEquals(fastClock, slowClock)
+        assertTrue(fastClock[0] < productiveControl[0])
+        assertTrue(fastClock[1] > productiveControl[1])
     }
 }
