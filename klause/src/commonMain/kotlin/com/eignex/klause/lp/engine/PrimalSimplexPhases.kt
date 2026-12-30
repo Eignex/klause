@@ -538,16 +538,9 @@ internal class PrimalSimplexPhases(
                 }
                 // This basis is primal feasible; an unbounded objective does not make it dual feasible.
                 unboundedRay = DoubleArray(numVars).also { ray ->
-                    var maxAbs = abs(dir)
-                    spike.forEachStored { _, alphaI ->
-                        val mag = abs(alphaI)
-                        if (mag > maxAbs) maxAbs = mag
-                    }
-                    val noiseFloor = if (maxAbs.isFinite()) NEGLIGIBLE_DUAL * maxAbs else 0.0
                     ray[q] = dir
                     spike.forEachStored { i, alphaI ->
                         val rate = -alphaI * dir
-                        if (abs(rate) <= noiseFloor) return@forEachStored
                         val column = basicVar[i]
                         val bounded = if (rate < 0.0) model.hasFiniteLower(column) else model.hasFiniteUpper(column)
                         if (!bounded) ray[column] = rate

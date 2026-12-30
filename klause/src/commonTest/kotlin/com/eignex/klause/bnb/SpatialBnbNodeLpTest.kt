@@ -30,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class SpatialBnbNodeLpTest {
@@ -414,7 +415,7 @@ class SpatialBnbNodeLpTest {
             feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
         )
         val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
-        SpatialBnbAdapter.open(graph, config, checker, solveContext = context).use { adapter ->
+        assertNotNull(SpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             assertFalse(rootRes.isFallback)

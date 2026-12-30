@@ -549,6 +549,26 @@ class RevisedSimplexTest {
         }
     }
 
+    @Test
+    fun `recession cleanup preserves genuine small rate alongside large scaled rate`() {
+        val builder = LpBuilder()
+        val t = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+        val x = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        val y = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        builder.addRealRow(intArrayOf(x, t), doubleArrayOf(1.0, -1e16), Relation.EQ, 0.0)
+        builder.addRealRow(intArrayOf(y, t), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solve())
+            assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+            val direction = assertNotNull(solver.floatRecession).direction
+            assertEquals(1.0, direction[t], 1e-12)
+            assertEquals(1.0, direction[y], 1e-12)
+            assertEquals(1e16, direction[x], 1e4)
+        }
+    }
+
     private fun halfIntegralModel(): LpModel {
         val b = LpBuilder()
         val x = b.addVar(0, 5, cost = 1)

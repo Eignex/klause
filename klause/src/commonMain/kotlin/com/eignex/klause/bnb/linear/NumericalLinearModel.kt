@@ -27,8 +27,6 @@ import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.TABLEAU_CUT_MAX_COEFF
-import com.eignex.klause.lp.engine.TABLEAU_CUT_MIN_COEFF
 import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
@@ -417,7 +415,9 @@ private fun normalizePowerOfTwo(inequality: ExactRationalInequality): Pair<Exact
         if (!mag.isFinite()) return inequality to 0
         if (mag > maxAbs) maxAbs = mag
     }
-    if (maxAbs == 0.0 || maxAbs in TABLEAU_CUT_MIN_COEFF..TABLEAU_CUT_MAX_COEFF) return inequality to 0
+    if (maxAbs == 0.0 || maxAbs in SOURCE_ROW_NORMALIZE_MIN_COEFF..SOURCE_ROW_NORMALIZE_MAX_COEFF) {
+        return inequality to 0
+    }
     val shift = roundedBinaryLog(maxAbs).coerceIn(MIN_SCALE_EXPONENT, MAX_SCALE_EXPONENT)
     if (shift == 0) return inequality to 0
     val factor = if (shift > 0) {
