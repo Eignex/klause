@@ -153,7 +153,6 @@ class NumericalConvexQpSolverTest {
             psd = psd,
             xHat = doubleArrayOf(0.0, 0.0),
             rowDuals = DoubleArray(0),
-            feasibilityTolerance = 1e-6,
         )
         assertNull(bound)
     }
