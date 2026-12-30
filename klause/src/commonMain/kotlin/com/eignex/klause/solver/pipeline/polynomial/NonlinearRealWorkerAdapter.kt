@@ -495,11 +495,7 @@ internal object NonlinearRealWorkerAdapter {
             )
         }
         private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
-        private val realLsModel: SymbolicLocalSearchModel? by lazy {
-            if (!hasDiscreteVars && model.source.numRealVars > 0) {
-                buildPolynomialRealLocalSearchModel(model, params.assumptions)
-            } else null
-        }
+        private val realLsModel: SymbolicLocalSearchModel? by lazy { buildPolynomialRealLocalSearchModel(model) }
         private val usesRealLocalSearch: Boolean get() = realLsModel != null
 
         private fun realLocalSearch(

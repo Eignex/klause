@@ -24,6 +24,16 @@ enum class PolynomialRelation {
     GE,
 }
 
+// The relation that holds exactly when this one does not.
+internal fun PolynomialRelation.complement(): PolynomialRelation = when (this) {
+    PolynomialRelation.EQ -> PolynomialRelation.NE
+    PolynomialRelation.NE -> PolynomialRelation.EQ
+    PolynomialRelation.LT -> PolynomialRelation.GE
+    PolynomialRelation.LE -> PolynomialRelation.GT
+    PolynomialRelation.GT -> PolynomialRelation.LE
+    PolynomialRelation.GE -> PolynomialRelation.LT
+}
+
 internal fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
     PolynomialRelation.EQ -> sign == 0
     PolynomialRelation.NE -> sign != 0

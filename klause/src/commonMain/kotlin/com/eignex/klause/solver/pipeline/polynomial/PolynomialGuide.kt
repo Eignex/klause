@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
@@ -15,24 +14,20 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.children
+import com.eignex.klause.ir.complement
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.TWO_POW_63
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.CompensatedDoubleSum
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
-import kotlin.math.pow
 
-// Keep sums affine until a product or power needs them as operands. Every introduced coordinate follows its
-// inputs in the seed and stays private to the guide. Only the original coordinates enter the source check.
+// The formula of a nonlinear integer problem as a guide. Only the original coordinates enter the source check.
 internal class PolynomialGuide(
     private val source: NonlinearIntegerProblem,
     private val columns: SourceColumns,
@@ -42,12 +37,8 @@ internal class PolynomialGuide(
     private val work: WorkMeter?,
 ) {
     private val variables = HashMap<Int, GuideForm>()
-    private val expressions = HashMap<PolynomialExpression, GuideForm>()
-    private val magnitudes = HashMap<PolynomialExpression, Double>()
+    private val forms = PolynomialGuideTerms(columns, factors, realSteps, variables, ::step)
     private val literals = HashMap<PolynomialRealFormula, Int>()
-    private val shadows = HashMap<Int, Int>()
-    private val integralOutputs = HashSet<Int>()
-    private val absoluteValues = HashMap<Int, Int>()
     var boolCount = source.boolCount
         private set
 
@@ -103,7 +94,7 @@ internal class PolynomialGuide(
                     if (clause.isNotEmpty()) factors += Clause(clause.toIntArray())
                 }
                 is PolynomialDistinct -> {
-                    val operands = formula.operands.map(::expression)
+                    val operands = formula.operands.map(forms::expression)
                     for (i in operands.indices) {
                         for (j in 0 until i) compare(operands[i], operands[j], PolynomialRelation.NE)
                     }
@@ -118,7 +109,7 @@ internal class PolynomialGuide(
         if (relation == PolynomialRelation.EQ &&
             (directProduct(atom.left, atom.right) || directProduct(atom.right, atom.left))
         ) return
-        compare(expression(atom.left), expression(atom.right), relation)
+        compare(forms.expression(atom.left), forms.expression(atom.right), relation)
     }
 
     // A named or fixed integer output lets a single product repair either operand directly.
@@ -177,10 +168,11 @@ internal class PolynomialGuide(
             is PolynomialRealFormula.Not -> Lit.negate(args.single())
             is PolynomialRealFormula.And -> conjunction(args)
             is PolynomialRealFormula.Or -> Lit.negate(conjunction(args.map(Lit::negate)))
-            is PolynomialRealFormula.Atom -> comparisonLiteral(expression(node.left), expression(node.right),
-                node.relation)
+            is PolynomialRealFormula.Atom -> comparisonLiteral(
+                forms.expression(node.left), forms.expression(node.right), node.relation,
+            )
             is PolynomialDistinct -> {
-                val terms = node.operands.map(::expression)
+                val terms = node.operands.map(forms::expression)
                 conjunction(buildList {
                     for (i in terms.indices) {
                         for (j in 0 until i) add(comparisonLiteral(terms[i], terms[j], PolynomialRelation.NE))
@@ -188,9 +180,9 @@ internal class PolynomialGuide(
                 })
             }
             is PolynomialSelection -> {
-                val output = variable(node.result.index)
-                val yes = comparisonLiteral(output, expression(node.whenTrue), PolynomialRelation.EQ)
-                val no = comparisonLiteral(output, expression(node.whenFalse), PolynomialRelation.EQ)
+                val output = forms.variable(node.result.index)
+                val yes = comparisonLiteral(output, forms.expression(node.whenTrue), PolynomialRelation.EQ)
+                val no = comparisonLiteral(output, forms.expression(node.whenFalse), PolynomialRelation.EQ)
                 val condition = args.single()
                 Lit.negate(conjunction(listOf(
                     Lit.negate(conjunction(listOf(condition, yes))),
@@ -217,7 +209,7 @@ internal class PolynomialGuide(
     private fun compare(left: GuideForm?, right: GuideForm?, relation: PolynomialRelation, lit: Int = Lit.NONE) {
         step()
         if (left == null || right == null) return
-        val difference = sum(listOf(left, right.scaled(BigFraction.MINUS_ONE)))
+        val difference = left - right
         if (difference.terms.isEmpty()) {
             if (lit != Lit.NONE) {
                 val holds = relation.holds(difference.offset.compareTo(BigFraction.ZERO))
@@ -225,7 +217,7 @@ internal class PolynomialGuide(
             }
             return
         }
-        if (difference.terms.keys.any(Term::isReal) && integral(difference)) {
+        if (difference.terms.keys.any(Term::isReal) && forms.integral(difference)) {
             val equality = relation == PolynomialRelation.EQ || relation == PolynomialRelation.NE
             if (!equality || !difference.resolvesUnitGap()) {
                 integerComparison(difference, relation, lit)
@@ -239,18 +231,12 @@ internal class PolynomialGuide(
             PolynomialRelation.GE, PolynomialRelation.GT -> LinearOp.GE
             PolynomialRelation.LE, PolynomialRelation.LT -> LinearOp.LE
         }
-        factors += Linear.exact(
-            difference.terms.keys.toIntArray(), difference.terms.values.toList(), op, difference.offset.negated(),
-            strict = relation == PolynomialRelation.LT || relation == PolynomialRelation.GT,
+        factors += difference.row(
+            op, strict = relation == PolynomialRelation.LT || relation == PolynomialRelation.GT,
             reification = if (lit == Lit.NONE) Linear.Reification.NONE else Linear.Reification.EQUIVALENT,
             activatorLit = lit,
         )
     }
-
-    private fun integral(ref: Int): Boolean = Term.isInt(ref) || ref in integralOutputs
-
-    private fun integral(form: GuideForm): Boolean = form.offset.isInteger &&
-        form.terms.all { (ref, coefficient) -> integral(ref) && coefficient.isInteger }
 
     // Mixed rows are normalized by their largest coefficient or bound. Once that makes a unit gap smaller
     // than the row's rounding allowance, a floating disequality can reject adjacent integers.
@@ -261,213 +247,29 @@ internal class PolynomialGuide(
     // Keep the unit step exact until both polarities have closed bounds. Rounding them together can then
     // admit an extra proposal for source checking without excluding the integer between two strict bounds.
     private fun integerComparison(difference: GuideForm, relation: PolynomialRelation, lit: Int) {
-        val bound = difference.offset.negated()
-        fun row(op: LinearOp, rhs: BigFraction, guard: Int = lit) {
-            factors += Linear.exact(
-                difference.terms.keys.toIntArray(), difference.terms.values.toList(), op, rhs,
+        fun row(op: LinearOp, slack: BigFraction = BigFraction.ZERO, guard: Int = lit) {
+            factors += difference.row(
+                op, slack,
                 reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
                 activatorLit = guard,
             )
         }
         when (relation) {
-            PolynomialRelation.EQ -> row(LinearOp.EQ, bound)
-            PolynomialRelation.GE -> row(LinearOp.GE, bound)
-            PolynomialRelation.LE -> row(LinearOp.LE, bound)
-            PolynomialRelation.GT -> row(LinearOp.GE, bound + BigFraction.ONE)
-            PolynomialRelation.LT -> row(LinearOp.LE, bound + BigFraction.MINUS_ONE)
+            PolynomialRelation.EQ -> row(LinearOp.EQ)
+            PolynomialRelation.GE -> row(LinearOp.GE)
+            PolynomialRelation.LE -> row(LinearOp.LE)
+            PolynomialRelation.GT -> row(LinearOp.GE, BigFraction.ONE)
+            PolynomialRelation.LT -> row(LinearOp.LE, BigFraction.MINUS_ONE)
             PolynomialRelation.NE -> {
                 val lower = newLiteral()
                 val upper = if (lit == Lit.NONE) Lit.negate(lower) else newLiteral().also {
                     factors += Clause(intArrayOf(Lit.negate(lit), lower, it))
                 }
-                row(LinearOp.LE, bound + BigFraction.MINUS_ONE, lower)
-                row(LinearOp.GE, bound + BigFraction.ONE, upper)
+                row(LinearOp.LE, BigFraction.MINUS_ONE, lower)
+                row(LinearOp.GE, BigFraction.ONE, upper)
             }
         }
     }
-
-    private fun variable(coordinate: Int): GuideForm =
-        variables.getOrPut(coordinate) { column(newReal()) }
-
-    // Check before emitting any definitions, including those beneath a disjunction. An unrepresentable
-    // comparison is left to source completion and its Boolean proxy, if any, stays free.
-    private fun expression(root: PolynomialExpression): GuideForm? {
-        val magnitude = magnitudes.postOrder(root, ::step, { it.children() }) { expr, args ->
-            if (args.any { !it.isFinite() }) return@postOrder Double.POSITIVE_INFINITY
-            when (expr) {
-                is PolynomialExpression.Variable -> magnitude(variable(expr.id.index))
-                is PolynomialExpression.Constant -> abs(expr.fraction().toDouble())
-                is PolynomialExpression.Sum -> args.sum()
-                // Scalar factors are collected separately, so a small multiplier cannot protect a partial product.
-                is PolynomialExpression.Product -> args.fold(1.0) { a, b -> a * maxOf(1.0, b) }
-                is PolynomialExpression.Power -> args.single().pow(expr.exponent)
-            }
-        }
-        if (!magnitude.isFinite()) return null
-        return expressions.postOrder(root, ::step, { it.children() }) { expr, args ->
-            when (expr) {
-                is PolynomialExpression.Variable -> variable(expr.id.index)
-                is PolynomialExpression.Constant -> GuideForm(expr.fraction())
-                is PolynomialExpression.Sum -> sum(args)
-                is PolynomialExpression.Product -> product(args)
-                is PolynomialExpression.Power -> power(args.single(), expr.exponent)
-            }
-        }
-    }
-
-    private fun magnitude(form: GuideForm): Double {
-        val ref = form.reference ?: return abs(form.offset.toDouble())
-        if (Term.isInt(ref)) {
-            val id = Term.intVar(ref)
-            val lo = columns.intLowers[id]?.toDouble() ?: -TWO_POW_63
-            val hi = columns.intUppers[id]?.toDouble() ?: TWO_POW_63
-            return maxOf(abs(lo), abs(hi))
-        }
-        // Real proposals are existential. Screen open sides at the same scale as the integer inputs.
-        val id = Term.realVar(ref)
-        val lo = columns.realLowers[id].takeIf(Double::isFinite) ?: -TWO_POW_63
-        val hi = columns.realUppers[id].takeIf(Double::isFinite) ?: TWO_POW_63
-        return maxOf(abs(lo), abs(hi))
-    }
-
-    private fun newReal(): Int {
-        val id = columns.realLowers.size
-        columns.realLowers += Double.NEGATIVE_INFINITY
-        columns.realUppers += Double.POSITIVE_INFINITY
-        return Term.ofRealVar(id)
-    }
-
-    private fun real(value: (Sample, DoubleArray) -> Double): Int {
-        val ref = newReal()
-        realSteps += { sample, values ->
-            values[Term.realVar(ref)] = value(sample, values).takeIf(Double::isFinite) ?: 0.0
-        }
-        return ref
-    }
-
-    private fun materialize(form: GuideForm): Int {
-        form.reference?.let { return it }
-        val ref = real { sample, values ->
-            val value = CompensatedDoubleSum()
-            if (!value.add(form.offset.toDouble())) return@real 0.0
-            for ((term, coefficient) in form.terms) {
-                if (!value.add(coefficient.toDouble() * read(term, sample, values))) return@real 0.0
-            }
-            value.value()
-        }
-        if (form.offset.isZero && form.terms.values.singleOrNull() == BigFraction.ONE) {
-            compare(form, column(ref), PolynomialRelation.EQ)
-        } else {
-            val error = roundingAllowance(form, ref)
-            compare(form, sum(listOf(column(ref), error)), PolynomialRelation.LE)
-            compare(form, sum(listOf(column(ref), error.scaled(BigFraction.MINUS_ONE))), PolynomialRelation.GE)
-        }
-        if (integral(form)) integralOutputs += ref
-        form.reference = ref
-        return ref
-    }
-
-    // The row normalizes its coefficients before multiplying. The seed multiplies before normalizing.
-    // Allow for rounding on both sides, including large terms that cancel in the output.
-    private fun roundingAllowance(form: GuideForm, output: Int): GuideForm {
-        fun magnitude(ref: Int): GuideForm = column(absoluteValues.getOrPut(ref) {
-            val input = Term.realVar(continuous(ref))
-            val result = real { _, values -> abs(values[input]) }
-            factors += Abs.real(input, Term.realVar(result))
-            result
-        })
-        fun positive(value: BigFraction): BigFraction = if (value < BigFraction.ZERO) value.negated() else value
-        val scale = sum(buildList {
-            add(GuideForm(positive(form.offset)))
-            add(magnitude(output))
-            for ((ref, coefficient) in form.terms) add(magnitude(ref).scaled(positive(coefficient)))
-        })
-        return scale.scaled(checkNotNull(BigFraction.ofDouble(REAL_EXACT_ROUNDING_TOLERANCE)))
-    }
-
-    private fun product(args: List<GuideForm>): GuideForm {
-        var scale = BigFraction.ONE
-        var accumulated: GuideForm? = null
-        for (arg in args) {
-            step()
-            if (arg.terms.isEmpty()) {
-                scale *= arg.offset
-            } else {
-                val previous = accumulated
-                accumulated = if (previous == null) arg else {
-                    column(multiply(materialize(previous), materialize(arg)))
-                }
-            }
-        }
-        return accumulated?.scaled(scale) ?: GuideForm(scale)
-    }
-
-    // Even when every input fits its search window, intermediate values need not fit a word. Continuous
-    // columns give the walk a score without imposing an integer domain on an unnamed subexpression.
-    private fun continuous(ref: Int): Int = if (Term.isReal(ref)) ref else shadows.getOrPut(ref) {
-        materialize(GuideForm(BigFraction.ZERO, mapOf(ref to BigFraction.ONE)))
-    }
-
-    private fun multiply(a: Int, b: Int): Int {
-        val right = if (Term.isInt(a)) continuous(b) else b
-        val output = real { sample, values -> read(a, sample, values) * read(right, sample, values) }
-        if (integral(a) && integral(b)) integralOutputs += output
-        val z = Term.realVar(output)
-        factors += when {
-            Term.isInt(a) -> Product.mixed(Term.intVar(a), Term.realVar(right), z)
-            Term.isInt(b) -> Product.mixed(Term.intVar(b), Term.realVar(a), z)
-            else -> Product.real(Term.realVar(a), Term.realVar(b), z)
-        }
-        return output
-    }
-
-    private fun power(form: GuideForm, exponent: Int): GuideForm {
-        if (exponent == 0) return GuideForm(BigFraction.ONE)
-        if (exponent == 1) return form
-        val x = Term.realVar(continuous(materialize(form)))
-        val output = real { _, values -> values[x].pow(exponent) }
-        if (integral(form)) integralOutputs += output
-        factors += Power(Power.Coordinate.Real(SourceRealId(x)), exponent,
-            Power.Coordinate.Real(SourceRealId(Term.realVar(output))))
-        return column(output)
-    }
-}
-
-private fun read(ref: Int, sample: Sample, reals: DoubleArray): Double =
-    if (Term.isInt(ref)) sample.intValue(Term.intVar(ref)).toDouble() else reals[Term.realVar(ref)]
-
-private class GuideForm(val offset: BigFraction, val terms: Map<Int, BigFraction> = emptyMap()) {
-    var reference: Int? = null
-
-    fun scaled(scale: BigFraction): GuideForm = when (scale) {
-        BigFraction.ONE -> this
-        BigFraction.ZERO -> GuideForm(BigFraction.ZERO)
-        else -> GuideForm(offset * scale, terms.mapValues { it.value * scale })
-    }
-}
-
-private fun column(ref: Int) = GuideForm(BigFraction.ZERO, mapOf(ref to BigFraction.ONE)).also { it.reference = ref }
-
-private fun sum(forms: List<GuideForm>): GuideForm {
-    var offset = BigFraction.ZERO
-    val terms = LinkedHashMap<Int, BigFraction>()
-    for (form in forms) {
-        offset += form.offset
-        for ((term, coefficient) in form.terms) {
-            val value = (terms[term] ?: BigFraction.ZERO) + coefficient
-            if (value.isZero) terms.remove(term) else terms[term] = value
-        }
-    }
-    return GuideForm(offset, terms)
 }
 
 private fun BigFraction.asLong(): Long? = if (isInteger && num.fitsLong()) num.toLongExact() else null
-
-private fun PolynomialRelation.complement(): PolynomialRelation = when (this) {
-    PolynomialRelation.EQ -> PolynomialRelation.NE
-    PolynomialRelation.NE -> PolynomialRelation.EQ
-    PolynomialRelation.GE -> PolynomialRelation.LT
-    PolynomialRelation.GT -> PolynomialRelation.LE
-    PolynomialRelation.LE -> PolynomialRelation.GT
-    PolynomialRelation.LT -> PolynomialRelation.GE
-}
