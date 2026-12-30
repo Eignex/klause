@@ -1,10 +1,10 @@
 package com.eignex.klause.solver.open
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 
 /** Finite strategy controls for polynomial satisfaction and finite-objective optimization. */
 data class PolynomialStrategyParams(

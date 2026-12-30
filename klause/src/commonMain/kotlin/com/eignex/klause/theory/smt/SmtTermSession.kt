@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.smt
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -18,6 +17,7 @@ import com.eignex.klause.lowering.intBitSliceOf
 import com.eignex.klause.lowering.toIntArray
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult

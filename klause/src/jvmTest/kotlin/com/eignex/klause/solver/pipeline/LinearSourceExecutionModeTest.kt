@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.sourceRow
@@ -12,6 +11,7 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.pipeline.finite.finiteRequest
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.util.numbers.BigFraction
 import org.junit.runner.RunWith

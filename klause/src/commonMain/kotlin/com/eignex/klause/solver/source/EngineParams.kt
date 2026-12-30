@@ -10,7 +10,6 @@ package com.eignex.klause.solver.source
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.Chb
 import com.eignex.klause.backtrack.selector.DomainMaxRegret
 import com.eignex.klause.backtrack.selector.IndomainMax
@@ -59,6 +58,7 @@ import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.portfolio.edited
+import com.eignex.klause.solver.resources.NodeBudget
 
 // Decodes the text of one `--param key=value`. Malformed text is a usage error, so typos never fall back to defaults.
 internal class EngineParams(private val key: String, val value: String) {

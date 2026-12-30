@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.execution
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
@@ -17,6 +16,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceArithmetic

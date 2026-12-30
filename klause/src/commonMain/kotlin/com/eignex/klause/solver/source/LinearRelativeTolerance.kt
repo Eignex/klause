@@ -8,8 +8,8 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.lp.add
-import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.commonRowDenominator
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

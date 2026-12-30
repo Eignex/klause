@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
@@ -32,6 +31,7 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices

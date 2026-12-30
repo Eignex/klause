@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
@@ -18,6 +17,7 @@ import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult

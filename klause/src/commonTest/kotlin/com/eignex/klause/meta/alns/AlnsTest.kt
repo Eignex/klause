@@ -2,7 +2,6 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
 import com.eignex.klause.engine.SliceAllowance
@@ -47,6 +46,7 @@ import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

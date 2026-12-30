@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.bound.linearBoundDominates
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
@@ -56,7 +57,7 @@ class LpBoundingTest : RuntimeInitializedTest() {
         val session = PropagationSession(problem)
 
         boundingEngine(problem, sumObjective, SolveStatsSink(backend = "lp-only-prune")).use { engine ->
-            assertFalse(engine.linearBoundDominates(session, 2.0))
+            assertFalse(linearBoundDominates(sumObjective, session, 2.0))
             assertTrue(engine.pruneNode(session, 2.0, -1, true))
         }
     }

@@ -3,7 +3,6 @@ package com.eignex.klause.count
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -107,7 +106,7 @@ internal object AnytimeCounter {
             return@sequence
         }
 
-        val solver = BacktrackSolver(problem, LpSolveContext.Production)
+        val solver = BacktrackSolver(problem)
         val mass = MassTracker(exactFromDepth, suffixTail)
         val stack = ArrayDeque<Frame>()
 

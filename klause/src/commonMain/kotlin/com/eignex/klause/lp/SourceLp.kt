@@ -3,11 +3,9 @@ package com.eignex.klause.lp
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
@@ -21,6 +19,8 @@ import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.SourceLpFunding
+import com.eignex.klause.lp.engine.inequalityLpModel
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
@@ -499,33 +499,6 @@ internal class SourceLp(
         owner = null
         budget.closeOwner(current)
     }
-}
-
-// One row per inequality, with a nonnegative slack that is positive when the inequality is strict.
-internal fun inequalityLpModel(
-    rows: List<ExactRationalInequality>,
-    columns: List<ExactLpColumn>,
-    objective: ExactLpObjective,
-    token: ExecutionControl,
-): ExactLpModel? {
-    val matrix = List(columns.size) { ArrayList<ExactLpEntry>() }
-    for ((index, row) in rows.withIndex()) {
-        if (token()) return null
-        token.charge(row.columns.size.toLong() + 1L)
-        for (entry in row.columns.indices) {
-            val column = row.columns[entry]
-            if (column !in matrix.indices) return null
-            matrix[column] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
-        }
-    }
-    val zero = ExactLpNumber.of(0L)
-    return ExactLpModel(
-        matrix,
-        rows.map { ExactLpNumber.of(it.rhs) },
-        columns + rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
-        rows.map { ExactLpRow(strict = it.strict) },
-        objective,
-    )
 }
 
 internal fun List<BigFraction>.satisfiesSourceRows(

@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.neighborhood
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
@@ -15,6 +14,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

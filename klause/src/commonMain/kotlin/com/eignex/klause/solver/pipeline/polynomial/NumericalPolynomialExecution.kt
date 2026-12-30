@@ -5,7 +5,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.transcendental.approximate
 import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
@@ -107,6 +106,7 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.finiteFactorPeer
 import com.eignex.klause.solver.plan.hasFinitePeer
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource

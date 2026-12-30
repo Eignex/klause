@@ -1,6 +1,5 @@
 package com.eignex.klause.cli.mode
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.BuildInfo
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.config.RunContext
@@ -33,6 +32,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.SourceAttachment

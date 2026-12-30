@@ -15,6 +15,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.intProblem
@@ -26,6 +27,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -559,6 +561,53 @@ class BacktrackSolverTest {
 
         assertEquals(true, sat.assignment.bools[2])
         assertEquals(3L, sat.assignment.ints[0])
+    }
+
+    @Test
+    fun `enumerate under an assumption should keep exact solutions when learned PB rows drop`() {
+        val pb = PseudoBoolean(
+            longArrayOf(3L, 2L, 1L, 4L, 4L, 4L, 2L),
+            intArrayOf(
+                Lit.make(0, false),
+                Lit.make(4, false),
+                Lit.make(6, false),
+                Lit.make(3, true),
+                Lit.make(5, true),
+                Lit.make(2, false),
+                Lit.make(1, true),
+            ),
+            PbOp.GE,
+            10L,
+        )
+        val clause = Clause(intArrayOf(Lit.make(5, false), Lit.make(4, false)))
+        val problem = boolProblem(7, pb, clause)
+        val params = BacktrackParams(
+            variableSelector = InputOrder,
+            valueSelector = IndomainMin,
+            lubyRestartBase = 3L,
+            maxLearnedClauses = 4,
+            assumptions = Assumptions(bools = mapOf(3 to true)),
+            randomSeed = 0L,
+        )
+
+        val solutions = BacktrackSolver(problem.bake()).enumerate(params).toList()
+        val masks = solutions.map { sample ->
+            val b = sample.bools
+            assertTrue(b[3])
+            assertTrue(!b[5] || !b[4])
+            val sum = (if (!b[0]) 3 else 0) + (if (!b[4]) 2 else 0) + (if (!b[6]) 1 else 0) +
+                (if (b[3]) 4 else 0) + (if (b[5]) 4 else 0) + (if (!b[2]) 4 else 0) + (if (b[1]) 2 else 0)
+            assertTrue(sum >= 10)
+            var mask = 0
+            for (v in 0 until 7) if (b[v]) mask = mask or (1 shl v)
+            mask
+        }.toSet()
+
+        assertEquals(34, solutions.size)
+        assertEquals(34, masks.size)
+        // Tight boundary solutions: (b1,b2,b3,b4)=true (sum 10) and (b0,b3,b6)=true (sum 10).
+        assertTrue(((1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 4)) in masks)
+        assertTrue(((1 shl 0) or (1 shl 3) or (1 shl 6)) in masks)
     }
 }
 

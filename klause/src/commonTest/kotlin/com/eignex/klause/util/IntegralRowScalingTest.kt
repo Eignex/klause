@@ -1,4 +1,4 @@
-package com.eignex.klause.lp
+package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf

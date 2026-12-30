@@ -419,8 +419,8 @@ internal fun PropagationState.forgetLearnedClauses(
         work += remapBoolLearnedRows(remap, refBase)
     }
 
-    // Level-0 reasons survive the restart's pop-to-root and so outlive this renumber; a stale learned fid
-    // would index past the compacted store on the next conflict.
+    // Level-0 and assumption-level reasons survive the restart and outlive this renumber; stale learned fids
+    // in reason columns or stored lazy markers would index the wrong row on the next conflict.
     remapReasons(boolReason, remap, refBase)
     remapReasons(intMinReason, remap, refBase)
     remapReasons(intMaxReason, remap, refBase)
@@ -429,6 +429,18 @@ internal fun PropagationState.forgetLearnedClauses(
             work++
             undo.minReason[i] = remappedFactor(undo.minReason[i], remap, refBase)
             undo.maxReason[i] = remappedFactor(undo.maxReason[i], remap, refBase)
+        }
+    }
+    if (booleanReasons.hasPremises) {
+        var remapped = false
+        booleanReasons.forEachPremise({ work++ }) { reason ->
+            if (stageRemapLearnedLazyMarker(reason, remap, refBase)) remapped = true
+        }
+        if (remapped) {
+            booleanReasons.forEachPremise({ work++ }) { reason ->
+                finishRemapLearnedLazyMarker(reason)
+            }
+            lazyReasonMemo.clear()
         }
     }
     for (column in listOf(learned.pendingAttach, learned.capCandidates)) {
@@ -534,6 +546,12 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
         if (index in 0 until count) reference(index)
     }
     booleanReasons.forEachFactorPage(visit) { it.forEach(::protect) }
+    if (nativeEngine == null && booleanReasons.hasPremises) {
+        booleanReasons.forEachPremise(visit) { reason ->
+            val index = learnedRowIndexOfLazyMarker(reason, baseFactorCount)
+            if (index in 0 until count) reference(index)
+        }
+    }
     intMinReason.forEach(::protect)
     intMaxReason.forEach(::protect)
     for (i in 0 until undo.size) {

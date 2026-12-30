@@ -2,8 +2,8 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.stats.SourceLpWorkStats
 
 // Grants reductions as much work as the search around them has spent. A reduction then slows a search that needs none

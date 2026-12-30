@@ -1,7 +1,7 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.util.Cancellation
 import kotlin.time.Duration

@@ -7,7 +7,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.propagation.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.NumericalSpatialBnbSearch
@@ -17,6 +16,7 @@ import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.resources.pricedInstructions
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats

@@ -92,8 +92,24 @@ internal class BooleanReasons private constructor(
     val scanWork: Long
         get() = nativeFactors?.scanWork ?: checkNotNull(factors).size.toLong()
 
+    val premiseScanWork: Long
+        get() = if (!hasPremises) 0L else nativePremises?.scanWork ?: premises?.size?.toLong() ?: 0L
+
     fun forEachFactorPage(visit: () -> Unit, action: (IntArray) -> Unit) {
         nativeFactors?.forEachStoredPage(visit) { _, page -> action(page) } ?: action(checkNotNull(factors))
+    }
+
+    fun forEachPremise(visit: () -> Unit, action: (IntArray) -> Unit) {
+        if (!hasPremises) return
+        premises?.let { dense ->
+            for (i in dense.indices) {
+                visit()
+                val reason = dense[i]
+                if (reason != null) action(reason)
+            }
+            return
+        }
+        nativePremises?.forEachNonNull(visit, action)
     }
 
     inline fun remapNativeFactors(remap: IntArray, baseFactorCount: Int, crossinline visit: () -> Unit) =

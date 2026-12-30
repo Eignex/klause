@@ -103,3 +103,7 @@ internal const val INT_CONFLICT_LITERAL_MAX_SLOTS: Int = 16_384
 // Initial power-of-two capacity of SearchAssertionQueue's ring buffer so indexing uses bitmasking. Most propagation
 // waves hold one merged Boolean range; clearing shrinks back to this size after larger bursts.
 internal const val ASSERTION_QUEUE_INITIAL_CAPACITY: Int = 8
+
+// Log2 clauses per witness-level block in the permanent-lemma scan; matches the clause-page granularity so a single
+// trail-stamp check skips 64 already-satisfied clauses after a cursor rewind while keeping invalidation narrow.
+internal const val PERMANENT_WITNESS_BLOCK_SHIFT: Int = 6
