@@ -7128,12 +7128,14 @@ public abstract interface class com/eignex/klause/lp/cut/CutExchange {
 public abstract interface class com/eignex/klause/lp/cut/CutSharing {
 	public fun drainImportUses (Lkotlin/jvm/functions/Function2;)V
 	public abstract fun exportGlobalCuts ()Ljava/util/List;
+	public fun exportNewGlobalCuts ()Ljava/util/List;
 	public abstract fun importCuts (Ljava/util/List;[I)V
 	public static synthetic fun importCuts$default (Lcom/eignex/klause/lp/cut/CutSharing;Ljava/util/List;[IILjava/lang/Object;)V
 }
 
 public final class com/eignex/klause/lp/cut/CutSharing$DefaultImpls {
 	public static fun drainImportUses (Lcom/eignex/klause/lp/cut/CutSharing;Lkotlin/jvm/functions/Function2;)V
+	public static fun exportNewGlobalCuts (Lcom/eignex/klause/lp/cut/CutSharing;)Ljava/util/List;
 	public static synthetic fun importCuts$default (Lcom/eignex/klause/lp/cut/CutSharing;Ljava/util/List;[IILjava/lang/Object;)V
 }
 
