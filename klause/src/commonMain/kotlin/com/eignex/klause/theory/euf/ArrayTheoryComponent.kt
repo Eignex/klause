@@ -224,13 +224,17 @@ class ArrayTheoryComponent(
     ): ComponentCheck {
         val lits = IntHashSet()
         if (!cc.addEqualityProof(lits, arrayTerm, read.array)) return ComponentCheck.Indeterminate
-        if (cc.areDisequal(storeIndex, read.index)) {
-            val proof = cc.explainDisequality(storeIndex, read.index) ?: return ComponentCheck.Indeterminate
-            for (lit in proof) lits.add(lit)
-        } else {
-            val eqIdx = equalityLiteralProvider(context, storeIndex, read.index)
-                ?: return ComponentCheck.Indeterminate
-            lits.add(eqIdx)
+        when (cc.areDisequalOrNull(storeIndex, read.index)) {
+            true -> {
+                val proof = cc.explainDisequality(storeIndex, read.index) ?: return ComponentCheck.Indeterminate
+                for (lit in proof) lits.add(lit)
+            }
+            null -> return ComponentCheck.Indeterminate
+            false -> {
+                val eqIdx = equalityLiteralProvider(context, storeIndex, read.index)
+                    ?: return ComponentCheck.Indeterminate
+                lits.add(eqIdx)
+            }
         }
         val eqRead = equalityLiteralProvider(context, read.term, otherRead)
             ?: return ComponentCheck.Indeterminate
@@ -289,12 +293,20 @@ class ArrayTheoryComponent(
         }
         val readA = addSelect(a, witness)
         val readB = addSelect(b, witness)
-        if (cc.areDisequal(readA, readB)) return null
+        when (cc.areDisequalOrNull(readA, readB)) {
+            true -> return null
+            null -> return ComponentCheck.Indeterminate
+            false -> Unit
+        }
         val eqReads = equalityLiteralProvider(context, readA, readB)
             ?: return ComponentCheck.Indeterminate
-        if (cc.areDisequal(a, b)) {
-            val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
-            return injectLemma(context, diseqProof + (eqReads xor 1))
+        when (cc.areDisequalOrNull(a, b)) {
+            true -> {
+                val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
+                return injectLemma(context, diseqProof + (eqReads xor 1))
+            }
+            null -> return ComponentCheck.Indeterminate
+            false -> Unit
         }
         val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
         return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
@@ -503,7 +515,11 @@ class ArrayTheoryComponent(
             val termLarge = large.indexToTerm.getOrDefault(idxRep, -1)
             if (termLarge >= 0) {
                 val termSmall = small.indexToTerm.getOrDefault(idxRep, -1)
-                if (cc.areDisequal(termSmall, termLarge)) return 1
+                when (cc.areDisequalOrNull(termSmall, termLarge)) {
+                    true -> return 1
+                    null -> return -1
+                    false -> Unit
+                }
             }
         }
         return 0

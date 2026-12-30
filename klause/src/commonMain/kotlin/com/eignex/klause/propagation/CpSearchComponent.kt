@@ -235,7 +235,15 @@ class CpSearchComponent(
         sharedRootLevel = session.decisionLevel
         nativeLevelBySharedLevel.clear()
         nativeLevelBySharedLevel.add(sharedRootLevel)
+        syncAssertionFloor()
     }
+
+    private fun syncAssertionFloor() {
+        val sharedFloor = (sharedContext as? SearchSession)?.queryRootLevel ?: 0
+        session.explanationState.assertionFloor = nativeLevelOf(sharedFloor)
+    }
+
+    internal fun isAtSharedRoot(): Boolean = session.decisionLevel <= sharedRootLevel
 
     override fun initialize(context: com.eignex.klause.solver.search.SearchContext): ComponentResult =
         session.withCancellation(context.executionControls.cancellation) {
@@ -263,6 +271,7 @@ class CpSearchComponent(
         beforePublish: () -> Unit,
     ): ComponentResult {
         sharedContext = context
+        syncAssertionFloor()
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         if (session.isUnsatAtRoot) return ComponentResult.Conflict()
         for (variable in 0 until session.numBoolVars) {
@@ -306,6 +315,7 @@ class CpSearchComponent(
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult {
         sharedContext = context
+        syncAssertionFloor()
         lastResult = null
         analysisSharedLevel = context.decisionLevel
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
@@ -665,6 +675,7 @@ class CpSearchComponent(
         // A failed native pin already restored its completed parent before returning its conflict.
         if (rolledBack || lastResult is PropagationResult.Unsat) session.explanationState.runCancelled = false
         nativeLevelBySharedLevel.truncateTo(decisionLevel + 1)
+        syncAssertionFloor()
     }
 
     /** Owned finite assignment contributed by this component. */
@@ -772,6 +783,7 @@ class CpSearchComponent(
 
         override fun apply(session: SearchSession): SearchLearnedConflictResult {
             val cp = this@CpSearchComponent.session
+            syncAssertionFloor()
             val direct = cp.problem.numIntVars == 0 && propagationObserver == null
             val base = cp.explanationState.undoTop
             val result = cp.addLearned(learned, reportImplied = !direct)
@@ -816,6 +828,7 @@ class CpSearchComponent(
                 result.learnedClause as? ConflictAnalyzer.AnalysisResult.LearnedConstraint,
             )
             when {
+                isAtSharedRoot() -> SearchLearnedConflictResult.Exhausted
                 learned == null -> SearchLearnedConflictResult.Chronological
                 learned.backjumpLevel == 0 && learned.isContradiction -> SearchLearnedConflictResult.Exhausted
                 else -> SearchLearnedConflictResult.Backjump(next(learned))

@@ -276,7 +276,8 @@ internal class BitVectorDomainComponent(
         private fun visitSameValue(context: SearchContext, first: BvEntry, second: BvEntry): ComponentCheck? {
             val pairKey = CongruenceClosure.unorderedPair(first.ccNode, second.ccNode)
             val cachedEq = sharedEqLiterals.getOrDefault(pairKey, -1)
-            val disequal = cc.areDisequal(first.ccNode, second.ccNode)
+            val disequal = cc.areDisequalOrNull(first.ccNode, second.ccNode)
+                ?: return ComponentCheck.Indeterminate
             if (cachedEq >= 0) return visitLinkedSameValue(context, first, second, cachedEq, disequal)
             if (!disequal) {
                 recordSplitCandidate(context, first, second)

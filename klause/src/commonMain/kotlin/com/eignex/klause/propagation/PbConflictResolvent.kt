@@ -451,6 +451,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         }
     }
 
+    private fun assertionFloor(): Int = maxOf(state.bindingTop, state.assertionFloor)
+
     override fun finalizeResult(currentLevel: Int): ConflictAnalyzer.AnalysisResult {
         if (failed) return ConflictAnalyzer.AnalysisResult.NotApplicable
         val top = state.bindingTop
@@ -469,12 +471,13 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             return ConflictAnalyzer.AnalysisResult.NotApplicable
         }
         val levels = distinctLevels(m.literals, currentLevel)
+        val floor = assertionFloor()
         val compact = m.compactWeights
         val assertion = if (compact != null) {
             // `acc` still holds the compact row it materialized, term for term.
-            firstAssertionCompact(profileLevels(currentLevel), m.compactDegree, from = 0, currentLevel)
+            firstAssertionCompact(profileLevels(currentLevel), m.compactDegree, from = floor, currentLevel)
         } else {
-            pbAssertion(m.weights, m.literals, m.degree, currentLevel)
+            pbAssertion(m.weights, m.literals, m.degree, floor, currentLevel)
         }
         if (assertion == ASSERTION_ROOT_CONFLICT) return rootConflict()
         // A non-asserting PB nogood would backtrack chronologically without learning, worse than the clause
@@ -532,23 +535,24 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     private fun isAssertingCompact(degree: Long, currentLevel: Int): Boolean {
         if (degree <= 0L) return false
         if (acc.isEmpty()) return true
-        val top = state.bindingTop
+        val floor = assertionFloor()
         val quick = if (compactTrackingValid) subExactOrNull(compactTotalAbs - compactFalseBelow, degree) else null
         return when {
-            quick != null && quick < 0L -> true
+            quick != null && quick < 0L -> currentLevel > floor ||
+                firstAssertionCompact(profileLevels(currentLevel), degree, floor, currentLevel) != ASSERTION_NONE
             quick != null && quick >= acc.maxAbsCompact() -> false
-            else -> isAssertingCompactScan(degree, top, currentLevel)
+            else -> isAssertingCompactScan(degree, floor, currentLevel)
         }
     }
 
-    private fun isAssertingCompactScan(degree: Long, top: Int, currentLevel: Int): Boolean {
+    private fun isAssertingCompactScan(degree: Long, floor: Int, currentLevel: Int): Boolean {
         val activeCount = acc.activeCount()
         budget.spend(work = activeCount.toLong())
         val rebuildTotal = !compactTrackingValid
         var total = if (rebuildTotal) 0L else compactTotalAbs
         var falseBelow = 0L
         var maxAbs = 0L
-        var maxAboveTop = 0L
+        var maxAboveFloor = 0L
         var maxAtCurrent = 0L
         acc.forEachCompactTerm { v, c ->
             if (c == 0L) return@forEachCompactTerm
@@ -556,7 +560,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             if (rebuildTotal) total = addExactOrNull(total, w) ?: return isAssertingWide(currentLevel)
             if (w > maxAbs) maxAbs = w
             val lvl = termLevel(v, currentLevel)
-            if (lvl > top && w > maxAboveTop) maxAboveTop = w
+            if (lvl > floor && w > maxAboveFloor) maxAboveFloor = w
             if (lvl == currentLevel && w > maxAtCurrent) maxAtCurrent = w
             if (lvl < currentLevel && state.litFalse(Lit.make(v, c > 0L))) falseBelow += w
         }
@@ -566,9 +570,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         compactTrackingValid = true
         val minSlack = subExactOrNull(total - falseBelow, degree) ?: return isAssertingWide(currentLevel)
         return when {
+            currentLevel <= floor ->
+                firstAssertionCompact(profileLevels(currentLevel), degree, floor, currentLevel) != ASSERTION_NONE
             minSlack < 0L || maxAtCurrent > minSlack -> true
-            maxAboveTop <= minSlack -> false
-            else -> firstAssertionCompact(profileLevels(currentLevel), degree, top, currentLevel) != ASSERTION_NONE
+            maxAboveFloor <= minSlack -> false
+            else -> firstAssertionCompact(profileLevels(currentLevel), degree, floor, currentLevel) != ASSERTION_NONE
         }
     }
 
@@ -613,9 +619,10 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         var available = total
         for (lvl in 0 until currentLevel) {
             available -= falseWeightAtLevel[lvl]
-            if (lvl < from) continue
             val slack = available - degree
-            if (slack < 0L) return if (lvl == 0) ASSERTION_ROOT_CONFLICT else lvl
+            if (lvl == 0 && slack < 0L) return ASSERTION_ROOT_CONFLICT
+            if (lvl < from) continue
+            if (slack < 0L) return lvl
             if (maxWeightAtLevel[lvl] > slack) return lvl
         }
         return ASSERTION_NONE
@@ -625,7 +632,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val degree = acc.positiveDegree()
         if (degree <= BIG_ZERO) return false
         if (acc.isEmpty()) return true
-        val top = state.bindingTop
+        val floor = assertionFloor()
         val vars = IntArrayList(acc.activeCount())
         acc.forEachVar { vars.add(it) }
         val n = vars.size
@@ -634,14 +641,14 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val isFalse = BooleanArray(n) { state.litFalse(Lit.make(vars[it], acc.isPositiveCoef(vars[it]))) }
         var total = BIG_ZERO
         var falseBelow = BIG_ZERO
-        var maxAboveTop = BIG_ZERO
+        var maxAboveFloor = BIG_ZERO
         var maxAtCurrent = BIG_ZERO
         for (i in 0 until n) {
             val w = weights[i]
             val lvl = levels[i]
             budget.scalar(total, w)
             total += w
-            if (lvl > top && w > maxAboveTop) maxAboveTop = w
+            if (lvl > floor && w > maxAboveFloor) maxAboveFloor = w
             if (lvl == currentLevel && w > maxAtCurrent) maxAtCurrent = w
             if (lvl < currentLevel && isFalse[i]) {
                 budget.scalar(falseBelow, w)
@@ -653,9 +660,12 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         budget.scalar(availBelow, degree)
         val minSlack = availBelow - degree
         return when {
+            currentLevel <= floor -> firstAssertionWide(
+                weights, levels, levelOrder(levels), total, degree, floor, currentLevel,
+            ) { isFalse[it] } != ASSERTION_NONE
             minSlack < BIG_ZERO || maxAtCurrent > minSlack -> true
-            maxAboveTop <= minSlack -> false
-            else -> firstAssertionWide(weights, levels, levelOrder(levels), total, degree, top, currentLevel) {
+            maxAboveFloor <= minSlack -> false
+            else -> firstAssertionWide(weights, levels, levelOrder(levels), total, degree, floor, currentLevel) {
                 isFalse[it]
             } != ASSERTION_NONE
         }
@@ -684,7 +694,23 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         for (i in n - 1 downTo 0) suffix[i] = maxOf(suffix[i + 1], weights[order[i]])
         var available = total
         var pos = 0
-        var lvl = from
+        while (pos < n && levels[order[pos]] <= 0) {
+            budget.spend()
+            val idx = order[pos++]
+            if (isFalse(idx)) {
+                budget.scalar(available, weights[idx])
+                available -= weights[idx]
+            }
+        }
+        budget.scalar(available, degree)
+        val rootSlack = available - degree
+        if (rootSlack < BIG_ZERO) return ASSERTION_ROOT_CONFLICT
+        if (from == 0 && currentLevel > 0 && suffix[pos] > rootSlack) return 0
+        var lvl = when {
+            from > 0 -> from
+            pos < n -> levels[order[pos]]
+            else -> currentLevel
+        }
         while (lvl < currentLevel) {
             while (pos < n && levels[order[pos]] <= lvl) {
                 budget.spend()
@@ -696,7 +722,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             budget.scalar(available, degree)
             val slack = available - degree
-            if (slack < BIG_ZERO) return if (lvl == 0) ASSERTION_ROOT_CONFLICT else lvl
+            if (slack < BIG_ZERO) return lvl
             if (suffix[pos] > slack) return lvl
             if (pos == n) break
             lvl = levels[order[pos]]
@@ -779,7 +805,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // not inflate learned PB rows or saturate the watch-posting cap.
     private fun weakenFinalCompact(initialDegree: Long, initialTotal: Long, currentLevel: Int) {
         profileLevels(currentLevel)
-        val backjump = firstAssertionCompact(initialTotal, initialDegree, from = 0, currentLevel)
+        val backjump = firstAssertionCompact(initialTotal, initialDegree, from = assertionFloor(), currentLevel)
         if (backjump < 0) return
         val bjMaxWeight = maxWeightAtLevel[backjump]
         var bjSlack = initialTotal - initialDegree
@@ -961,7 +987,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         var degree = acc.positiveDegree()
         var available = total
         var position = 0
-        var lvl = 0
+        var lvl = assertionFloor()
         var backjump = -1
         var bjSlack = BIG_ZERO
         var bjMaxWeight = BIG_ZERO
@@ -976,7 +1002,8 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             budget.scalar(available, degree)
             val slack = available - degree
-            if (slack >= BIG_ZERO && suffixMax[position] > slack) {
+            if (slack < BIG_ZERO) return
+            if (suffixMax[position] > slack) {
                 backjump = lvl
                 bjSlack = slack
                 bjMaxWeight = suffixMax[position]
@@ -1112,6 +1139,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         weights: Array<BigInt>,
         literals: IntArray,
         degree: BigInt,
+        from: Int,
         currentLevel: Int,
     ): Int {
         budget.spend(bytes = literals.size.toLong() * 48 + 8)
@@ -1125,7 +1153,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             budget.scalar(total, weights[order[index]])
             total += weights[order[index]]
         }
-        return firstAssertionWide(weights, levels, order, total, degree, from = 0, currentLevel) {
+        return firstAssertionWide(weights, levels, order, total, degree, from = from, currentLevel) {
             state.litFalse(literals[it])
         }
     }

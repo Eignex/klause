@@ -198,4 +198,113 @@ class DivModSupportsTest {
         assertEquals(32L, state.intDomains[0].valueCount)
         assertTrue((0L..63L).all { (it in state.intDomains[0]) == (it % 2L == 1L) })
     }
+
+    @Test
+    fun `incremental division supports should avoid full rescans on narrowings and restore on undo`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(0L, 199L),
+            IntDomain(1L, 16L),
+            IntDomain(0L, 199L),
+            IntDomain(0L, 15L),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        assertTrue(factor.propagate(state, 0))
+        val root = state.mark()
+
+        val uncached = recordingState(problem)
+        uncached.divModSupportCells = DIV_MOD_MAX_CACHED_CELLS
+        assertTrue(uncached.excludeIntValue(1, 16L))
+        val uncachedBefore = uncached.work
+        assertTrue(uncached.factorAt(0).propagate(uncached, 0))
+        val uncachedWork = uncached.work - uncachedBefore
+
+        state.currentLevel = 1
+        assertTrue(state.excludeIntValue(1, 16L))
+        val beforeFirstDelta = state.work
+        assertTrue(factor.propagate(state, 0))
+        val firstDeltaWork = state.work - beforeFirstDelta
+        assertTrue(firstDeltaWork > 0L)
+        assertTrue(firstDeltaWork * 4L < uncachedWork)
+
+        assertTrue(state.setInt(1, 7L))
+        assertTrue(state.setInt(3, 2L))
+        assertTrue(factor.propagate(state, 0))
+        val expected = PropagationState(problem, Assumptions.None)
+        assertTrue(expected.excludeIntValue(1, 16L))
+        assertTrue(expected.setInt(1, 7L))
+        assertTrue(expected.setInt(3, 2L))
+        assertNull(expected.runToFixpoint(allFactors = true))
+        for (variable in expected.intDomains.indices) {
+            assertEquals(expected.intDomains[variable], state.intDomains[variable])
+        }
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        assertTrue(state.setInt(1, 16L))
+        assertTrue(state.setInt(3, 15L))
+        assertTrue(factor.propagate(state, 0))
+        assertTrue(15L in state.intDomains[0])
+        assertTrue(191L in state.intDomains[0])
+        assertFalse(16L in state.intDomains[0])
+    }
+
+    @Test
+    fun `backtracking above cached division construction should recover wider output supports`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(0L, 63L),
+            IntDomain(2L, 8L),
+            IntDomain(0L, 31L),
+            IntDomain(0L, 7L),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        val root = state.mark()
+
+        state.currentLevel = 1
+        assertTrue(state.setInt(2, 5L))
+        assertTrue(state.setInt(3, 1L))
+        assertTrue(factor.propagate(state, 0))
+        assertFalse(0L in state.intDomains[0])
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        assertTrue(state.setInt(2, 0L))
+        assertTrue(state.setInt(3, 0L))
+        assertTrue(factor.propagate(state, 0))
+        assertEquals(IntDomain(0L, 0L), state.intDomains[0])
+    }
+
+    @Test
+    fun `intervening domain change after a paused incremental division scan should still prune completely`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(0L, 63L),
+            IntDomain(1L, 8L),
+            IntDomain(0L, 63L),
+            IntDomain(0L, 7L),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        assertTrue(factor.propagate(state, 0))
+
+        state.currentLevel = 1
+        assertTrue(state.setInt(1, 5L))
+        state.workLimit = state.work + 16L
+        assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
+
+        assertTrue(state.setInt(3, 3L))
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(factor.propagate(state, 0))
+
+        val direct = PropagationState(problem, Assumptions.None)
+        assertTrue(direct.setInt(1, 5L))
+        assertTrue(direct.setInt(3, 3L))
+        assertNull(direct.runToFixpoint(allFactors = true))
+        for (variable in direct.intDomains.indices) {
+            assertEquals(direct.intDomains[variable], state.intDomains[variable])
+        }
+    }
 }

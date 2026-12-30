@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
@@ -53,19 +52,18 @@ internal class DivModSupports(
     private val roles = relation.intVars
     private val variables = roles.distinct().toIntArray()
     private val columns = IntArray(roles.size) { variables.indexOf(roles[it]) }
-    private val supports = Array(variables.size) { LongHashSet() }
-    private val minima = LongArray(variables.size)
-    private val maxima = LongArray(variables.size)
-    private val tuples = LongArray(sourceDividend.span().size * (sourceDivisor?.span()?.size ?: 1) * roles.size)
-    val storageCells: Int = 64 + tuples.size
+    private val maxPairs = sourceDividend.span().size * (sourceDivisor?.span()?.size ?: 1)
+    val storageCells: Int = 64 + maxPairs * roles.size
     val retained: Boolean = storageCells <= availableCells
-    private val dividendIndices = if (retained) MutableLongIntMap() else null
-    private val dividendOffsets = if (retained) IntArray(sourceDividend.span().size + 1) else IntArray(0)
+    private val ac4 = if (retained) DivModAc4Index(roles, variables, maxPairs) else null
+    private val supports = if (retained) emptyArray() else Array(variables.size) { LongHashSet() }
+    private val minima = if (retained) LongArray(0) else LongArray(variables.size)
+    private val maxima = if (retained) LongArray(0) else LongArray(variables.size)
+    private val tuples = if (retained) LongArray(0) else LongArray(maxPairs * roles.size)
 
     private var built = false
     private var buildStarted = false
     private var buildDividend = 0L
-    private var buildDividendIndex = 0
     private var buildDivisorStarted = false
     private var buildDivisor = 0L
     private var tupleEnd = 0
@@ -81,14 +79,10 @@ internal class DivModSupports(
     private var filterUndoSize = 0
     private var filterPropagations = 0L
     private var filterLevel = 0
-    private val filterDomains = arrayOfNulls<IntDomain>(variables.size)
+    private val filterDomains = if (retained) emptyArray() else arrayOfNulls<IntDomain>(variables.size)
     private var filterReasonReady = false
     private var filterReason: IntArray? = null
-    private var scanStarted = false
-    private var scanDividend = 0L
-    private var scanBucketOpen = false
     private var scanRow = 0
-    private var scanBucketEnd = 0
     private var pruneColumn = 0
     private var pruneBoundsDone = false
     private var pruneExcludeStarted = false
@@ -163,7 +157,12 @@ internal class DivModSupports(
 
     fun propagate(state: PropagationState, priorReason: IntArray?, limit: Int): Boolean {
         ensureBuilt(state)
-        return filter(state, priorReason, limit)
+        val incremental = ac4
+        return if (incremental != null) {
+            incremental.propagate(state, priorReason, limit)
+        } else {
+            filter(state, priorReason, limit)
+        }
     }
 
     private fun ensureBuilt(state: PropagationState) {
@@ -177,10 +176,6 @@ internal class DivModSupports(
             val av = buildDividend
             if (divisors == null) {
                 state.checkFiniteWork()
-                if (retained) {
-                    checkNotNull(dividendIndices).put(av, buildDividendIndex)
-                    dividendOffsets[buildDividendIndex++] = tupleEnd
-                }
                 addTuple(av, null)
             } else {
                 buildDivisorBucket(state, av, divisors)
@@ -188,16 +183,11 @@ internal class DivModSupports(
             if (av == sourceDividend.max) break
             buildDividend = sourceDividend.higher(av)
         }
-        if (retained) dividendOffsets[buildDividendIndex] = tupleEnd
         built = true
     }
 
     private fun buildDivisorBucket(state: PropagationState, av: Long, divisors: IntDomain) {
         if (!buildDivisorStarted) {
-            if (retained) {
-                checkNotNull(dividendIndices).put(av, buildDividendIndex)
-                dividendOffsets[buildDividendIndex] = tupleEnd
-            }
             buildDivisor = divisors.min
             buildDivisorStarted = true
         }
@@ -208,13 +198,18 @@ internal class DivModSupports(
             if (bv == divisors.max) break
             buildDivisor = divisors.higher(bv)
         }
-        if (retained) buildDividendIndex++
         buildDivisorStarted = false
     }
 
     // Each operand pair contributes at most one row. An inconsistent alias leaves its slot free.
-    private fun append(av: Long, quotient: Long, remainder: Long) {
+    private fun append(av: Long, bv: Long?, quotient: Long, remainder: Long) {
+        val incremental = ac4
+        if (incremental != null) {
+            incremental.recordTuple(av, bv, quotient, remainder)
+            return
+        }
         tuples[tupleEnd] = av
+        if (bv != null) tuples[tupleEnd + 1] = bv
         tuples[tupleEnd + roles.size - 2] = quotient
         tuples[tupleEnd + roles.size - 1] = remainder
         if (variables.size != roles.size) {
@@ -235,13 +230,12 @@ internal class DivModSupports(
         val wordDivisor = bv ?: constantWord
         if (wordDivisor != null) {
             relation.withWordOutputs(av, wordDivisor) { q, r ->
-                if (divisor != null) tuples[tupleEnd + 1] = wordDivisor
-                append(av, q, r)
+                append(av, if (divisor != null) wordDivisor else null, q, r)
             }
         } else {
             val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: return
             if (!exact.first.fitsLong() || !exact.second.fitsLong()) return
-            append(av, exact.first.toLongExact(), exact.second.toLongExact())
+            append(av, null, exact.first.toLongExact(), exact.second.toLongExact())
         }
     }
 
@@ -278,10 +272,7 @@ internal class DivModSupports(
         filterPhase = FILTER_SCAN
         filterReason = priorReason
         filterReasonReady = priorReason != null
-        scanStarted = false
-        scanBucketOpen = false
         scanRow = 0
-        scanBucketEnd = 0
     }
 
     private fun parkFilter(state: PropagationState) {
@@ -301,52 +292,15 @@ internal class DivModSupports(
     }
 
     private fun scanSupports(state: PropagationState) {
-        val indices = dividendIndices
-        if (indices == null) {
-            while (scanRow < tupleEnd) {
-                state.checkFiniteWork()
-                inspectRow(state, scanRow, firstRole = 0)
-                scanRow += roles.size
-            }
-            return
-        }
-        val dividendDomain = state.intDomains[dividend]
-        if (!scanStarted) {
-            scanDividend = dividendDomain.min
-            scanBucketOpen = false
-            scanStarted = true
-        }
-        while (true) {
-            val value = scanDividend
-            if (!scanBucketOpen) {
-                val index = indices.getOrDefault(value, -1)
-                check(index >= 0)
-                val start = dividendOffsets[index]
-                val end = dividendOffsets[index + 1]
-                if (start >= end) {
-                    // An empty bucket still reads the map and offset pair, so charge one visit.
-                    state.checkFiniteWork()
-                    if (value == dividendDomain.max) break
-                    scanDividend = dividendDomain.higher(value)
-                    continue
-                }
-                scanRow = start
-                scanBucketEnd = end
-                scanBucketOpen = true
-            }
-            while (scanRow < scanBucketEnd) {
-                state.checkFiniteWork()
-                inspectRow(state, scanRow, firstRole = 1)
-                scanRow += roles.size
-            }
-            scanBucketOpen = false
-            if (value == dividendDomain.max) break
-            scanDividend = dividendDomain.higher(value)
+        while (scanRow < tupleEnd) {
+            state.checkFiniteWork()
+            inspectRow(state, scanRow)
+            scanRow += roles.size
         }
     }
 
-    private fun inspectRow(state: PropagationState, row: Int, firstRole: Int) {
-        for (role in firstRole until roles.size) {
+    private fun inspectRow(state: PropagationState, row: Int) {
+        for (role in roles.indices) {
             if (tuples[row + role] !in state.intDomains[roles[role]]) return
         }
         for (role in roles.indices) {
