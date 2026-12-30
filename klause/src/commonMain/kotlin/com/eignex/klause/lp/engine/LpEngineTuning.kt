@@ -26,6 +26,10 @@ internal const val DUAL_BFRT_SLOW_SPLIT_LIMIT: Int = 3
 // Pivots run per checkpoint quantum in exact optimization; yields to checkpoint() and resumes up to pivotLimit.
 internal const val EXACT_OPTIMIZATION_PIVOT_QUANTUM: Int = 20
 
+// Initial short-pivot slice run by exact continuation before checking whether full-effort continuation is requested;
+// matches the exact optimization checkpoint quantum and resumes up to the caller's maxPivots when fullEffort is true.
+internal const val EXACT_CONTINUATION_SHORT_PIVOTS: Int = 20
+
 // Upper bound on equilibration scaling passes validated by LpScalingOptions and reserved in scaling work.
 internal const val MAX_EQUILIBRATION_PASSES: Int = 8
 

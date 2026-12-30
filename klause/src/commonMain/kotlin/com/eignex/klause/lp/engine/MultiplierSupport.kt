@@ -24,6 +24,7 @@ internal fun dualSupportMultipliers(
     duals: DoubleArray,
     meter: ReconstructionMeter,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    onBudgetStop: (() -> Unit)? = null,
 ): List<BigFraction>? = try {
     // Reduced costs are homogeneous once the objective is a row with multiplier minus one.
     SupportSolve(model, duals + -1.0, meter, objective = true, tuning = tuning).solve()?.let { solved ->
@@ -33,6 +34,7 @@ internal fun dualSupportMultipliers(
         List(duals.size) { meter.fraction(solved[it] * inverse) }
     }
 } catch (_: ReconstructionStop) {
+    onBudgetStop?.invoke()
     null
 }
 
