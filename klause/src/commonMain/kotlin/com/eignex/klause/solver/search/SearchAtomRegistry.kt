@@ -10,19 +10,24 @@ package com.eignex.klause.solver.search
 class SearchAtomRegistry(
     /** Number of pre-existing source Boolean variables. */
     val sourceBooleanCount: Int,
-    private val maxAtoms: Int = Int.MAX_VALUE / 2,
+    maxAtoms: Int = Int.MAX_VALUE / 2,
 ) {
     private val names = HashMap<SearchTheoryDecision, RegisteredTheoryDecision>()
+    // The leading auxiliary Booleans have no theory payload. Start the dense literal table
+    // at the first registered atom and keep subsequent Boolean gaps aligned with both polarities.
+    private var assertionBase = sourceBooleanCount
     private val assertions = ArrayList<RegisteredTheoryDecision?>()
     private var attached = false
 
     /** Total Boolean variable count in this session's namespace, including dynamic allocations. */
-    val booleanCount: Int get() = sourceBooleanCount + assertions.size / 2
+    val booleanCount: Int get() = assertionBase + assertions.size / 2
 
     init {
         require(sourceBooleanCount in 0..MAX_BOOLEAN_COUNT)
         require(maxAtoms in 0..Int.MAX_VALUE / 2)
     }
+
+    private val booleanLimit = minOf(MAX_BOOLEAN_COUNT, sourceBooleanCount + maxAtoms)
 
     internal fun attach() {
         check(!attached) { "an atom registry belongs to exactly one search session" }
@@ -41,15 +46,15 @@ class SearchAtomRegistry(
         }
         val previous = names[positive]
         if (previous != null) {
-            val complement = assertions[(previous.literal xor 1) - sourceBooleanCount * 2]
+            val complement = assertion(previous.literal xor 1)
             return if (complement != null && complement.payload == negative) {
                 SearchTheoryAtom(previous, complement)
             } else null
         }
-        if (negative in names || assertions.size / 2 >= maxAtoms) return null
-        val variable = sourceBooleanCount.toLong() + assertions.size / 2
-        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
-        val literal = variable.toInt() shl 1
+        if (negative in names) return null
+        val variable = booleanCount
+        if (variable >= booleanLimit || !admitAllocation()) return null
+        val literal = variable shl 1
         val first = RegisteredTheoryDecision(positive, literal, this)
         val second = RegisteredTheoryDecision(negative, literal xor 1, this)
         names[positive] = first
@@ -60,19 +65,21 @@ class SearchAtomRegistry(
     }
 
     internal fun allocateBoolean(admitAllocation: () -> Boolean = { true }): Int? {
-        if (assertions.size / 2 >= maxAtoms) return null
-        val variable = sourceBooleanCount.toLong() + assertions.size / 2
-        if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
-        assertions.add(null)
-        assertions.add(null)
-        return variable.toInt()
+        val variable = booleanCount
+        if (variable >= booleanLimit || !admitAllocation()) return null
+        if (assertions.isEmpty()) {
+            assertionBase++
+        } else {
+            assertions.add(null)
+            assertions.add(null)
+        }
+        return variable
     }
 
-    internal fun accepts(literal: Int): Boolean = literal >= 0 &&
-        (literal ushr 1).toLong() < sourceBooleanCount.toLong() + assertions.size / 2
+    internal fun accepts(literal: Int): Boolean = literal >= 0 && (literal ushr 1) < booleanCount
 
     internal fun assertion(literal: Int): RegisteredTheoryDecision? {
-        val index = literal.toLong() - sourceBooleanCount.toLong() * 2
+        val index = literal.toLong() - assertionBase.toLong() * 2
         return if (index in 0 until assertions.size.toLong()) assertions[index.toInt()] else null
     }
 
