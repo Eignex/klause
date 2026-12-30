@@ -11,10 +11,14 @@ internal class DifferenceGuardStop(
     private val owner: ExecutionControl,
 ) : ExecutionControl() {
     private val checkNativeAllowance = !context.hasUnlimitedNativeAccounting
+    // A linear operation binds its meter before propagation and releases it after this guard expires.
+    private val accountingSource = owner.takeUnless {
+        it is LinearOperationCancellation && it.active && it.accounting == null
+    }
     private var interrupted = false
     private var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
 
-    override val accounting get() = owner.accounting
+    override val accounting get() = accountingSource?.accounting
     override val admission get() = admissionFrom(owner)
     override fun deadline() = owner.deadline()
 
