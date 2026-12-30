@@ -31,6 +31,11 @@ internal const val ROOT_PROPAGATION_WEIGHT: Long = 53L
 // CP propagator construction/firing.
 internal const val CLAUSAL_ROOT_BCP_WORK_WEIGHT: Long = 4L
 
+// Maximum active-factor share (percent) for projecting a non-clausal subset of components into a temporary
+// sub-problem for root baking, materialization or probing. Above this threshold, copying and remapping nearly
+// every factor costs more than baking in place; exceeding it falls back directly to the whole-model path.
+internal const val COMPONENT_PROJECTION_MAX_ACTIVE_PERCENT: Long = 75L
+
 // At-most-one clique merging, in simplex-operation units. The match weight is per factor visited and per
 // literal compared against a candidate clique.
 internal const val AMO_MATCH_WORK_WEIGHT: Long = 5L

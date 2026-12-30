@@ -152,16 +152,17 @@ private fun PropagationState.captureRootDeductions(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
 ): RootPropagationCapture.Deductions {
-    val cancelledBeforeExport = runCancelled || cancellation()
-    val integers = rootIntDeductions(assumptions, cancellation)
-    return RootPropagationCapture.Deductions(assignments.rootPins(), integers, cancelledBeforeExport || cancellation())
+    val export = rootIntDeductions(assumptions, cancellation)
+    return RootPropagationCapture.Deductions(assignments.rootPins(), export.implied, runCancelled || export.cancelled)
 }
+
+private class IntDeductionExport(val implied: PropagationResult.Implied, val cancelled: Boolean)
 
 private fun PropagationState.rootIntDeductions(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
-): PropagationResult.Implied {
-    if (problem.numIntVars == 0) return PropagationResult.Implied.EMPTY
+): IntDeductionExport {
+    if (problem.numIntVars == 0) return IntDeductionExport(PropagationResult.Implied.EMPTY, cancelled = false)
     val intKeys = IntArrayList(initialCapacity = 8)
     val intValues = LongArrayList(initialCapacity = 8)
     val intMinKeys = IntArrayList(initialCapacity = 8)
@@ -173,6 +174,7 @@ private fun PropagationState.rootIntDeductions(
     val intSetKeys = IntArrayList(initialCapacity = 4)
     val intSetOffsets = IntArrayList(initialCapacity = 4).also { it.add(0) }
     val intSetValues = LongArrayList(initialCapacity = 8)
+    var cancelled = false
     for (variable in 0 until problem.numIntVars) {
         val domain = intDomains[variable]
         if (domain.min == domain.max) {
@@ -188,7 +190,10 @@ private fun PropagationState.rootIntDeductions(
             val seed = assumptions.deductions
             val previous = seed.intSetKeys.binarySearchInt(variable)
             if (previous < 0 || values.size < seed.intSetOffsets[previous + 1] - seed.intSetOffsets[previous]) {
-                if (!appendIntSetValues(values, cancellation, intSetValues)) break
+                if (!appendIntSetValues(values, cancellation, intSetValues)) {
+                    cancelled = true
+                    break
+                }
                 intSetKeys.add(variable)
                 intSetOffsets.add(intSetValues.size)
             }
@@ -205,25 +210,29 @@ private fun PropagationState.rootIntDeductions(
             intMaxValues.add(domain.max)
         }
         if (domain.holeCount > 0L && !collectNewHoles(variable, assumptions, cancellation, intHoleIds, intHoleValues)) {
+            cancelled = true
             break
         }
     }
-    return PropagationResult.Implied(
-        boolKeys = emptyIntArray(),
-        boolValues = emptyBooleanArray(),
-        intKeys = intKeys.toIntArray(),
-        intValues = intValues.toLongArray(),
-        deductions = DeducedRestrictions(
-            intMinKeys = intMinKeys.toIntArray(),
-            intMinValues = intMinValues.toLongArray(),
-            intMaxKeys = intMaxKeys.toIntArray(),
-            intMaxValues = intMaxValues.toLongArray(),
-            intHoleVarIds = intHoleIds.toIntArray(),
-            intHoleValues = intHoleValues.toLongArray(),
-            intSetKeys = intSetKeys.toIntArray(),
-            intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
-            intSetValues = intSetValues.toLongArray(),
+    return IntDeductionExport(
+        PropagationResult.Implied(
+            boolKeys = emptyIntArray(),
+            boolValues = emptyBooleanArray(),
+            intKeys = intKeys.toIntArray(),
+            intValues = intValues.toLongArray(),
+            deductions = DeducedRestrictions(
+                intMinKeys = intMinKeys.toIntArray(),
+                intMinValues = intMinValues.toLongArray(),
+                intMaxKeys = intMaxKeys.toIntArray(),
+                intMaxValues = intMaxValues.toLongArray(),
+                intHoleVarIds = intHoleIds.toIntArray(),
+                intHoleValues = intHoleValues.toLongArray(),
+                intSetKeys = intSetKeys.toIntArray(),
+                intSetOffsets = if (intSetKeys.isEmpty()) emptyIntArray() else intSetOffsets.toIntArray(),
+                intSetValues = intSetValues.toLongArray(),
+            ),
         ),
+        cancelled = cancelled,
     )
 }
 

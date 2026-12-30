@@ -104,7 +104,7 @@ internal object BoundedIntegerProbing {
             val extra = state.rootDeductions(base.toAssumptions(), accounting)
             val merged = if (extra.isEmpty && extra.deductions.isEmpty) result
             else (result as PropagationResult.Implied).merge(extra)
-            RootBakeOutcome(merged, complete = !session.fixpointCancelled && !accounting())
+            RootBakeOutcome(merged, complete = !run.pendingUnpropagated && !session.fixpointCancelled && !accounting())
         } finally {
             accounting.flush()
         }
@@ -125,6 +125,8 @@ internal object BoundedIntegerProbing {
         private val weights = DoubleArray(problem.numFactors) { 1.0 }
         private val rng = Random(config.probeSeed)
         private var stopped = false
+        var pendingUnpropagated = false
+            private set
 
         fun run(): PropagationResult {
             var changed: Boolean
@@ -197,6 +199,7 @@ internal object BoundedIntegerProbing {
                 ).toInt()
                 acc = acc.withHole(variable, value)
                 if (!takeCall(variable)) {
+                    pendingUnpropagated = true
                     stopped = true
                     return null
                 }

@@ -51,6 +51,9 @@ private const val CLAUSAL_BCP_POLL_BATCH: Long = CLAUSE_SCAN_POLL_MASK.toLong() 
 @Suppress("LargeClass", "TooManyFunctions")
 internal object ComponentRootBake {
 
+    private fun exceedsProjectionShare(active: Int, total: Int): Boolean =
+        active.toLong() * 100L > total.toLong() * COMPONENT_PROJECTION_MAX_ACTIVE_PERCENT
+
     fun supportsDefault(selection: PreparedFactorProjections?, problem: Problem): Boolean {
         val defaultSelection = selection == null ||
             (selection.providers === FactorProjectionProviders.Default && !selection.hasEncoderRequirements)
@@ -92,6 +95,15 @@ internal object ComponentRootBake {
         }
         val priorImplied = prior as? PropagationResult.Implied
         val clausal = prebaked.isClausal()
+        // For mixed/non-clausal models, only quiescent pure-clausal components can be elided at initial bake.
+        // Skip component partitioning entirely when too few clauses exist to trim a meaningful share.
+        if (!clausal) {
+            var clauseCount = 0
+            for (f in prebaked.factors) if (f is Clause) clauseCount++
+            if (exceedsProjectionShare(prebaked.numFactors - clauseCount, prebaked.numFactors)) {
+                return ComponentBakeResult.Fallback
+            }
+        }
         val partition = partitionComponents(
             problem = prebaked,
             token = token,
@@ -171,8 +183,9 @@ internal object ComponentRootBake {
             )
         }
 
-        if (partition.activeFactors.size == prebaked.numFactors &&
-            partition.usedVars == prebaked.numBoolVars + prebaked.numIntVars + prebaked.numRealVars
+        val totalVars = prebaked.numBoolVars + prebaked.numIntVars + prebaked.numRealVars
+        if (exceedsProjectionShare(partition.activeFactors.size, prebaked.numFactors) &&
+            exceedsProjectionShare(partition.usedVars, totalVars)
         ) {
             return ComponentBakeResult.Fallback
         }
@@ -358,7 +371,11 @@ internal object ComponentRootBake {
             }
 
             val clausalMulti = materialized.isClausal() && partition.componentCount >= 2
-            if (partition.activeFactors.size == numFactors && !clausalMulti) {
+            val totalVars = numBools + numInts + numReals
+            if (!clausalMulti &&
+                exceedsProjectionShare(partition.activeFactors.size, numFactors) &&
+                exceedsProjectionShare(partition.usedVars, totalVars)
+            ) {
                 return ComponentBakeResult.Fallback
             }
 
@@ -430,8 +447,9 @@ internal object ComponentRootBake {
             hasEmptyClause = { false },
         ) ?: return ProbeComponentProjection.WholeModel
         if (partition.activeFactors.isEmpty()) return ProbeComponentProjection.NoneToProbe
-        if (partition.activeFactors.size == problem.numFactors &&
-            partition.usedVars == problem.numBoolVars + problem.numIntVars + problem.numRealVars
+        val totalVars = problem.numBoolVars + problem.numIntVars + problem.numRealVars
+        if (exceedsProjectionShare(partition.activeFactors.size, problem.numFactors) &&
+            exceedsProjectionShare(partition.usedVars, totalVars)
         ) {
             return ProbeComponentProjection.WholeModel
         }

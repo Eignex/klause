@@ -76,18 +76,22 @@ object RootBaker {
         }
         if (extra === problem.baked) return problem
         // Bounded integer probing propagates every refuted value to fixpoint inside its live session, so folding
-        // `extra` directly into `problem` avoids running a redundant third full-model root bake.
-        return BakedProblem.overSameColumns(
-            base = problem,
-            domains = problem.rootIntDomains(),
-            factors = problem.factors,
-            trustedRootDeductions = extra,
-            trustedRootBakeComplete = extra is PropagationResult.Unsat ||
-                (problem.rootBakeComplete && fixpointComplete),
-            alreadyFolded = extra is PropagationResult.Unsat,
-            impliedFactorMask = problem.impliedFactorMask,
-            cancellation = cancellation,
-        )
+        // `extra` directly into `problem` avoids running a redundant third full-model root bake unless an exclusion
+        // went unpropagated at the probe cap or cancellation.
+        return if (extra !is PropagationResult.Unsat && !fixpointComplete) {
+            fold(problem, extra, cancellation)
+        } else {
+            BakedProblem.overSameColumns(
+                base = problem,
+                domains = problem.rootIntDomains(),
+                factors = problem.factors,
+                trustedRootDeductions = extra,
+                trustedRootBakeComplete = extra is PropagationResult.Unsat || problem.rootBakeComplete,
+                alreadyFolded = extra is PropagationResult.Unsat,
+                impliedFactorMask = problem.impliedFactorMask,
+                cancellation = cancellation,
+            )
+        }
     }
 
     private fun fold(
