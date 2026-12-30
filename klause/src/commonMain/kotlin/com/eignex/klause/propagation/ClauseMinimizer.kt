@@ -297,15 +297,13 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         var idx = intClauseGroupHead.getOrDefault(intVar, -1)
         if (idx < 0) return false
         val nb = intLitNormBound(kind, threshold, pos)
-        while (idx >= 0) {
+        do {
             val kv = Lit.variable(learned[idx])
-            val activeAnchor = kv >= universeSize || run {
-                val km = m[kv].toInt()
-                (km and MARK_IN_CLAUSE) != 0 && (km and MARK_ON_PATH) == 0
-            }
+            val activeAnchor = kv >= universeSize ||
+                (m[kv].toInt() and (MARK_IN_CLAUSE or MARK_ON_PATH)) == MARK_IN_CLAUSE
             if (activeAnchor && intLitImplies(nk, nb, clauseIntKind[idx], clauseIntBound[idx])) return true
             idx = clauseIntNext[idx]
-        }
+        } while (idx >= 0)
         return false
     }
 
@@ -350,8 +348,10 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 if (u == v) continue
                 val uLvl = graph.levelOf(u)
                 if (uLvl <= bindingTop) continue
+                // Atoms created during traversal can be subsumed, but have no slot for a recursive visit.
+                val um: Int
                 if (u < universeSize) {
-                    val um = m[u].toInt()
+                    um = m[u].toInt()
                     if ((um and MARK_ON_PATH) != 0) {
                         failed = true
                         break
@@ -362,30 +362,20 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                         continue
                     }
                     if (redGen[u] == epoch) continue
+                } else {
+                    um = MARK_POISON
                 }
                 if (u >= numBoolVars && isSubsumedByKept(antLit, m, universeSize, learned)) continue
-                if (u >= universeSize) {
-                    failed = true
-                    break
-                }
-                val um = m[u].toInt()
                 if ((um and MARK_POISON) != 0) {
                     failed = true
                     break
                 }
-                if ((abstractLevels and (1L shl (uLvl and 63))) == 0L) {
-                    if (um == 0) touched.add(u)
-                    m[u] = (um or MARK_POISON).toByte()
-                    failed = true
-                    break
-                }
-                if (!graph.reasonSliceOf(u, sliceScratch)) {
-                    if (um == 0) touched.add(u)
-                    m[u] = (um or MARK_POISON).toByte()
-                    failed = true
-                    break
-                }
                 if (um == 0) touched.add(u)
+                if ((abstractLevels and (1L shl (uLvl and 63))) == 0L || !graph.reasonSliceOf(u, sliceScratch)) {
+                    m[u] = (um or MARK_POISON).toByte()
+                    failed = true
+                    break
+                }
                 m[u] = (um or MARK_ON_PATH).toByte()
                 redIdxStack[top] = i
                 pushSliceFrame(u, sliceScratch)
