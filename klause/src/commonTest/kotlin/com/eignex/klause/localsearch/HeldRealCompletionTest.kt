@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -212,19 +213,22 @@ class HeldRealCompletionTest {
     @Test
     fun `repeated nearestTo calls should reuse retained LP solver state`() {
         val problem = reals(2, row(1.0, 0.0, LinearOp.GE, 4.0), row(1.0, 1.0, LinearOp.LE, 10.0))
-        val retained = mutableListOf<Boolean>()
-        val context = LpSolveContext(onQuery = { retained += it.retained })
+        val factory = RecordingLpEngineFactory()
+        var queries = 0
+        val context = LpSolveContext(engineFactory = factory, onQuery = { queries++ })
 
         HeldRealCompletion(problem, { intArrayOf(0, 1) }, lpContext = context).use { completion ->
             val first = assertIs<Completion.Witness>(completion.nearest(point(3.0, 5.0), ExecutionControl.Never))
+            val buildsAfterFirst = factory.calls.size
+            val queriesAfterFirst = queries
             val second = assertIs<Completion.Witness>(completion.nearest(point(2.0, 4.0), ExecutionControl.Never))
 
             assertEquals(listOf(4.0, 5.0), first.sample.reals.toList())
             assertEquals(listOf(4.0, 4.0), second.sample.reals.toList())
+            assertTrue(buildsAfterFirst > 0)
+            assertEquals(buildsAfterFirst, factory.calls.size)
+            assertTrue(queries > queriesAfterFirst)
         }
-
-        assertTrue(retained.size >= 2)
-        assertTrue(retained.drop(1).all { it }, "expected retained LP reuse, got $retained")
     }
 
     @Test

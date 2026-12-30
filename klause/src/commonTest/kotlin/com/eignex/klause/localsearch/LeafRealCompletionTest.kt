@@ -22,6 +22,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
@@ -342,17 +343,20 @@ class LeafRealCompletionTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )
-        val retained = mutableListOf<Boolean>()
-        val context = LpSolveContext(onQuery = { retained += it.retained })
+        val factory = RecordingLpEngineFactory()
+        var queries = 0
+        val context = LpSolveContext(engineFactory = factory, onQuery = { queries++ })
         LeafRealCompletion(reusable, objective = null, toleranceCheck = null, context = context).use { completion ->
             val first = assertIs<Completion.Witness>(completion.complete(candidate(2, 0.4), ExecutionControl.Never))
+            val buildsAfterFirst = factory.calls.size
+            val queriesAfterFirst = queries
             val second = assertIs<Completion.Witness>(completion.complete(candidate(3, 0.4), ExecutionControl.Never))
             assertEquals(BigFraction.ofDouble(1.5), first.sample.exactReals?.single())
             assertEquals(BigFraction.ofDouble(0.5), second.sample.exactReals?.single())
+            assertTrue(buildsAfterFirst > 0)
+            assertEquals(buildsAfterFirst, factory.calls.size)
+            assertTrue(queries > queriesAfterFirst)
         }
-
-        assertTrue(retained.size >= 2)
-        assertTrue(retained.drop(1).all { it }, "expected retained LP reuse, got $retained")
     }
 
     @Test
