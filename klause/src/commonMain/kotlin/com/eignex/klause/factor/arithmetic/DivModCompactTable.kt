@@ -67,6 +67,7 @@ internal class DivModCompactTable(
     private var valWordOffsets = IntArray(0)
     private var valWordIdx = IntArray(0)
     private var valWordMask = LongArray(0)
+    private var valWordsMask = LongArray(0)
     private var residuePair = IntArray(0)
     private var writeCursor = IntArray(0)
     private var wordCount = 0
@@ -120,6 +121,7 @@ internal class DivModCompactTable(
     private var cursorVal = 0L
     private var cursorVid = 0
     private var cursorPair = -1
+    private var cursorDenseMask = 0L
     private var cursorWordMask = 0L
     private var removedSoFar = 0L
     private var targetRemoved = 0L
@@ -206,6 +208,7 @@ internal class DivModCompactTable(
                     val pos = writeCursor[vid]++
                     valWordIdx[pos] = w
                     valWordMask[pos] = bit
+                    valWordsMask[vid] = valWordsMask[vid] or (1L shl w)
                 }
             }
         }
@@ -239,6 +242,7 @@ internal class DivModCompactTable(
         valWordOffsets[totalVals] = pairOffset
         valWordIdx = IntArray(pairOffset)
         valWordMask = LongArray(pairOffset)
+        valWordsMask = LongArray(totalVals)
         residuePair = IntArray(totalVals) { valWordOffsets[it] }
         markStamp = IntArray(totalVals)
         writeCursor = valWordOffsets.copyOf(totalVals)
@@ -339,6 +343,7 @@ internal class DivModCompactTable(
         colIdx = 0
         colStep = STEP_START
         cursorPair = -1
+        cursorDenseMask = 0L
         pruneMode = PRUNE_MODE_NONE
         pruneCollectDone = false
         if (!synced) {
@@ -398,6 +403,7 @@ internal class DivModCompactTable(
                     } else {
                         cursorVid = start
                         cursorPair = -1
+                        cursorDenseMask = 0L
                         colStep = STEP_SCAN_COL
                     }
                 }
@@ -411,6 +417,7 @@ internal class DivModCompactTable(
             colIdx++
             colStep = STEP_START
             cursorPair = -1
+            cursorDenseMask = 0L
         }
         return activeWordsMask != 0L
     }
@@ -439,6 +446,7 @@ internal class DivModCompactTable(
             colIdx++
             colStep = STEP_START
             cursorPair = -1
+            cursorDenseMask = 0L
         }
         return activeWordsMask != 0L
     }
@@ -446,6 +454,7 @@ internal class DivModCompactTable(
     private fun chooseDeltaStrategy(col: Int, prev: IntDomain, curr: IntDomain) {
         val colValues = (colValStart[col + 1] - colValStart[col]).toLong()
         cursorPair = -1
+        cursorDenseMask = 0L
         // Wide, unindexed, or saturated domains cannot be diffed safely via valueCount or prev-domain walks.
         if (colHasUnindexed[col] || prev.valueCount == Long.MAX_VALUE || curr.valueCount == Long.MAX_VALUE) {
             if (curr.valueCount < colValues) {
@@ -492,6 +501,7 @@ internal class DivModCompactTable(
         }
         cursorVal = dom.min
         cursorPair = -1
+        cursorDenseMask = 0L
         colStep = STEP_PLUS_BUILD
     }
 
@@ -501,16 +511,33 @@ internal class DivModCompactTable(
             val start = colValStart[col]
             while (true) {
                 val v = cursorVal
-                if (cursorPair < 0) {
+                if (cursorPair < 0 && cursorDenseMask == 0L) {
                     state.checkFiniteWork()
                     val localId = map.getOrDefault(v, -1)
                     if (localId >= 0) {
                         val vid = start + localId
-                        cursorVid = vid
-                        cursorPair = valWordOffsets[vid]
+                        val overlap = valWordsMask[vid] and activeWordsMask
+                        if (overlap != 0L) {
+                            cursorVid = vid
+                            val pStart = valWordOffsets[vid]
+                            val pEnd = valWordOffsets[vid + 1]
+                            if (pEnd - pStart == wordCount) {
+                                cursorDenseMask = overlap
+                            } else {
+                                cursorPair = pStart
+                            }
+                        }
                     }
                 }
-                if (cursorPair >= 0) {
+                if (cursorDenseMask != 0L) {
+                    val pStart = valWordOffsets[cursorVid]
+                    while (cursorDenseMask != 0L) {
+                        state.checkFiniteWork()
+                        val w = cursorDenseMask.countTrailingZeroBits()
+                        cursorDenseMask = cursorDenseMask and (cursorDenseMask - 1L)
+                        scratchMask[w] = scratchMask[w] or valWordMask[pStart + w]
+                    }
+                } else if (cursorPair >= 0) {
                     val pEnd = valWordOffsets[cursorVid + 1]
                     while (cursorPair < pEnd) {
                         state.checkFiniteWork()
@@ -544,8 +571,9 @@ internal class DivModCompactTable(
         val end = colValStart[col + 1]
         while (cursorVid < end) {
             val vid = cursorVid
-            if (cursorPair < 0) state.checkFiniteWork()
-            if (cursorPair >= 0 || valValue[vid] !in dom) {
+            val inProgress = cursorPair >= 0 || cursorDenseMask != 0L
+            if (!inProgress) state.checkFiniteWork()
+            if (inProgress || valValue[vid] !in dom) {
                 if (!clearVidWords(state, vid)) return false
             }
             cursorVid = vid + 1
@@ -583,8 +611,9 @@ internal class DivModCompactTable(
             colStep = STEP_MINUS_INT
         }
         while (removedSoFar < targetRemoved && cursorVal < curr.max) {
-            if (cursorPair < 0) state.checkFiniteWork()
-            if (cursorPair >= 0 || cursorVal !in curr) {
+            val inProgress = cursorPair >= 0 || cursorDenseMask != 0L
+            if (!inProgress) state.checkFiniteWork()
+            if (inProgress || cursorVal !in curr) {
                 if (!clearValue(state, col, cursorVal)) return false
                 removedSoFar++
             }
@@ -594,7 +623,7 @@ internal class DivModCompactTable(
     }
 
     private fun clearValue(state: PropagationState, col: Int, value: Long): Boolean {
-        if (cursorPair < 0) {
+        if (cursorPair < 0 && cursorDenseMask == 0L) {
             state.checkFiniteWork()
             val localId = valToId[col].getOrDefault(value, -1)
             if (localId < 0) return true
@@ -604,8 +633,31 @@ internal class DivModCompactTable(
     }
 
     private fun clearVidWords(state: PropagationState, vid: Int): Boolean {
-        if (cursorPair < 0) cursorPair = valWordOffsets[vid]
+        val pStart = valWordOffsets[vid]
         val pEnd = valWordOffsets[vid + 1]
+        if (cursorPair < 0 && cursorDenseMask == 0L) {
+            val overlap = valWordsMask[vid] and activeWordsMask
+            if (overlap == 0L) return true
+            if (pEnd - pStart == wordCount) {
+                cursorDenseMask = overlap
+            } else {
+                cursorPair = pStart
+            }
+        }
+        if (cursorDenseMask != 0L) {
+            while (cursorDenseMask != 0L) {
+                state.checkFiniteWork()
+                val bit = cursorDenseMask and -cursorDenseMask
+                val w = bit.countTrailingZeroBits()
+                cursorDenseMask = cursorDenseMask and bit.inv()
+                val oldW = tupleAlive[w]
+                if (oldW != 0L) {
+                    val newW = oldW and valWordMask[pStart + w].inv()
+                    if (newW != oldW && !recordWordUpdate(w, bit, oldW, newW)) return false
+                }
+            }
+            return true
+        }
         while (cursorPair < pEnd) {
             state.checkFiniteWork()
             val p = cursorPair++
@@ -1043,6 +1095,7 @@ internal class DivModCompactTable(
     }
 
     private fun hasSupport(vid: Int): Boolean {
+        if ((valWordsMask[vid] and activeWordsMask) == 0L) return false
         val r = residuePair[vid]
         if ((tupleAlive[valWordIdx[r]] and valWordMask[r]) != 0L) return true
         val pStart = valWordOffsets[vid]
@@ -1109,6 +1162,8 @@ internal class DivModCompactTable(
         filterPhase = CT_IDLE
         filterReason = null
         filterReasonReady = false
+        cursorPair = -1
+        cursorDenseMask = 0L
         pruneMode = PRUNE_MODE_NONE
         pruneCollectDone = false
         toExclude.clear()

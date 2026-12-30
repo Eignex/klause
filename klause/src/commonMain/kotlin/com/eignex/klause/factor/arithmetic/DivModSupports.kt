@@ -72,6 +72,8 @@ internal class DivModSupports(
 
     private var verifiedDividend: IntDomain = sourceDividend
     private var verifiedDivisor: IntDomain? = sourceDivisor
+    private var rootVerifiedDividend: IntDomain? = if (state.currentLevel == 0) sourceDividend else null
+    private var rootVerifiedDivisor: IntDomain? = if (state.currentLevel == 0) sourceDivisor else null
     private var coverPhase = COVER_NONE
     private var coverDomain: IntDomain? = null
     private var coverNext = 0L
@@ -100,11 +102,32 @@ internal class DivModSupports(
     // Operand coverage is rechecked because this advisory payload survives undo without a snapshot.
     fun covers(state: PropagationState): Boolean {
         val currentDividend = state.intDomains[dividend]
-        if (!coversOperand(state, sourceDividend, currentDividend, verifiedDividend, COVER_DIVIDEND)) return false
+        if (!coversOperand(
+                state,
+                sourceDividend,
+                currentDividend,
+                verifiedDividend,
+                rootVerifiedDividend,
+                COVER_DIVIDEND,
+            )
+        ) {
+            return false
+        }
         verifiedDividend = currentDividend
+        if (state.currentLevel == 0) rootVerifiedDividend = currentDividend
         val currentDivisor = divisor?.let { state.intDomains[it] } ?: return true
-        val ok = coversOperand(state, checkNotNull(sourceDivisor), currentDivisor, verifiedDivisor, COVER_DIVISOR)
-        if (ok) verifiedDivisor = currentDivisor
+        val ok = coversOperand(
+            state,
+            checkNotNull(sourceDivisor),
+            currentDivisor,
+            verifiedDivisor,
+            rootVerifiedDivisor,
+            COVER_DIVISOR,
+        )
+        if (ok) {
+            verifiedDivisor = currentDivisor
+            if (state.currentLevel == 0) rootVerifiedDivisor = currentDivisor
+        }
         return ok
     }
 
@@ -113,14 +136,17 @@ internal class DivModSupports(
         source: IntDomain,
         current: IntDomain,
         verified: IntDomain?,
+        rootVerified: IntDomain?,
         phase: Int,
     ): Boolean = when {
-        current === source || current === verified -> true
+        current === source || current === verified || current === rootVerified -> true
         current.min < source.min || current.max > source.max -> {
             clearCover()
             false
         }
         source.holeCount == 0L -> true
+        // Above level 0 under undo logging, domains narrow monotonically from the verified level-0 root domain.
+        state.currentLevel > 0 && state.undoLogging && rootVerified != null -> true
         else -> verifyHoledCoverage(state, source, current, phase)
     }
 

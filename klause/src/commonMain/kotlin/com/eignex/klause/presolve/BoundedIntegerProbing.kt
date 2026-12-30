@@ -48,6 +48,7 @@ internal object BoundedIntegerProbing {
             }
             if (state.runCancelled || accounting()) return base
             val session = PropagationSession.prepared(state, accounting, null)
+            session.analyzeConflicts = false
             val result = ProbeRun(problem, base, config, session, accounting, tuning).run()
             if (result is PropagationResult.Unsat) return result
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
