@@ -11,6 +11,7 @@ internal class DifferenceGuardStop(
     private val owner: ExecutionControl,
 ) : ExecutionControl() {
     private val checkNativeAllowance = !context.hasUnlimitedNativeAccounting
+
     // A linear operation binds its meter before propagation and releases it after this guard expires.
     private val accountingSource = owner.takeUnless {
         it is LinearOperationCancellation && it.active && it.accounting == null
