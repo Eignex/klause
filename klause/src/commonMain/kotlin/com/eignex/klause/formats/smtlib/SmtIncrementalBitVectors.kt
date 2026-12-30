@@ -675,9 +675,12 @@ internal class SmtIncrementalBitVectors(
         val z = gates.zero
         val o = gates.one
         val words = unpackBigIntMagnitudeWords(value, poll)
-        return List(width) { bit ->
-            poll()
-            if (smtBitVectorWordBit(words, bit)) o else z
+        // Grows with the loop, so a cancelled conversion never allocates the full width.
+        return buildList {
+            for (bit in 0 until width) {
+                poll()
+                add(if (smtBitVectorWordBit(words, bit)) o else z)
+            }
         }
     }
 
