@@ -320,6 +320,16 @@ class LinearObjective private constructor(
         }
     }
 
+    internal fun negatedOrNull(): LinearObjective? =
+        if (constant == Long.MIN_VALUE ||
+            boolWeightValues.any { it == Long.MIN_VALUE } ||
+            intCoefficientValues.any { it == Long.MIN_VALUE }
+        ) {
+            null
+        } else {
+            negated()
+        }
+
     /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
     fun evaluateLong(sample: Sample): Long =
         denseCost(sample)?.num?.toObjectiveLong()

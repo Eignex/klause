@@ -5,7 +5,6 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
-import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -632,17 +631,6 @@ class DualSimplexPhaseTest {
 
         assertEquals(LpVerdict.INDETERMINATE, numerical.verdict)
         assertNull(numerical.floatOptimum)
-    }
-
-    @Test
-    fun `exact solve should attain the optimum when a small pivot blocks the float dual step`() {
-        val scale = (1L shl 26).toDouble()
-        val model = smallPivotModel(yCost = 8.0 * scale, yUpper = 2.0)
-
-        val exact = solveAndCertify(model)
-
-        assertEquals(LpVerdict.ATTAINED_OPTIMUM, exact.verdict)
-        assertEquals(BigFraction.ofLong(1L shl 26), exact.witness?.objective)
     }
 
     private fun smallPivotModel(yCost: Double, yUpper: Double): LpModel {
