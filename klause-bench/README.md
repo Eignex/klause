@@ -91,7 +91,7 @@ contains 68 SMT and 68 MiniZinc/XCSP3 cases, each proved in under one second by
 every recorded reference solver. Plans derive logic and theme labels from the pinned
 collection's declared theories. The `reference` and `reference-cvc5` recipes cover all
 31 supported SMT-LIB logics; the `klause-regression*` recipes run the rebalanced 500-case
-`set=reference-v3` cohort at 60 s, and `klause-regression-full` fans out across all 63 indexed
+`set=reference-v3` cohort at 60 s, and `klause-reference` fans out across all 63 indexed
 external corpus suites in 54 balanced shards at 60 s for manual full-corpus runs.
 The six `smtcomp-qf-*` recipes run full-division Klause soundness and performance baselines at 10 s
 on one core with independent source validation across `QF_LinearIntArith`, `QF_LinearRealArith`,
@@ -328,7 +328,7 @@ Resource recordings require GNU time (`gtime` from Homebrew's `gnu-time` package
 Lab source builds disable JVM incremental-compilation indexes because each build
 starts from a fresh source tree and the lab reuses complete verified distributions.
 Developer and CI builds retain their incremental-compilation settings.
-The status sweep and `klause-regression-full` carry no placement tags. The local `klause-regression*` recipes keep `tags: ["local"]`.
+The status sweep and `klause-reference` carry no placement tags. The local `klause-regression*` recipes keep `tags: ["local"]`.
 Compiler tree identity is shared within one plan; each case execution verifies its pinned tree again.
 Include trees are scanned when each workload is planned.
 
