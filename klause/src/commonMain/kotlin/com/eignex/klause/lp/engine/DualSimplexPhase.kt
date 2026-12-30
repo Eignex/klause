@@ -51,6 +51,7 @@ internal class DualSimplexPhase(
     private var smallPivotCapacity = 0.0
     private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
     private var pivotRowDropFloor = 0.0
+    private val smallPivotCols = IntArrayList()
     var dualFeasibilityUncertain: Boolean = false
         private set
     var infeasibleRow: Int = -1
@@ -268,8 +269,7 @@ internal class DualSimplexPhase(
             )
             if (touchedCount >= 0) epoch++
             if (!collectEligibleEntering(
-                    model, numerical, pivotRow, rowMaxAbs, touchedCount, belowLower, enforced, feasibilityOnly,
-                    fixedColumns,
+                    model, numerical, touchedCount, belowLower, enforced, feasibilityOnly, fixedColumns,
                 )
             ) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
@@ -336,13 +336,21 @@ internal class DualSimplexPhase(
                 }
                 // A coefficient can be unsafe to pivot on yet still repair the violation.
                 if (smallPivotSeen && smallPivotCanRepair(model, numerical, elig, worst)) {
-                    if (!progress.dualNumericalRecoveryTried && operations.updateCount > 0) {
+                    if (operations.updateCount > 0) {
+                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
                         tryNumericalRecovery(model, progress)?.let { return it }
                         reducedPricing.clear()
                         progress.dualIterations--
                         continue
                     }
-                    return DualPhaseResult.NUMERICAL_FAILURE
+                    when (verifySmallPivotRepair(model, numerical, pivotRow, rowMaxAbs, r, elig, worst)) {
+                        SmallPivotVerification.CAN_REPAIR -> return DualPhaseResult.NUMERICAL_FAILURE
+                        SmallPivotVerification.CANNOT_REPAIR -> Unit
+                        SmallPivotVerification.CANCELLED ->
+                            return stop(LpFloatTermination.CANCELLED, model.exactState == null)
+                        SmallPivotVerification.WORK_EXHAUSTED ->
+                            return stop(LpFloatTermination.WORK, true)
+                    }
                 }
                 infeasibleRow = r
                 return DualPhaseResult.INFEASIBLE
@@ -660,8 +668,6 @@ internal class DualSimplexPhase(
     private fun collectEligibleEntering(
         model: LpModel,
         numerical: LpScalingView,
-        pivotRow: IndexedVector,
-        rowMaxAbs: DoubleArray,
         touchedCount: Int,
         belowLower: Boolean,
         enforced: BooleanArray?,
@@ -669,6 +675,7 @@ internal class DualSimplexPhase(
         fixedColumns: BooleanArray?,
     ): Boolean = profiled(SimplexProfilePhase.PRICING) {
         eligibleColumns.clear()
+        smallPivotCols.clear()
         smallPivotSeen = false
         smallPivotCapacity = 0.0
         smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
@@ -676,7 +683,7 @@ internal class DualSimplexPhase(
             val numVars = model.numVars
             for (j in 0 until numVars) {
                 if (!visitEnteringCandidate(
-                        j, model, numerical, pivotRow, rowMaxAbs, belowLower, enforced, feasibilityOnly, fixedColumns,
+                        j, model, numerical, belowLower, enforced, feasibilityOnly, fixedColumns,
                     )
                 ) return@profiled false
             }
@@ -684,7 +691,7 @@ internal class DualSimplexPhase(
             for (t in 0 until touchedCount) {
                 val j = touchedColumns[t]
                 if (!visitEnteringCandidate(
-                        j, model, numerical, pivotRow, rowMaxAbs, belowLower, enforced, feasibilityOnly, fixedColumns,
+                        j, model, numerical, belowLower, enforced, feasibilityOnly, fixedColumns,
                     )
                 ) return@profiled false
             }
@@ -698,8 +705,6 @@ internal class DualSimplexPhase(
         j: Int,
         model: LpModel,
         numerical: LpScalingView,
-        pivotRow: IndexedVector,
-        rowMaxAbs: DoubleArray,
         belowLower: Boolean,
         enforced: BooleanArray?,
         feasibilityOnly: Boolean,
@@ -722,7 +727,6 @@ internal class DualSimplexPhase(
         if (!free && (a < 0.0) != needsNegative) return true
         val magnitude = abs(a)
         if (magnitude < tolerance) {
-            if (isPivotRowCancellationNoise(j, numerical, pivotRow, rowMaxAbs, magnitude)) return true
             return recordSmallPivot(j, model, numerical, magnitude, atLower, free, feasibilityOnly)
         }
         progressTrace?.let { it.pricedColumns++ }
@@ -760,33 +764,86 @@ internal class DualSimplexPhase(
         }
     }
 
-    // Distinguishes multi-term floating-point cancellation noise in `ρ·A_j` from a genuine small pivot.
-    // Single-term structural columns and logicals cannot cancel and are never discarded here.
-    @Suppress("ReturnCount")
-    private fun isPivotRowCancellationNoise(
+    // Returns the verified small-pivot magnitude for `a = ρ·A_j` on fresh LU factors, or `0.0` when both BTRAN and
+    // an independent FTRAN `(B⁻¹A_j)[r]` stay below `dualPivotColumnCancellationNoise` and disagree on the entry's
+    // sign or leading digit. A non-finite intermediate returns `+Infinity` so verification stays conservative.
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+    private fun verifiedSmallPivotMagnitude(
         column: Int,
+        row: Int,
         numerical: LpScalingView,
         pivotRow: IndexedVector,
         rowMaxAbs: DoubleArray,
-        magnitude: Double,
-    ): Boolean {
-        if (column >= numerical.n) return false
+        a: Double,
+    ): Double {
+        val magnitude = abs(a)
+        if (column >= numerical.n) return magnitude
         operations.chargeColumn(column)
         var sumAbs = 0.0
         var terms = 0
         val dropFloor = pivotRowDropFloor
-        numerical.forEachInColumn(column) { row, coeff ->
-            val rho = pivotRow[row]
-            if (rho != 0.0 && (dropFloor == 0.0 || abs(rho) * rowMaxAbs[row] > dropFloor)) {
+        numerical.forEachInColumn(column) { i, coeff ->
+            val rho = pivotRow[i]
+            if (rho != 0.0 && (dropFloor == 0.0 || abs(rho) * rowMaxAbs[i] > dropFloor)) {
                 val product = abs(rho * coeff)
-                if (!product.isFinite()) return false
+                if (!product.isFinite()) return Double.POSITIVE_INFINITY
                 sumAbs += product
                 terms++
             }
         }
-        if (terms < 2 || !sumAbs.isFinite() || sumAbs == 0.0) return false
+        if (!sumAbs.isFinite()) return Double.POSITIVE_INFINITY
+        if (terms < 2 || sumAbs == 0.0) return magnitude
         val noiseLimit = dualPivotColumnCancellationNoise(terms, sumAbs)
-        return noiseLimit.isFinite() && magnitude <= noiseLimit
+        if (!noiseLimit.isFinite()) return Double.POSITIVE_INFINITY
+        if (magnitude > noiseLimit) return magnitude
+        val spikePivot = operations.spike(column)[row]
+        if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
+        val spikeMagnitude = abs(spikePivot)
+        if (spikeMagnitude > noiseLimit) return maxOf(magnitude, spikeMagnitude)
+        if (spikePivot == 0.0 || (a < 0.0) != (spikePivot < 0.0)) return 0.0
+        val scale = maxOf(magnitude, spikeMagnitude)
+        return if (abs(a - spikePivot) > scale * DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE) 0.0 else scale
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun verifySmallPivotRepair(
+        model: LpModel,
+        numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        rowMaxAbs: DoubleArray,
+        r: Int,
+        elig: IntArrayList,
+        worst: Double,
+    ): SmallPivotVerification {
+        var total = 0.0
+        for (i in 0 until elig.size) {
+            val col = elig[i]
+            val range = artificialBounds.boundRange(model, numerical, col)
+            total = if (range >= Double.MAX_VALUE) {
+                Double.POSITIVE_INFINITY
+            } else {
+                total + abs(pivotRowEntries[col]) * range
+            }
+            if (!total.isFinite()) return SmallPivotVerification.CAN_REPAIR
+        }
+        val margin = maxOf(recoveryViolationLimit, worst * tolerance)
+        if (total >= worst - margin) return SmallPivotVerification.CAN_REPAIR
+        for (i in 0 until smallPivotCols.size) {
+            if (cancellation()) return SmallPivotVerification.CANCELLED
+            if (control.workExhausted()) return SmallPivotVerification.WORK_EXHAUSTED
+            val col = smallPivotCols[i]
+            val verifiedMagnitude = verifiedSmallPivotMagnitude(
+                col, r, numerical, pivotRow, rowMaxAbs, pivotRowEntries[col],
+            )
+            if (verifiedMagnitude == 0.0) continue
+            val range = artificialBounds.boundRange(model, numerical, col)
+            if (status[col] == VarStatus.FREE || range >= Double.MAX_VALUE || !verifiedMagnitude.isFinite()) {
+                return SmallPivotVerification.CAN_REPAIR
+            }
+            total += verifiedMagnitude * range
+            if (!total.isFinite() || total >= worst - margin) return SmallPivotVerification.CAN_REPAIR
+        }
+        return SmallPivotVerification.CANNOT_REPAIR
     }
 
     // Tracks a repairing-direction column skipped because `|a| < tolerance`: its bound span may still
@@ -803,6 +860,7 @@ internal class DualSimplexPhase(
         feasibilityOnly: Boolean,
     ): Boolean {
         smallPivotSeen = true
+        smallPivotCols.add(j)
         val range = artificialBounds.boundRange(model, numerical, j)
         if (free || range >= Double.MAX_VALUE) {
             smallPivotCapacity = Double.POSITIVE_INFINITY
@@ -1318,4 +1376,11 @@ private sealed interface EnteringChoice {
     data class Selected(val column: Int?, val flipCount: Int = 0, val ministep: Boolean = false) : EnteringChoice
 
     data object ResourceStopped : EnteringChoice
+}
+
+private enum class SmallPivotVerification {
+    CAN_REPAIR,
+    CANNOT_REPAIR,
+    CANCELLED,
+    WORK_EXHAUSTED,
 }

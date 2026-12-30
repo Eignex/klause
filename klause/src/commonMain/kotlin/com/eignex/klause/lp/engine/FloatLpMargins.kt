@@ -104,9 +104,15 @@ internal fun dualPivotRowAbsoluteDropLimit(tolerance: Double, supportCount: Int)
 // Per-column cancellation noise floor for a multi-term dual pivot row entry `ρ·A_j`: a sum of `terms >= 2`
 // binary64 products carries summation rounding `(terms + 4) * UNIT_ROUNDOFF` and basis-solve roundoff
 // `ROUNDING_MARGIN` relative to `Σ|ρ_i·A_{i,j}|`. Single-term entries cannot cancel and keep zero floor;
-// entries within this relative floor are numerical cancellation residue rather than genuine small pivots.
+// entries within this relative floor are checked against an independent FTRAN on fresh LU factors before being
+// discarded as noise.
 internal fun dualPivotColumnCancellationNoise(terms: Int, magnitudeSum: Double): Double =
     if (terms < 2) 0.0 else maxOf((terms + 4) * UNIT_ROUNDOFF, ROUNDING_MARGIN) * magnitudeSum
+
+// Maximum relative discrepancy between BTRAN `ρ·A_j` and independent FTRAN `(B⁻¹A_j)[r]` on fresh LU factors
+// for a near-cancelling small pivot to be confirmed as genuine rather than binary64 cancellation noise. Genuine
+// small pivots agree to many digits; cancellation artifacts disagree in their leading digit.
+internal const val DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE: Double = 0.1
 
 // Multiplier support for exact-mode dual/ray reconstruction: sparse LU residue relative to largest entry is
 // near u * cond(B) (~1e-9), and column cancellation follows the simplex tolerance (1e-7).
