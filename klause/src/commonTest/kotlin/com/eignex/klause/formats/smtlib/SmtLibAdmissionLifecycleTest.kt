@@ -344,6 +344,33 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
+    fun `cancellation during polymorphic witness reconstruction should return cancelled cleanly`() {
+        val wide = SmtLib.parse(
+            "(declare-sort-parameter A) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        var totalPolls = 0
+        val counting = ExecutionControl {
+            totalPolls++
+            false
+        }
+        assertIs<SourceAnswer.Satisfied>(
+            SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), cancellation = counting)).answer,
+        )
+
+        var polls = 0
+        val stopAtReconstruction = ExecutionControl { ++polls >= totalPolls }
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), cancellation = stopAtReconstruction),
+        )
+
+        assertIs<SourceAnswer.Undecided>(result.answer)
+        assertEquals(TerminationReason.Cancelled, result.reason)
+    }
+
+    @Test
     fun `bound cancellation during factor lowering should stop bound inference without failing preparation`() {
         val document = SmtLib.parse(
             "(declare-const x Int) (assert (>= x 0)) (assert (<= x 10)) (assert (= x 5)) (check-sat)",

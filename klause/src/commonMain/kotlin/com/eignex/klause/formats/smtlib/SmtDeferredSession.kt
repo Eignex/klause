@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NativeSessionAssignment
@@ -27,6 +28,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import kotlin.coroutines.cancellation.CancellationException
 
 // Format-owned model payload carried inside [NativeSessionAssignment].
 internal class SmtSessionWitness(
@@ -108,55 +110,78 @@ internal class SmtDeferredSession(
             // Enforce maxDecisions only after lowering so root propagation and refutation still run at 0 decisions.
             val pause = { cut() || (live.isLowered && live.decisions >= params.maxDecisions) }
             var state = SmtLiveState.Paused
+            var lastCaptured: SmtCapturedModel? = null
+            var lastAssignment: OpenTheoryAssignment? = null
+            var witnessRejected = false
+            fun captureLatest() {
+                val current = live.result().model as? SmtCapturedModel ?: return
+                if (current === lastCaptured) return
+                lastCaptured = current
+                when (val built = witnessOf(current, stop)) {
+                    is WitnessBuild.Ready -> {
+                        lastAssignment = assignmentOf(built.witness, live.backend, live.model)
+                        witnessRejected = false
+                    }
+                    WitnessBuild.Rejected -> witnessRejected = true
+                    WitnessBuild.Interrupted -> Unit
+                }
+            }
             if (!cut()) {
                 do {
                     state = live.advance(stop, cut = cut, pause = pause)
+                    captureLatest()
                 } while (state == SmtLiveState.Paused && !pause())
             }
+            captureLatest()
             val stats = solveStatsOf(live.counts, timedOut = params.timeout())
-            val captured = live.result().model as? SmtCapturedModel
-            val assignment = captured?.let { model ->
-                witnessOf(model, stop)?.let { witness ->
-                    assignmentOf(witness, live.backend, live.model)
-                }
-            }
-            val witnessRejected = captured != null && assignment == null
             if (optimize) {
-                optimizeExecution(live, state, witnessRejected, params, stop, stats, assignment)
+                optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment)
             } else {
-                satisfyExecution(live, state, witnessRejected, params, stop, stats, assignment)
+                satisfyExecution(live, state, witnessRejected, params, stop, stats, lastAssignment)
             }
         }
     }
 
-    private fun witnessOf(captured: SmtCapturedModel, stop: ExecutionControl): SmtSessionWitness? {
+    private sealed interface WitnessBuild {
+        class Ready(val witness: SmtSessionWitness) : WitnessBuild
+        data object Rejected : WitnessBuild
+        data object Interrupted : WitnessBuild
+    }
+
+    private fun witnessOf(captured: SmtCapturedModel, stop: ExecutionControl): WitnessBuild {
         if (!hasPolymorphicModel && sourceChecks.isEmpty()) {
             // Materialize model parts while the live backend is still open.
-            return SmtSessionWitness(captured.model, captured::under)
+            return WitnessBuild.Ready(SmtSessionWitness(captured.model, captured::under))
         }
-        val parts = captured.partsSnapshot()
-        val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, stop, parts.authorities)
-        val checked = try {
-            sourceChecks.all { it.check(retained) }
-        } catch (_: SmtSourceCheckingUnavailable) {
-            false
+        return try {
+            val parts = captured.partsSnapshot()
+            val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, stop, parts.authorities)
+            val checked = try {
+                sourceChecks.all { it.check(retained) }
+            } catch (_: SmtSourceCheckingUnavailable) {
+                false
+            }
+            if (!checked) return WitnessBuild.Rejected
+            val declarations = sourceBindings.map { binding ->
+                binding.declaration to binding.reconstruction.reconstruct(retained)
+            }
+            val sourceModel = SmtSourceModel(declarations)
+            val original = originalSource?.typed?.commands.orEmpty()
+            val normalized = normalizeSmtSourceCommands(original, SmtLibScope(stop), stop)
+            val fixed = SmtFixedModel(
+                normalized,
+                sourceModel,
+                retained,
+                stop,
+                originalSource,
+                allowSolverSymbols = true,
+            )
+            WitnessBuild.Ready(SmtSessionWitness(sourceModel) { control -> fixed.under(control) })
+        } catch (_: CancellationException) {
+            WitnessBuild.Interrupted
+        } catch (_: PolynomialSourceInterrupted) {
+            WitnessBuild.Interrupted
         }
-        if (!checked) return null
-        val declarations = sourceBindings.map { binding ->
-            binding.declaration to binding.reconstruction.reconstruct(retained)
-        }
-        val sourceModel = SmtSourceModel(declarations)
-        val original = originalSource?.typed?.commands.orEmpty()
-        val normalized = normalizeSmtSourceCommands(original, SmtLibScope(stop), stop)
-        val fixed = SmtFixedModel(
-            normalized,
-            sourceModel,
-            retained,
-            stop,
-            originalSource,
-            allowSolverSymbols = true,
-        )
-        return SmtSessionWitness(sourceModel) { control -> fixed.under(control) }
     }
 
     private fun satisfyExecution(
