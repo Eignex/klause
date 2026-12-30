@@ -135,7 +135,7 @@ internal object SymmetryBreaking {
     ): SymmetryBreakingResult {
         // Build lightweight live-factor snapshot reusing unmodified factors/origins directly.
         val liveFactors = ArrayList<Factor>(matrix.liveSlotCount)
-        var roundCost = 0L
+        var roundWork = 0L
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             control.charge(1L)
@@ -146,8 +146,8 @@ internal object SymmetryBreaking {
             val emitted = if (f != null) listOf(f)
             else PresolveMatrixCodec.materializeRow(matrix.rowOrNull(slot) ?: continue)
             liveFactors.addAll(emitted)
-            roundCost += keyRoundCost(emitted)
-            if (!control.fitsPresolveWork(saturatedMul(roundCost, SYMMETRY_PORT_HASH_WORK_WEIGHT))) {
+            roundWork = saturatedAdd(roundWork, portHashRoundWork(emitted))
+            if (!control.fitsPresolveWork(roundWork)) {
                 return SymmetryBreakingResult.INTERRUPTED
             }
         }
@@ -266,7 +266,17 @@ internal object SymmetryBreaking {
     private fun factorDegree(f: Factor): Long =
         f.intVars.size.toLong() + f.boolVars.size + f.variables.reals.size
 
-    private fun keyRoundCost(factors: List<Factor>): Long = factors.sumOf { factorDegree(it) * it.symmetryKeyWeight() }
+    private fun portHashRoundWork(factors: List<Factor>): Long {
+        var total = 0L
+        for (f in factors) {
+            val factorWork = saturatedMul(
+                saturatedMul(factorDegree(f), f.symmetryKeyWeight()),
+                f.symmetryPortHashWeight(),
+            )
+            total = saturatedAdd(total, factorWork)
+        }
+        return total
+    }
 
     @Suppress("LongParameterList")
     private fun breakingsWithActive(
@@ -938,8 +948,8 @@ internal object SymmetryBreaking {
         val nBool = problem.numBoolVars
         if (nInt + nBool == 0 || cancellation()) return DiscoveredSymmetries.EMPTY
 
-        val roundCost = keyRoundCost(problem.factors.asList())
-        if (!cancellation.fitsOrStop(saturatedMul(roundCost, SYMMETRY_PORT_HASH_WORK_WEIGHT))) {
+        val roundWork = portHashRoundWork(problem.factors.asList())
+        if (!cancellation.fitsOrStop(roundWork)) {
             return DiscoveredSymmetries.EMPTY
         }
 

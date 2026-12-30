@@ -56,6 +56,19 @@ internal class FinitePropagationWork {
         if (cancellation()) throw FinitePropagationInterrupted()
     }
 
+    fun check(visits: Int) {
+        if (never || visits <= 0) return
+        val cursor = polling
+        if (cursor != null) {
+            if (cursor.due(visits) && cancellation()) throw FinitePropagationInterrupted()
+            return
+        }
+        remaining -= visits
+        if (remaining >= 0) return
+        remaining = 63
+        if (cancellation()) throw FinitePropagationInterrupted()
+    }
+
     fun checkNow(visits: Int = 1) {
         remaining = 63
         if (cancellation.pollStop(visits)) throw FinitePropagationInterrupted()

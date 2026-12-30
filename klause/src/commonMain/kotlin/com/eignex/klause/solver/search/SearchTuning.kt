@@ -100,3 +100,7 @@ internal const val DYNAMIC_BOOL_GROWTH_SLACK: Int = 16
 // Variables with no open tracked literal fall back to the configured value selector.
 internal const val INT_CONFLICT_LITERAL_INITIAL_CAPACITY: Int = 64
 internal const val INT_CONFLICT_LITERAL_MAX_SLOTS: Int = 16_384
+
+// Initial power-of-two capacity of SearchAssertionQueue's ring buffer so indexing uses bitmasking. Most propagation
+// waves hold one merged Boolean range; clearing shrinks back to this size after larger bursts.
+internal const val ASSERTION_QUEUE_INITIAL_CAPACITY: Int = 8

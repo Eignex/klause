@@ -102,15 +102,14 @@ internal class DivModCompactTable(
     private var killedBits = LongArray(0)
     private var killedWordsMask = 0L
 
-    // Undo frames pushed onto state.undo.revTrail.
+    // Undo frames pushed onto state.undo.revTrail, stored flat to avoid per-fire heap array copies.
     private val undoSynced = IntArrayList()
     private val undoActiveMask = LongArrayList()
-    private val undoAlive = ArrayList<LongArray>()
-    private val undoDomains = ArrayList<Array<IntDomain?>?>()
-    private val undoHoleCounts = ArrayList<IntArray?>()
-    private val undoRootHoleCounts = ArrayList<IntArray?>()
-    private val undoSurvivors = ArrayList<Array<Any?>?>()
-    private val undoUnindexed = ArrayList<BooleanArray>()
+    private val undoAliveFlat = LongArrayList()
+    private val undoDomainsFlat = ArrayList<IntDomain?>()
+    private val undoHoleCountsFlat = IntArrayList()
+    private val undoRootHoleCountsFlat = IntArrayList()
+    private val undoSurvivorsFlat = ArrayList<Any?>()
     private val tableTrail = object : Trailed {
         override fun restore() {
             restoreFrame()
@@ -1416,7 +1415,7 @@ internal class DivModCompactTable(
     private fun ensureReason(state: PropagationState): IntArray? {
         if (!filterReasonReady) {
             filterReason = when {
-                state.currentLevel == 0 -> null
+                state.currentLevel == 0 || !state.trackExplanations -> null
                 state.undoLogging && filterFactorId in 0 until state.totalFactorCount ->
                     state.lazyReason(emptyIntArray(), filterFactorId)
                 else -> collectHoleAndBoundAntecedents(state, roles)
@@ -1427,41 +1426,58 @@ internal class DivModCompactTable(
     }
 
     private fun logUndoFrame(state: PropagationState) {
-        undoSynced.add(if (synced) 1 else 0)
+        var flags = if (synced) 1 else 0
+        for (c in 0 until numCols) {
+            if (colHasUnindexed[c]) flags = flags or (1 shl (c + 1))
+        }
+        undoSynced.add(flags)
         undoActiveMask.add(activeWordsMask)
-        undoAlive.add(tupleAlive.copyOf())
-        undoDomains.add(if (synced) syncedDomains.copyOf() else null)
-        undoHoleCounts.add(if (synced) syncedHoleCount.copyOf() else null)
-        undoRootHoleCounts.add(if (synced) syncedRootHoleCount.copyOf() else null)
-        undoSurvivors.add(if (synced) syncedSurvivor.copyOf() else null)
-        undoUnindexed.add(colHasUnindexed.copyOf())
+        for (w in 0 until wordCount) undoAliveFlat.add(tupleAlive[w])
+        if (synced) {
+            for (c in 0 until numCols) {
+                undoDomainsFlat.add(syncedDomains[c])
+                undoHoleCountsFlat.add(syncedHoleCount[c])
+                undoRootHoleCountsFlat.add(syncedRootHoleCount[c])
+                undoSurvivorsFlat.add(syncedSurvivor[c])
+            }
+        }
         state.logReversible(tableTrail)
     }
 
     private fun restoreFrame() {
         val last = undoSynced.size - 1
-        val wasSynced = undoSynced[last] == 1
+        val flags = undoSynced[last]
+        val wasSynced = (flags and 1) != 0
         val prevActive = undoActiveMask[last]
-        val prevAlive = undoAlive.removeAt(last)
-        val prevDomains = undoDomains.removeAt(last)
-        val prevHoleCounts = undoHoleCounts.removeAt(last)
-        val prevRootHoleCounts = undoRootHoleCounts.removeAt(last)
-        val prevSurvivors = undoSurvivors.removeAt(last)
-        val prevUnindexed = undoUnindexed.removeAt(last)
         undoSynced.truncateTo(last)
         undoActiveMask.truncateTo(last)
-        prevAlive.copyInto(tupleAlive)
+        val aliveStart = undoAliveFlat.size - wordCount
+        for (w in 0 until wordCount) tupleAlive[w] = undoAliveFlat[aliveStart + w]
+        undoAliveFlat.truncateTo(aliveStart)
         activeWordsMask = prevActive
         synced = wasSynced
-        if (prevDomains != null) prevDomains.copyInto(syncedDomains) else syncedDomains.fill(null)
-        if (prevHoleCounts != null) prevHoleCounts.copyInto(syncedHoleCount) else syncedHoleCount.fill(0)
-        if (prevRootHoleCounts != null) {
-            prevRootHoleCounts.copyInto(syncedRootHoleCount)
+        if (wasSynced) {
+            val domStart = undoDomainsFlat.size - numCols
+            val holeStart = undoHoleCountsFlat.size - numCols
+            for (c in 0 until numCols) {
+                syncedDomains[c] = undoDomainsFlat[domStart + c]
+                syncedHoleCount[c] = undoHoleCountsFlat[holeStart + c]
+                syncedRootHoleCount[c] = undoRootHoleCountsFlat[holeStart + c]
+                syncedSurvivor[c] = undoSurvivorsFlat[domStart + c]
+            }
+            for (c in numCols - 1 downTo 0) {
+                undoDomainsFlat.removeAt(domStart + c)
+                undoSurvivorsFlat.removeAt(domStart + c)
+            }
+            undoHoleCountsFlat.truncateTo(holeStart)
+            undoRootHoleCountsFlat.truncateTo(holeStart)
         } else {
+            syncedDomains.fill(null)
+            syncedHoleCount.fill(0)
             syncedRootHoleCount.fill(0)
+            syncedSurvivor.fill(null)
         }
-        if (prevSurvivors != null) prevSurvivors.copyInto(syncedSurvivor) else syncedSurvivor.fill(null)
-        prevUnindexed.copyInto(colHasUnindexed)
+        for (c in 0 until numCols) colHasUnindexed[c] = (flags and (1 shl (c + 1))) != 0
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -1
         clearKilledBits()

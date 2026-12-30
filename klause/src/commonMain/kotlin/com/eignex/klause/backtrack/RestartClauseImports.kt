@@ -14,9 +14,13 @@ internal class RestartClauseImports(private val cp: CpSearchComponent) {
     fun exchange(clauses: ClauseExchange, context: SearchContext) {
         val session = cp.session
         val previous = session.pendingClauseAttachments
+        val previousUndoTop = session.explanationState.undoTop
         clauses.onRestart(session)
-        if (session.pendingClauseAttachments > previous || session.hasPendingUnits) {
-            fixpoint = cp.prepareRestartClauseImports(context as SearchSession)
+        val native = session.explanationState.nativeEngine
+        if (session.pendingClauseAttachments > previous || session.hasPendingUnits ||
+            (native != null && !native.isQuiescentAtRoot)
+        ) {
+            fixpoint = cp.prepareRestartClauseImports(context as SearchSession, previousUndoTop)
         }
     }
 

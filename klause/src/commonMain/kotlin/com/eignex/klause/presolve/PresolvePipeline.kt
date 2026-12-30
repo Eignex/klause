@@ -151,6 +151,7 @@ object PresolvePipeline {
 
     // Takes the prepared result so the source phase never runs twice, and spends the rest of the allowance
     // it ran under.
+    @Suppress("LongParameterList")
     internal fun run(
         prepared: PreparedSource,
         linearObjective: LinearObjective?,
@@ -164,6 +165,8 @@ object PresolvePipeline {
         captureSourceSignature: Boolean = true,
         lpTuning: LpTuning = LpTuning.DEFAULT,
         optimizationRoot: Boolean = false,
+        solveCancellation: ExecutionControl = callerCancellation,
+        optionalMaterialization: Boolean = false,
     ): PresolveOutcome {
         val problem = prepared.source
         val sourceProblem = prepared.problem
@@ -397,6 +400,8 @@ object PresolvePipeline {
                 context,
                 cancellation,
                 runBinarySubstitution = round == 1 && runBinarySub,
+                materializationCancellation = if (optionalMaterialization) cancellation else solveCancellation,
+                admitMaterialization = optionalMaterialization,
             )
             currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
             context = context.withObjective(currentObjective)

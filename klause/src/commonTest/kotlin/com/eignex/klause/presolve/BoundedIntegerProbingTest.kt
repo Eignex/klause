@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.ComparisonClause
+import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
@@ -12,6 +14,7 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -141,5 +144,23 @@ class BoundedIntegerProbingTest {
         assertEquals(List(2) { listOf(0L, 2L) }, (0..1).map { v ->
             (0L..2L).filter { it in result.rootIntDomain(v) }
         })
+    }
+
+    @Test
+    fun `probing refutes an unsatisfiable divmod and comparison model without explanation overhead`() {
+        val budget = PresolveBudget(Long.MAX_VALUE)
+        val source = intProblem(
+            arrayOf(IntDomain(2, 5), IntDomain(1, 2), IntDomain(0, 1)),
+            DivMod(0, bigIntOf(2), 1, 2),
+            ComparisonClause(intArrayOf(0, 1), arrayOf(LinearOp.EQ, LinearOp.EQ), longArrayOf(2, 2)),
+            ComparisonClause(intArrayOf(0, 2), arrayOf(LinearOp.NE, LinearOp.EQ), longArrayOf(2, 1)),
+            ComparisonClause(intArrayOf(0, 1), arrayOf(LinearOp.NE, LinearOp.NE), longArrayOf(4, 2)),
+            ComparisonClause(intArrayOf(0, 2), arrayOf(LinearOp.NE, LinearOp.NE), longArrayOf(5, 1)),
+        ).bake(budget.orSpent(ExecutionControl.Never))
+
+        val result = RootBaker.reseedBounded(source, BakeConfig())
+
+        assertIs<PropagationResult.Unsat>(result.baked)
+        assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.single().outcome)
     }
 }

@@ -360,7 +360,7 @@ class SearchSession(
                 }
             } else {
                 notePublication(activeComponent)
-                trail.pendingAssertions.addLast(PendingSearchAssertion(decision, activeComponent))
+                trail.pendingAssertions.addDecision(decision, activeComponent)
                 ComponentResult.Consistent
             }
         }
@@ -557,6 +557,17 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
+    // SearchRun enters an uncovered alternative that is already true at its parent so its subtree is searched.
+    internal fun pushAlternative(decision: SearchDecision): ComponentResult {
+        val result = push(decision)
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
+        return result
+    }
+
+    internal val hasPendingPropagation: Boolean
+        get() = trail.pendingAssertions.isNotEmpty() || selfPublicationsPending || owesPropagation ||
+            learning.hasPendingWork(trail)
+
     private fun recordAndDispatch(decision: SearchDecision): ComponentResult {
         conflictResolver = null
         conflictOwner = null
@@ -663,14 +674,69 @@ class SearchSession(
         }
     }
 
-    private fun pendingDecision(pending: PendingSearchAssertion): SearchDecision? {
-        if (pending.position < 0) return checkNotNull(pending.decision)
-        val literal = trail.boolTrail[pending.position]
-        // A watch can be registered after the assignment was queued.
+    private fun deliverPendingAssertions(): ComponentResult {
+        val queue = trail.pendingAssertions
         val watches = watchedBooleans
-        val variable = literal ushr 1
-        if (watches != null && (variable >= watches.size || !watches[variable])) return null
-        return pending.decision ?: SearchDecision.Bool(literal).also { pending.decision = it }
+        while (queue.isNotEmpty()) {
+            var pos = queue.headPosition
+            val result = if (pos >= 0) {
+                if (watches != null) {
+                    // A watch can be registered after the assignment was queued.
+                    val end = queue.headEnd
+                    while (pos < end) {
+                        val variable = trail.boolTrail[pos] ushr 1
+                        if (variable < watches.size && watches[variable]) break
+                        pos++
+                    }
+                    if (pos == end) {
+                        queue.popHead()
+                        continue
+                    }
+                    queue.advanceHeadPosition(pos)
+                }
+                deliverToRecipients(SearchDecision.Bool(trail.boolTrail[pos]), queue.headSource)
+            } else {
+                deliverExplicitDecision(queue.headDecision, queue.headSource)
+            }
+            if (result !is ComponentResult.Consistent) return result
+            queue.removeFirst()
+        }
+        return ComponentResult.Consistent
+    }
+
+    private fun deliverExplicitDecision(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+        val registered = (decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
+        val integer = (registered?.payload as? SearchIntegerBound)?.decision()
+        val asserted = if (integer != null) {
+            val result = updateIntFact(integer, SearchAtomPremise.Asserted(decision))
+            if (result !is ComponentResult.Consistent) {
+                if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
+                return noteRootConflict(result)
+            }
+            integer
+        } else {
+            decision
+        }
+        return deliverToRecipients(asserted, source)
+    }
+
+    private fun deliverToRecipients(asserted: SearchDecision, source: SearchComponent?): ComponentResult {
+        val queue = trail.pendingAssertions
+        val recipients = assertionRecipients
+        while (queue.headNextComponent < recipients.size) {
+            val component = recipients[queue.headNextComponent]
+            if (component !== source) {
+                activeComponent = component
+                val result = component.assert(asserted, this)
+                activeComponent = null
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) queue.removeFirst()
+                    return noteRootConflict(recordConflict(component, result))
+                }
+            }
+            queue.headNextComponent++
+        }
+        return ComponentResult.Consistent
     }
 
     /** Run all components until each has observed the current shared state once. */
@@ -679,37 +745,9 @@ class SearchSession(
         rootConflict?.let { return it }
         while (true) {
             selfPublicationsPending = false
-            while (trail.pendingAssertions.isNotEmpty()) {
-                val pending = trail.pendingAssertions.first()
-                val decision = pendingDecision(pending)
-                if (decision == null) {
-                    trail.pendingAssertions.removeFirst()
-                    continue
-                }
-                val registered = (decision as? SearchDecision.Theory)?.decision as? RegisteredTheoryDecision
-                val integer = (registered?.payload as? SearchIntegerBound)?.decision()
-                val asserted = integer ?: decision
-                if (integer != null) {
-                    val result = updateIntFact(integer, SearchAtomPremise.Asserted(decision))
-                    if (result !is ComponentResult.Consistent) {
-                        if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                        return noteRootConflict(result)
-                    }
-                }
-                while (pending.nextComponent < assertionRecipients.size) {
-                    val component = assertionRecipients[pending.nextComponent]
-                    if (component !== pending.source) {
-                        activeComponent = component
-                        val result = component.assert(asserted, this)
-                        activeComponent = null
-                        if (result !is ComponentResult.Consistent) {
-                            if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                            return noteRootConflict(recordConflict(component, result))
-                        }
-                    }
-                    pending.nextComponent++
-                }
-                trail.pendingAssertions.removeFirst()
+            if (trail.pendingAssertions.isNotEmpty()) {
+                val delivered = deliverPendingAssertions()
+                if (delivered !is ComponentResult.Consistent) return delivered
             }
             val learned = propagateLearnedClauses()
             if (learned !is ComponentResult.Consistent) return noteRootConflict(learned)
@@ -1109,14 +1147,13 @@ class SearchSession(
         it.restartBeforeBranch = policy.restartBeforeBranch
     }
 
-    internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
+    internal fun recordModelBlockAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
         rootConflict?.let { return it }
         val result = runComponents(components) {
             if (it is SearchModelBlocker) it.blockModel(model, this) else ComponentResult.Consistent
         }
-        if (result !is ComponentResult.Consistent) return noteRootConflict(result)
-        return propagate()
+        return if (result !is ComponentResult.Consistent) noteRootConflict(result) else ComponentResult.Consistent
     }
 
     /** Number of sound clause-form explanations retained by the shared Boolean engine. */
@@ -1236,7 +1273,9 @@ class SearchSession(
     }
 
     private fun reportRepresentationDecline() {
-        if (executionControls.stopCause == null) executionControls.reportStop(SearchStopCause.RepresentationDecline)
+        if (!cancelled() && executionControls.stopCause == null) {
+            executionControls.reportStop(SearchStopCause.RepresentationDecline)
+        }
     }
 
     private fun recordConflict(component: SearchComponent, result: ComponentResult): ComponentResult {

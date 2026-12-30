@@ -212,7 +212,7 @@ internal fun PropagationState.propagateAtomsForVar(
     // holes. The requested-bound atom itself (`v ≥ reqMin` / `v ≤ reqMax`) must take `antNear`, which does
     // NOT list that atom; `antFar` does (via `antecedentsAcrossHoles`), so giving it `antFar` would be
     // the same-var cycle 1UIP cannot collapse.
-    val idx = atoms.byIntVar[v] ?: return
+    val idx = (if (trackExplanations) atoms.byIntVar[v] else atoms.watchedByVar[v]) ?: return
     if (finiteMutationInterruptible && !finiteMaintenanceActive) {
         completeDomainMutation(0, {}) {
             propagateAtomsForVar(v, antNear, antFar, reqMin, reqMax, oldMin, oldMax, carved)
@@ -222,7 +222,7 @@ internal fun PropagationState.propagateAtomsForVar(
     val d = intDomains[v]
     val newMin = d.min
     val newMax = d.max
-    val skipCutoffFrontier = bindingLearnedFloor >= 0 && isObjectiveCutoffLazyReason(antNear)
+    val skipCutoffFrontier = !trackExplanations || (bindingLearnedFloor >= 0 && isObjectiveCutoffLazyReason(antNear))
     // Materialize a frontier bound atom only when the move actually crosses an existing looser atom that will cite
     // it as its monotonicity anchor, and skip doing so for binding-scoped cutoff propagations (never explained).
     if (newMin > oldMin) {
@@ -306,7 +306,7 @@ internal fun PropagationState.propagateAtomsForExclusionBatch(
     interiorVals: LongArrayList?,
     interiorAnt: IntArray?,
 ) {
-    val idx = atoms.byIntVar[v] ?: return
+    val idx = (if (trackExplanations) atoms.byIntVar[v] else atoms.watchedByVar[v]) ?: return
     val d = intDomains[v]
     val newMin = d.min
     val newMax = d.max
@@ -338,7 +338,7 @@ internal fun PropagationState.propagateAtomsForSetRestriction(
     antMax: IntArray?,
     antMembership: IntArray?,
 ) {
-    val idx = atoms.byIntVar[v] ?: return
+    val idx = (if (trackExplanations) atoms.byIntVar[v] else atoms.watchedByVar[v]) ?: return
     if (finiteMutationInterruptible && !finiteMaintenanceActive) {
         completeDomainMutation(0, {}) {
             propagateAtomsForSetRestriction(v, before, antMin, antMax, antMembership)
@@ -381,6 +381,7 @@ private fun PropagationState.decidedFrontier(frontier: Int): IntArray? {
 // later move snapping across the dead value find it via holeReasonFor; deriving it from that later move,
 // whose reason lists this eq-atom, would form the same-var cycle 1UIP cannot collapse.
 private fun PropagationState.recordEqDeath(v: Int, k: Long, near: Boolean, antNear: IntArray?, antFar: IntArray?) {
+    if (!trackExplanations) return
     if (near && !holeHistHas(v, k)) pushHoleHist(v, k, currentLevel, antNear)
     atoms.pendingMoveAnt = if (near) antNear else antFar
 }
@@ -408,6 +409,8 @@ internal fun PropagationState.wakeAtom(atomId: Int, newT: Boolean) {
     // lists this eq-atom when it snapped across the hole, so citing it back would form the same-var cycle 1UIP
     // cannot collapse.
     val antecedents = when {
+        !trackExplanations -> null
+
         newT && atoms.kind[atomId] == AtomKind.EQ ->
             composeIntVarAtomAntecedents(atoms.intVar[atomId])
 

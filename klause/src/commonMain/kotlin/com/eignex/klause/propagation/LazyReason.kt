@@ -98,7 +98,7 @@ internal inline fun PropagationState.deductionReason(
     payload: () -> IntArray,
     eager: () -> IntArray?,
 ): IntArray? = when {
-    currentLevel == 0 -> null
+    currentLevel == 0 || !trackExplanations -> null
     undoLogging -> lazyReason(payload())
     else -> eager()
 }

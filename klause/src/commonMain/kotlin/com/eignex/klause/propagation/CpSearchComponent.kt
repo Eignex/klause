@@ -76,6 +76,7 @@ class CpSearchComponent(
         propagationObserver = null
         propagationCountObserver = null
         cascadeConflictObserver = null
+        leafColumns = null
         session.releaseRetainedState()
     }
     private var sourceChecks = session.projection.selection?.originalChecks
@@ -448,11 +449,15 @@ class CpSearchComponent(
             shared.publishFrom(this, decision, premise)
         }
 
-    internal fun prepareRestartClauseImports(shared: SearchSession): Iterator<ComponentResult?> = sequence {
+    internal fun prepareRestartClauseImports(
+        shared: SearchSession,
+        importUndoBase: Int = session.explanationState.undoTop,
+    ): Iterator<ComponentResult?> = sequence {
         if (session.fixpointCancelled) {
             yield(ComponentResult.Indeterminate)
             return@sequence
         }
+        val fixpointUndoBase = session.explanationState.undoTop
         val fixpoint = session.prepareRestartClauseFixpoint()
         var root: PropagationResult? = null
         while (root == null) {
@@ -470,6 +475,28 @@ class CpSearchComponent(
             return@sequence
         }
         check(root is PropagationResult.Implied)
+        if (importUndoBase < fixpointUndoBase) {
+            val state = session.explanationState
+            var index = importUndoBase
+            while (index < fixpointUndoBase) {
+                if (shared.cancelled()) {
+                    yield(null)
+                    continue
+                }
+                if (state.undoIsBoolAt(index)) {
+                    val variable = state.undoVarAt(index)
+                    if (state.boolAssignedAt(variable)) {
+                        val lit = Lit.make(variable, state.boolValueAt(variable))
+                        val published = shared.publishBoolFrom(this@CpSearchComponent, lit)
+                        if (published != ComponentResult.Consistent) {
+                            yield(published)
+                            return@sequence
+                        }
+                    }
+                }
+                index++
+            }
+        }
         propagationObserver?.invoke(root)
         val cursor = PublicationCursor()
         while (true) {
@@ -711,12 +738,16 @@ class CpSearchComponent(
     // objective rules out more than the model itself; null, or a null clause, excludes its exact assignment.
     internal var modelNogood: ((com.eignex.klause.solver.search.AssembledSearchModel, Sample) -> IntArray?)? = null
 
+    // Columns completed at leaves rather than decided; omitted from default model-blocking clauses so a leaf
+    // with two or more unread columns still produces a propagating exclusion.
+    internal var leafColumns: LeafColumns? = null
+
     override fun blockModel(
         model: com.eignex.klause.solver.search.AssembledSearchModel,
         context: com.eignex.klause.solver.search.SearchContext,
     ): ComponentResult {
         val sample = checkNotNull(model.valueOf(assignmentKey))
-        val nogood = modelNogood?.invoke(model, sample) ?: session.assignmentNogood(sample.bools, sample.ints)
+        val nogood = modelNogood?.invoke(model, sample) ?: blockNogood(sample)
         if (nogood.isEmpty()) return ComponentResult.Conflict()
         return when (val result = session.addLearnedClause(Clause(nogood), lbd = nogood.size, permanent = true)) {
             is PropagationResult.Implied -> publish(result, context)
@@ -725,6 +756,18 @@ class CpSearchComponent(
                 ComponentResult.Conflict()
             }
         }
+    }
+
+    private fun blockNogood(sample: Sample): IntArray {
+        val unread = leafColumns ?: return session.assignmentNogood(sample.bools, sample.ints)
+        val out = IntArrayList(sample.bools.size + sample.ints.size)
+        for (v in sample.bools.indices) {
+            if (!unread.bool(v)) out.add(Lit.make(v, !sample.bools[v]))
+        }
+        for (v in sample.ints.indices) {
+            if (!unread.int(v)) out.add(session.equalityLit(v, sample.ints[v], positive = false))
+        }
+        return out.toIntArray()
     }
 
     override fun resolveConflict(context: com.eignex.klause.solver.search.SearchContext): SearchConflictResolution {

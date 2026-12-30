@@ -98,6 +98,12 @@ internal class SearchLearning(
     val size: Int get() = store.size
     val hasReasons: Boolean get() = activeReasonCount > 0
 
+    fun hasPendingWork(trail: SearchTrail): Boolean =
+        pendingAttach.head < pendingAttach.ids.size ||
+            pendingRecheck.head < pendingRecheck.ids.size ||
+            unitsPending ||
+            (store.size > 0 && propagatedTrail < trail.boolTrail.size)
+
     fun explanationOf(index: Int): SearchExplanation = store.explanationOf(index)
 
     fun chargeExplanation(index: Int) = store.chargeExplanation(index)
