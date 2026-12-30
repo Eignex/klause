@@ -2,6 +2,7 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -23,19 +24,21 @@ internal class FlatLearnedClauseStore(
     // The columns this store adds to the shared policy columns.
     private object Column {
         const val HASH = 6
-
-        // Posting indices of an attached non-unit clause's two watched literals, kept aligned across watch-list swaps
-        // and compactions so watch replacement is O(1).
-        const val WATCH_FIRST = 7
-        const val WATCH_SECOND = 8
-        const val SIG_NEXT = 9
-        const val SIG_PREV = 10
-        const val BUCKET_PREV = 11
-        const val BUCKET_NEXT = 12
-        const val BUCKET = 13
-        const val USE_EPOCH = 14
-        const val COUNT = 15
+        const val SIG_NEXT = 7
+        const val SIG_PREV = 8
+        const val BUCKET_PREV = 9
+        const val BUCKET_NEXT = 10
+        const val BUCKET = 11
+        const val USE_EPOCH = 12
+        const val COUNT = 13
     }
+
+    // What the watch loop reads and writes per posting stays out of the rows, whose width would cost a cache miss each.
+    // Bits mirror the retired stage and the core tier. Clause c has the posting indices of its two watched literals at
+    // 2c and 2c + 1, kept aligned across watch-list swaps and compactions so watch replacement is O(1).
+    private val retiredIds = DynamicBits()
+    private val coreIds = DynamicBits()
+    private var watchPositions = IntArray(0)
 
     // Order-independent signature hash table for clause deduplication, with doubly-linked chains for O(1) unlink.
     // Heads encode id + 1 so growing the table needs no eager fill pass.
@@ -158,7 +161,7 @@ internal class FlatLearnedClauseStore(
         return true
     }
 
-    fun isRetired(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.RETIRED)
+    fun isRetired(id: Int): Boolean = retiredIds[id]
     fun isPermanent(id: Int): Boolean = rows[id, LearnedRowColumn.PERMANENT] == 1
     fun isAttached(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.ATTACHED)
     fun isPendingAttach(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.PENDING_ATTACH)
@@ -232,7 +235,10 @@ internal class FlatLearnedClauseStore(
             freeClauseIds.truncateTo(freeClauseIds.size - 1)
             rows.renew(id, lbd, permanent, nextSerial++)
         } else {
-            meter?.charge(rows.growthWork)
+            val positions = watchPositions.size
+            val grown = if (2 * id + 1 < positions) 0 else maxOf(2 * id + 2, positions * 2)
+            meter?.charge(rows.growthWork + if (grown == 0) 0L else (positions + grown).toLong())
+            if (grown != 0) watchPositions = watchPositions.copyOf(grown)
             rows.add(0, lbd, permanent, OWN_ORIGIN, nextSerial++, null)
         }
         clauses.addAt(id, literals)
@@ -244,15 +250,16 @@ internal class FlatLearnedClauseStore(
         row[at + Column.BUCKET_PREV] = -1
         row[at + Column.BUCKET_NEXT] = -1
         row[at + Column.BUCKET] = -1
-        row[at + Column.WATCH_FIRST] = -1
-        row[at + Column.WATCH_SECOND] = -1
+        retiredIds[id] = false
+        coreIds[id] = false
+        forgetWatches(id)
 
         linkSignature(id, hash)
         if (permanent) {
             permanentCount++
             keepPermanently(id)
         } else if (literals.size == 1 || lbd <= glueLbd) {
-            row[at + LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
+            settle(id)
         } else {
             val tier = if (lbd <= midLbd) ClauseTier.MID else ClauseTier.LOCAL
             row[at + LearnedRowColumn.TIER] = tier.ordinal
@@ -260,6 +267,17 @@ internal class FlatLearnedClauseStore(
         }
         size++
         return id
+    }
+
+    // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
+    private fun settle(id: Int) {
+        rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
+        coreIds.set(id)
+    }
+
+    private fun forgetWatches(id: Int) {
+        watchPositions[2 * id] = -1
+        watchPositions[2 * id + 1] = -1
     }
 
     private fun promoteToPermanent(id: Int) {
@@ -271,7 +289,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun keepPermanently(id: Int) {
-        rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
+        settle(id)
         if (lengthOf(id) >= 2) {
             permanentClauses.add(id)
             permanentWitness.add(-1)
@@ -328,9 +346,9 @@ internal class FlatLearnedClauseStore(
         unlinkBucket(id)
         unlinkSignature(id)
         rows.addStage(id, LearnedRowStage.RETIRED)
+        retiredIds.set(id)
         clauses.release(id)
-        rows[id, Column.WATCH_FIRST] = -1
-        rows[id, Column.WATCH_SECOND] = -1
+        forgetWatches(id)
         rows.setAdmission(id, nextRetireSerial++)
         size--
         retiredSlots++
@@ -341,6 +359,8 @@ internal class FlatLearnedClauseStore(
         check(size == 0)
         clauses.trimTo(0)
         rows.truncateTo(0)
+        retiredIds.reset()
+        coreIds.reset()
         permanentCount = 0
         retiredSlots = 0
         sigCount = 0
@@ -509,8 +529,8 @@ internal class FlatLearnedClauseStore(
         }
         val l1 = literals[start + 1]
         val binary = len == 2
-        rows[id, Column.WATCH_FIRST] = addWatch(l0, blocker = l1, clause = id, binary = binary)
-        rows[id, Column.WATCH_SECOND] = addWatch(l1, blocker = l0, clause = id, binary = binary)
+        watchPositions[2 * id] = addWatch(l0, blocker = l1, clause = id, binary = binary)
+        watchPositions[2 * id + 1] = addWatch(l1, blocker = l0, clause = id, binary = binary)
         rows.addStage(id, LearnedRowStage.ATTACHED)
         return deduceFromWatches(id, l0, l1, host)
     }
@@ -567,48 +587,48 @@ internal class FlatLearnedClauseStore(
     @Suppress("LongParameterList")
     private fun updateRecheckedWatches(id: Int, len: Int, old0: Int, old1: Int, new0: Int, new1: Int) {
         if (new0 == old0 && new1 == old1) return
-        val row = rows.rowValues(id)
-        val first = rows.rowOffset(id) + Column.WATCH_FIRST
+        val positions = watchPositions
+        val first = 2 * id
         val second = first + 1
         if (new0 == old1 && new1 == old0) {
-            val tmp = row[first]
-            row[first] = row[second]
-            row[second] = tmp
+            val tmp = positions[first]
+            positions[first] = positions[second]
+            positions[second] = tmp
             return
         }
         if (len <= 2) return
         when {
             new0 == old0 -> {
-                removeWatchSlot(old1, row, second)
-                updateWatchBlocker(new0, row[first], new1, id)
-                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                removeWatchSlot(old1, positions, second)
+                updateWatchBlocker(new0, positions[first], new1, id)
+                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
             new1 == old1 -> {
-                removeWatchSlot(old0, row, first)
-                updateWatchBlocker(new1, row[second], new0, id)
-                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                removeWatchSlot(old0, positions, first)
+                updateWatchBlocker(new1, positions[second], new0, id)
+                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
             }
             new0 == old1 -> {
-                removeWatchSlot(old0, row, first)
-                val kept = row[second]
-                row[first] = kept
-                row[second] = -1
+                removeWatchSlot(old0, positions, first)
+                val kept = positions[second]
+                positions[first] = kept
+                positions[second] = -1
                 updateWatchBlocker(new0, kept, new1, id)
-                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
             new1 == old0 -> {
-                removeWatchSlot(old1, row, second)
-                val kept = row[first]
-                row[second] = kept
-                row[first] = -1
+                removeWatchSlot(old1, positions, second)
+                val kept = positions[first]
+                positions[second] = kept
+                positions[first] = -1
                 updateWatchBlocker(new1, kept, new0, id)
-                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
             }
             else -> {
-                removeWatchSlot(old0, row, first)
-                removeWatchSlot(old1, row, second)
-                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
-                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                removeWatchSlot(old0, positions, first)
+                removeWatchSlot(old1, positions, second)
+                positions[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                positions[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
         }
     }
@@ -678,12 +698,12 @@ internal class FlatLearnedClauseStore(
         var work = 1L
         val outcome = propagateWatches(
             falsified, watching,
-            visit = {
+            admit = { entry ->
                 work++
-                watchVisits++
+                val live = !isRetired(watchClause(entry))
+                if (live) watchVisits++
+                live
             },
-            // Retirement releases the literals, and the page that holds them is needed next anyway.
-            live = { clauses.length(it) != 0 },
             truth = { trail.literalTruth(it) },
             isFalse = { trail.isFalseLiteral(it) },
             charge = { work += it },
@@ -698,17 +718,17 @@ internal class FlatLearnedClauseStore(
             onSwapWatches = { clause, source ->
                 if (watchOrder.clause == clause) watchOrder.reset()
                 resetPermanentLitScanIfCursor(clause)
-                val row = rows.rowValues(clause)
-                val first = rows.rowOffset(clause) + Column.WATCH_FIRST
-                if (row[first] == source) {
-                    row[first] = row[first + 1]
-                    row[first + 1] = source
+                val positions = watchPositions
+                val first = 2 * clause
+                if (positions[first] == source) {
+                    positions[first] = positions[first + 1]
+                    positions[first + 1] = source
                 }
             },
             onWatchReplaced = { clause, addedPos ->
                 if (watchOrder.clause == clause) watchOrder.reset()
                 resetPermanentLitScanIfCursor(clause)
-                rows[clause, Column.WATCH_SECOND] = addedPos
+                watchPositions[2 * clause + 1] = addedPos
             },
             onWatchMoved = { entry, from, to ->
                 onWatchMoved(falsified, entry, from, to)
@@ -730,7 +750,7 @@ internal class FlatLearnedClauseStore(
             rows[id, LearnedRowColumn.LBD] = newLbd
             if (newLbd <= glueLbd) {
                 unlinkBucket(id)
-                rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
+                settle(id)
                 return
             }
         }
@@ -738,8 +758,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun noteUsed(id: Int) {
-        // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
-        if (rows[id, LearnedRowColumn.TIER] == ClauseTier.CORE.ordinal) return
+        if (coreIds[id]) return
         rows[id, Column.USE_EPOCH] = useEpoch.toInt()
         keepAsUsed(id)
     }
@@ -1038,9 +1057,9 @@ internal class FlatLearnedClauseStore(
         return distinct
     }
 
-    private fun removeWatchSlot(literal: Int, row: IntArray, column: Int) {
-        val pos = row[column]
-        row[column] = -1
+    private fun removeWatchSlot(literal: Int, positions: IntArray, index: Int) {
+        val pos = positions[index]
+        positions[index] = -1
         if (pos < 0) return
         val list = watchesOf(literal) ?: return
         if (watchScan.list === list) watchScan.reset()
@@ -1064,18 +1083,18 @@ internal class FlatLearnedClauseStore(
     private fun onWatchMoved(listLiteral: Int, entry: Long, from: Int, to: Int) {
         if (entry == DEAD_WATCH) return
         val id = watchClause(entry)
-        val row = rows.rowValues(id)
-        val first = rows.rowOffset(id) + Column.WATCH_FIRST
-        val p0 = row[first]
-        val p1 = row[first + 1]
+        val positions = watchPositions
+        val first = 2 * id
+        val p0 = positions[first]
+        val p1 = positions[first + 1]
         if (p0 == from) {
             if (p1 != from || clauses.literalAt(id, 0) == listLiteral) {
-                row[first] = to
+                positions[first] = to
             } else {
-                row[first + 1] = to
+                positions[first + 1] = to
             }
         } else if (p1 == from) {
-            row[first + 1] = to
+            positions[first + 1] = to
         }
     }
 
