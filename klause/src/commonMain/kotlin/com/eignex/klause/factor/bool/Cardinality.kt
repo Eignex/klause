@@ -64,17 +64,25 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
         else -> Unchanged
     }
 
-    /** Exact linear view of both sides, with the multiplicity as the coefficient of each distinct literal. */
+    /** Exact linear view of the active sides, with the multiplicity as the coefficient of each distinct literal. */
     override val linearForm: LinearForm = run {
-        val rows = listOf(
-            LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.GE, min.toLong()),
-            LinearRow.ofBools(terms.distinct, terms.weights, LinearOp.LE, max.toLong()),
-        )
+        fun buildRows(lits: IntArray, weights: LongConstList?): List<LinearRow> {
+            fun row(op: LinearOp, bound: Long): LinearRow = if (weights != null) {
+                LinearRow.ofBools(lits, weights, op, bound)
+            } else {
+                LinearRow.ofBools(lits, op, bound)
+            }
+            return when {
+                min == max -> listOf(row(LinearOp.EQ, min.toLong()))
+                min == 0 && max < terms.count -> listOf(row(LinearOp.LE, max.toLong()))
+                min > 0 && max == terms.count -> listOf(row(LinearOp.GE, min.toLong()))
+                min == 0 && max == terms.count -> listOf(row(LinearOp.GE, 0L))
+                else -> listOf(row(LinearOp.GE, min.toLong()), row(LinearOp.LE, max.toLong()))
+            }
+        }
+        val rows = buildRows(terms.distinct, terms.weights)
         if (!hasRepeatedLiterals) LinearForm.Conjunction(rows) else LinearForm.Conjunction(rows) {
-            listOf(
-                LinearRow.ofBools(literals, LinearOp.GE, min.toLong()),
-                LinearRow.ofBools(literals, LinearOp.LE, max.toLong()),
-            )
+            buildRows(literals, null)
         }
     }
 

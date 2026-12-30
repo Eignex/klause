@@ -23,6 +23,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.ElementLpChoices
 import com.eignex.klause.lp.HullFamily
 import com.eignex.klause.lp.LpTuning
@@ -176,7 +177,7 @@ object LpAutoConfig {
 
                 is Cardinality -> {
                     if (binaryIntegerView) lpEmittable = true
-                    rows += 2
+                    rows += f.impliedLinearRows.size
                 }
 
                 is Clause -> {
