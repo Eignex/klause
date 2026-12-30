@@ -283,7 +283,7 @@ class IndependentWeightedComponentsTest {
         lines.appendLine("8 1 2 0")
         lines.appendLine("5 -1 0")
         lines.appendLine("7 -2 0")
-        // Block 1: larger 21-variable cyclic weighted block (first point within ~60 nodes, optimality proof far larger).
+        // Block 1: larger 21-variable cyclic weighted block (first point quickly, optimality proof far larger).
         val base = 3
         val n = 21
         for (i in 0 until n) {
