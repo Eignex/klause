@@ -1212,6 +1212,7 @@ private fun FiniteExecutionRequest.child(
                 state.weighted.softLiterals,
                 state.weighted.softWeights,
                 fixedCost = 0L,
+                coalesced = preparedPlan.weightedClauses?.coalesced == true,
             ),
         )
     } else {

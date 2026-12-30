@@ -254,19 +254,19 @@ internal object FinitePipeline {
             searchModel
         }
         val pinned = bakedModel !== searchModel
-        val weighted = sourcePlan.weightedClauses
+        val activeWeighted = remappedWeighted ?: sourcePlan.weightedClauses
         val componentSelection = if (optionalEngineBake || outcome.stats.infeasible) null else {
             (bakedModel as? BakedProblem)?.factorProjections
                 ?: plan.factorProjections.forEngineView(bakedModel)
         }
-        val layout = if (componentSelection == null || weighted != null) null else {
+        val layout = if (componentSelection == null || activeWeighted != null) null else {
             componentSelection.independentLayout(
                 request.solveCancellation, request.presolveBudget, PresolveLane.FINITE,
             )
         }
-        val weightedLayout = if (componentSelection == null || weighted == null) null else {
+        val weightedLayout = if (componentSelection == null || activeWeighted == null) null else {
             componentSelection.weightedIndependentLayout(
-                weighted, request.solveCancellation, request.presolveBudget, PresolveLane.FINITE,
+                activeWeighted, request.solveCancellation, request.presolveBudget, PresolveLane.FINITE,
             )
         }
         val finiteModel = bakedModel
