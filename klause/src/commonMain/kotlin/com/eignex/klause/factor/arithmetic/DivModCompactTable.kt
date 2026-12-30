@@ -26,6 +26,7 @@ private const val STEP_MINUS_LOW = 3
 private const val STEP_MINUS_HIGH = 4
 private const val STEP_MINUS_INT = 5
 private const val STEP_SCAN_COL = 6
+private const val STEP_COL0_RANGE = 7
 
 private const val PRUNE_MODE_NONE = 0
 private const val PRUNE_MODE_LIVE = 1
@@ -38,8 +39,9 @@ private const val PRUNE_APPLY = 1
 private const val PRUNE_UNINDEXED = 2
 
 // Reversible Compact-Table support maintainer for cached DivMod tables (at most DIV_MOD_MAX_PAIRS tuples).
-// Stores live tuples in a <=64-word bitset and maintains per-word residue watch lists, choosing the cheapest
-// pruning pass among watched dirty words, newly killed tuples, surviving tuples, or column residue scans.
+// Stores live tuples in a <=64-word bitset ordered by column 0 (dividend), maintains per-(column, word)
+// residue watch lists, and picks the cheapest pruning pass among watched words, killed tuples, live tuples,
+// or column residue scans.
 internal class DivModCompactTable(
     private val roles: IntArray,
     private val variables: IntArray,
@@ -54,6 +56,8 @@ internal class DivModCompactTable(
     private var colValValues: Array<LongArrayList>? = Array(numCols) { LongArrayList() }
     private var colLastWord: Array<IntArrayList>? = Array(numCols) { IntArrayList() }
     private var colWordPairs: Array<IntArrayList>? = Array(numCols) { IntArrayList() }
+    private var col0StartList: IntArrayList? = IntArrayList()
+    private var col0EndList: IntArrayList? = IntArrayList()
     private val colMinVal = LongArray(numCols) { Long.MAX_VALUE }
     private val colMaxVal = LongArray(numCols) { Long.MIN_VALUE }
     private val tupleValId = IntArray(maxTuples * numCols)
@@ -64,6 +68,8 @@ internal class DivModCompactTable(
     private var indexStarted = false
     private var indexTuple = 0
     private val colValStart = IntArray(numCols + 1)
+    private var col0TupleStart = IntArray(0)
+    private var col0TupleEnd = IntArray(0)
     private var colOfVid = IntArray(0)
     private var valValue = LongArray(0)
     private var valWordOffsets = IntArray(0)
@@ -134,6 +140,7 @@ internal class DivModCompactTable(
     private var tupleWordMask = 0L
     private var tupleBits = 0L
     private var tupleWord = 0
+    private var watchCol = 0
     private var watchCursor = -1
     private var pruneCol = 0
     private var pruneSubPhase = PRUNE_SCAN_RESIDUES
@@ -165,6 +172,8 @@ internal class DivModCompactTable(
         val values = checkNotNull(colValValues)
         val lastWords = checkNotNull(colLastWord)
         val pairs = checkNotNull(colWordPairs)
+        val c0Starts = checkNotNull(col0StartList)
+        val c0Ends = checkNotNull(col0EndList)
         for (c in 0 until numCols) {
             val v = roleScratch[roleOfCol[c]]
             val map = valToId[c]
@@ -175,11 +184,18 @@ internal class DivModCompactTable(
                 values[c].add(v)
                 lastWords[c].add(w)
                 pairs[c].add(1)
+                if (c == 0) {
+                    c0Starts.add(t)
+                    c0Ends.add(t + 1)
+                }
                 if (v < colMinVal[c]) colMinVal[c] = v
                 if (v > colMaxVal[c]) colMaxVal[c] = v
-            } else if (lastWords[c][localId] != w) {
-                lastWords[c][localId] = w
-                pairs[c][localId] = pairs[c][localId] + 1
+            } else {
+                if (c == 0) c0Ends[localId] = t + 1
+                if (lastWords[c][localId] != w) {
+                    lastWords[c][localId] = w
+                    pairs[c][localId] = pairs[c][localId] + 1
+                }
             }
             tupleValId[base + c] = localId
         }
@@ -222,6 +238,8 @@ internal class DivModCompactTable(
     private fun prepareIndexArrays() {
         val values = checkNotNull(colValValues)
         val pairs = checkNotNull(colWordPairs)
+        col0TupleStart = checkNotNull(col0StartList).toIntArray()
+        col0TupleEnd = checkNotNull(col0EndList).toIntArray()
         var offset = 0
         for (c in 0 until numCols) {
             colValStart[c] = offset
@@ -262,26 +280,29 @@ internal class DivModCompactTable(
         killedBits = LongArray(wordCount)
         scratchMask = LongArray(wordCount)
         val totalVals = valValue.size
-        watchHead = IntArray(wordCount) { -1 }
-        watchSize = IntArray(wordCount)
+        val bucketCount = numCols * wordCount
+        watchHead = IntArray(bucketCount) { -1 }
+        watchSize = IntArray(bucketCount)
         watchPrev = IntArray(totalVals) { -1 }
         watchNext = IntArray(totalVals) { -1 }
-        // Spread initial residues round-robin across each value's words so word 0 does not accumulate every watch.
+        // Place each value's initial watch at its midpoint word so endpoint narrowings skip interior-watching columns.
         for (vid in 0 until totalVals) {
             val pStart = valWordOffsets[vid]
             val span = valWordOffsets[vid + 1] - pStart
-            val r = pStart + (vid % span)
+            val r = pStart + (span ushr 1)
             residuePair[vid] = r
-            val w = valWordIdx[r]
-            val head = watchHead[w]
+            val bucket = watchBucket(colOfVid[vid], valWordIdx[r])
+            val head = watchHead[bucket]
             watchNext[vid] = head
             if (head >= 0) watchPrev[head] = vid
-            watchHead[w] = vid
-            watchSize[w]++
+            watchHead[bucket] = vid
+            watchSize[bucket]++
         }
         writeCursor = IntArray(0)
         indexed = true
     }
+
+    private fun watchBucket(col: Int, w: Int): Int = col * wordCount + w
 
     private fun fullWord(w: Int): Long {
         val remaining = tupleCount - (w shl 6)
@@ -292,6 +313,8 @@ internal class DivModCompactTable(
         colValValues = null
         colLastWord = null
         colWordPairs = null
+        col0StartList = null
+        col0EndList = null
     }
 
     fun propagate(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
@@ -341,15 +364,14 @@ internal class DivModCompactTable(
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -2
         clearKilledBits()
-        // Re-link any watches unlinked during level-0 pruning if a caller manually widened a root domain.
         for (vid in valValue.indices) {
-            val w = valWordIdx[residuePair[vid]]
-            if (watchPrev[vid] < 0 && watchHead[w] != vid) {
-                val head = watchHead[w]
+            val bucket = watchBucket(colOfVid[vid], valWordIdx[residuePair[vid]])
+            if (watchPrev[vid] < 0 && watchHead[bucket] != vid) {
+                val head = watchHead[bucket]
                 watchNext[vid] = head
                 if (head >= 0) watchPrev[head] = vid
-                watchHead[w] = vid
-                watchSize[w]++
+                watchHead[bucket] = vid
+                watchSize[bucket]++
             }
         }
     }
@@ -379,6 +401,7 @@ internal class DivModCompactTable(
         colStep = STEP_START
         pruneMode = PRUNE_MODE_NONE
         pruneCollectDone = false
+        watchCol = 0
         watchCursor = -1
         if (!synced) {
             filterPhase = CT_INIT_KILL
@@ -432,17 +455,19 @@ internal class DivModCompactTable(
             val allCovered = dom.min <= colMinVal[colIdx] && dom.max >= colMaxVal[colIdx] && dom.holeCount == 0L
             if (!allCovered) {
                 if (colStep == STEP_START) {
-                    if (dom.valueCount < (colValues / DIV_MOD_PLUS_SCAN_RATIO).toLong()) {
+                    if (colIdx == 0 && dom.holeCount == 0L) {
+                        colStep = STEP_COL0_RANGE
+                    } else if (dom.valueCount < (colValues / DIV_MOD_PLUS_SCAN_RATIO).toLong()) {
                         startPlus(dom)
                     } else {
                         cursorVid = start
                         colStep = STEP_SCAN_COL
                     }
                 }
-                val ok = if (colStep == STEP_SCAN_COL) {
-                    runScanCol(state, colIdx, dom)
-                } else {
-                    runPlus(state, colIdx, dom)
+                val ok = when (colStep) {
+                    STEP_COL0_RANGE -> runCol0RangeClear(state, dom, null)
+                    STEP_SCAN_COL -> runScanCol(state, colIdx, dom)
+                    else -> runPlus(state, colIdx, dom)
                 }
                 if (!ok) return false
             }
@@ -466,6 +491,7 @@ internal class DivModCompactTable(
                     chooseDeltaStrategy(colIdx, prev, curr)
                 }
                 val ok = when (colStep) {
+                    STEP_COL0_RANGE -> runCol0RangeClear(state, curr, prev)
                     STEP_SCAN_COL -> runScanCol(state, colIdx, curr)
                     STEP_PLUS_BUILD, STEP_PLUS_INTERSECT -> runPlus(state, colIdx, curr)
                     STEP_MINUS_LOW, STEP_MINUS_HIGH, STEP_MINUS_INT -> runMinus(state, colIdx, prev, curr)
@@ -481,6 +507,10 @@ internal class DivModCompactTable(
 
     private fun chooseDeltaStrategy(col: Int, prev: IntDomain, curr: IntDomain) {
         val colValues = (colValStart[col + 1] - colValStart[col]).toLong()
+        if (col == 0 && (prev.min < curr.min || prev.max > curr.max) && !colHasUnindexed[0]) {
+            colStep = STEP_COL0_RANGE
+            return
+        }
         // Wide, unindexed, or saturated domains cannot be diffed safely via valueCount or prev-domain walks.
         if (colHasUnindexed[col] || prev.valueCount == Long.MAX_VALUE || curr.valueCount == Long.MAX_VALUE) {
             if (curr.valueCount < colValues) {
@@ -516,6 +546,74 @@ internal class DivModCompactTable(
                 STEP_MINUS_INT
             }
         }
+    }
+
+    // Column 0 (dividend) tuples are ordered monotonically by value, so endpoint tightenings clear contiguous
+    // prefix/suffix bit ranges in one pass over the <=64-word bitset.
+    private fun runCol0RangeClear(state: PropagationState, curr: IntDomain, prev: IntDomain?): Boolean {
+        state.checkFiniteWork()
+        val col0Count = colValStart[1]
+        val loId = lowerBoundCol0(curr.min, col0Count)
+        if (loId >= col0Count) return clearTupleRange(0, tupleCount)
+        val hiId = upperBoundCol0(curr.max, col0Count)
+        if (hiId <= loId) return clearTupleRange(0, tupleCount)
+        val keepStart = col0TupleStart[loId]
+        val keepEnd = col0TupleEnd[hiId - 1]
+        if (keepStart > 0 && !clearTupleRange(0, keepStart)) return false
+        if (keepEnd < tupleCount && !clearTupleRange(keepEnd, tupleCount)) return false
+        if (curr.holeCount == 0L || prev == null) return activeWordsMask != 0L
+        // Interior holes remain in curr; switch to the cheaper of domain-side union or interior delta.
+        val survivingSpan = (hiId - loId).toLong()
+        if (curr.valueCount < survivingSpan) {
+            startPlus(curr)
+            return runPlus(state, 0, curr)
+        }
+        removedSoFar = 0L
+        targetRemoved = Long.MAX_VALUE
+        cursorVal = if (curr.min < prev.max) prev.higher(curr.min) else curr.max
+        colStep = STEP_MINUS_INT
+        return runMinus(state, 0, prev, curr)
+    }
+
+    private fun lowerBoundCol0(target: Long, count: Int): Int {
+        var lo = 0
+        var hi = count
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (valValue[mid] < target) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    private fun upperBoundCol0(target: Long, count: Int): Int {
+        var lo = 0
+        var hi = count
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (valValue[mid] <= target) lo = mid + 1 else hi = mid
+        }
+        return lo
+    }
+
+    private fun clearTupleRange(fromTuple: Int, toTuple: Int): Boolean {
+        if (fromTuple >= toTuple) return activeWordsMask != 0L
+        val firstW = fromTuple ushr 6
+        val lastW = (toTuple - 1) ushr 6
+        for (w in firstW..lastW) {
+            val oldW = tupleAlive[w]
+            if (oldW == 0L) continue
+            val loBit = if (w == firstW) fromTuple and 63 else 0
+            val hiBit = if (w == lastW) (toTuple - 1) and 63 else 63
+            val clearMask = if (loBit == 0 && hiBit == 63) {
+                -1L
+            } else {
+                val width = hiBit - loBit + 1
+                ((1L shl width) - 1L) shl loBit
+            }
+            val newW = oldW and clearMask.inv()
+            if (newW != oldW && !recordWordUpdate(w, 1L shl w, oldW, newW)) return false
+        }
+        return activeWordsMask != 0L
     }
 
     private fun startPlus(dom: IntDomain) {
@@ -687,12 +785,13 @@ internal class DivModCompactTable(
         return total
     }
 
-    private fun countWatchEntries(maskInit: Long): Long {
+    private fun countColumnWatches(col: Int, maskInit: Long): Long {
         var total = 0L
+        val base = col * wordCount
         var mask = maskInit
         while (mask != 0L) {
             val w = mask.countTrailingZeroBits()
-            total += watchSize[w]
+            total += watchSize[base + w]
             mask = mask and (mask - 1L)
         }
         return total
@@ -706,14 +805,39 @@ internal class DivModCompactTable(
         return markGen
     }
 
+    private fun tightenCol0Endpoints(state: PropagationState): Boolean {
+        val firstW = activeWordsMask.countTrailingZeroBits()
+        val firstT = (firstW shl 6) + tupleAlive[firstW].countTrailingZeroBits()
+        val lastW = 63 - activeWordsMask.countLeadingZeroBits()
+        val lastT = (lastW shl 6) + (63 - tupleAlive[lastW].countLeadingZeroBits())
+        val minA = valValue[tupleValId[firstT * numCols]]
+        val maxA = valValue[tupleValId[lastT * numCols]]
+        val v0 = variables[0]
+        val d0 = state.intDomains[v0]
+        if (minA <= d0.min && maxA >= d0.max) return true
+        val reason = ensureReason(state)
+        return (minA <= d0.min || state.tightenIntMin(v0, minA, reason)) &&
+            (maxA >= d0.max || state.tightenIntMax(v0, maxA, reason))
+    }
+
     private fun initPruneMode(state: PropagationState): Boolean {
+        if (activeWordsMask == 0L) return false
+        if (!(synced && pendingOnlyChangedCol == 0 && !colHasUnindexed[0]) && !tightenCol0Endpoints(state)) {
+            return false
+        }
         var activeCols = 0
         var anyActiveUnindexed = false
         var scanCost = 0L
+        var watchCost = 0L
+        val canWatch = synced && pendingDirtyWords != 0L
         for (c in 0 until numCols) {
             val dom = state.intDomains[variables[c]]
             val skipSelf = synced && pendingOnlyChangedCol == c && !colHasUnindexed[c]
-            val active = !dom.isFixed && !skipSelf
+            var active = !dom.isFixed && !skipSelf
+            if (active && canWatch && !colHasUnindexed[c]) {
+                val colWatches = countColumnWatches(c, pendingDirtyWords)
+                if (colWatches == 0L) active = false else watchCost += colWatches
+            }
             pruneColActive[c] = active
             if (active) {
                 activeCols++
@@ -724,10 +848,15 @@ internal class DivModCompactTable(
                 colHasUnindexed[c] = false
             }
         }
-        if (activeCols == 0) return false
+        if (activeCols == 0) {
+            pruneMode = PRUNE_MODE_WATCH
+            pruneCollectDone = true
+            pruneCol = numCols
+            return true
+        }
         val liveTuples = countBits(tupleAlive, activeWordsMask).toLong()
-        val canIncremental = synced && !anyActiveUnindexed && pendingDirtyWords != 0L
-        val watchCost = if (canIncremental) countWatchEntries(pendingDirtyWords) else Long.MAX_VALUE
+        val canIncremental = canWatch && !anyActiveUnindexed
+        val effectiveWatchCost = if (canIncremental) watchCost else Long.MAX_VALUE
         val killedTuples = if (canIncremental && killedWordsMask != 0L) {
             countBits(killedBits, killedWordsMask).toLong()
         } else {
@@ -735,12 +864,13 @@ internal class DivModCompactTable(
         }
         pruneCol = 0
         pruneCollectDone = false
+        watchCol = 0
         watchCursor = -1
         for (c in 0 until numCols) colBuf[c].clear()
         when {
-            watchCost <= killedTuples && watchCost <= liveTuples && watchCost < scanCost -> {
+            effectiveWatchCost <= killedTuples && effectiveWatchCost <= liveTuples && effectiveWatchCost < scanCost -> {
                 pruneMode = PRUNE_MODE_WATCH
-                tupleWordMask = pendingDirtyWords
+                tupleWordMask = 0L
             }
             killedTuples <= liveTuples && killedTuples < scanCost -> {
                 pruneMode = PRUNE_MODE_KILLED
@@ -779,7 +909,7 @@ internal class DivModCompactTable(
 
     private fun runPrune(state: PropagationState, limit: Int): Boolean {
         if (activeWordsMask == 0L) return false
-        if (pruneMode == PRUNE_MODE_NONE && !initPruneMode(state)) return true
+        if (pruneMode == PRUNE_MODE_NONE && !initPruneMode(state)) return false
         return when (pruneMode) {
             PRUNE_MODE_WATCH -> runPruneByWatch(state)
             PRUNE_MODE_LIVE -> runPruneByLive(state, limit)
@@ -802,26 +932,39 @@ internal class DivModCompactTable(
     }
 
     private fun collectWatchedValues(state: PropagationState) {
-        while (watchCursor >= 0 || tupleWordMask != 0L) {
-            if (watchCursor < 0) {
-                val w = tupleWordMask.countTrailingZeroBits()
-                tupleWordMask = tupleWordMask and (tupleWordMask - 1L)
-                tupleWord = w
-                watchCursor = watchHead[w]
-                if (watchCursor < 0) continue
-            }
-            state.checkFiniteWork()
-            val vid = watchCursor
-            // Capture watchNext before hasSupport may unlink vid into another word's watch list.
-            watchCursor = watchNext[vid]
-            val c = colOfVid[vid]
-            if (!pruneColActive[c]) continue
-            val v = valValue[vid]
-            if (v !in state.intDomains[variables[c]]) {
-                if (state.currentLevel == 0 && !state.undoLogging) unlinkWatch(vid, tupleWord)
+        while (watchCol < numCols) {
+            if (!pruneColActive[watchCol]) {
+                watchCol++
+                tupleWordMask = 0L
+                watchCursor = -1
                 continue
             }
-            if (!hasSupport(vid)) colBuf[c].add(v)
+            if (watchCursor < 0 && tupleWordMask == 0L) {
+                tupleWordMask = pendingDirtyWords
+            }
+            val c = watchCol
+            val dom = state.intDomains[variables[c]]
+            val base = c * wordCount
+            while (watchCursor >= 0 || tupleWordMask != 0L) {
+                if (watchCursor < 0) {
+                    val w = tupleWordMask.countTrailingZeroBits()
+                    tupleWordMask = tupleWordMask and (tupleWordMask - 1L)
+                    tupleWord = w
+                    watchCursor = watchHead[base + w]
+                    if (watchCursor < 0) continue
+                }
+                state.checkFiniteWork()
+                val vid = watchCursor
+                // Capture watchNext before hasSupport or unlinkWatch mutates this bucket.
+                watchCursor = watchNext[vid]
+                val v = valValue[vid]
+                if (v !in dom) {
+                    if (state.currentLevel == 0 && !state.undoLogging) unlinkWatch(vid, base + tupleWord)
+                    continue
+                }
+                if (!hasSupport(vid)) colBuf[c].add(v)
+            }
+            watchCol++
         }
     }
 
@@ -1172,15 +1315,15 @@ internal class DivModCompactTable(
         return false
     }
 
-    private fun unlinkWatch(vid: Int, w: Int) {
+    private fun unlinkWatch(vid: Int, bucket: Int) {
         val prev = watchPrev[vid]
-        if (prev < 0 && watchHead[w] != vid) return
+        if (prev < 0 && watchHead[bucket] != vid) return
         val next = watchNext[vid]
-        if (prev >= 0) watchNext[prev] = next else watchHead[w] = next
+        if (prev >= 0) watchNext[prev] = next else watchHead[bucket] = next
         if (next >= 0) watchPrev[next] = prev
         watchPrev[vid] = -1
         watchNext[vid] = -1
-        watchSize[w]--
+        watchSize[bucket]--
     }
 
     private fun moveWatch(vid: Int, newPair: Int) {
@@ -1188,12 +1331,14 @@ internal class DivModCompactTable(
         val newW = valWordIdx[newPair]
         residuePair[vid] = newPair
         if (oldW == newW) return
-        unlinkWatch(vid, oldW)
-        val head = watchHead[newW]
+        val col = colOfVid[vid]
+        unlinkWatch(vid, watchBucket(col, oldW))
+        val newBucket = watchBucket(col, newW)
+        val head = watchHead[newBucket]
         watchNext[vid] = head
         if (head >= 0) watchPrev[head] = vid
-        watchHead[newW] = vid
-        watchSize[newW]++
+        watchHead[newBucket] = vid
+        watchSize[newBucket]++
     }
 
     private fun ensureReason(state: PropagationState): IntArray? {
@@ -1251,6 +1396,7 @@ internal class DivModCompactTable(
         filterReasonReady = false
         pruneMode = PRUNE_MODE_NONE
         pruneCollectDone = false
+        watchCol = 0
         watchCursor = -1
         toExclude.clear()
         for (c in 0 until numCols) colBuf[c].clear()
