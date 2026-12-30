@@ -1659,6 +1659,7 @@ abstract interface com.eignex.klause.lp.cut/CutSharing { // com.eignex.klause.lp
     abstract fun exportGlobalCuts(): kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut> // com.eignex.klause.lp.cut/CutSharing.exportGlobalCuts|exportGlobalCuts(){}[0]
     abstract fun importCuts(kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut>, kotlin/IntArray = ...) // com.eignex.klause.lp.cut/CutSharing.importCuts|importCuts(kotlin.collections.List<com.eignex.klause.lp.cut.SharedCut>;kotlin.IntArray){}[0]
     open fun drainImportUses(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.lp.cut/CutSharing.drainImportUses|drainImportUses(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
+    open fun exportNewGlobalCuts(): kotlin.collections/List<com.eignex.klause.lp.cut/SharedCut> // com.eignex.klause.lp.cut/CutSharing.exportNewGlobalCuts|exportNewGlobalCuts(){}[0]
 }
 
 abstract interface com.eignex.klause.lp/RelaxationBuilder { // com.eignex.klause.lp/RelaxationBuilder|null[0]
