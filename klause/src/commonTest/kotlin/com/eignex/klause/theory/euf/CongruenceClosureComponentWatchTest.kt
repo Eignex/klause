@@ -104,4 +104,110 @@ class CongruenceClosureComponentWatchTest {
         assertIs<ComponentResult.Consistent>(session.propagate())
         assertEquals(true, session.boolValue(count - 1))
     }
+
+    @Test
+    fun `a stop during shared boolean disequality watch delivery should charge work and resume`() {
+        val cc = CongruenceClosureComponent()
+        val count = 4_096
+        val pairs = Array(count) { cc.addConstant() to cc.addConstant() }
+        val shared = Lit.make(0, true)
+        for ((lhs, rhs) in pairs) assertTrue(cc.addEqualityLiteral(shared, lhs, rhs))
+        var delivered = 0
+        var stopRequested = false
+        cc.addDisequalityListener { _, _, _ ->
+            delivered++
+            if (delivered == 1) stopRequested = true
+        }
+        var polls = 0
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                polls++
+                stopRequested
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        polls = 0
+        charged = 0L
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(shared xor 1)))
+        assertEquals(1, delivered)
+        assertTrue(charged > 0L)
+        assertTrue(polls > 0)
+        assertTrue(cc.areDisequal(pairs.first().first, pairs.first().second))
+        assertFalse(cc.areDisequal(pairs.last().first, pairs.last().second))
+
+        stopRequested = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(count, delivered)
+        assertTrue(cc.areDisequal(pairs.last().first, pairs.last().second))
+    }
+
+    @Test
+    fun `retracting a paused shared boolean watch delivery should discard undelivered watches`() {
+        val cc = CongruenceClosureComponent()
+        val count = 256
+        val pairs = Array(count) { cc.addConstant() to cc.addConstant() }
+        val shared = Lit.make(0, true)
+        for ((lhs, rhs) in pairs) assertTrue(cc.addEqualityLiteral(shared, lhs, rhs))
+        var delivered = 0
+        var stopRequested = false
+        cc.addDisequalityListener { _, _, _ ->
+            delivered++
+            if (delivered == 1) stopRequested = true
+        }
+        val control = ExecutionControl(cancellationPredicate = { stopRequested })
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Indeterminate>(session.push(SearchDecision.Bool(shared xor 1)))
+        assertEquals(1, delivered)
+        assertTrue(cc.areDisequal(pairs.first().first, pairs.first().second))
+        session.popTo(0)
+        assertFalse(cc.areDisequal(pairs.first().first, pairs.first().second))
+
+        stopRequested = false
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(shared)))
+        assertTrue(cc.areEqual(pairs.first().first, pairs.first().second))
+        assertTrue(cc.areEqual(pairs.last().first, pairs.last().second))
+
+        session.popTo(0)
+        delivered = 0
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(shared xor 1)))
+        assertEquals(count, delivered)
+        assertTrue(cc.areDisequal(pairs.last().first, pairs.last().second))
+    }
+
+    @Test
+    fun `a stop during peer watch delivery of an implied literal should preserve undelivered watches`() {
+        val cc = CongruenceClosureComponent()
+        val x = cc.addConstant()
+        val y = cc.addConstant()
+        val count = 256
+        val pairs = Array(count) { cc.addConstant() to cc.addConstant() }
+        val shared = Lit.make(0, true)
+        assertTrue(cc.addEqualityLiteral(shared, x, y))
+        for ((lhs, rhs) in pairs) assertTrue(cc.addEqualityLiteral(shared xor 1, lhs, rhs))
+        assertTrue(cc.addUnconditionalEquality(x, y))
+        var delivered = 0
+        var stopRequested = false
+        cc.addDisequalityListener { _, _, _ ->
+            delivered++
+            if (delivered == 1) stopRequested = true
+        }
+        val control = ExecutionControl(cancellationPredicate = { stopRequested })
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
+
+        assertIs<ComponentResult.Indeterminate>(session.initialize())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(1, delivered)
+        assertFalse(cc.areDisequal(pairs.last().first, pairs.last().second))
+
+        stopRequested = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(count, delivered)
+        assertTrue(cc.areDisequal(pairs.last().first, pairs.last().second))
+    }
 }
