@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
@@ -240,17 +241,16 @@ internal class ReifiedPropagator(
             Assumptions(boolKeys, boolVals, emptyIntArray(), emptyLongArray()),
             nativeSat = false,
         )
-        localState.workLimit = (state.workLimit - state.work).coerceAtLeast(1L)
+        val remaining = state.workLimit - state.work
+        if (remaining <= 0L) throw FinitePropagationInterrupted()
+        localState.workLimit = remaining
         val conflict = if (!localState.seeded) {
             emptyIntArray()
         } else {
             localState.runToFixpoint(allFactors = true, cancellation = state.finiteWork.cancellation)
         }
         state.work += localState.work
-        if (localState.runCancelled) {
-            state.checkFiniteWork()
-            return null
-        }
+        if (localState.runCancelled) throw FinitePropagationInterrupted()
         return conflict == null
     }
 
