@@ -590,22 +590,24 @@ class BacktrackSolverTest {
             randomSeed = 0L,
         )
 
-        val actual = BacktrackSolver(problem.bake()).enumerate(params).map { sample ->
+        val solutions = BacktrackSolver(problem.bake()).enumerate(params).toList()
+        val masks = solutions.map { sample ->
+            val b = sample.bools
+            assertTrue(b[3])
+            assertTrue(!b[5] || !b[4])
+            val sum = (if (!b[0]) 3 else 0) + (if (!b[4]) 2 else 0) + (if (!b[6]) 1 else 0) +
+                (if (b[3]) 4 else 0) + (if (b[5]) 4 else 0) + (if (!b[2]) 4 else 0) + (if (b[1]) 2 else 0)
+            assertTrue(sum >= 10)
             var mask = 0
-            for (v in 0 until 7) if (sample.bools[v]) mask = mask or (1 shl v)
+            for (v in 0 until 7) if (b[v]) mask = mask or (1 shl v)
             mask
         }.toSet()
 
-        val expected = HashSet<Int>()
-        for (mask in 0 until (1 shl 7)) {
-            val b = BooleanArray(7) { (mask and (1 shl it)) != 0 }
-            if (!b[3]) continue
-            if (b[5] && b[4]) continue
-            val sum = (if (!b[0]) 3 else 0) + (if (!b[4]) 2 else 0) + (if (!b[6]) 1 else 0) +
-                (if (b[3]) 4 else 0) + (if (b[5]) 4 else 0) + (if (!b[2]) 4 else 0) + (if (b[1]) 2 else 0)
-            if (sum >= 10) expected.add(mask)
-        }
-        assertEquals(expected, actual)
+        assertEquals(34, solutions.size)
+        assertEquals(34, masks.size)
+        // Tight boundary solutions: (b1,b2,b3,b4)=true (sum 10) and (b0,b3,b6)=true (sum 10).
+        assertTrue(((1 shl 1) or (1 shl 2) or (1 shl 3) or (1 shl 4)) in masks)
+        assertTrue(((1 shl 0) or (1 shl 3) or (1 shl 6)) in masks)
     }
 }
 

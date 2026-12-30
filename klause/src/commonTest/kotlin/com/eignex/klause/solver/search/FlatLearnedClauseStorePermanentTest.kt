@@ -25,7 +25,7 @@ class FlatLearnedClauseStorePermanentTest {
         val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { scanWork += it })
         val setup = TrailHost()
         val blockSize = 1 shl PERMANENT_WITNESS_BLOCK_SHIFT
-        val total = blockSize * 3
+        val total = blockSize * 4
         val lits = Array(total) { i ->
             intArrayOf((i * 3) * 2, (i * 3 + 1) * 2, (i * 3 + 2) * 2)
         }
@@ -36,7 +36,7 @@ class FlatLearnedClauseStorePermanentTest {
 
         val host = TrailHost()
         val trail = host.trail
-        // Level 1 satisfies all clauses in blocks 0..2 except clause 0 (level 2) and the last clause (level 3).
+        // Level 1 satisfies all clauses in blocks 0..3 except clause 0 (level 2) and the last clause (level 3).
         trail.enter(SearchDecision.Bool(lits[1][0]))
         for (i in 1 until total - 1) host.assignLiteral(lits[i][0])
         trail.enter(SearchDecision.Bool(lits[0][0]))
@@ -46,8 +46,8 @@ class FlatLearnedClauseStorePermanentTest {
 
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_NONE, store.unassignedPermanentLiteral(trail))
 
-        // Retract to level 1: clause 0 (block 0) and the last clause (block 2) lose their witnesses,
-        // while block 1's witnesses at level 1 survive intact and should be skipped as a block.
+        // Retract to level 1: clause 0 (block 0) and the last clause (block 3) lose their witnesses,
+        // while middle blocks 1 and 2 survive at level 1 and are skipped via their trail stamps.
         trail.retractTo(1, listener = null)
         store.onRetraction(1)
 
@@ -56,14 +56,26 @@ class FlatLearnedClauseStorePermanentTest {
         host.assignLiteral(lits[0][1])
 
         scanWork = 0L
-        val next = store.unassignedPermanentLiteral(trail)
-        assertEquals(lits[total - 1][0], next)
-        assertTrue(scanWork < (blockSize * 2).toLong())
+        assertEquals(lits[total - 1][0], store.unassignedPermanentLiteral(trail))
+        val skippedWork = scanWork
 
         host.assignLiteral(lits[total - 1][1])
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_NONE, store.unassignedPermanentLiteral(trail))
 
-        // Retracting below level 1 and re-entering level 1 must invalidate block 1's old trail stamp.
+        // Retracting below level 1 and re-entering level 1 must invalidate the old stamps and rescan middle blocks.
+        trail.retractTo(0, listener = null)
+        store.onRetraction(0)
+        trail.enter(SearchDecision.Bool(lits[1][0]))
+        for (i in 1 until total - 1) host.assignLiteral(lits[i][0])
+        trail.enter(SearchDecision.Bool(lits[0][1]))
+        host.assignLiteral(lits[0][1])
+
+        scanWork = 0L
+        assertEquals(lits[total - 1][0], store.unassignedPermanentLiteral(trail))
+        val rescannedWork = scanWork
+        assertTrue(skippedWork < rescannedWork)
+
+        // With an unsatisfied clause in block 1 after re-entering level 1, the invalidated block must be checked.
         trail.retractTo(0, listener = null)
         store.onRetraction(0)
         trail.enter(SearchDecision.Bool(lits[0][0]))
