@@ -320,10 +320,10 @@ class SmtTermSession internal constructor(
             atoms = atoms,
         )
         val watches = search.indexBooleanWatches(cc, pseudoBoolean, lira, datatypes)
-        cc.watchedBooleans = watches
-        pseudoBoolean.watchedBooleans = watches
-        lira.watchedBooleans = watches
-        datatypes.watchedBooleans = watches
+        cc.watchedBooleans = watches.forRecipient(cc)
+        pseudoBoolean.watchedBooleans = watches.forRecipient(pseudoBoolean)
+        lira.watchedBooleans = watches.forRecipient(lira)
+        datatypes.watchedBooleans = watches.forRecipient(datatypes)
         when (search.initialize()) {
             ComponentResult.Consistent -> Unit
             ComponentResult.Indeterminate -> failed("failed to initialize SMT search session")

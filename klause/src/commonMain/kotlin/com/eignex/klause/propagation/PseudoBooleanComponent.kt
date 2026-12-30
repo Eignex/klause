@@ -4,13 +4,13 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.BooleanWatchHandle
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigInt
@@ -26,7 +26,7 @@ import com.eignex.util.numbers.BigInt
 internal class PseudoBooleanComponent : SearchComponent {
     // Null until the first row, so that a session without one never wakes this component.
     private var engine: PropagationState? = null
-    internal var watchedBooleans: DynamicBits? = null
+    internal var watchedBooleans: BooleanWatchHandle? = null
     private val localOf = MutableIntIntMap()
     private val sharedOf = IntArrayList()
 
@@ -52,12 +52,16 @@ internal class PseudoBooleanComponent : SearchComponent {
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-        val state = engine ?: return ComponentResult.Consistent
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        val variable = localOf.getOrDefault(Lit.variable(decision.literal), -1)
+        return assertBoolean(decision.literal, context)
+    }
+
+    override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
+        val state = engine ?: return ComponentResult.Consistent
+        val variable = localOf.getOrDefault(Lit.variable(literal), -1)
         if (variable < 0) return ComponentResult.Consistent
         if (refutedAtRoot) return ROOT_CONFLICT
-        val value = Lit.isPositive(decision.literal)
+        val value = Lit.isPositive(literal)
         if (state.assignments.assignedAt(variable)) {
             // A row that forces the opposite has not been published yet, and publishing it reports the conflict.
             return if (state.assignments.valueAt(variable) == value) ComponentResult.Consistent
@@ -151,7 +155,7 @@ internal class PseudoBooleanComponent : SearchComponent {
                 variable = sharedOf.size
                 sharedOf.add(shared)
                 localOf.put(shared, variable)
-                watchedBooleans?.set(shared)
+                watchedBooleans?.watch(shared)
             }
             Lit.make(variable, Lit.isPositive(literals[index]))
         }

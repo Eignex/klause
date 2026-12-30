@@ -115,6 +115,10 @@ interface SearchComponent {
     /** Assert one shared decision at the current decision level. */
     fun assert(decision: SearchDecision, context: SearchContext): ComponentResult = ComponentResult.Consistent
 
+    /** Assert one Boolean literal at the current decision level without boxing into [SearchDecision.Bool]. */
+    fun assertBoolean(literal: Int, context: SearchContext): ComponentResult =
+        assert(SearchDecision.Bool(literal), context)
+
     /** Restore this component to [decisionLevel]. */
     fun retract(decisionLevel: Int) {}
 
