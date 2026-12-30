@@ -50,7 +50,7 @@ internal class PolynomialBooleanPropagation(
         ),
         chargeWork = { arithmetic.steps(it) },
     )
-    private val analyzer = SearchConflictAnalyzer { arithmetic.step() }
+    private val analyzer = SearchConflictAnalyzer(step = { arithmetic.step() })
     private val restart = EmaSearchRestart().apply { beginRun() }
 
     private val savedPhase = IntArray(nodes.size) { FALSE }

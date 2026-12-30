@@ -34,9 +34,9 @@ internal fun interface SearchReasonLookup {
 // https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
 // "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
 internal class SearchConflictAnalyzer(
-    private val step: () -> Unit = NO_STEP,
     private val charge: ((Long) -> Unit)? = null,
     private val cancelled: (() -> Boolean)? = null,
+    private val step: () -> Unit = NO_STEP,
 ) {
     private var seen = GenerationMarks(0)
     private var sparseSeen: IntHashSet? = null
@@ -96,7 +96,7 @@ internal class SearchConflictAnalyzer(
         stopped = false
         return try {
             val outcome = analyzeActive(raw, trail, bindingTop, reasonOf)
-            if (stopped) Outcome.Stopped else outcome
+            if (stopped || pollCancelled()) Outcome.Stopped else outcome
         } finally {
             flushWork()
         }

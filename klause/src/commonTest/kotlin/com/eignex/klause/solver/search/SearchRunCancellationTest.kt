@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -529,5 +530,52 @@ class SearchRunCancellationTest {
             assertEquals(1, session.learnedClauseCount)
             assertEquals(SearchRunEvent.Exhausted, run.next())
         }
+    }
+
+    @Test
+    fun `short leaf conflict exhausting budget on final batch should pause cleanly`() {
+        var spent = 0L
+        var limit = Long.MAX_VALUE
+        val component = object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (context.boolValue(0) == true && context.boolValue(1) == null) {
+                    context.publish(Lit.make(1, true))
+                }
+                return ComponentResult.Consistent
+            }
+
+            override fun check(context: SearchContext): ComponentCheck {
+                if (context.boolValue(0) == true && context.boolValue(1) == true) {
+                    if (limit == Long.MAX_VALUE) limit = spent + 1L
+                    return ComponentCheck.Infeasible(
+                        SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+                    )
+                }
+                return ComponentCheck.Feasible
+            }
+
+            override fun reasonFor(literal: Int): SearchExplanation? =
+                if (literal == Lit.make(1, true)) {
+                    SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(1, true)))
+                } else {
+                    null
+                }
+        }
+        val control = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
+        val session = initializedSession(component, cancellation = control)
+        val run = session.openRun(
+            numBoolVars = 1,
+            candidateHints = SearchCandidateHints { true },
+            lifecycle = pauseOnCancellation,
+        )
+
+        assertIs<SearchRunEvent.Paused>(run.next())
+        assertEquals(0, session.learnedClauseCount)
+
+        limit = Long.MAX_VALUE
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+        assertEquals(false, satisfied.model.valueOf(SearchBoolValue(0)))
+        assertEquals(1, session.learnedClauseCount)
+        assertEquals(SearchRunEvent.Exhausted, run.next())
     }
 }
