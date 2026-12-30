@@ -769,7 +769,7 @@ internal class TablePropagator(
         if (!delta) rebuildLive()
         if (!anyValid) return false
         if (allIndices(arity) { fullySupported[it] }) return true
-        val coarse = lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
+        val reasons = ColumnReasons(state)
         val wordCounts = scratch.wordCounts
         val removeBuf = scratch.removeBuf
         for (col in 0 until arity) {
@@ -785,7 +785,7 @@ internal class TablePropagator(
             val colLo = domLo[col]
             val colHi = domHi[col]
             val v = xs[col]
-            val reasons = ColumnReasons(state, col, coarse)
+            reasons.beginColumn(col)
             if (!tightenBounds(v, minSup, maxSup, reasons)) return false
             removeBuf.clear()
             state.intDomains[v].values.forEachValue { value ->
@@ -979,13 +979,13 @@ internal class TablePropagator(
         }
         if (!delta) rebuildLive()
         if (!anyValid) return false
-        val coarse = lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
+        val reasons = ColumnReasons(state)
         for (col in 0 until arity) {
             poll()
             if (supports.fullySupported[col]) continue
             // A valid row leaves every column at least one supported value.
             val v = xs[col]
-            val reasons = ColumnReasons(state, col, coarse)
+            reasons.beginColumn(col)
             if (!tightenBounds(v, supports.minSup[col], supports.maxSup[col], reasons)) return false
             // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are
             // singletons.
@@ -1133,17 +1133,29 @@ internal class TablePropagator(
         return true
     }
 
-    // Without the undo log nothing reads reasons, so every column's current domain stands in.
-    private inner class ColumnReasons(
-        private val state: PropagationState,
-        private val col: Int,
-        private val coarse: Lazy<IntArray?>,
-    ) {
+    // The coarse reason covers the sweep. An interval reason belongs to just one column.
+    private inner class ColumnReasons(private val state: PropagationState) {
+        private var col = -1
         private var interval: IntArray? = null
+        private var coarse: IntArray? = null
+        private var coarseReady = false
+
+        fun beginColumn(column: Int) {
+            col = column
+            interval = null
+        }
+
+        private fun coarseReason(): IntArray? {
+            if (!coarseReady) {
+                coarse = collectHoleAndBoundAntecedents(state, xs)
+                coarseReady = true
+            }
+            return coarse
+        }
 
         fun of(kind: Int, value: Long): IntArray? = when {
             state.currentLevel == 0 -> null
-            !state.undoLogging -> coarse.value
+            !state.undoLogging -> coarseReason()
             hi == null -> state.lazyReason(packed(col, kind, value))
             else -> interval ?: state.lazyReason(intArrayOf(col)).also { interval = it }
         }
