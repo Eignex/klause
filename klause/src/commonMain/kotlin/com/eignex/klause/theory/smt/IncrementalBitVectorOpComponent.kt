@@ -11,6 +11,8 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.litTruth
+import com.eignex.klause.solver.search.rawBoolValue
+import com.eignex.klause.solver.search.rawLiteralTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
@@ -44,8 +46,13 @@ import com.eignex.util.numbers.unaryMinus
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
-    private val completeBooleans: () -> BooleanArray?,
+    private val unassignedBoolValue: UnassignedBoolValue? = null,
 ) : SearchComponent, NonAssertingComponent {
+
+    // Completed value of an unassigned Boolean variable not filled by this component.
+    fun interface UnassignedBoolValue {
+        operator fun invoke(variable: Int): Boolean
+    }
 
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
@@ -53,10 +60,11 @@ internal class IncrementalBitVectorOpComponent(
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
     private var rootCheckPending = false
+    private var unblastedCount = 0
 
-    // The assignment on which the last check evaluated the word operations, or null when it had none to evaluate.
-    var completedValues: BooleanArray? = null
-        private set
+    // Sparse overrides for unassigned result bits filled during the latest accepted leaf check.
+    private var filledStates = EMPTY_BYTE_ARRAY
+    private val filledVars = IntArrayList()
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
     private var context: SearchContext? = null
@@ -96,6 +104,7 @@ internal class IncrementalBitVectorOpComponent(
             result = result,
         )
         entries.add(entry)
+        unblastedCount++
         entryByKey[key] = entry
         if (kind == LazyBvOpKind.MUL && canonLhs.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
@@ -120,8 +129,34 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context)
     }
 
+    override fun retract(decisionLevel: Int) {
+        clearFilledBits()
+    }
+
     fun beginQuery() {
+        clearFilledBits()
         rootCheckPending = true
+    }
+
+    // Completed value filled for unassigned [variable] at the latest accepted leaf: 0 for false, 1 for true, or -1.
+    fun completedBoolValue(variable: Int): Int {
+        if (filledVars.isEmpty() || variable !in filledStates.indices) return -1
+        return when (filledStates[variable]) {
+            FILLED_TRUE -> 1
+            FILLED_FALSE -> 0
+            else -> -1
+        }
+    }
+
+    // Overlays filled unassigned result bits onto an independent accepted-leaf snapshot.
+    fun applyCompletedValues(values: BooleanArray) {
+        if (filledVars.isEmpty()) return
+        for (i in 0 until filledVars.size) {
+            val variable = filledVars[i]
+            if (variable < values.size) {
+                values[variable] = filledStates[variable] == FILLED_TRUE
+            }
+        }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -137,9 +172,9 @@ internal class IncrementalBitVectorOpComponent(
             if (entry.blasted) continue
             context.executionControls.cancellation.charge(entry.lhs.size.toLong())
             if (context.cancelled()) return ComponentResult.Indeterminate
-            if (entry.result.none { context.boolValue(it ushr 1) != null }) continue
+            if (!hasAssignedBit(context, entry.result)) continue
             val clause = mismatch(context, entry, root = true) ?: continue
-            if (clause.all { context.boolValue(it ushr 1) != null }) {
+            if (allAssigned(context, clause)) {
                 return ComponentResult.Conflict(SearchExplanation(clause))
             }
         }
@@ -147,14 +182,13 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     override fun check(context: SearchContext): ComponentCheck {
+        clearFilledBits()
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        completedValues = null
-        if (entries.all { it.blasted }) return ComponentCheck.Feasible
+        if (unblastedCount == 0) return ComponentCheck.Feasible
         // Registration order is topological. Each result is fresh, so a free bit can be filled once
         // and read by all later operations, including through a complemented wire.
-        completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
         var violated = false
         var blastedThisCheck = false
         // The lemmas wait in the queue, so every operation is judged on the same assignment. The assigned bits of a
@@ -162,18 +196,28 @@ internal class IncrementalBitVectorOpComponent(
         for (entry in entries) {
             if (entry.blasted) continue
             context.executionControls.cancellation.charge(entry.lhs.size.toLong())
-            if (context.cancelled()) return ComponentCheck.Indeterminate
+            if (context.cancelled()) {
+                clearFilledBits()
+                return ComponentCheck.Indeterminate
+            }
             val clause = mismatch(context, entry, root = false) ?: continue
             if (!violated) {
-                if (!context.consumeCheck()) return ComponentCheck.Indeterminate
+                if (!context.consumeCheck()) {
+                    clearFilledBits()
+                    return ComponentCheck.Indeterminate
+                }
                 violated = true
                 totalViolations++
             }
             when (recordViolationAndMaybeBlast(context, entry, allowBlast = !blastedThisCheck)) {
                 BlastOutcome.BLASTED -> blastedThisCheck = true
-                BlastOutcome.CANCELLED -> return ComponentCheck.Indeterminate
+                BlastOutcome.CANCELLED -> {
+                    clearFilledBits()
+                    return ComponentCheck.Indeterminate
+                }
                 // A guessed input is a premise of the lemma, never a fact on the trail.
-                BlastOutcome.SKIPPED -> if (clause.all { context.litTruth(it) == false }) {
+                BlastOutcome.SKIPPED -> if (isFalsifiedClause(context, clause)) {
+                    clearFilledBits()
                     return ComponentCheck.Infeasible(SearchExplanation(clause))
                 } else {
                     pendingClauses.add(clause)
@@ -181,6 +225,7 @@ internal class IncrementalBitVectorOpComponent(
             }
         }
         if (!violated) return ComponentCheck.Feasible
+        clearFilledBits()
         context.requestPropagation()
         return flushPendingClauses(context).toCheck()
     }
@@ -201,8 +246,8 @@ internal class IncrementalBitVectorOpComponent(
         var clause: IntArray? = null
         for (i in entry.result.indices) {
             val literal = entry.result[i]
-            val assigned = context.boolValue(literal ushr 1)
-            if (root && assigned == null) continue
+            val assigned = context.rawBoolValue(literal ushr 1)
+            if (root && assigned < 0) continue
             val bit = when (kind) {
                 LazyBvOpKind.AND -> truth(context, lhs[i], root) && truth(context, rhs[i], root)
                 LazyBvOpKind.OR -> truth(context, lhs[i], root) || truth(context, rhs[i], root)
@@ -218,9 +263,9 @@ internal class IncrementalBitVectorOpComponent(
                     (chunk ushr (i % Long.SIZE_BITS)) and 1L != 0L
                 }
             }
-            if (assigned == null) {
-                checkNotNull(completedValues)[literal ushr 1] = bit
-            } else if (assigned != bit && clause == null) {
+            if (assigned < 0) {
+                recordFilledBit(literal ushr 1, bit)
+            } else if ((assigned == 1) != bit && clause == null) {
                 clause = buildConflictClause(context, entry, a, b, i, bit, root)
             }
         }
@@ -434,10 +479,17 @@ internal class IncrementalBitVectorOpComponent(
             pending.nextClauseIndex++
             totalBlastedClauses++
         }
-        pending.entry.blasted = true
-        pending.pairedEntry?.blasted = true
+        markBlasted(pending.entry)
+        pending.pairedEntry?.let(::markBlasted)
         pendingBlast = null
         return BlastOutcome.BLASTED
+    }
+
+    private fun markBlasted(entry: LazyOpEntry) {
+        if (!entry.blasted) {
+            entry.blasted = true
+            unblastedCount--
+        }
     }
 
     private fun rollbackPendingBlast(context: SearchContext, pending: PendingBlast): BlastOutcome {
@@ -528,26 +580,85 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun assignedTruth(context: SearchContext, lit: Int): Boolean? {
-        if (lit == trueLit) return true
-        if (lit == (trueLit xor 1)) return false
-        return context.litTruth(lit)
+    private fun clearFilledBits() {
+        if (filledVars.isEmpty()) return
+        for (i in 0 until filledVars.size) {
+            filledStates[filledVars[i]] = 0
+        }
+        filledVars.clear()
     }
 
-    private fun truth(context: SearchContext, lit: Int, root: Boolean): Boolean {
-        if (!root) return checkNotNull(completedValues).truth(lit)
-        return assignedTruth(context, lit) ?: !Lit.isPositive(lit)
+    private fun recordFilledBit(variable: Int, value: Boolean) {
+        if (variable >= filledStates.size) {
+            val doubled = if (filledStates.size > Int.MAX_VALUE / 2) Int.MAX_VALUE else filledStates.size * 2
+            filledStates = filledStates.copyOf(maxOf(variable + 1, doubled))
+        }
+        if (filledStates[variable].toInt() == 0) filledVars.add(variable)
+        filledStates[variable] = if (value) FILLED_TRUE else FILLED_FALSE
+    }
+
+    private fun hasAssignedBit(context: SearchContext, bits: IntArray): Boolean {
+        for (lit in bits) {
+            if (context.rawBoolValue(lit ushr 1) >= 0) return true
+        }
+        return false
+    }
+
+    private fun allAssigned(context: SearchContext, literals: IntArray): Boolean {
+        for (lit in literals) {
+            if (context.rawBoolValue(lit ushr 1) < 0) return false
+        }
+        return true
+    }
+
+    private fun isFalsifiedClause(context: SearchContext, clause: IntArray): Boolean {
+        for (lit in clause) {
+            if (context.rawLiteralTruth(lit) != 0) return false
+        }
+        return true
+    }
+
+    private fun rootTruth(context: SearchContext, lit: Int): Boolean {
+        if (lit == trueLit) return true
+        if (lit == (trueLit xor 1)) return false
+        val assigned = context.rawLiteralTruth(lit)
+        return if (assigned >= 0) assigned == 1 else !Lit.isPositive(lit)
+    }
+
+    private fun leafTruth(context: SearchContext, lit: Int): Boolean {
+        val assigned = context.rawLiteralTruth(lit)
+        if (assigned >= 0) return assigned == 1
+        return unassignedLeafTruth(lit)
+    }
+
+    private fun unassignedLeafTruth(lit: Int): Boolean {
+        val variable = lit ushr 1
+        val filled = completedBoolValue(variable)
+        val value = if (filled >= 0) filled == 1 else (unassignedBoolValue?.invoke(variable) ?: false)
+        return value == Lit.isPositive(lit)
+    }
+
+    private fun truth(context: SearchContext, lit: Int, root: Boolean): Boolean =
+        if (root) rootTruth(context, lit) else leafTruth(context, lit)
+
+    private fun packWord(context: SearchContext, bits: IntArray, start: Int, width: Int, root: Boolean): Long {
+        var word = 0L
+        if (root) {
+            for (i in 0 until width) {
+                if (rootTruth(context, bits[start + i])) word = word or (1L shl i)
+            }
+        } else {
+            for (i in 0 until width) {
+                if (leafTruth(context, bits[start + i])) word = word or (1L shl i)
+            }
+        }
+        return word
     }
 
     private fun unsigned(context: SearchContext, bits: IntArray, root: Boolean): BigInt {
+        if (bits.size <= Long.SIZE_BITS) return bigIntOf(packWord(context, bits, 0, bits.size, root).toULong())
         fun pack(start: Int, width: Int): BigInt {
-            if (width <= Long.SIZE_BITS) {
-                var word = 0L
-                for (i in start until start + width) {
-                    if (truth(context, bits[i], root)) word = word or (1L shl (i - start))
-                }
-                return bigIntOf(word.toULong())
-            }
+            if (width <= Long.SIZE_BITS) return bigIntOf(packWord(context, bits, start, width, root).toULong())
             // A balanced merge avoids copying a growing prefix for each word.
             val lowWidth = (width - 1).takeHighestOneBit()
             val low = pack(start, lowWidth)
@@ -626,6 +737,9 @@ internal class IncrementalBitVectorOpComponent(
 
     companion object {
         internal val EMPTY_INT_ARRAY = IntArray(0)
+        private val EMPTY_BYTE_ARRAY = ByteArray(0)
+        private const val FILLED_FALSE: Byte = 1
+        private const val FILLED_TRUE: Byte = 2
 
         fun shiftStageCount(width: Int): Int {
             var stages = 0
