@@ -9,7 +9,6 @@ import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndB
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -61,7 +60,6 @@ internal class DivModSupports(
     val retained: Boolean = storageCells <= availableCells
     private val compactTable = if (retained) DivModCompactTable(roles, variables, maxPairs) else null
     private val supports = if (retained) emptyArray() else Array(variables.size) { LongHashSet() }
-    private val supportLists = if (retained) emptyArray() else Array(variables.size) { LongArrayList() }
     private val minima = if (retained) LongArray(0) else LongArray(variables.size)
     private val maxima = if (retained) LongArray(0) else LongArray(variables.size)
     private val roleScratch = if (retained) LongArray(0) else LongArray(roles.size)
@@ -252,7 +250,6 @@ internal class DivModSupports(
             val value = roleScratch[role]
             val column = columns[role]
             if (supports[column].add(value)) {
-                supportLists[column].add(value)
                 if (value < minima[column]) minima[column] = value
                 if (value > maxima[column]) maxima[column] = value
             }
@@ -299,7 +296,6 @@ internal class DivModSupports(
 
     private fun resetFilter(priorReason: IntArray?) {
         for (values in supports) values.clear()
-        for (list in supportLists) list.clear()
         minima.fill(Long.MAX_VALUE)
         maxima.fill(Long.MIN_VALUE)
         built = false
@@ -362,7 +358,7 @@ internal class DivModSupports(
         if (afterBounds.valueCount == values.size.toLong()) return true
         val span = afterBounds.spanOrNull(limit.toLong()) ?: return true
         if (span.size == values.size) return true
-        val survivors = supportLists[column].toLongArray()
+        val survivors = values.toLongArray()
         if (survivors.size > 1) survivors.sort()
         return state.restrictIntToSurvivors(variable, survivors, filterReason)
     }

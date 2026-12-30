@@ -240,10 +240,11 @@ internal inline fun IntSpan.forEachValue(visit: (Long) -> Unit) {
     }
 }
 
-internal fun IntDomain.singleWordMaskAt(origin: Long): Long? {
-    if (min < origin) return null
+// Every domain contains its minimum, so zero unambiguously requests the general traversal.
+internal fun IntDomain.singleWordMaskAt(origin: Long): Long {
+    if (min < origin) return 0L
     val span = max - origin
-    if (span !in 0L..63L) return null
+    if (span !in 0L..63L) return 0L
     return when (this) {
         is BitsetDomain -> singleWordMaskRelativeTo(origin)
         is ContiguousDomain -> {
@@ -251,7 +252,7 @@ internal fun IntDomain.singleWordMaskAt(origin: Long): Long? {
             val bits = if (len == 64) -1L else (1L shl len) - 1L
             bits shl (min - origin).toInt()
         }
-        else -> null
+        else -> 0L
     }
 }
 
@@ -260,9 +261,9 @@ internal fun IntDomain.singleWordMaskAt(origin: Long): Long? {
 internal inline fun IntDomain.forEachRemovedValue(narrower: IntDomain, visit: (Long) -> Boolean): Boolean {
     if (narrower.min < min || narrower.max > max) return false
     val prevMask = singleWordMaskAt(min)
-    if (prevMask != null) {
+    if (prevMask != 0L) {
         val curMask = narrower.singleWordMaskAt(min)
-        if (curMask != null) {
+        if (curMask != 0L) {
             if ((curMask and prevMask.inv()) != 0L) return false
             var removed = prevMask and curMask.inv()
             while (removed != 0L) {

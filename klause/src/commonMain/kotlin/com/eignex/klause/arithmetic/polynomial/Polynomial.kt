@@ -193,6 +193,8 @@ internal class Polynomial private constructor(
     val wideUnivariateVariable: Int? = null,
 ) {
     private var cachedHash = 0
+    private var cachedTerms: List<PolynomialTerm>? = null
+    private var cachedVariables: List<Int>? = null
 
     internal val rawCoefficients: Map<Monomial, BigFraction> get() = coefficients
     val termCount: Int get() = coefficients.size
@@ -200,40 +202,55 @@ internal class Polynomial private constructor(
     internal val isOne: Boolean get() = coefficients.size == 1 && coefficients[Monomial.ONE] == BigFraction.ONE
 
     val terms: List<PolynomialTerm> get() {
-        if (coefficients.isEmpty()) return emptyList()
-        if (coefficients.size == 1) {
+        cachedTerms?.let { return it }
+        val computed = if (coefficients.isEmpty()) {
+            emptyList()
+        } else if (coefficients.size == 1) {
             val entry = coefficients.entries.first()
-            return listOf(PolynomialTerm(entry.key, entry.value))
+            listOf(PolynomialTerm(entry.key, entry.value))
+        } else {
+            val result = ArrayList<PolynomialTerm>(coefficients.size)
+            for ((monomial, coefficient) in coefficients) {
+                result.add(PolynomialTerm(monomial, coefficient))
+            }
+            result.sortWith(TERM_ORDER)
+            result
         }
-        val result = ArrayList<PolynomialTerm>(coefficients.size)
-        for ((monomial, coefficient) in coefficients) {
-            result.add(PolynomialTerm(monomial, coefficient))
-        }
-        result.sortWith(TERM_ORDER)
-        return result
+        cachedTerms = computed
+        return computed
     }
 
     val variables: List<Int> get() {
-        if (coefficients.isEmpty()) return emptyList()
-        if (coefficients.size == 1) return coefficients.keys.first().variables
-        val collected = IntArrayList()
-        for (monomial in coefficients.keys) {
-            for (index in 0 until monomial.variableCount) {
-                collected.add(monomial.variableAt(index))
+        cachedVariables?.let { return it }
+        val computed = if (coefficients.isEmpty()) {
+            emptyList()
+        } else if (coefficients.size == 1) {
+            coefficients.keys.first().variables
+        } else {
+            val collected = IntArrayList()
+            for (monomial in coefficients.keys) {
+                for (index in 0 until monomial.variableCount) {
+                    collected.add(monomial.variableAt(index))
+                }
+            }
+            if (collected.size == 0) {
+                emptyList()
+            } else {
+                val array = collected.toIntArray()
+                array.sort()
+                val result = ArrayList<Int>(array.size)
+                var previous = -1
+                for (variable in array) {
+                    if (variable != previous) {
+                        result.add(variable)
+                        previous = variable
+                    }
+                }
+                result
             }
         }
-        if (collected.size == 0) return emptyList()
-        val array = collected.toIntArray()
-        array.sort()
-        val result = ArrayList<Int>(array.size)
-        var previous = -1
-        for (variable in array) {
-            if (variable != previous) {
-                result.add(variable)
-                previous = variable
-            }
-        }
-        return result
+        cachedVariables = computed
+        return computed
     }
 
     val mainVariable: Int? get() {

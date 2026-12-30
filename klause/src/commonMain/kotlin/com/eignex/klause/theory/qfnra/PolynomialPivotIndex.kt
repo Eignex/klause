@@ -67,7 +67,7 @@ internal class PolynomialPivotIndex(
 
     fun nextSection(): PolynomialEquationalProjection? {
         refresh()
-        return if (heapSize == 0) null else checkNotNull(selections[heap[0]]).section(arithmetic)
+        return if (heapSize == 0) null else checkNotNull(selections[heap[0]]).section(arithmetic, heap[0])
     }
 
     private fun queue(slot: Int) {

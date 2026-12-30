@@ -1,9 +1,12 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -182,5 +185,64 @@ class FlatZincFloatConstraintsTest {
             """.trimIndent(),
         )
         assertIs<SolveResult.Unsat>(disjointAlias.solve())
+    }
+
+    @Test
+    fun `named float parameter arrays should be accepted in float linear constraints`() {
+        for ((rhs, expectSat) in listOf("3.0" to true, "4.0" to false)) {
+            val source = """
+                array [1..2] of float: a = [1.0, 2.0];
+                constraint float_lin_eq([1.0, 1.0], a, $rhs);
+                solve satisfy;
+            """.trimIndent()
+            val result = solveFlatZinc(source)
+            if (expectSat) assertIs<SolveResult.Sat>(result, rhs) else assertIs<SolveResult.Unsat>(result, rhs)
+        }
+    }
+
+    @Test
+    fun `named float parameter arrays should fold in float array extrema`() {
+        val program = parseFlatZinc(
+            """
+            array [1..2] of float: a = [1.0, 2.0];
+            var 0.0..5.0: r;
+            constraint array_float_maximum(r, a);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val solved = assertIs<SolveResult.Sat>(program.solve())
+        assertEquals(2.0, solved.assignment.reals[program.floatVarsByName.getValue("r").varId])
+    }
+
+    @Test
+    fun `float division by zero constant should be unsatisfiable`() {
+        for (source in listOf(
+            "var 0.0..5.0: x; var 0.0..5.0: y; constraint float_div(x, 0.0, y); solve satisfy;",
+            "var 0.0..5.0: y; constraint float_div(0.0, 0.0, y); solve satisfy;",
+        )) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source), source)
+        }
+    }
+
+    @Test
+    fun `enumerating a model with int2float and float_ne_reif should list all solutions`() {
+        val program = parseFlatZinc(
+            """
+            var 1..3: x :: output_var;
+            var 0.0..3.0: y;
+            var bool: b :: output_var;
+            constraint int2float(x,y);
+            constraint float_ne_reif(y,2.0,b);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val xVar = program.intVarsByName.getValue("x")
+        val bVar = program.boolVarsByName.getValue("b")
+
+        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[xVar] to it.bools[bVar] }
+            .toSet()
+
+        assertEquals(setOf(1L to true, 2L to false, 3L to true), actual)
     }
 }

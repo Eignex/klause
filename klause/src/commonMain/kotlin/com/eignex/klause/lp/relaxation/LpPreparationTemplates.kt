@@ -25,7 +25,6 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.countingAdmitted
@@ -272,7 +271,7 @@ internal class LpPreparationTemplates private constructor(
     fun bound(variable: Int): LpIntegerBoundTemplate? = bounds[variable]
 
     fun sharesScope(namespace: Any, problem: Problem): Boolean = this.namespace === namespace &&
-        semantics == problem.semantics && finite == (problem is BakedProblem) &&
+        semantics == problem.semantics && finite == problem.isBakedFiniteProjection &&
         source.numBoolVars == problem.numBoolVars && source.numIntVars == problem.numIntVars &&
         source.numRealVars == problem.numRealVars
 
@@ -370,7 +369,7 @@ internal class LpPreparationTemplates private constructor(
                     }
                     if (!visit()) return null
                     return LpPreparationTemplates(
-                        problem, namespace, rowScope, problem.semantics, problem is BakedProblem,
+                        problem, namespace, rowScope, problem.semantics, problem.isBakedFiniteProjection,
                         0L, true, old.factors, changedBounds ?: old.bounds,
                         emptyList(), old.source !== problem, old.factors.size, reusedBounds,
                         0, old.storageUnits, changedBounds == null, old.hasBoundConditions, old.boundRowsCompiled)
@@ -383,7 +382,7 @@ internal class LpPreparationTemplates private constructor(
                     if (!visit()) return null
                     return requireNotNull(old).let {
                         LpPreparationTemplates(
-                            problem, namespace, rowScope, problem.semantics, problem is BakedProblem,
+                            problem, namespace, rowScope, problem.semantics, problem.isBakedFiniteProjection,
                             it.objectiveConstant, false, it.factors, it.bounds, it.components,
                             it.source !== problem, it.factors.size, it.bounds.size, it.components.size,
                             it.storageUnits, true, it.hasBoundConditions, it.boundRowsCompiled)
@@ -446,7 +445,7 @@ internal class LpPreparationTemplates private constructor(
                 if (reuseMetadata) {
                     if (!visit()) return null
                     return LpPreparationTemplates(problem, namespace, rowScope, problem.semantics,
-                        problem is BakedProblem, 0L, true, factors, bounds, emptyList(),
+                        problem.isBakedFiniteProjection, 0L, true, factors, bounds, emptyList(),
                         old != null && old.source !== problem, reusedFactors, reusedBounds, 0, storage,
                         hasBoundConditions = hasBoundConditions, boundRowsCompiled = compileBoundRows)
                 }
@@ -504,12 +503,14 @@ internal class LpPreparationTemplates private constructor(
                     }
                 }
                 if (!visit()) return null
-                return LpPreparationTemplates(problem, namespace, rowScope, problem.semantics, problem is BakedProblem,
+                return LpPreparationTemplates(
+                    problem, namespace, rowScope, problem.semantics, problem.isBakedFiniteProjection,
                     objective?.constant ?: 0L, false,
                     factors, bounds, components, old != null && old.source !== problem,
                     reusedFactors, reusedBounds,
                     reusedComponents, storage, hasBoundConditions = hasBoundConditions,
-                    boundRowsCompiled = compileBoundRows)
+                    boundRowsCompiled = compileBoundRows,
+                )
             } finally {
                 onWork(units)
             }

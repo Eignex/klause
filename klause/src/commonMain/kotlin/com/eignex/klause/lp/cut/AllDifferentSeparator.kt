@@ -5,7 +5,7 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.IntervalUnion
 import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.LongArrayList
@@ -57,7 +57,7 @@ internal class AllDifferentSeparator : CutSeparator {
         return cuts
     }
 
-    private fun distinctSumBounds(vars: IntArray, session: PropagationSession): Pair<Long, Long> {
+    private fun distinctSumBounds(vars: IntArray, session: DomainView): Pair<Long, Long> {
         val lower = LongArrayList(vars.size)
         val upper = LongArrayList(vars.size)
         for (v in vars) {

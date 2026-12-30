@@ -11,7 +11,10 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingState
+import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.DomainPremiseView
+import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -52,7 +55,7 @@ enum class VarKind {
  */
 class PropagationSession private constructor(
     /** The problem being propagated. */
-    val problem: Problem,
+    override val problem: Problem,
     private var cancellation: ExecutionControl,
     propagationCancelFloor: Int,
     nativeSat: Boolean,
@@ -70,7 +73,7 @@ class PropagationSession private constructor(
     onPropagationWork: ((() -> Long) -> Unit)? = null,
     retainedRootClauses: List<RetainedBooleanClause> = emptyList(),
     rebindable: Boolean = false,
-) {
+) : DomainPremiseView {
     /** Construct a private propagation projection over [problem]. */
     constructor(
         problem: Problem,
@@ -459,15 +462,18 @@ class PropagationSession private constructor(
         return out
     }
 
-    internal fun equalityLit(varId: Int, value: Long, positive: Boolean = true): Int =
-        Lit.make(state.atomVarEq(varId, value), positive)
+    /** Literal `x_v = value` ([positive]) or its negation. */
+    override fun equalityLit(v: Int, value: Long, positive: Boolean): Int =
+        Lit.make(state.atomVarEq(v, value), positive)
 
     /** Literal `x_v ≥ threshold` ([positive]) or its negation — for LP/energetic explanation
      *  clauses, whose reason atoms are absolute variable bounds. */
-    fun boundGeLit(v: Int, threshold: Long, positive: Boolean): Int = Lit.make(state.atomVarGe(v, threshold), positive)
+    override fun boundGeLit(v: Int, threshold: Long, positive: Boolean): Int =
+        Lit.make(state.atomVarGe(v, threshold), positive)
 
     /** Literal `x_v ≤ threshold` ([positive]) or its negation. See [boundGeLit]. */
-    fun boundLeLit(v: Int, threshold: Long, positive: Boolean): Int = Lit.make(state.atomVarLe(v, threshold), positive)
+    override fun boundLeLit(v: Int, threshold: Long, positive: Boolean): Int =
+        Lit.make(state.atomVarLe(v, threshold), positive)
 
     // Read by heuristics that run propagation inside one decision, since the engine only polls between nodes.
     internal val cancelRequested: Boolean get() = state.work >= state.workLimit || cancellation.pollStop()
@@ -756,7 +762,7 @@ class PropagationSession private constructor(
     }.iterator()
 
     /** Current decision level — number of pins on the trail. 0 = no decisions (post-bake). */
-    val decisionLevel: Int get() = trail.size
+    override val decisionLevel: Int get() = trail.size
 
     /**
      * True when bake-time propagation proved the problem Unsat. The bake stops at the first conflict, so the
@@ -768,7 +774,7 @@ class PropagationSession private constructor(
     val propagationCount: Long get() = retainedState?.propagations ?: retiredPropagationCount
 
     /** Current bool value: pinned by decision OR forced by propagation. `null` = free. */
-    fun boolValue(v: Int): Boolean? = state.boolValues[v]
+    override fun boolValue(v: Int): Boolean? = state.boolValues[v]
 
     internal fun boolAssignedAt(v: Int): Boolean = state.assignments.assignedAt(v)
 
@@ -782,7 +788,7 @@ class PropagationSession private constructor(
         get() = retainedState?.assignments?.assignedCount ?: 0
 
     /** Current int domain after propagation. Always non-empty unless the session is Unsat. */
-    fun intDomain(v: Int): IntDomain = state.intDomains[v]
+    override fun intDomain(v: Int): IntDomain = state.intDomains[v]
 
     private var leafColumns: LeafColumns? = null
 

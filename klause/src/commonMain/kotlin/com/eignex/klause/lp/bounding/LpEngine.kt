@@ -91,10 +91,11 @@ import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.Learned
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
@@ -203,7 +204,7 @@ internal class LpEngine(
     internal var sink: SolveStatsSink,
     internal val solveContext: LpSolveContext = LpSolveContext.Production,
     private val deferred: Boolean = false,
-    internal val projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    internal val projections: PreparedFactorProjections? = problem.attachedFactorProjections(),
     private val nodeWorkAllowance: () -> Long? = { null },
     private val rootWorkAllowance: () -> Long? = nodeWorkAllowance,
     private val containingWork: (Long) -> Unit = {},
@@ -1896,7 +1897,12 @@ internal class LpEngine(
                     add(RltCutSeparator())
                     add(AggregationMirSeparator())
                     if (params.lpPlan.impliedBoundCuts) {
-                        add(ImpliedBoundSeparator(maxCandidates = cutTuning.maxImpliedBoundCandidates))
+                        add(
+                            ImpliedBoundSeparator(
+                                maxCandidates = cutTuning.maxImpliedBoundCandidates,
+                                buildGraph = Problem::propagatedImplicationGraph,
+                            ),
+                        )
                     }
                     if (params.lpPlan.flowCoverCuts) add(FlowCoverSeparator())
                     val coef = constructionLongArray(problem.numIntVars) {

@@ -158,6 +158,8 @@ class SearchSession(
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
+    internal fun denseBoolAssignmentsOrNull(): LongArray? = trail.denseAssignmentsOrNull()
+
     internal fun booleansWithFalseDefault(count: Int): BooleanArray {
         val literals = trail.boolTrail
         // Other theories can assign auxiliary Booleans outside the prefix paid for by the caller.
@@ -564,10 +566,10 @@ class SearchSession(
         get() = trail.pendingAssertions.isNotEmpty() || selfPublicationsPending || owesPropagation ||
             learning.hasPendingWork(trail)
 
-    private fun recordAndDispatch(decision: SearchDecision): ComponentResult {
+    private fun recordAndDispatch(decision: SearchDecision, recorded: SearchDecision = decision): ComponentResult {
         conflictResolver = null
         conflictOwner = null
-        if (decision !is SearchDecision.Bool) return recordNonBoolean(decision)
+        if (decision !is SearchDecision.Bool) return recordNonBoolean(decision, recorded)
         if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
         val variable = decision.literal ushr 1
         val value = if (decision.literal and 1 == 0) TRUE else FALSE
@@ -576,24 +578,24 @@ class SearchSession(
             UNASSIGNED -> Unit
             else -> return ComponentResult.Conflict()
         }
-        enterDecision(decision)
+        enterDecision(recorded)
         assignBool(variable, value, source = null)
         return dispatch(decision)
     }
 
-    private fun recordNonBoolean(decision: SearchDecision): ComponentResult {
+    private fun recordNonBoolean(decision: SearchDecision, recorded: SearchDecision): ComponentResult {
         if (atoms != null) {
             val bound = SearchIntegerBound.of(decision)
             if (bound != null) {
                 if (cancelled()) return ComponentResult.Indeterminate
                 val atom = registerAtom(bound, bound.complement())
-                if (atom != null) return recordAndDispatch(SearchDecision.Theory(atom.positive))
+                if (atom != null) return recordAndDispatch(SearchDecision.Theory(atom.positive), recorded)
                 if (cancelled()) return ComponentResult.Indeterminate
             }
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
             val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
-            return recordAndDispatch(SearchDecision.Bool(literal))
+            return recordAndDispatch(SearchDecision.Bool(literal), recorded)
         }
         var equalLower: RegisteredTheoryDecision? = null
         var equalUpper: RegisteredTheoryDecision? = null
@@ -608,7 +610,7 @@ class SearchSession(
             if (equalLower != null && isFalseLiteral(equalLower.literal)) return ComponentResult.Conflict()
             if (equalUpper != null && isFalseLiteral(equalUpper.literal)) return ComponentResult.Conflict()
         }
-        enterDecision(decision)
+        enterDecision(recorded)
         val result = when (decision) {
             is SearchDecision.IntEqual -> {
                 val lowerPremise = assertedPremise(equalLower)

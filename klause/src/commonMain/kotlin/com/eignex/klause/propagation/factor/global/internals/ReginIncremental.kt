@@ -334,8 +334,8 @@ private fun reginDelta(
         if (!trackDirty && !preserved) {
             val matchedSource = cache.sourceValueForRowOrNull(i, matchedId)
             val prevMask = prev.singleWordMaskAt(prev.min)
-            val curMask = if (prevMask != null) cur.singleWordMaskAt(prev.min) else null
-            if (prevMask != null && curMask != null && matchedSource != null) {
+            val curMask = if (prevMask != 0L) cur.singleWordMaskAt(prev.min) else 0L
+            if (curMask != 0L && matchedSource != null) {
                 if ((curMask and prevMask.inv()) != 0L) {
                     return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
                 }

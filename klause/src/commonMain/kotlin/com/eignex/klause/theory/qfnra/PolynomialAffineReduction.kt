@@ -13,6 +13,8 @@ internal class PolynomialAffineReduction private constructor(
     private val fibres: List<AffineFibre>,
     val inconsistent: Boolean,
     val changed: Boolean,
+    val atomSources: List<IntArray> = emptyList(),
+    val conflictCore: IntArray? = null,
 ) {
     val eliminatedCount: Int get() = fibres.size
 
@@ -53,45 +55,64 @@ internal class PolynomialAffineReduction private constructor(
     }.iterator())
 
     companion object {
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
         fun prepare(
             formula: PolynomialFormula,
             region: PolynomialBooleanRegion,
             realCount: Int,
             arithmetic: PolynomialArithmetic,
+            initialAtomIds: IntArray? = null,
             onGraph: (() -> Unit)? = null,
         ): Iterator<PolynomialAffineReduction?> = sequence {
             var current = region.atoms.map { (index, truth) ->
                 arithmetic.step()
                 formula.atoms[index].asserted(truth)
             }
-            val signConflict = awaitResult(preparePolynomialSignRefutation(current, realCount, arithmetic))
+            require(initialAtomIds == null || initialAtomIds.size == current.size)
+            val signProp = PolynomialSignPropagation(realCount, arithmetic)
+            val signConflict = awaitResult(
+                if (initialAtomIds != null) signProp.prepare(current, initialAtomIds) else signProp.prepare(current),
+            )
             if (signConflict) {
                 arithmetic.step()
-                yield(PolynomialAffineReduction(current, emptyList(), true, false))
+                yield(
+                    PolynomialAffineReduction(
+                        current, emptyList(), inconsistent = true, changed = false,
+                        conflictCore = initialAtomIds?.let { signProp.conflictCoreTags() },
+                    ),
+                )
                 return@sequence
+            }
+            var currentSources: List<IntArray>? = initialAtomIds?.let { ids ->
+                List(ids.size) { intArrayOf(ids[it]) }
             }
             val fibres = ArrayList<AffineFibre>()
             var inconsistent = false
+            var conflictCore: IntArray? = null
             var normalizeConjunction = true
             var graphChanges = false
             var predicatesChanged = false
             var table: PolynomialEliminationTable? = null
             while (true) {
                 if (normalizeConjunction) {
-                    val conjunction = awaitResult(preparePolynomialConjunction(current, arithmetic))
+                    val conjunction = awaitResult(preparePolynomialConjunction(current, arithmetic, currentSources))
                     inconsistent = conjunction.inconsistent
+                    if (inconsistent) conflictCore = conjunction.conflictCore
                     val changed = conjunction.changed
                     predicatesChanged = predicatesChanged || changed
                     current = conjunction.atoms
+                    if (currentSources != null) currentSources = conjunction.sources
                     if (inconsistent || (!changed && graphChanges)) break
                     normalizeConjunction = false
                     graphChanges = false
-                    table = current.eliminationTable(realCount, arithmetic)
+                    table = current.eliminationTable(realCount, arithmetic, currentSources)
                 }
                 val indexed = checkNotNull(table)
                 val graph = indexed.nextSection()
                 if (graph == null) {
-                    current = current.rewritten(indexed, arithmetic)
+                    val rewritten = current.rewrittenWithSources(indexed, currentSources != null, arithmetic)
+                    current = rewritten.first
+                    if (currentSources != null) currentSources = rewritten.second
                     table = null
                     if (!graphChanges) break
                     normalizeConjunction = true
@@ -101,6 +122,7 @@ internal class PolynomialAffineReduction private constructor(
                 onGraph?.invoke()
                 if (!consistent) {
                     inconsistent = true
+                    conflictCore = indexed.lastConflictCore
                     break
                 }
                 arithmetic.step()
@@ -108,21 +130,35 @@ internal class PolynomialAffineReduction private constructor(
                 graphChanges = true
                 yield(null)
             }
-            if (!inconsistent && table != null) current = current.rewritten(table, arithmetic)
+            if (!inconsistent && table != null) {
+                val rewritten = current.rewrittenWithSources(table, currentSources != null, arithmetic)
+                current = rewritten.first
+                if (currentSources != null) currentSources = rewritten.second
+            }
             if (!inconsistent) {
                 val consequences = awaitResult(preparePolynomialAffineConsequences(current, arithmetic))
                 if (consequences.isNotEmpty()) {
-                    val conjunction = awaitResult(preparePolynomialConjunction(consequences + current, arithmetic))
+                    val combinedSources = currentSources?.let { existing ->
+                        val all = unionAllAtomIds(existing)
+                        List(consequences.size) { all } + existing
+                    }
+                    val conjunction = awaitResult(
+                        preparePolynomialConjunction(consequences + current, arithmetic, combinedSources),
+                    )
                     current = conjunction.atoms
+                    if (currentSources != null) currentSources = conjunction.sources
                     inconsistent = conjunction.inconsistent
+                    if (inconsistent) conflictCore = conjunction.conflictCore
                     predicatesChanged = true
                 }
             }
             if (!inconsistent) {
                 inconsistent = awaitResult(preparePolynomialQuadraticRefutation(current, arithmetic))
+                if (inconsistent) conflictCore = currentSources?.let(::unionAllAtomIds)
             }
             if (!inconsistent) {
                 inconsistent = awaitResult(preparePolynomialConsequenceRefutation(current, arithmetic))
+                if (inconsistent) conflictCore = currentSources?.let(::unionAllAtomIds)
             }
             while (!inconsistent) {
                 val variable = affineCoordinate(current, realCount, arithmetic)
@@ -132,16 +168,23 @@ internal class PolynomialAffineReduction private constructor(
                 val lower = ArrayList<AffineBound>()
                 val upper = ArrayList<AffineBound>()
                 val next = ArrayList<PolynomialAtom>()
-                for (atom in current) {
+                val nextSources = if (currentSources != null) ArrayList<IntArray>() else null
+                for (idx in current.indices) {
                     arithmetic.step()
+                    val atom = current[idx]
+                    val atomSource = currentSources?.get(idx) ?: EMPTY_ATOM_SOURCES
                     val coefficient = atom.polynomial.coefficient(monomial)
                     if (coefficient.isZero) {
                         next.add(atom)
+                        nextSources?.add(atomSource)
                         continue
                     }
                     val remainder = arithmetic.subtract(atom.polynomial, arithmetic.scale(coordinate, coefficient))
-                    val bound = AffineBound(arithmetic.scale(remainder, coefficient.reciprocal().negated()),
-                        atom.relation == PolynomialRelation.GT || atom.relation == PolynomialRelation.LT)
+                    val bound = AffineBound(
+                        arithmetic.scale(remainder, coefficient.reciprocal().negated()),
+                        atom.relation == PolynomialRelation.GT || atom.relation == PolynomialRelation.LT,
+                        atomSource,
+                    )
                     val increasing = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
                     if ((coefficient.signum() > 0) == increasing) lower.add(bound) else upper.add(bound)
                 }
@@ -151,19 +194,30 @@ internal class PolynomialAffineReduction private constructor(
                         arithmetic.step()
                         next.add(PolynomialAtom(arithmetic.subtract(b.polynomial, a.polynomial),
                             if (a.strict || b.strict) PolynomialRelation.GT else PolynomialRelation.GE))
+                        nextSources?.add(mergeSortedAtomIds(a.sources, b.sources))
                         yield(null)
                     }
                 }
                 arithmetic.step()
                 fibres.add(AffineFibre(variable, null, lower.toList(), upper.toList()))
-                val conjunction = awaitResult(preparePolynomialConjunction(next, arithmetic))
+                val conjunction = awaitResult(preparePolynomialConjunction(next, arithmetic, nextSources))
                 current = conjunction.atoms
+                if (currentSources != null) currentSources = conjunction.sources
                 inconsistent = conjunction.inconsistent
+                if (inconsistent) conflictCore = conjunction.conflictCore
                 yield(null)
             }
             arithmetic.step()
-            yield(PolynomialAffineReduction(current.toList(), fibres.toList(), inconsistent,
-                predicatesChanged || fibres.isNotEmpty()))
+            yield(
+                PolynomialAffineReduction(
+                    current.toList(),
+                    fibres.toList(),
+                    inconsistent,
+                    predicatesChanged || fibres.isNotEmpty(),
+                    currentSources ?: emptyList(),
+                    conflictCore,
+                ),
+            )
         }.iterator()
     }
 }
@@ -171,23 +225,35 @@ internal class PolynomialAffineReduction private constructor(
 private fun List<PolynomialAtom>.eliminationTable(
     realCount: Int,
     arithmetic: PolynomialArithmetic,
+    sources: List<IntArray>?,
 ): PolynomialEliminationTable = PolynomialEliminationTable(
     map { it.polynomial }, realCount, arithmetic,
     isCounted = { true },
     isEquation = { this[it].relation == PolynomialRelation.EQ },
     mayBecome = { slot, constant -> PolynomialAtom(constant, this[slot].relation).constantTruth() },
+    initialSources = sources,
 )
 
-// These atoms with the polynomials of [table], without the ones that became true.
-private fun List<PolynomialAtom>.rewritten(
+// These atoms with the polynomials of [table], without the ones that became true, keeping source provenance aligned.
+private fun List<PolynomialAtom>.rewrittenWithSources(
     table: PolynomialEliminationTable,
+    trackSources: Boolean,
     arithmetic: PolynomialArithmetic,
-): List<PolynomialAtom> = mapIndexedNotNull { slot, atom ->
-    arithmetic.step()
-    table[slot].takeIf { it.variables.isNotEmpty() }?.let { PolynomialAtom(it, atom.relation) }
+): Pair<List<PolynomialAtom>, List<IntArray>> {
+    val atoms = ArrayList<PolynomialAtom>(size)
+    val sources = if (trackSources) ArrayList<IntArray>(size) else emptyList<IntArray>()
+    for (slot in indices) {
+        arithmetic.step()
+        val poly = table[slot]
+        if (poly.variables.isNotEmpty()) {
+            atoms.add(PolynomialAtom(poly, this[slot].relation))
+            if (trackSources) (sources as ArrayList<IntArray>).add(table.sourcesOf(slot))
+        }
+    }
+    return atoms to sources
 }
 
-private class AffineBound(val polynomial: Polynomial, val strict: Boolean)
+private class AffineBound(val polynomial: Polynomial, val strict: Boolean, val sources: IntArray)
 private class AffineFibre(
     val variable: Int,
     val point: Polynomial?,

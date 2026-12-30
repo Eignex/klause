@@ -298,6 +298,7 @@ internal fun FlatZincCompiler.emitCircuit(c: FznConstraint, sub: Boolean) {
     expectArity(c, 1)
     val srcIds = evalIntVarArray(c.args[0])
     val n = srcIds.size
+    if (n == 0) return
     val ids = IntArray(n) { i ->
         val auxId = newInt(0L, (n - 1).toLong())
         factors.add(

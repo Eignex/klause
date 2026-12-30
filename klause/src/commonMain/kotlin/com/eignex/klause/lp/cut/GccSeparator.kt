@@ -3,7 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -38,7 +38,7 @@ internal class GccSeparator : CutSeparator {
     private fun sumBounds(
         gcc: GlobalCardinality,
         n: Int,
-        session: PropagationSession,
+        session: DomainView,
         maxGccValues: Int,
     ): LongArray? {
         val groups = gcc.coverGroups

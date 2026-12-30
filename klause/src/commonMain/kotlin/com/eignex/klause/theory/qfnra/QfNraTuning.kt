@@ -50,3 +50,9 @@ internal const val QFNRA_ROOT_SNAP_INTEGER_SPAN: Long = 8L
 // Maximum integer-gap cell exclusions learned per single-cell CAD region before relaxing that region back to real
 // sampling so the caller's branch-and-bound can split unbounded strips without stalling on a single region.
 internal const val QFNRA_INTEGER_GAP_CONFLICTS_PER_REGION: Int = 64
+
+// Maximum solved connected-component outcomes cached across Boolean regions within one QfNraQuery. Sized to one
+// quarter of MAX_SHARED_SUBRESULTANT_ENTRIES so per-node query caches stay bounded well below the shared cross-node
+// subresultant cache while covering the distinct small components enumerated across multi-Boolean QF_NIA regions;
+// once full, existing entries stay cached and further components are solved without inserting.
+internal const val QFNRA_REGION_COMPONENT_CACHE_LIMIT: Int = MAX_SHARED_SUBRESULTANT_ENTRIES / 4

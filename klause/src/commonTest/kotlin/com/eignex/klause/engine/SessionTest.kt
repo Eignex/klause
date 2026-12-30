@@ -333,6 +333,39 @@ class SessionTest {
     }
 
     @Test
+    fun `later scope bounds and holes should refute an earlier conflicting integer pin`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray()).bake()
+        val params = BacktrackParams(randomSeed = 0L)
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(ints = mapOf(0 to 3L)))
+
+            val conflicting = listOf(
+                Assumptions.None.withTightenedMin(0, 5L),
+                Assumptions.None.withTightenedMax(0, 2L),
+                Assumptions.None.withIntHole(0, 3L),
+            )
+            for (scope in conflicting) {
+                session.push(scope)
+                assertIs<SolveResult.Unsat>(session.solve(params))
+                session.pop()
+            }
+        }
+    }
+
+    @Test
+    fun `later scope bounds and holes compatible with an earlier pin should remain satisfiable`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray()).bake()
+        val params = BacktrackParams(randomSeed = 0L)
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(ints = mapOf(0 to 3L)))
+            session.push(Assumptions.None.withTightenedMin(0, 2L).withIntHole(0, 4L))
+
+            val sat = assertIs<SolveResult.Sat>(session.solve(params))
+            assertEquals(3L, sat.assignment.ints[0])
+        }
+    }
+
+    @Test
     fun `close should release the active handle and reject further operations`() {
         val session = BacktrackSolver(exactlyOneOver(2).bake()).session()
         val handle = assertNotNull(session.resumableSolve(BacktrackParams(randomSeed = 0L)))

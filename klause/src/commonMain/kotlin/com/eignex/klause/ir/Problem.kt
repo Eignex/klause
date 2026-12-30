@@ -88,6 +88,8 @@ open class Problem internal constructor(
 
     // The model-side reading, for use where a projection may not exist yet. A finite engine takes a
     // `BakedProblem` and branches on `rootIntDomain` instead.
+    internal open val isBakedFiniteProjection: Boolean get() = false
+
     internal fun finiteIntDomain(v: Int): IntDomain = declaredIntDomains.finiteDomain(v).withStorage(settings.storage)
 
     // A fresh array, so a caller may narrow the result in place.

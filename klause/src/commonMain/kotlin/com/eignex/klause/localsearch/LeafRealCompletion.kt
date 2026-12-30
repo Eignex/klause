@@ -28,6 +28,7 @@ import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.theory.AbsRealCompletion
+import com.eignex.klause.theory.TheoryLeafLinearEncoding
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.ceil
@@ -180,7 +181,7 @@ internal class LeafRealCompletion(
                     candidate,
                     cancellation,
                     acceptanceCheck(),
-                    sourceEncoding = encoded,
+                    sourceEncoding = TheoryLeafLinearEncoding(encoded),
                     sink = sink,
                     realPins = realPins,
                 ),
@@ -202,7 +203,7 @@ internal class LeafRealCompletion(
             cancellation,
             toleranceCheck = acceptanceCheck(),
             sink = sink,
-            sourceEncoding = encoded,
+            sourceEncoding = TheoryLeafLinearEncoding(encoded),
             realPins = realPins,
         )
         observeLeaf(real)

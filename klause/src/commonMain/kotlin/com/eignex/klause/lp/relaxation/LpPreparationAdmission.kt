@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.BakedProblem
 
 internal sealed interface LpPreparationState
 
@@ -14,13 +13,13 @@ internal class LpPreparationAdmission(
     val requiredUnits: Long = minimumWork(problem),
 ) : LpPreparationState {
     private val semantics = problem.semantics
-    private val finite = problem is BakedProblem
+    private val finite = problem.isBakedFiniteProjection
     private val integers = problem.numIntVars
     private val booleans = problem.numBoolVars
     private val reals = problem.numRealVars
 
     fun matches(namespace: Any, problem: Problem): Boolean = this.namespace === namespace &&
-        semantics == problem.semantics && finite == (problem is BakedProblem) &&
+        semantics == problem.semantics && finite == problem.isBakedFiniteProjection &&
         integers == problem.numIntVars && booleans == problem.numBoolVars && reals == problem.numRealVars
 
     // A decline requires more completed construction before paying for another inspection.

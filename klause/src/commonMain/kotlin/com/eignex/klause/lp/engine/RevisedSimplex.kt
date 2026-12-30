@@ -212,6 +212,7 @@ internal class RevisedSimplex(
     private lateinit var rowCols: IntArray
     private lateinit var rowVals: DoubleArray
     private lateinit var rowMaxAbs: DoubleArray
+    private var maxColNnz: Int = 0
 
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
@@ -538,11 +539,12 @@ internal class RevisedSimplex(
             rowCols = initialMatrix.rowCols
             rowVals = initialMatrix.rowVals
             rowMaxAbs = initialMatrix.rowMaxAbs
+            maxColNnz = initialMatrix.maxColNnz
         }
     }
 
     private fun matrixView(): SimplexMatrixView =
-        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals, rowMaxAbs)
+        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz)
 
     private fun rebuildRowView() {
         // Counting-sort the column view by row into flat CSR for hypersparse pivotal-row assembly.
@@ -559,8 +561,13 @@ internal class RevisedSimplex(
         val cols = IntArray(offset)
         val vals = DoubleArray(offset)
         val maxAbs = DoubleArray(m)
+        var widestCol = 0
         for (j in 0 until numVars) {
-            for (k in colPtr[j] until colPtr[j + 1]) {
+            val start = colPtr[j]
+            val end = colPtr[j + 1]
+            val nnz = end - start
+            if (nnz > widestCol) widestCol = nnz
+            for (k in start until end) {
                 val i = rowIdx[k]
                 val at = counts[i]++
                 val v = colVal[k]
@@ -574,6 +581,7 @@ internal class RevisedSimplex(
         rowCols = cols
         rowVals = vals
         rowMaxAbs = maxAbs
+        maxColNnz = widestCol
     }
 
     private fun columnNnz(j: Int): Int = colPtr[j + 1] - colPtr[j]
@@ -1890,7 +1898,7 @@ internal class RevisedSimplex(
         )
         return when (dualPhase.run(
             model, numerical, enforced, progress, finite?.lower, finite?.upper, finite?.fixed,
-            rowPtr, rowCols, rowVals, rowMaxAbs, useCached,
+            rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz, useCached,
             zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
             feasibilityOnly = feasibilityOnly,
         )) {

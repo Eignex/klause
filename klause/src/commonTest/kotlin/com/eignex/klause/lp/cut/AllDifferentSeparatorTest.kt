@@ -14,6 +14,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.DomainView
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -101,5 +102,26 @@ class AllDifferentSeparatorTest {
         assertEquals(3L, geCut.rhs)
         assertEquals(3, geCut.cols.size)
         assertTrue(geCut.coeffs.all { it == 1L })
+    }
+
+    @Test
+    fun `hall cut should separate directly over a domain view`() {
+        val problem = intProblem(Array(3) { IntDomain(0, 5) }, AllDifferent(intArrayOf(0, 1, 2)))
+        val narrowed = arrayOf(IntDomain(2, 5), IntDomain(2, 5), IntDomain(2, 5))
+        val view = object : DomainView {
+            override val problem: Problem = problem
+            override val decisionLevel: Int = 1
+            override fun intDomain(v: Int): IntDomain = narrowed[v]
+            override fun boolValue(v: Int): Boolean? = null
+        }
+        val relaxation = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(3) { 1L }))
+            .build(view)
+        val solution = requireNotNull(RevisedSimplex(relaxation.model).solve())
+
+        val cut = AllDifferentSeparator().separate(CutContext(problem, relaxation, solution.primal, view))
+            .single { it.rel == Relation.GE }
+
+        assertEquals(9L, cut.rhs)
+        assertTrue(!cut.global)
     }
 }

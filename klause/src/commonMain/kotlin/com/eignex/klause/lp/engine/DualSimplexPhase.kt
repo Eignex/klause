@@ -54,6 +54,7 @@ internal class DualSimplexPhase(
     private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
     private var smallPivotSafeDualStepCeiling = Double.POSITIVE_INFINITY
     private var pivotRowDropFloor = 0.0
+    private var pivotRowEntryBound = Double.POSITIVE_INFINITY
     private val smallPivotCols = IntArrayList()
     private var residualHi = DoubleArray(0)
     private var residualLo = DoubleArray(0)
@@ -92,6 +93,7 @@ internal class DualSimplexPhase(
         rowCols: IntArray,
         rowVals: DoubleArray,
         rowMaxAbs: DoubleArray,
+        maxColNnz: Int,
         cachedValues: Boolean,
         zeroObjective: Boolean,
         feasibilityOnly: Boolean,
@@ -273,7 +275,7 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             val touchedCount = formPivotRow(
-                epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, model.numVars, feasibilityOnly,
+                epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz, model.numVars, feasibilityOnly,
             )
             if (touchedCount >= 0) epoch++
             if (!collectEligibleEntering(
@@ -434,7 +436,9 @@ internal class DualSimplexPhase(
             }
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             profiled(SimplexProfilePhase.PRICING) {
-                reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                reducedPricing.advance(
+                    pivotRow, pivotRowNorm, pivotRowEntryBound, epoch, touchedCount, q, r, leaving, spikePivot,
+                )
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
@@ -631,14 +635,21 @@ internal class DualSimplexPhase(
         rowCols: IntArray,
         rowVals: DoubleArray,
         rowMaxAbs: DoubleArray,
+        maxColNnz: Int,
         numVars: Int,
         feasibilityOnly: Boolean,
     ): Int = profiled(SimplexProfilePhase.PRICING) {
         var maxContribution = 0.0
+        var sumContribution = 0.0
         var hasNonFinite = false
         pivotRow.forEachStored { i, rhoI ->
             val contrib = abs(rhoI) * rowMaxAbs[i]
-            if (!contrib.isFinite()) hasNonFinite = true else if (contrib > maxContribution) maxContribution = contrib
+            if (!contrib.isFinite()) {
+                hasNonFinite = true
+            } else {
+                if (contrib > maxContribution) maxContribution = contrib
+                sumContribution += contrib
+            }
         }
         val dropFloor = if (feasibilityOnly || hasNonFinite || maxContribution == 0.0) {
             0.0
@@ -652,7 +663,20 @@ internal class DualSimplexPhase(
                 rowEntries += (rowPtr[i + 1] - rowPtr[i]).toLong()
             }
         }
-        if (rowEntries == 0L) return@profiled 0
+        if (rowEntries == 0L) {
+            pivotRowEntryBound = 0.0
+            return@profiled 0
+        }
+        pivotRowEntryBound = if (hasNonFinite || !sumContribution.isFinite()) {
+            Double.POSITIVE_INFINITY
+        } else {
+            val rawBound = minOf(sumContribution, maxColNnz.toDouble() * maxContribution)
+            if (!rawBound.isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                dualPivotEntryBound(rawBound, pivotRow.count)
+            }
+        }
         work.add(rowEntries)
         observations.dualPivotRowEntries += rowEntries
         val denseThreshold = maxOf(1L, (numVars.toDouble() * tuning.dualPivotRowDenseRatio).toLong())

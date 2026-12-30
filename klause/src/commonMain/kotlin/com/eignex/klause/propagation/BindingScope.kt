@@ -1,6 +1,8 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.LearnedRowStage
+import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.util.collections.IntArrayList
 
 // A repair binding conditions everything learned under it: facts at or below [top] are the binding's, so analysis

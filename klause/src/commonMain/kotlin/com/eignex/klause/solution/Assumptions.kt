@@ -5,7 +5,6 @@ import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -68,15 +67,18 @@ class Assumptions internal constructor(
             mergedIntKeys.add(source.intKeys[k])
             mergedIntValues.add(source.intValues[k])
         }
-        // Bound/hole/set tightenings drop any var the merge pins exactly (the pin subsumes).
-        val pinned = IntHashSet()
-        for (i in 0 until mergedIntKeys.size) pinned.add(mergedIntKeys[i])
-        val mergedDeductions = DeducedRestrictions.merge(listOf(this, other)) { it in pinned }
+        val intKeysArray = mergedIntKeys.toIntArray()
+        val intValuesArray = mergedIntValues.toLongArray()
+        // Drop only deductions that the merged exact pin satisfies; violated restrictions remain active.
+        val mergedDeductions = DeducedRestrictions.merge(listOf(this, other)) { id ->
+            val idx = intKeysArray.binarySearchInt(id)
+            if (idx >= 0) intValuesArray[idx] else null
+        }
         return Assumptions(
             boolKeys = mergedBoolKeys.toIntArray(),
             boolValues = mergedBoolValues.copyOf(mergedBoolKeys.size),
-            intKeys = mergedIntKeys.toIntArray(),
-            intValues = mergedIntValues.toLongArray(),
+            intKeys = intKeysArray,
+            intValues = intValuesArray,
             deductions = mergedDeductions,
         )
     }
@@ -104,10 +106,10 @@ class Assumptions internal constructor(
     }
 
     /** Return a fresh [Assumptions] that also pins int [id] to [value]. Existing
-     *  int pin on [id] is overwritten; any prior bound tightening on [id] is dropped
-     *  since the exact pin subsumes it. */
+     *  int pin on [id] is overwritten; any prior bound tightening on [id] satisfied
+     *  by [value] is dropped. */
     fun withInt(id: Int, value: Long): Assumptions {
-        val newDeductions = deductions.withoutBounds(id)
+        val newDeductions = deductions.withoutBoundsSubsumedBy(id, value)
         val idx = intKeys.binarySearchInt(id)
         return if (idx >= 0) {
             val nv = intValues.copyOf()
@@ -179,7 +181,9 @@ class Assumptions internal constructor(
             val boolValues = BooleanArray(boolKeys.size) { boolMap.getValue(boolKeys[it]) }
             val intKeys = intMap.sortedKeys()
             val intValues = LongArray(intKeys.size) { intMap.getOrDefault(intKeys[it], 0L) }
-            val mergedDeductions = DeducedRestrictions.merge(scopes) { intMap.containsKey(it) }
+            val mergedDeductions = DeducedRestrictions.merge(scopes) { id ->
+                if (intMap.containsKey(id)) intMap.getOrDefault(id, 0L) else null
+            }
             return Assumptions(boolKeys, boolValues, intKeys, intValues, mergedDeductions)
         }
     }

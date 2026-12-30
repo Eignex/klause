@@ -9,6 +9,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
@@ -27,7 +28,7 @@ class ImpliedBoundSeparatorTest {
         val relaxation = CpToLpRelaxation(problem, LinearObjective(boolWeights = LongArray(2))).build(session)
         val point = DoubleArray(relaxation.model.n)
         point[relaxation.boolColOf[0]] = 1.0
-        val separator = ImpliedBoundSeparator(maxCandidates = 1)
+        val separator = ImpliedBoundSeparator(maxCandidates = 1, buildGraph = Problem::propagatedImplicationGraph)
         val budget = PresolveBudget(Long.MAX_VALUE)
         val stopDuringProbe = budget.orSpent(ExecutionControl { budget.rootConstructionEntries > 0L })
 

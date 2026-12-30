@@ -8,6 +8,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -406,7 +407,7 @@ class IncrementalBitVectorOpComponentTest {
         lateinit var session: SearchSession
         val component = IncrementalBitVectorOpComponent(
             onBoolAllocated = { if (++allocatedGates == width) cancelled = true },
-        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        )
         component.configure(trueLiteral = 0)
         var nextVar = 1 + 2 * width
         val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
@@ -453,7 +454,7 @@ class IncrementalBitVectorOpComponentTest {
         lateinit var session: SearchSession
         val component = IncrementalBitVectorOpComponent(
             onBoolAllocated = { allocatedGates++ },
-        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        )
         component.configure(trueLiteral = 0)
         var nextVar = 1 + 2 * width
         val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
@@ -506,7 +507,7 @@ class IncrementalBitVectorOpComponentTest {
         lateinit var session: SearchSession
         val component = IncrementalBitVectorOpComponent(
             onBoolAllocated = { allocatedGates++ },
-        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        )
         component.configure(trueLiteral = 0)
         var nextVar = 1 + 2 * width
         val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
@@ -549,5 +550,136 @@ class IncrementalBitVectorOpComponentTest {
             assertEquals(false, session.boolValue(sourceBooleanCount + i))
         }
         assertFalse(component.hasPendingClauses())
+    }
+
+    @Test
+    fun `a rejected lazy leaf with assigned operands refutes without querying unrelated Booleans`() {
+        val width = 4
+        val sourceBooleanCount = 1_024
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        val queried = IntArrayList()
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = {},
+            unassignedBoolValue = { variable ->
+                queried.add(variable)
+                false
+            },
+        )
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 2 * width
+        val result = component.registerOp(LazyBvOpKind.ADD, lhs, rhs) { (nextVar++) shl 1 }
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        for (i in 0 until width) {
+            val lhsLit = if (i == 0) lhs[i] else lhs[i] xor 1
+            val rhsLit = if (i == 0) rhs[i] else rhs[i] xor 1
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhsLit)))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhsLit)))
+        }
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(result[0])))
+
+        assertIs<ComponentCheck.Infeasible>(component.check(session))
+        assertEquals(0, queried.size)
+        for (lit in result) {
+            assertEquals(-1, component.completedBoolValue(session, lit ushr 1))
+        }
+    }
+
+    @Test
+    fun `a rejected chained lazy leaf clears its filled free bits`() {
+        val width = 4
+        val sourceBooleanCount = 1_024
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        val one = IntArray(width) { (1 + 2 * width + it) shl 1 }
+        val queried = IntArrayList()
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = {},
+            unassignedBoolValue = { variable ->
+                queried.add(variable)
+                false
+            },
+        )
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 3 * width
+        val xorResult = component.registerOp(LazyBvOpKind.XOR, lhs, rhs) { (nextVar++) shl 1 }
+        val sumResult = component.registerOp(LazyBvOpKind.ADD, xorResult, one) { (nextVar++) shl 1 }
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(sourceBooleanCount))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        for (i in 0 until width) {
+            val lhsLit = if (i == 0 || i == 2) lhs[i] else lhs[i] xor 1
+            val rhsLit = rhs[i] xor 1
+            val oneLit = if (i == 0) one[i] else one[i] xor 1
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhsLit)))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhsLit)))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(oneLit)))
+        }
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(sumResult[0])))
+
+        assertIs<ComponentCheck.Feasible>(component.check(session))
+
+        assertEquals(0, queried.size)
+        assertEquals(false, session.boolValue(xorResult[0] ushr 1))
+        for (lit in xorResult) {
+            assertEquals(-1, component.completedBoolValue(session, lit ushr 1))
+        }
+    }
+
+    @Test
+    fun `accepted models keep independent bitvector assignments across later checks`() {
+        SmtTermSession().use { s ->
+            val sort = SmtTermSort.BitVector(8)
+            val x = s.declareConst("x", sort)
+            val y = s.declareConst("y", sort)
+            val sumBits = s.registerLazyBvOp(LazyBvOpKind.ADD, s.bvLiterals(x), s.bvLiterals(y))
+            val sum = s.bvFromLiterals(sumBits)
+            val neg = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.NEG, sumBits))
+
+            s.push(1)
+            s.assertFormula(s.eq(x, s.bvConst("00000011")))
+            s.assertFormula(s.eq(y, s.bvConst("00000101")))
+            val first = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.eq(x, s.bvConst("00000001")))
+            s.assertFormula(s.eq(y, s.bvConst("00000001")))
+            s.assertFormula(s.bvBits(sum)[0])
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            s.pop(1)
+
+            s.push(1)
+            s.assertFormula(s.eq(x, s.bvConst("00001010")))
+            s.assertFormula(s.eq(y, s.bvConst("00000100")))
+            val second = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
+            s.pop(1)
+
+            assertEquals("00001000", first.model.bitVectorValue(sum))
+            assertEquals("11111000", first.model.bitVectorValue(neg))
+            assertEquals("00001110", second.model.bitVectorValue(sum))
+            assertEquals("11110010", second.model.bitVectorValue(neg))
+        }
+    }
+
+    @Test
+    fun `a lazy word ite reads an unassigned linear comparison consistently into the accepted model`() {
+        SmtTermSession().use { s ->
+            val a = s.declareConst("a", SmtTermSort.Int)
+            val b = s.declareConst("b", SmtTermSort.Int)
+            s.assertFormula(s.eq(a, s.intConst(1L)))
+            s.assertFormula(s.eq(b, s.intConst(5L)))
+            val cond = s.lt(a, b)
+            val high = s.bvLiterals(s.bvConst("10101010"))
+            val low = s.bvLiterals(s.bvConst("01010101"))
+            val chosen = s.bvFromLiterals(
+                s.registerLazyBvOp(LazyBvOpKind.ITE, high, low, s.boolLiteralOf(cond)),
+            )
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat(maxDecisions = 0))
+
+            assertEquals(true, sat.model.boolValue(cond))
+            assertEquals("10101010", sat.model.bitVectorValue(chosen))
+        }
     }
 }

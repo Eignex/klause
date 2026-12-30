@@ -33,6 +33,15 @@ internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint, reified: Boolean) {
 
 // A non-null reifyLit's variable channels the relation's truth.
 internal fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long, reifyLit: Int?) {
+    if (vars.isEmpty()) {
+        val holds = op.holds(0L.compareTo(bound))
+        if (reifyLit != null) {
+            factors.add(Clause(intArrayOf(if (holds) reifyLit else Lit.negate(reifyLit))))
+        } else if (!holds) {
+            postFalseFactor()
+        }
+        return
+    }
     factors.add(
         if (reifyLit != null) {
             Linear.reified(Lit.make(Lit.variable(reifyLit), true), coeffs, vars, op, bound)
@@ -46,6 +55,9 @@ internal fun FlatZincCompiler.emitIntLinear(c: FznConstraint, reified: Boolean) 
     expectArity(c, if (reified) 4 else 3)
     val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
+    if (coeffs.size != vars.size) {
+        failHere("${c.name}: coefficient length ${coeffs.size} != variable length ${vars.size}")
+    }
     val bound = evalIntConst(c.args[2])
     val (op, _) = comparisonOf(c)
     val reifyLit = if (reified) resolveBoolLit(c.args[3]) else null
@@ -67,6 +79,11 @@ internal fun FlatZincCompiler.emitBoolLinear(c: FznConstraint) {
     val constantBound = evalIntConstOrNull(c.args[2])
     if (constantBound != null || op != PbOp.EQ) {
         val bound = constantBound ?: evalIntConst(c.args[2])
+        if (bools.isEmpty()) {
+            val holds = if (op == PbOp.LE) 0L <= bound else 0L == bound
+            if (!holds) postFalseFactor()
+            return
+        }
         factors.add(PseudoBoolean(coefs, bools, op, bound))
         return
     }
@@ -196,9 +213,17 @@ internal fun FlatZincCompiler.emitIntLinearImp(c: FznConstraint) {
     expectArity(c, 4)
     val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
+    if (coeffs.size != vars.size) {
+        failHere("${c.name}: coefficient length ${coeffs.size} != variable length ${vars.size}")
+    }
     val bound = evalIntConst(c.args[2])
     val (op, _) = comparisonOf(c)
-    factors.add(Linear.implied(resolveBoolLit(c.args[3]), coeffs, vars, op, bound))
+    val guard = resolveBoolLit(c.args[3])
+    if (vars.isEmpty()) {
+        if (!op.holds(0L.compareTo(bound))) factors.add(Clause(intArrayOf(Lit.negate(guard))))
+        return
+    }
+    factors.add(Linear.implied(guard, coeffs, vars, op, bound))
 }
 
 internal fun FlatZincCompiler.emitArrayMinMax(c: FznConstraint, max: Boolean) {
