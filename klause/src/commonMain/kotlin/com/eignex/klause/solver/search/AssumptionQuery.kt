@@ -51,7 +51,7 @@ internal class AssumptionQuery(
         closed = true
         session.queryRootConflict = null
         session.popTo(0)
-        refutation?.takeIf { it.isNotEmpty() }?.let { session.learn(SearchExplanation(it)) }
+        refutation?.let { session.learn(SearchExplanation(it)) }
     }
 
     private fun assertAssumptions(): AssumptionSearchResult? {

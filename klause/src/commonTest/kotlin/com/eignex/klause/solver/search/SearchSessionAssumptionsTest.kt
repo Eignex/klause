@@ -172,4 +172,61 @@ class SearchSessionAssumptionsTest {
         assertTrue(pollsAfterArmed >= 2)
         assertEquals(0, session.decisionLevel)
     }
+
+    @Test
+    fun `solveWithAssumptions should stay unsatisfiable across repeated queries after a root clause refutation`() {
+        val x = Lit.make(0, true)
+        val y = Lit.make(1, true)
+        val clauses = listOf(
+            Clause(intArrayOf(x, y)),
+            Clause(intArrayOf(x, y xor 1)),
+            Clause(intArrayOf(x xor 1, y)),
+            Clause(intArrayOf(x xor 1, y xor 1)),
+        )
+        val session = initializedSession(ClauseSearchComponent(clauses))
+
+        repeat(4) { query ->
+            val result = assertIs<AssumptionSearchResult.Unsatisfiable>(
+                session.solveWithAssumptions(IntArray(0), numBoolVars = 2),
+                "query $query",
+            )
+            assertContentEquals(IntArray(0), result.unsatCore)
+            assertEquals(0, session.decisionLevel)
+        }
+    }
+
+    @Test
+    fun `solveWithAssumptions should stay unsatisfiable across repeated queries after a root theory refutation`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val u = cc.addConstant()
+        val v = cc.addConstant()
+        val w = cc.addConstant()
+        val fu = cc.addApplication(f, intArrayOf(u))
+        val fv = cc.addApplication(f, intArrayOf(v))
+        val fw = cc.addApplication(f, intArrayOf(w))
+        val neq = Lit.make(0, false)
+        val vEq = Lit.make(1, true)
+        val uEq = Lit.make(2, true)
+        val unrelated = Lit.make(3, true)
+        assertTrue(cc.addEqualityLiteral(neq xor 1, fv, fu))
+        assertTrue(cc.addEqualityLiteral(vEq, v, fw))
+        assertTrue(cc.addEqualityLiteral(uEq, u, fw))
+
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(4))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(neq))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(vEq))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(uEq))))
+
+        repeat(3) { query ->
+            val assumptions = if (query == 2) intArrayOf(unrelated) else IntArray(0)
+            val result = assertIs<AssumptionSearchResult.Unsatisfiable>(
+                session.solveWithAssumptions(assumptions),
+                "query $query",
+            )
+            assertContentEquals(IntArray(0), result.unsatCore)
+            assertEquals(0, session.decisionLevel)
+        }
+    }
 }

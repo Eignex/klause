@@ -115,6 +115,17 @@ class SearchSession(
         private set
     private var retracting = false
     private var settledConflict: ComponentResult.Conflict? = null
+    private var rootConflict: ComponentResult.Conflict? = null
+    internal val isRootRefuted: Boolean get() = rootConflict != null
+
+    internal fun recordRootConflict(conflict: ComponentResult.Conflict) {
+        if (bindingTop == 0 && rootConflict == null) rootConflict = conflict
+    }
+
+    private fun noteRootConflict(result: ComponentResult): ComponentResult {
+        if (result is ComponentResult.Conflict && decisionLevel == 0) recordRootConflict(result)
+        return result
+    }
     private var unassignListener: TrailUnassignListener? = null
     private val learnedUnassignments = TrailUnassignListener { variable, value ->
         learning.unassigned(variable)
@@ -171,10 +182,13 @@ class SearchSession(
     override fun addLemma(lemma: SearchExplanation): ComponentResult {
         checkBindingCurrent()
         if (cancelled()) return ComponentResult.Indeterminate
+        if (decisionLevel == 0) rootConflict?.let { return it }
         val raw = lemma.literals
         val clause = normalizeLemmaLiterals(raw) ?: return ComponentResult.Indeterminate
         if (clause === TAUTOLOGY_CLAUSE) return ComponentResult.Consistent
-        if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
+        if (clause.isEmpty()) {
+            return ComponentResult.Conflict(SearchExplanation(IntArray(0))).also { recordRootConflict(it) }
+        }
         val previous = activeComponent
         notePublication(previous)
         activeComponent = null
@@ -186,7 +200,7 @@ class SearchSession(
         if (inLeafCheck && result is ComponentResult.Consistent && !clause.any(::isTrueLiteral)) {
             leafStateChanged = true
         }
-        return result
+        return noteRootConflict(result)
     }
 
     // Fast path for 1..3 literal Tseitin and theory clauses avoids temporary hash-set allocations.
@@ -400,7 +414,7 @@ class SearchSession(
                 ComponentResult.Consistent
             }
 
-            else -> ComponentResult.Conflict(reason)
+            else -> noteRootConflict(ComponentResult.Conflict(reason))
         }
     }
 
@@ -479,8 +493,9 @@ class SearchSession(
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
         initializationStarted = true
+        rootConflict?.let { return it }
         val result = runComponents(components) { it.initialize(this) }
-        if (result !is ComponentResult.Consistent) return result
+        if (result !is ComponentResult.Consistent) return noteRootConflict(result)
         exchangeClausesAtRoot()
         return propagate()
     }
@@ -489,6 +504,10 @@ class SearchSession(
         initialize: (SearchComponent, SearchContext) -> Iterator<ComponentResult?>,
     ): Iterator<ComponentResult?> = sequence {
         initializationStarted = true
+        rootConflict?.let {
+            yield(it)
+            return@sequence
+        }
         for (component in components) {
             val pending = initialize(component, this@SearchSession)
             var result: ComponentResult? = null
@@ -502,7 +521,7 @@ class SearchSession(
                 if (result == null) yield(null)
             }
             if (result !is ComponentResult.Consistent) {
-                yield(recordConflict(component, result))
+                yield(noteRootConflict(recordConflict(component, result)))
                 return@sequence
             }
         }
@@ -514,6 +533,7 @@ class SearchSession(
     fun push(decision: SearchDecision): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
+        rootConflict?.let { return it }
         if (!owesPropagation) return recordAndDispatch(decision)
         val settled = settleRetraction()
         if (settled !is ComponentResult.Consistent) return settled
@@ -649,6 +669,7 @@ class SearchSession(
     /** Run all components until each has observed the current shared state once. */
     fun propagate(): ComponentResult {
         checkBindingCurrent()
+        rootConflict?.let { return it }
         while (true) {
             selfPublicationsPending = false
             while (trail.pendingAssertions.isNotEmpty()) {
@@ -665,7 +686,7 @@ class SearchSession(
                     val result = updateIntFact(integer, SearchAtomPremise.Asserted(decision))
                     if (result !is ComponentResult.Consistent) {
                         if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                        return result
+                        return noteRootConflict(result)
                     }
                 }
                 while (pending.nextComponent < assertionRecipients.size) {
@@ -676,7 +697,7 @@ class SearchSession(
                         activeComponent = null
                         if (result !is ComponentResult.Consistent) {
                             if (result is ComponentResult.Conflict) trail.pendingAssertions.removeFirst()
-                            return recordConflict(component, result)
+                            return noteRootConflict(recordConflict(component, result))
                         }
                     }
                     pending.nextComponent++
@@ -684,10 +705,10 @@ class SearchSession(
                 trail.pendingAssertions.removeFirst()
             }
             val learned = propagateLearnedClauses()
-            if (learned !is ComponentResult.Consistent) return learned
+            if (learned !is ComponentResult.Consistent) return noteRootConflict(learned)
             if (trail.pendingAssertions.isNotEmpty()) continue
             val result = runComponents(components, stopOnPublication = true) { it.propagate(this) }
-            if (result !is ComponentResult.Consistent) return result
+            if (result !is ComponentResult.Consistent) return noteRootConflict(result)
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) {
                 owesPropagation = false
                 return ComponentResult.Consistent
@@ -718,6 +739,7 @@ class SearchSession(
     internal fun checkForRun(): LeafCheckResult {
         conflictResolver = null
         conflictOwner = null
+        rootConflict?.let { return LeafCheckResult.Check(ComponentCheck.Infeasible(it.explanation)) }
         if (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending) {
             return propagateAtLeaf()
         }
@@ -795,6 +817,7 @@ class SearchSession(
             }
             SearchConflictAnalyzer.Outcome.Exhausted -> {
                 if (raw.isNotEmpty()) recordQueryRootConflict(SearchExplanation(IntArray(0)))
+                recordRootConflict(ComponentResult.Conflict(SearchExplanation(IntArray(0))))
                 SearchConflictResolution.Exhausted
             }
             is SearchConflictAnalyzer.Outcome.Unasserting -> retainUnasserting(outcome.clause)
@@ -1081,10 +1104,11 @@ class SearchSession(
 
     internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
+        rootConflict?.let { return it }
         val result = runComponents(components) {
             if (it is SearchModelBlocker) it.blockModel(model, this) else ComponentResult.Consistent
         }
-        if (result !is ComponentResult.Consistent) return result
+        if (result !is ComponentResult.Consistent) return noteRootConflict(result)
         return propagate()
     }
 
@@ -1117,6 +1141,10 @@ class SearchSession(
 
     private fun learn(literals: IntArray) {
         checkBindingCurrent()
+        if (literals.isEmpty()) {
+            recordRootConflict(ComponentResult.Conflict(SearchExplanation(IntArray(0))))
+            return
+        }
         if (bindingTop == 0) {
             val lbd = learning.learn(literals, this)
             if (lbd >= 0 && !importingPeerClause) {
@@ -1254,7 +1282,7 @@ class SearchSession(
         premise: SearchAtomPremise = SearchAtomPremise.Unavailable,
     ): ComponentResult {
         notePublication(activeComponent)
-        return trail.publishIntFact(decision, premise, this, activeComponent)
+        return noteRootConflict(trail.publishIntFact(decision, premise, this, activeComponent))
     }
 
     private fun updateIntFact(

@@ -11,6 +11,7 @@ import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.labelStrongComponents
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
+import com.eignex.util.collections.IntHashSet
 
 // Bound consistency after K. Mehlhorn and S. Thiel, "Faster Algorithms for Bound-Consistency of the
 // Sortedness and the Alldifferent Constraint", CP 2000, https://doi.org/10.1007/3-540-45349-0_23: normalize
@@ -44,13 +45,19 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
 
     private val f = IntArray(n)
     private val fPrime = IntArray(n)
+    private val bounds = LongArray(n)
+    private val aliased = run {
+        val inputVars = IntHashSet(n)
+        for (v in xs) inputVars.add(v)
+        BooleanArray(n) { inputVars.contains(ys[it]) }
+    }
     private val sccMembers = IntArray(n)
     private val sccOffsets = IntArray(n + 1)
     private val sccNumbers = IntArray(n)
     private val pq = MinHeap(n)
     private val scratch = StrongComponentScratch(n)
     private var currentScc = 0
-    private var ySnapped = false
+    private var rematch = false
 
     private fun xlb(i: Int) = state.intDomains[xs[i]].min
     private fun xub(i: Int) = state.intDomains[xs[i]].max
@@ -148,36 +155,40 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     }
 
     // Repeat normalization and both greedy matchings until ys stabilizes. A domain gap can snap a
-    // tightened y bound past a neighbor or break the matching f; without a gap (or aliased vars),
-    // one pass satisfies all invariants needed by the SCC condensation.
+    // tightened y bound past a neighbor or break the matching f, and tightening an output that also
+    // appears among the inputs changes input bounds; without either, one pass satisfies all invariants
+    // needed by the SCC condensation.
     private fun stabilizeYs(): Boolean {
         while (true) {
             if (!normalizeYs() || !matchUpper()) return false
-            ySnapped = false
+            rematch = false
             if (!tightenYsUpper()) return false
-            if (ySnapped || !ysMonotone() || !matchingValid(f)) continue
+            if (rematch || !ysMonotone() || !matchingValid(f)) continue
 
             if (!matchLower() || !tightenYsLower()) return false
-            if (!ySnapped && ysMonotone() && matchingValid(f)) return true
+            if (!rematch && ysMonotone() && matchingValid(f)) return true
         }
     }
 
     private fun tightenYsUpper(): Boolean {
+        // Snapshot matched input bounds before mutating outputs, which may alias inputs.
+        for (i in 0 until n) bounds[i] = xub(f[i])
         for (i in 0 until n) {
-            val b = xub(f[i])
+            val b = bounds[i]
             val before = yub(i)
             if (!tighten(ys[i], b, isMin = false) { yAtMost(i, b) }) return false
-            if (b < before && yub(i) < b) ySnapped = true
+            if (yub(i) < before && (yub(i) < b || aliased[i])) rematch = true
         }
         return true
     }
 
     private fun tightenYsLower(): Boolean {
+        for (i in 0 until n) bounds[i] = xlb(fPrime[i])
         for (i in 0 until n) {
-            val b = xlb(fPrime[i])
+            val b = bounds[i]
             val before = ylb(i)
             if (!tighten(ys[i], b, isMin = true) { yAtLeast(i, b) }) return false
-            if (b > before && ylb(i) > b) ySnapped = true
+            if (ylb(i) > before && (ylb(i) > b || aliased[i])) rematch = true
         }
         return true
     }

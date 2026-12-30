@@ -1981,20 +1981,29 @@ class SmtTermSession internal constructor(
                     )
                 }
             }
-            is AssumptionSearchResult.Unsatisfiable -> namedCore(
-                if (minimizeCore) {
-                    minimizeAssumptionCore(
-                        branching = branching,
-                        initialCore = result.unsatCore,
-                        scopeActivationLits = scopeActivationSet(scopes),
-                        maxDecisions = maxDecisions,
-                        decisionBudget = decisionBudget,
-                    )
-                } else {
-                    result.unsatCore
-                },
-            )
+            is AssumptionSearchResult.Unsatisfiable -> unsatVerdict(result.unsatCore)
             AssumptionSearchResult.Indeterminate -> unknown()
+        }
+
+        private fun unsatVerdict(initialCore: IntArray): SmtTermCheckResult.Unsatisfiable {
+            val core = if (search.isRootRefuted) {
+                IntArray(0)
+            } else if (minimizeCore) {
+                minimizeAssumptionCore(
+                    branching = branching,
+                    initialCore = initialCore,
+                    scopeActivationLits = scopeActivationSet(scopes),
+                    maxDecisions = maxDecisions,
+                    decisionBudget = decisionBudget,
+                )
+            } else {
+                initialCore
+            }
+            if (search.isRootRefuted) {
+                rootUnsat = true
+                return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+            }
+            return namedCore(core)
         }
 
         private fun namedCore(core: IntArray): SmtTermCheckResult.Unsatisfiable {

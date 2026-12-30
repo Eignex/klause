@@ -228,4 +228,61 @@ class SortPropagatorTest {
             },
         )
     }
+
+    @Test
+    fun `sort with a shared variable should preserve solutions when an upper bound snaps across a gap`() {
+        val a = checkNotNull(IntDomain(0, 3).excludeValue(1))
+        val problem = intProblem(
+            Sort(xs = intArrayOf(1, 0), ys = intArrayOf(0, 2)),
+            a, IntDomain(0, 1), IntDomain(1, 2),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(0, 0), state.intDomains[0])
+        assertEquals(IntDomain(1, 1), state.intDomains[1])
+        assertEquals(IntDomain(1, 1), state.intDomains[2])
+    }
+
+    @Test
+    fun `sort with a shared variable should preserve solutions when a lower bound snaps across a gap`() {
+        val a = checkNotNull(IntDomain(0, 3).excludeValue(2))
+        val problem = intProblem(
+            Sort(xs = intArrayOf(1, 0), ys = intArrayOf(2, 0)),
+            a, IntDomain(2, 3), IntDomain(1, 2),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(3, 3), state.intDomains[0])
+        assertEquals(IntDomain(2, 2), state.intDomains[1])
+        assertEquals(IntDomain(2, 2), state.intDomains[2])
+    }
+
+    @Test
+    fun `sort deductions with a shared variable snapping across a gap should be implied by their reasons`() {
+        val upperProblem = intProblem(
+            Sort(xs = intArrayOf(1, 0), ys = intArrayOf(0, 2)),
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(1, 3),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(upperProblem, "sort-aliased-upper") { state ->
+                state.excludeIntValue(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMax(2, 2)
+            },
+        )
+
+        val lowerProblem = intProblem(
+            Sort(xs = intArrayOf(1, 0), ys = intArrayOf(2, 0)),
+            IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2),
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(lowerProblem, "sort-aliased-lower") { state ->
+                state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMin(2, 1)
+            },
+        )
+    }
 }

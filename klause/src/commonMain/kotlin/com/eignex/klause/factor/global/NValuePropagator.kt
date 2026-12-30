@@ -375,16 +375,17 @@ internal class NValuePropagator(
                 val frontier = near[order[idx]]
                 if (beyond(frontier, edge(group))) {
                     val previous = if (group > 0) edge(group - 1) else null
-                    val s = squeeze(state, base, order, start, idx, frontier, lowerPass, previous)
+                    val s = squeeze(
+                        state, base, order, start, idx, frontier, xs[closer[group + 1]], lowerPass, previous,
+                    )
                     if (s < 0) return -1
                     if (s > 0) status = 1
                     start = idx
                     group++
                 }
             }
-            val lastFrontier = if (lowerPass) Long.MAX_VALUE else Long.MIN_VALUE
             val previous = if (group > 0) edge(group - 1) else null
-            val s = squeeze(state, base, order, start, nv, lastFrontier, lowerPass, previous)
+            val s = squeeze(state, base, order, start, nv, null, -1, lowerPass, previous)
             if (s < 0) return -1
             if (s > 0) status = 1
         }
@@ -400,7 +401,8 @@ internal class NValuePropagator(
         order: IntArray,
         start: Int,
         end: Int,
-        frontier: Long,
+        frontier: Long?,
+        nextCloser: Int,
         lowerPass: Boolean,
         previousEdge: Long?,
     ): Int {
@@ -408,6 +410,7 @@ internal class NValuePropagator(
         val step = if (lowerPass) 1 else -1
 
         fun precedes(a: Long, b: Long): Boolean = if (lowerPass) a < b else a > b
+        fun belowFrontier(value: Long): Boolean = frontier == null || precedes(value, frontier)
 
         // The bound the pass raises in the lower pass and lowers in the upper one, and the opposite bound.
         fun near(vid: Int): Long = if (lowerPass) state.intDomains[vid].min else state.intDomains[vid].max
@@ -416,7 +419,7 @@ internal class NValuePropagator(
         // A member that cannot reach the next window, nor the previous one, shares its group's value: with the
         // member that set the squeeze, both confined to the group the same way.
         fun confined(vid: Int, lits: ReasonLiterals) {
-            lits.add(bound(state, vid, !lowerPass, frontier - step))
+            if (frontier != null) lits.add(bound(state, vid, !lowerPass, frontier - step))
             if (previousEdge != null) lits.add(bound(state, vid, lowerPass, previousEdge + step))
         }
         var limit = if (lowerPass) Long.MIN_VALUE else Long.MAX_VALUE
@@ -424,7 +427,7 @@ internal class NValuePropagator(
         for (i in start until end) {
             funded { state.checkFiniteWork() }
             val vid = xs[order[i]]
-            if (precedes(far(vid), frontier) && precedes(limit, near(vid))) {
+            if (belowFrontier(far(vid)) && precedes(limit, near(vid))) {
                 limit = near(vid)
                 setter = vid
             }
@@ -433,7 +436,7 @@ internal class NValuePropagator(
         for (i in start until end) {
             funded { state.checkFiniteWork() }
             val vid = xs[order[i]]
-            if (!precedes(far(vid), frontier) || !precedes(near(vid), limit)) continue
+            if (!belowFrontier(far(vid)) || !precedes(near(vid), limit)) continue
             val ant = if (state.currentLevel == 0) {
                 null
             } else {
@@ -442,6 +445,7 @@ internal class NValuePropagator(
                     funded { state.checkFiniteWork() }
                     reason.add(literal)
                 }
+                if (frontier != null) reason.add(bound(state, nextCloser, lowerPass, frontier))
                 confined(vid, reason)
                 confined(setter, reason)
                 reason.add(bound(state, setter, lowerPass, limit))

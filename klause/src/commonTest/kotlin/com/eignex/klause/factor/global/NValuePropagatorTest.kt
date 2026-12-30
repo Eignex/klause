@@ -339,4 +339,44 @@ class NValuePropagatorTest {
 
         assertEquals(IntDomain(1, 1), state.intDomains[1])
     }
+
+    @Test
+    fun `kernel squeeze reasons should cite the next window representative at the frontier`() {
+        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) {
+            val lowerDeduction = nvalueProblem(
+                xsDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(1, 3), IntDomain(2, 4)),
+                nDomain = IntDomain(2, 2),
+                mode = mode,
+            )
+            assertEquals(
+                Outcome.DEDUCTION,
+                PropagationReasonOracle.assertReasonsImply(lowerDeduction, "lower-deduction-$mode") { state ->
+                    state.tightenIntMin(3, 4)
+                },
+            )
+
+            val upperDeduction = nvalueProblem(
+                xsDomains = arrayOf(IntDomain(3, 4), IntDomain(1, 4), IntDomain(1, 3), IntDomain(0, 2)),
+                nDomain = IntDomain(2, 2),
+                mode = mode,
+            )
+            assertEquals(
+                Outcome.DEDUCTION,
+                PropagationReasonOracle.assertReasonsImply(upperDeduction, "upper-deduction-$mode") { state ->
+                    state.tightenIntMax(3, 0)
+                },
+            )
+
+            val lowerConflict = intProblem(
+                NValue(n = 1, xs = intArrayOf(0, 1, 2, 3), mode = mode),
+                IntDomain(2, 2), IntDomain(2, 3), IntDomain(3, 4), IntDomain(4, 7),
+            )
+            assertEquals(
+                Outcome.CONFLICT,
+                PropagationReasonOracle.assertReasonsImply(lowerConflict, "lower-conflict-$mode") { state ->
+                    state.tightenIntMin(2, 4) && state.tightenIntMin(3, 5)
+                },
+            )
+        }
+    }
 }

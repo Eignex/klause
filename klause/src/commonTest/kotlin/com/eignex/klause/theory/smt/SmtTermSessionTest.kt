@@ -527,4 +527,84 @@ class SmtTermSessionTest {
 
         assertTrue(cappedRetained < uncappedRetained)
     }
+
+    @Test
+    fun `repeated checkSat on a root-unsatisfiable EUF session should remain unsatisfiable`() {
+        SmtTermSession().use { smt ->
+            val sort = SmtTermSort.Uninterpreted("U")
+            val f = smt.declareFun("f", listOf(sort), sort)
+            val u = smt.declareConst("u", sort)
+            val v = smt.declareConst("v", sort)
+            val w = smt.declareConst("w", sort)
+            val fw = smt.apply(f, listOf(w))
+
+            smt.assertFormula(smt.not(smt.eq(smt.apply(f, listOf(v)), smt.apply(f, listOf(u)))))
+            smt.assertFormula(smt.eq(v, fw))
+            smt.assertFormula(smt.eq(u, fw))
+
+            repeat(3) {
+                assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            }
+            smt.push()
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+
+            smt.reset()
+            val fresh = smt.declareConst("fresh", SmtTermSort.Bool)
+            smt.assertFormula(fresh)
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `repeated checkSat on root-unsatisfiable Boolean clauses should remain unsatisfiable`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Bool)
+            val y = smt.declareConst("y", SmtTermSort.Bool)
+            smt.assertFormula(smt.or(listOf(x, y)))
+            smt.assertFormula(smt.or(listOf(x, smt.not(y))))
+            smt.assertFormula(smt.or(listOf(smt.not(x), y)))
+            smt.assertFormula(smt.or(listOf(smt.not(x), smt.not(y))))
+
+            repeat(4) {
+                assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            }
+        }
+    }
+
+    @Test
+    fun `refutations inside pushed scopes should remain unsatisfiable until popped and then succeed`() {
+        SmtTermSession().use { smt ->
+            val sort = SmtTermSort.Uninterpreted("U")
+            val f = smt.declareFun("f", listOf(sort), sort)
+            val u = smt.declareConst("u", sort)
+            val v = smt.declareConst("v", sort)
+            val w = smt.declareConst("w", sort)
+            val fw = smt.apply(f, listOf(w))
+            val x = smt.declareConst("x", SmtTermSort.Bool)
+            val y = smt.declareConst("y", SmtTermSort.Bool)
+
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(smt.apply(f, listOf(v)), smt.apply(f, listOf(u)))))
+            smt.assertFormula(smt.eq(v, fw))
+            smt.assertFormula(smt.eq(u, fw))
+            repeat(3) {
+                assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            }
+            smt.pop()
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+
+            smt.push()
+            smt.assertFormula(smt.or(listOf(x, y)))
+            smt.assertFormula(smt.or(listOf(x, smt.not(y))))
+            smt.assertFormula(smt.or(listOf(smt.not(x), y)))
+            smt.assertFormula(smt.or(listOf(smt.not(x), smt.not(y))))
+            repeat(4) {
+                assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            }
+            smt.pop()
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+        }
+    }
 }
