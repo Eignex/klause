@@ -26,3 +26,9 @@ internal const val QUOTED_SYMBOL_SCAN_POLL_CADENCE: Long = 64L
 // Bit-vector gate and complement memoization cap, matching the real-predicate cache limit: incremental lowering
 // rotates a two-generation table at half this cap so recent subcircuits keep deduplicating within bounded memory.
 internal const val MAX_BV_GATE_CACHE_ENTRIES: Int = 65_536
+
+// Share of a shared node budget that a single-query opening turn may spend before pausing for the portfolio.
+// Follows the portfolio's continued session share (0.02) so 98% of a fixed node grant stays available for the
+// lowered search when the session stalls. Exceeding this share pauses the session rather than ending the solve,
+// and the session resumes inside the portfolio.
+internal const val OPENING_NODE_BUDGET_SHARE: Double = 0.02

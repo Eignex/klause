@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.SolveResult
@@ -221,6 +222,36 @@ class SmtOpeningTurnTest {
         )
 
         assertTrue(live.isClosed)
+    }
+
+    @Test
+    fun `opening turn should reserve almost all of a shared node budget for the portfolio`() {
+        val script = "${pigeonScript(pigeons = 6, holes = 5)} (check-sat)"
+        val budget = NodeBudget(500L)
+        var remainingAtHandoff = -1L
+
+        val replies = repliesTo(script, SmtIncrementalQueryControls(nodeBudget = budget)) {
+            remainingAtHandoff = budget.limit - budget.spent
+            SmtSessionResult("unsat")
+        }
+
+        assertEquals(listOf("unsat"), replies)
+        assertTrue(remainingAtHandoff >= 490L, "expected >= 490 nodes left for portfolio, got $remainingAtHandoff")
+    }
+
+    @Test
+    fun `opening turn should pause immediately when the shared node budget is exhausted`() {
+        val budget = NodeBudget(0L)
+        val commands = SExprReader(pigeonScript(pigeons = 4, holes = 3)).readAll()
+
+        SmtLiveSession(smtSessionScript(commands), nodeBudget = budget).use { live ->
+            live.takeOpeningTurn(SmtIncrementalQueryControls(nodeBudget = budget))
+
+            assertTrue(live.isResumable)
+            assertFalse(live.isSettled)
+            assertEquals(0L, live.decisions)
+            assertEquals(0L, budget.spent)
+        }
     }
 
     private fun repliesTo(
