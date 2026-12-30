@@ -1453,7 +1453,11 @@ internal class DivModCompactTable(
         synced = wasSynced
         if (prevDomains != null) prevDomains.copyInto(syncedDomains) else syncedDomains.fill(null)
         if (prevHoleCounts != null) prevHoleCounts.copyInto(syncedHoleCount) else syncedHoleCount.fill(0)
-        if (prevRootHoleCounts != null) prevRootHoleCounts.copyInto(syncedRootHoleCount) else syncedRootHoleCount.fill(0)
+        if (prevRootHoleCounts != null) {
+            prevRootHoleCounts.copyInto(syncedRootHoleCount)
+        } else {
+            syncedRootHoleCount.fill(0)
+        }
         if (prevSurvivors != null) prevSurvivors.copyInto(syncedSurvivor) else syncedSurvivor.fill(null)
         prevUnindexed.copyInto(colHasUnindexed)
         pendingDirtyWords = 0L
