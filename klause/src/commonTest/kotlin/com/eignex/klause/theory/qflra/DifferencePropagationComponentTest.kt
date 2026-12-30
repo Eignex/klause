@@ -600,4 +600,50 @@ class DifferencePropagationComponentTest {
         )
         assertContentEquals(intArrayOf(Lit.negate(closeA)), assertNotNull(conflict.explanation).literals)
     }
+
+    @Test
+    fun `unmetered component recheck pauses at poll boundaries and resumes to detect conflict`() {
+        val chainLength = DIFFERENCE_GUARD_POLL_INTERVAL * 2 + 10
+        val closeGuard = Lit.make(0, true)
+        val disequalities = buildList(chainLength + 1) {
+            add(RealDifferenceDisequality(0, 1, BigFraction.ZERO))
+            for (i in 1..chainLength) {
+                add(RealDifferenceDisequality(0, 2, BigFraction.ZERO))
+            }
+        }
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ZERO),
+                RealDifferenceEdge(1, 2, BigFraction.ONE),
+                RealDifferenceEdge(2, 0, BigFraction.MINUS_ONE, guard = closeGuard),
+            ),
+            disequalities,
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1)
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        var polls = 0
+        var allowCancel = true
+        val operation = LinearOperationCancellation({ ExecutionControl.Never }) {
+            polls++
+            allowCancel && polls >= 2
+        }
+        operation.begin()
+        val paused = graph.propagate(trail, values, levels, session, operation, null)
+        assertIs<ComponentResult.Indeterminate>(paused)
+
+        allowCancel = false
+        val conflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, operation, null),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(closeGuard)), assertNotNull(conflict.explanation).literals)
+    }
 }
