@@ -1,11 +1,11 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.real.definedOrNull
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl

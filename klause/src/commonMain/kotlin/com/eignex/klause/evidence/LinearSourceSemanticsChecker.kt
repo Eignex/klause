@@ -1,9 +1,7 @@
 package com.eignex.klause.evidence
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -34,32 +32,29 @@ class LinearSourceSemanticsChecker(
     }
 
     override fun witness(sample: Sample, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
-        checked(cancellation) { algebraic -> point(sample, scope, algebraic) }
+        checked(cancellation) { evaluator -> point(sample, scope, evaluator) }
 
     override fun objectiveEquals(
         sample: Sample, value: SourceValue, scope: SourceScope, cancellation: ExecutionControl,
-    ): SourceEvidenceCheck = checked(cancellation) { algebraic ->
-        val pointCheck = point(sample, scope, algebraic)
+    ): SourceEvidenceCheck = checked(cancellation) { evaluator ->
+        val pointCheck = point(sample, scope, evaluator)
         if (pointCheck != SourceEvidenceCheck.Checked) return@checked pointCheck
-        val expected = when (value) {
-            is SourceValue.Rational -> algebraic.rational(value.value)
-            is SourceValue.Algebraic -> value.value
-            is SourceValue.Extension -> {
-                return@checked SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable")
-            }
-        }
-        var evaluated = algebraic.rational(objectiveConstant)
+        val expected = ExactScalar.of(value)
+            ?: return@checked SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable")
+        var evaluated: ExactScalar = ExactScalar.Rational(objectiveConstant)
         for ((id, coefficient) in objective) {
-            evaluated = algebraic.add(evaluated, algebraic.multiply(at(sample, id, algebraic),
-                algebraic.rational(coefficient)))
+            evaluated = evaluator.addProduct(evaluated, at(sample, id), coefficient)
+                ?: return@checked SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE)
         }
-        if (algebraic.compare(evaluated, expected) == 0) SourceEvidenceCheck.Checked
+        val comparison = evaluator.compare(evaluated, expected)
+            ?: return@checked SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE)
+        if (comparison == 0) SourceEvidenceCheck.Checked
         else SourceEvidenceCheck.Rejected("witness objective disagrees with the claimed bound")
     }
 
     override fun ray(claim: SourceClaim.Ray, scope: SourceScope, cancellation: ExecutionControl): SourceEvidenceCheck =
-        checked(cancellation) { algebraic ->
-            val pointCheck = point(claim.sample, scope, algebraic)
+        checked(cancellation) { evaluator ->
+            val pointCheck = point(claim.sample, scope, evaluator)
             if (pointCheck != SourceEvidenceCheck.Checked) return@checked pointCheck
             val direction = claim.direction
             if (direction.keys.any { it !in coordinates } || direction.any { (id, value) ->
@@ -68,7 +63,7 @@ class LinearSourceSemanticsChecker(
                 }
             ) return@checked SourceEvidenceCheck.Rejected("ray has invalid source coordinates or integer steps")
             for (row in premises) {
-                algebraic.arithmetic.step()
+                evaluator.step()
                 if (row.integerPins.keys.any { !(direction[it] ?: BigFraction.ZERO).isZero }) {
                     return@checked SourceEvidenceCheck.Unavailable("ray changes an integer source guard")
                 }
@@ -89,7 +84,7 @@ class LinearSourceSemanticsChecker(
             else SourceEvidenceCheck.Rejected("ray does not improve the objective")
         }
 
-    private fun point(sample: Sample, scope: SourceScope, algebraic: AlgebraicArithmetic): SourceEvidenceCheck {
+    private fun point(sample: Sample, scope: SourceScope, evaluator: ExactScalarEvaluator): SourceEvidenceCheck {
         if (sample.numBoolVars != count(SourceCoordinate.Kind.Boolean) ||
             sample.numIntVars != count(SourceCoordinate.Kind.Integer) ||
             sample.numRealVars != count(SourceCoordinate.Kind.Real)
@@ -97,18 +92,19 @@ class LinearSourceSemanticsChecker(
         if (sample.numRealVars > 0 && sample.exactReals == null && sample.algebraicReals == null) {
             return SourceEvidenceCheck.Unavailable("real witness lacks exact coordinates")
         }
-        val condition = scope.condition.checkWitness(sample, algebraic)
+        val condition = scope.condition.checkWitness(sample, evaluator)
         if (condition != SourceEvidenceCheck.Checked) return condition
         for (premise in premises) {
-            algebraic.arithmetic.step()
+            evaluator.step()
             if (!active(premise, sample)) continue
             val row = premise.inequality
-            var value = algebraic.rational(BigFraction.ZERO)
+            var value: ExactScalar = ExactScalar.Rational(BigFraction.ZERO)
             for ((id, coefficient) in row.coefficients) {
-                value = algebraic.add(value, algebraic.multiply(at(sample, id, algebraic),
-                    algebraic.rational(coefficient)))
+                value = evaluator.addProduct(value, at(sample, id), coefficient)
+                    ?: return SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE)
             }
-            val comparison = algebraic.compare(value, algebraic.rational(row.rhs))
+            val comparison = evaluator.compare(value, ExactScalar.Rational(row.rhs))
+                ?: return SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE)
             if (comparison > 0 || (comparison == 0 && row.strict)) {
                 return SourceEvidenceCheck.Rejected("witness violates an original-source premise")
             }
@@ -122,13 +118,12 @@ class LinearSourceSemanticsChecker(
         premise.guards.all { (id, value) -> sample.boolValue(id) == value } &&
             premise.integerPins.all { (id, value) -> sample.exactIntValue(id.id) == value.num }
 
-    private fun at(sample: Sample, id: SourceCoordinate, algebraic: AlgebraicArithmetic): AlgebraicReal =
-        checkNotNull(sample.at(id, algebraic))
+    private fun at(sample: Sample, id: SourceCoordinate): ExactScalar = checkNotNull(sample.exactAt(id))
 
     private fun dot(left: Map<SourceCoordinate, BigFraction>, right: Map<SourceCoordinate, BigFraction>): BigFraction =
         left.entries.fold(BigFraction.ZERO) { sum, (id, value) -> sum + value * (right[id] ?: BigFraction.ZERO) }
 
     private inline fun checked(
-        cancellation: ExecutionControl, action: (AlgebraicArithmetic) -> SourceEvidenceCheck,
-    ): SourceEvidenceCheck = algebraicCheck(cancellation, "original-source", action)
+        cancellation: ExecutionControl, action: (ExactScalarEvaluator) -> SourceEvidenceCheck,
+    ): SourceEvidenceCheck = evidenceCheck(cancellation, "original-source", action)
 }

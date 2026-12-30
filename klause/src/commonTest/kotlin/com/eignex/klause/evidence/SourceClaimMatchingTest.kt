@@ -2,7 +2,9 @@ package com.eignex.klause.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -65,5 +67,35 @@ class SourceClaimMatchingTest {
         val second = SourceClaim.Bound(BigFraction.ofLong(2))
 
         assertIs<SourceEvidenceCheck.Rejected>(matchSourceClaims(first, second, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `a rational point algebraic claim without a factory should match its rational value`() {
+        val rationalPoint = AlgebraicReal(
+            RationalPolynomial.of(-1, 1), 1, RationalInterval(BigFraction.ONE, BigFraction.ONE),
+        )
+
+        val check = matchSourceClaims(
+            SourceClaim.Bound(SourceValue.Algebraic(rationalPoint)),
+            SourceClaim.Bound(BigFraction.ONE),
+            ExecutionControl.Never,
+        )
+
+        assertEquals(SourceEvidenceCheck.Checked, check)
+    }
+
+    @Test
+    fun `an unbacked irrational algebraic claim should report unavailable`() {
+        val unbackedIrrational = AlgebraicReal(
+            RationalPolynomial.of(-2, 0, 1), 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)),
+        )
+
+        val check = matchSourceClaims(
+            SourceClaim.Bound(SourceValue.Algebraic(unbackedIrrational)),
+            SourceClaim.Bound(BigFraction.ONE),
+            ExecutionControl.Never,
+        )
+
+        assertIs<SourceEvidenceCheck.Unavailable>(check)
     }
 }

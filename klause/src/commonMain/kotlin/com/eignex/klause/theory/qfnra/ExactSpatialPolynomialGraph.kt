@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -27,6 +26,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque

@@ -1,8 +1,11 @@
 package com.eignex.klause.arithmetic.polynomial
 
+import com.eignex.klause.util.AlgebraicArithmeticFactory
+import com.eignex.klause.util.AlgebraicArithmeticSession
 import com.eignex.klause.util.AlgebraicImage
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
@@ -13,10 +16,17 @@ import com.eignex.klause.util.mapStored
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
 
+internal object PolynomialAlgebraicFactory : AlgebraicArithmeticFactory {
+    override fun open(cancellation: ExecutionControl): AlgebraicArithmeticSession =
+        AlgebraicArithmetic(PolynomialArithmetic(cancellation))
+}
+
 // Sums, products and polynomial images take their defining polynomial from a resultant and pick the right
 // root by refining enclosures (R. Loos, "Computing in algebraic extensions", Computer Algebra, Computing
 // Supplementum 4, 1982, https://doi.org/10.1007/978-3-7091-3406-1_12).
-internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = PolynomialArithmetic()) {
+internal class AlgebraicArithmetic(
+    val arithmetic: PolynomialArithmetic = PolynomialArithmetic(),
+) : AlgebraicArithmeticSession {
     private val univariate = RationalPolynomialArithmetic(arithmetic)
     private data class RootCount(val polynomial: RationalPolynomial, val count: Int)
     private data class CachedExtension(val bases: List<AlgebraicReal>, val extension: SimpleExtension)
@@ -25,12 +35,15 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
     private var narrowing: Pair<RationalPolynomial, List<RationalPolynomial>>? = null
     private val extensionCache = ArrayDeque<CachedExtension>()
 
-    fun rational(value: BigFraction): AlgebraicReal = arithmetic.execution.operation {
+    override fun step() = arithmetic.step()
+
+    override fun rational(value: BigFraction): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         return@operation AlgebraicReal(
             RationalPolynomial(listOf(value.negated(), BigFraction.ONE)),
             1,
             RationalInterval(value, value),
+            arithmeticFactory = PolynomialAlgebraicFactory,
         )
     }
 
@@ -61,7 +74,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 !it.isPoint
             }) rememberRootCount(defining, intervals.size)
         return intervals.mapIndexed { index, interval ->
-            AlgebraicReal(defining, index + 1, interval)
+            AlgebraicReal(defining, index + 1, interval, arithmeticFactory = PolynomialAlgebraicFactory)
         }
     }
 
@@ -88,7 +101,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
 
     fun refine(value: AlgebraicReal): AlgebraicReal = AlgebraicReal(
         value.definingPolynomial, value.rootIndex, univariate.refine(value.definingPolynomial, value.interval),
-        value.image, value.lift,
+        value.image, value.lift, PolynomialAlgebraicFactory,
     )
 
     // A split outside the open interval leaves value unchanged.
@@ -97,7 +110,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         if (split <= value.interval.lower || value.interval.upper <= split) return@operation value
         val polynomial = value.definingPolynomial
         val interval = univariate.split(polynomial, value.interval, split) { narrowingSequence(polynomial) }
-        return@operation AlgebraicReal(polynomial, value.rootIndex, interval, value.image, value.lift)
+        return@operation AlgebraicReal(
+            polynomial, value.rootIndex, interval, value.image, value.lift, PolynomialAlgebraicFactory,
+        )
     }
 
     private fun narrowingSequence(polynomial: RationalPolynomial): List<RationalPolynomial> {
@@ -105,7 +120,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         return univariate.sturm(polynomial).also { narrowing = polynomial to it }
     }
 
-    fun compare(left: AlgebraicReal, right: AlgebraicReal): Int = arithmetic.execution.operation {
+    override fun compare(left: AlgebraicReal, right: AlgebraicReal): Int = arithmetic.execution.operation {
         compareValue(left, right)
     }
 
@@ -281,11 +296,13 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         val index = if (scale.signum() > 0) value.rootIndex else {
             realRootCount(value.definingPolynomial) - value.rootIndex + 1
         }
-        val result = AlgebraicReal(univariate.monic(defining), index, interval)
+        val result = AlgebraicReal(
+            univariate.monic(defining), index, interval, arithmeticFactory = PolynomialAlgebraicFactory,
+        )
         return captureImage(result, value, RationalPolynomial(listOf(offset, scale)))
     }
 
-    fun add(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
+    override fun add(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         left.rational?.let { return@operation evaluate(RationalPolynomial(listOf(it, BigFraction.ONE)), right) }
         right.rational?.let { return@operation evaluate(RationalPolynomial(listOf(it, BigFraction.ONE)), left) }
@@ -306,14 +323,14 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         }
     }
 
-    fun subtract(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
+    override fun subtract(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         sharedImage(left, right, product = false, subtract = true)?.let { return@operation it }
         if (compare(left, right) == 0) return@operation rational(BigFraction.ZERO)
         return@operation add(left, negate(right))
     }
 
-    fun multiply(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
+    override fun multiply(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal = arithmetic.execution.operation {
         arithmetic.step()
         left.rational?.let { return@operation evaluate(RationalPolynomial(listOf(BigFraction.ZERO, it)), right) }
         right.rational?.let { return@operation evaluate(RationalPolynomial(listOf(BigFraction.ZERO, it)), left) }
@@ -451,7 +468,10 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 return result
             }
         }
-        return AlgebraicReal(result.definingPolynomial, result.rootIndex, result.interval, image)
+        return AlgebraicReal(
+            result.definingPolynomial, result.rootIndex, result.interval, image,
+            arithmeticFactory = PolynomialAlgebraicFactory,
+        )
     }
 
     fun power(value: AlgebraicReal, exponent: Int): AlgebraicReal = arithmetic.execution.operation {
@@ -862,7 +882,9 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
         val posInf = univariate.variationsAtPositiveInfinity(chain)
         rememberRootCount(monicFactor, negInf - posInf)
         val lowerVariations = univariate.variations(chain, value.interval.lower)
-        return AlgebraicReal(monicFactor, negInf - lowerVariations + 1, value.interval)
+        return AlgebraicReal(
+            monicFactor, negInf - lowerVariations + 1, value.interval, arithmeticFactory = PolynomialAlgebraicFactory,
+        )
     }
 
     internal fun liftPolynomial(value: RationalPolynomial, variable: Int): Polynomial = lift(value, variable)
@@ -1037,7 +1059,7 @@ internal class AlgebraicArithmetic(val arithmetic: PolynomialArithmetic = Polyno
                 if (lowerZero) return rational(interval.lower)
                 if (upperZero) return rational(interval.upper)
                 val rootIndex = negInfVariations - lowerVariations + 1
-                return AlgebraicReal(defining, rootIndex, interval)
+                return AlgebraicReal(defining, rootIndex, interval, arithmeticFactory = PolynomialAlgebraicFactory)
             }
             yield(null)
         }

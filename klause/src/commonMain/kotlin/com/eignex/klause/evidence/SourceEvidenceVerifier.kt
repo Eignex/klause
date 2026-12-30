@@ -1,12 +1,10 @@
 package com.eignex.klause.evidence
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.latched
@@ -173,9 +171,9 @@ class SourceEvidenceVerifier(
         block()
     } catch (stop: ProofStop) {
         stop.verdict
-    } catch (_: PolynomialInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         SourceEvidenceCheck.Unavailable("original-source arithmetic check cancelled")
-    } catch (_: PolynomialResourceLimit) {
+    } catch (_: ArithmeticResourceLimit) {
         SourceEvidenceCheck.Unavailable("original-source arithmetic allowance exhausted")
     }
 
@@ -611,18 +609,13 @@ class SourceEvidenceVerifier(
             if (!context.matchesAffineObjective(derived, sign)) {
                 rejectProof("derivation does not establish the source objective coefficients")
             }
-            val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-            val exact = when (val value = claim.value) {
-                is SourceValue.Rational -> algebraic.rational(value.value)
-                is SourceValue.Algebraic -> value.value
-                is SourceValue.Extension ->
-                    stopProof(SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable"))
-            }
-            val rhs = algebraic.multiply(
-                algebraic.rational(sign),
-                algebraic.subtract(exact, algebraic.rational(context.objectiveConstant)),
-            )
-            val comparison = algebraic.compare(algebraic.rational(derived.rhs), rhs)
+            val exact = ExactScalar.of(claim.value)
+                ?: stopProof(SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable"))
+            val evaluator = ExactScalarEvaluator(cancellation)
+            val rhs = evaluator.scaledDifference(sign, exact, context.objectiveConstant)
+                ?: stopProof(SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE))
+            val comparison = evaluator.compare(ExactScalar.Rational(derived.rhs), rhs)
+                ?: stopProof(SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE))
             if (comparison > 0 || (comparison == 0 && !derived.strict && claim.strict)) {
                 rejectProof("derivation does not establish the objective bound")
             }
