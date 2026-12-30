@@ -7,7 +7,6 @@ import com.eignex.klause.solver.search.SearchStep
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.yieldWorker
-import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -180,8 +179,6 @@ internal class BnbEngine(
                 if (workExpired?.invoke() == true || sliceDeadline?.hasPassedNow() == true) return SearchStep.Pause
             }
             if (shared.concurrent) adapter.syncFromSharedTree(shared, frontier.workerId, sliceStop)
-            val interval = config.restartNodeInterval
-            if (interval > 0L && nodesSinceRestart >= interval) return SearchStep.Restart
             if (config.inRootRestarts && autoInRootRestarts < config.tuning.inRootRestartMaxCount &&
                 nodesSinceRestart >= nextInRootRestartNodes && adapter.shouldTriggerInRootRestart()
             ) {
@@ -865,49 +862,4 @@ internal class BnbEngine(
     }
 
     override fun close() = frontier.close()
-
-    companion object {
-        // Run work-stealing parallel branch-and-bound over one shared open-node tree, pseudocost store,
-        // global dual bound, incumbent, and global root bounds/cuts across `workers` threads.
-        fun runParallel(
-            workers: Int,
-            config: BnbConfig = BnbConfig(),
-            stop: ExecutionControl = ExecutionControl.Never,
-            clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
-            createAdapter: (workerIndex: Int) -> BnbNodeAdapter,
-        ): ParallelBnbResult {
-            require(workers >= 1) { "workers must be >= 1" }
-            if (workers == 1) {
-                val adapter = createAdapter(0)
-                return try {
-                    BnbEngine(adapter, config, clock = clock).use { engine ->
-                        val done = engine.run(stop)
-                        val combined = BnbStats().apply { addFrom(engine.stats) }
-                        ParallelBnbResult(
-                            terminal = done,
-                            stats = combined,
-                            workerStats = listOf(engine.stats),
-                            globalDualBound = engine.globalDualBound,
-                            globalExactDualBound = engine.globalExactDualBound,
-                        )
-                    }
-                } finally {
-                    (adapter as? AutoCloseable)?.close()
-                }
-            }
-            return executionScope(workers) { scope ->
-                BnbWorkers<BnbNodeAdapter>(config, scope, clock) { index, _ -> createAdapter(index) }.use { frontier ->
-                    repeat(workers) { frontier.openLane() }
-                    val terminal = checkNotNull(frontier.advance(stop))
-                    val workerStats = frontier.lanes.map { it.engine.stats }
-                    val combined = BnbStats()
-                    for (stats in workerStats) combined.addFrom(stats)
-                    ParallelBnbResult(
-                        terminal, combined, workerStats,
-                        frontier.shared.globalDualBound, frontier.shared.globalExactDualBound,
-                    )
-                }
-            }
-        }
-    }
 }

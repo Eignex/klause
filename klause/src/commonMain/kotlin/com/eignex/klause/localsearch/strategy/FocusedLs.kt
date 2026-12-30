@@ -14,14 +14,10 @@ import com.eignex.klause.localsearch.schedule.ScheduleBundle
 import com.eignex.klause.localsearch.scoring.MoveScoring
 
 // The focused-LS family repairs one uniformly random violated factor per step and selects by break score; the
-// algorithms differ in acceptance rule and noise schedule. Configuration checking restricts candidates to
-// variables whose configuration changed since their last flip, falling back to all when every one is blocked
-// (S. Cai, K. Su, "Configuration checking with aspiration in local search for SAT", AAAI 2012,
-// https://doi.org/10.1609/aaai.v26i1.8133).
+// algorithms differ in acceptance rule and noise schedule.
 private fun focusedRecipe(
     acceptance: AcceptanceRule,
     tabu: TabuFilter,
-    configurationChecking: Boolean,
     schedule: ScheduleBundle = ScheduleBundle(),
     feasibleSources: List<ConfiguredSource> = emptyList(),
     feasibleDescent: FeasibleDescent = FeasibleDescent.RatchetAsConstraint,
@@ -31,7 +27,6 @@ private fun focusedRecipe(
     acceptance = acceptance,
     schedule = schedule,
     tabu = tabu,
-    configurationChecking = configurationChecking,
     feasibleDescent = feasibleDescent,
 )
 
@@ -46,8 +41,7 @@ object WalkSat {
     operator fun invoke(
         noise: Double = 0.5,
         tabu: TabuFilter = TabuFilter(tenure = 10),
-        configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.WalkSatNoise(noise), tabu, configurationChecking)
+    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.WalkSatNoise(noise), tabu)
 
     /**
      * Adaptive-noise WalkSAT (see [NoiseController]): noise starts at [baselineNoise] and is steered in
@@ -58,11 +52,9 @@ object WalkSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.WalkSatNoise(baselineNoise),
         tabu,
-        configurationChecking,
         ScheduleBundle(
             noise = NoiseController(
                 initial = baselineNoise,
@@ -79,8 +71,7 @@ object WalkSat {
  * probSAT factory (A. Balint, U. Schöning, "Choosing probability distributions for stochastic local
  * search and the role of make versus break", SAT 2012, https://doi.org/10.1007/978-3-642-31612-8_3).
  * `ProbSat(...)` builds the fixed-`cb` recipe; [adaptive] / [bandit] build the variants whose break
- * exponent is steered each pick by a noise / bandit schedule on the schedule axis. Configuration
- * checking is opt-in on all.
+ * exponent is steered each pick by a noise / bandit schedule on the schedule axis.
  */
 object ProbSat {
     /** Fixed-`cb` probSAT recipe. */
@@ -88,8 +79,7 @@ object ProbSat {
         cb: Double = 2.06,
         eps: Double = 1.0,
         tabu: TabuFilter = TabuFilter(tenure = 10),
-        configurationChecking: Boolean = false,
-    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.ProbSat(cb, eps), tabu, configurationChecking)
+    ): SourceDrivenStrategy = focusedRecipe(AcceptanceRule.ProbSat(cb, eps), tabu)
 
     /**
      * Adaptive-`cb` probSAT: the break-exponent starts at [baselineCb] and is steered down during
@@ -102,11 +92,9 @@ object ProbSat {
         tabu: TabuFilter = TabuFilter(tenure = 10),
         theta: Int = 50,
         phi: Double = 0.2,
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.ProbSat(baselineCb, eps),
         tabu,
-        configurationChecking,
         ScheduleBundle(noise = NoiseController(initial = 0.0, theta = theta, phi = phi)),
     )
 
@@ -120,11 +108,9 @@ object ProbSat {
         eps: Double = 1.0,
         tabu: TabuFilter = TabuFilter(tenure = 10),
         seed: Long = 0L,
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.ProbSat(baselineCb, eps),
         tabu,
-        configurationChecking,
         ScheduleBundle(noise = BanditNoiseController.default(baseline = 0.0, seed = seed)),
     )
 }
@@ -133,7 +119,6 @@ object ProbSat {
  * Simulated-annealing factory: a [SourceDrivenStrategy] recipe with [AcceptanceRule.Metropolis] over
  * a temperature schedule on the schedule axis (S. Kirkpatrick, C. D. Gelatt, M. P. Vecchi, "Optimization
  * by simulated annealing", Science 220, 1983, https://doi.org/10.1126/science.220.4598.671).
- * Configuration checking is opt-in.
  */
 object SimulatedAnnealing {
     /** SA recipe under a fixed geometric cooling schedule. */
@@ -142,11 +127,9 @@ object SimulatedAnnealing {
         coolingRate: Double = 0.999,
         minTemperature: Double = 0.001,
         tabu: TabuFilter = TabuFilter(tenure = 10),
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = withSchedule(
         Geometric(initialTemperature, coolingRate, minTemperature),
         tabu,
-        configurationChecking,
     )
 
     /**
@@ -156,11 +139,9 @@ object SimulatedAnnealing {
     fun withSchedule(
         schedule: Schedule,
         tabu: TabuFilter = TabuFilter(tenure = 10),
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.Metropolis,
         tabu,
-        configurationChecking,
         ScheduleBundle(temperature = schedule),
     )
 
@@ -174,11 +155,9 @@ object SimulatedAnnealing {
         schedule: Schedule,
         satisfiedSampleCount: Int = 4,
         tabu: TabuFilter = TabuFilter(tenure = 10),
-        configurationChecking: Boolean = false,
     ): SourceDrivenStrategy = focusedRecipe(
         AcceptanceRule.Metropolis,
         tabu,
-        configurationChecking,
         ScheduleBundle(temperature = schedule),
         feasibleSources = listOf(
             ConfiguredSource(ObjectiveSeed()),

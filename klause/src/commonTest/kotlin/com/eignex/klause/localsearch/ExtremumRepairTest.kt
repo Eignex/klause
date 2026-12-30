@@ -110,8 +110,8 @@ class ExtremumRepairTest {
     }
 
     @Test
-    fun `inverse repairs should respect input domains pins and implicit owners`() {
-        for (restriction in listOf("domain", "pin", "owner")) {
+    fun `inverse repairs should respect input domains and pins`() {
+        for (restriction in listOf("domain", "pin")) {
             val domain = if (restriction == "domain") "0 2" else "0..2"
             val pins = if (restriction == "pin") Assumptions(ints = mapOf(0 to 0L)) else Assumptions.None
             val state = sweptState(
@@ -123,9 +123,6 @@ class ExtremumRepairTest {
                 0L, 3L,
                 pins = pins,
             )
-            if (restriction == "owner") {
-                state.moveSink.setOwners(IntArray(state.problem.numIntVars) { if (it == 0) 42 else -1 })
-            }
 
             state.moveSink.addChannelingIntSet(state, 2, 2L)
 

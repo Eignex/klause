@@ -36,7 +36,6 @@ internal class PortfolioWorkerDescriptor(
     val scorer: ObjectiveScorer? = null,
     val evidenceModel: ModelIdentity? = null,
     val executionAssumptions: Assumptions = Assumptions.None,
-    val mayHaveBooleanProofRecipe: Boolean = false,
 )
 
 internal class PortfolioArmFactory(

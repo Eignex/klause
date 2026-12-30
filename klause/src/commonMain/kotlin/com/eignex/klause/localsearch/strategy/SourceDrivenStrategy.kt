@@ -6,7 +6,6 @@ import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.TabuFilter
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
-import com.eignex.klause.localsearch.confChangedAt
 import com.eignex.klause.localsearch.filterSink
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
 import com.eignex.klause.localsearch.movesource.Pool
@@ -68,9 +67,6 @@ class SourceDrivenStrategy(
     val schedule: ScheduleBundle = ScheduleBundle(),
     /** Tabu filter applied to the combined candidate pool before selection. */
     val tabu: TabuFilter = TabuFilter.Disabled,
-    /** Configuration checking: restrict candidates to variables whose configuration changed
-     *  since their last flip, falling back to the full pool when all are CC-blocked. */
-    val configurationChecking: Boolean = false,
     /** Optional perturbation: consulted once per pick before generation; a non-null result is taken
      *  immediately as a diversification kick. The closure owns its own trigger/stall state. */
     val perturbation: ((LocalSearchState) -> Move?)? = null,
@@ -94,7 +90,6 @@ class SourceDrivenStrategy(
         acceptance: AcceptanceRule = this.acceptance,
         schedule: ScheduleBundle = this.schedule,
         tabu: TabuFilter = this.tabu,
-        configurationChecking: Boolean = this.configurationChecking,
         perturbation: ((LocalSearchState) -> Move?)? = this.perturbation,
         feasibleDescent: FeasibleDescent = this.feasibleDescent,
         feasibleAcceptance: AcceptanceRule? = this.feasibleAcceptance,
@@ -105,7 +100,6 @@ class SourceDrivenStrategy(
         acceptance = acceptance,
         schedule = schedule,
         tabu = tabu,
-        configurationChecking = configurationChecking,
         perturbation = perturbation,
         feasibleDescent = feasibleDescent,
         feasibleAcceptance = feasibleAcceptance,
@@ -117,9 +111,6 @@ class SourceDrivenStrategy(
     private val noiseSink = MoveSink()
     private val scoreSink = MoveSink()
     private val alternativeSink = MoveSink()
-    private val noiseCc = IntArrayList(INITIAL_POOL_CAPACITY)
-    private val scoreCc = IntArrayList(INITIAL_POOL_CAPACITY)
-    private val altCc = IntArrayList(INITIAL_POOL_CAPACITY)
     private val noiseAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
     private val scoreAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
     private val altAdmitted = IntArrayList(INITIAL_POOL_CAPACITY)
@@ -277,17 +268,15 @@ class SourceDrivenStrategy(
         stall: StallSchedule?,
         stalled: Boolean,
     ): Move? {
-        ccFilterSink(state, noiseSink, noiseCc)
-        ccFilterSink(state, scoreSink, scoreCc)
-        ccFilterSink(state, alternativeSink, altCc)
-        // The noise/score pool split is preserved across the CC + tabu filters. CC precedes tabu: the
-        // configuration filter is the primary focus, tabu the cycle-breaker layered on what survives it.
-        tabu.filterSink(state, noiseSink, noiseCc, noiseAdmitted)
+        tabu.filterSink(state, noiseSink, noiseAdmitted)
         // While stalled, never let tabu starve the noise pool into a null pick (a restart that discards
         // plateau progress): fall back to the unfiltered candidates so the search keeps walking the plateau.
-        val noisePool = if (noiseAdmitted.size == 0 && stalled) noiseCc else noiseAdmitted
-        tabu.filterSink(state, scoreSink, scoreCc, scoreAdmitted)
-        tabu.filterSink(state, alternativeSink, altCc, altAdmitted)
+        if (noiseAdmitted.size == 0 && stalled) {
+            for (i in 0 until noiseSink.size) noiseAdmitted.add(i)
+        }
+        val noisePool = noiseAdmitted
+        tabu.filterSink(state, scoreSink, scoreAdmitted)
+        tabu.filterSink(state, alternativeSink, altAdmitted)
         val useFeasibleObjective = state.cost == 0L && (
             feasibleAcceptance != null ||
                 (feasibleDescent == FeasibleDescent.SelfOwned &&
@@ -338,23 +327,6 @@ class SourceDrivenStrategy(
         )
         if (effectiveAcceptance is AcceptanceRule.Metropolis && noisePool.size > 0) schedule.temperature?.step()
         return move
-    }
-
-    private fun ccFilterSink(state: LocalSearchState, sink: MoveSink, out: IntArrayList) {
-        out.clear()
-        val n = sink.size
-        if (n == 0) return
-        if (!configurationChecking) {
-            for (i in 0 until n) out.add(i)
-            return
-        }
-        state.trackConfChange = true
-        for (i in 0 until n) {
-            if (state.confChangedAt(sink, i)) out.add(i)
-        }
-        if (out.size == 0) {
-            for (i in 0 until n) out.add(i)
-        }
     }
 
     @Suppress("LongParameterList")

@@ -73,12 +73,6 @@ internal class SymmetricAllDifferentInvariant(
         }
     }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in xs.indices) if (!state.admitsSeed(xs[i], indexRange.first + i)) return false
-        for (i in xs.indices) state.seedInt(xs[i], indexRange.first + i)
-        return true
-    }
-
     // The positions whose value is not an index or does not map back.
     override fun score(state: LocalSearchState, changed: Int, value: Long): Int = compressViolation(
         brokenPairs(state, xs, xs, indexOffset, indexOffset, changed, value).toLong(),

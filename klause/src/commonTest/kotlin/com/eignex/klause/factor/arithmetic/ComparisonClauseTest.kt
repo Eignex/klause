@@ -58,13 +58,10 @@ class ComparisonClauseTest {
     fun `conditional comparison repairs should preserve protected coordinates`() {
         for (protection in listOf(
             "choice pin",
-            "choice owner",
             "choice definition",
             "channel pin",
-            "channel owner",
             "indicator pin",
             "output pin",
-            "output owner",
         )) {
             val definitions =
                 if (protection == "choice definition") arrayOf<Factor>(Product(4, 4, 0)) else emptyArray<Factor>()
@@ -85,13 +82,6 @@ class ComparisonClauseTest {
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 5)).network(5, 1)
-            val owned = when (protection) {
-                "choice owner" -> 0
-                "channel owner" -> 1
-                "output owner" -> 3
-                else -> -1
-            }
-            if (owned >= 0) state.moveSink.setOwners(IntArray(5) { if (it == owned) 7 else -1 })
             state.assignAndRecompute(0, 1, 3, 3, 0, bools = booleanArrayOf(true))
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)
@@ -293,23 +283,19 @@ class ComparisonClauseTest {
 
     @Test
     fun `protected clause sources should not produce indicator only repairs`() {
-        for (protection in listOf("pin", "owner")) {
-            val problem = intProblem(
-                arrayOf(IntDomain(0, 10)),
-                ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
-                numBoolVars = 1,
-            )
-            val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(7))
-            state.moveSink.proposer = 0
-            state.assignAndRecompute(0, bools = booleanArrayOf(false))
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10)),
+            ComparisonClause(intArrayOf(0), arrayOf(LinearOp.EQ), longArrayOf(8)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 8),
+            numBoolVars = 1,
+        )
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), Assumptions.None.withInt(0, 0))
+        state.moveSink.proposer = 0
+        state.assignAndRecompute(0, bools = booleanArrayOf(false))
 
-            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
 
-            assertTrue(state.moveSink.list.isEmpty())
-        }
+        assertTrue(state.moveSink.list.isEmpty())
     }
 
     @Test

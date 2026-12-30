@@ -24,7 +24,6 @@ import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LargestUpperBound
 import com.eignex.klause.backtrack.selector.MaxSd
 import com.eignex.klause.backtrack.selector.RandomVariable
-import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SmallestLowerBound
 import com.eignex.klause.backtrack.selector.SolutionGuided
@@ -430,7 +429,9 @@ internal fun buildPortfolioScenario(
     }
     require(arms >= 1) { "portfolio needs arms ≥ 1 (got $arms)" }
     if (earlyCoreAdmission && (cores != 1 || kind != Kind.COP || engine != EngineMix.MIXED || btPool != null)) {
-        pipelineConfigError("core-early requires a mixed optimization pool with automatic backtrack workers on one core")
+        pipelineConfigError(
+            "core-early requires a mixed optimization pool with automatic backtrack workers on one core",
+        )
     }
     var scenario = PortfolioScenario(
         cores = cores,
@@ -517,7 +518,6 @@ private const val EXTRA_ARMS = 2
 enum class VarSelectorKind(val id: String) {
     VSIDS("vsids"),
     CHB("chb"),
-    LINUCB("linucb"),
     RANDOM("random"),
     INPUT_ORDER("input-order"),
     SMALLEST_DOMAIN("smallest-domain"),
@@ -531,7 +531,6 @@ enum class VarSelectorKind(val id: String) {
     fun selector(seed: Long?): VariableSelector = when (this) {
         VSIDS -> Vsids()
         CHB -> Chb()
-        LINUCB -> RegressionVariableSelector.linUcb(seed = seed ?: 0L)
         RANDOM -> RandomVariable
         INPUT_ORDER -> InputOrder
         SMALLEST_DOMAIN -> SmallestDomain

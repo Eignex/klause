@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.movesource
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -39,7 +38,6 @@ class ArgminJumpTest {
     private fun jumps(state: LocalSearchState, candidateVars: Int): List<Move> {
         val sink = MoveSink(state.assumptions)
         sink.setInvariants(state.invariants)
-        sink.setOwners(state.seeding.ownerInt)
         sink.clear()
         ArgminJump(candidateVars).generate(state, sink)
         return sink.list
@@ -184,35 +182,22 @@ class ArgminJumpTest {
     }
 
     @Test
-    fun `inverse jumps should preserve pinned and implicitly owned coordinates`() {
-        for (protection in listOf("source pin", "indicator pin", "Boolean pin", "source owner", "indicator owner")) {
-            val ownerVar = if (protection == "indicator owner") 1 else 0
-            val owners = if (protection.endsWith("owner")) {
-                arrayOf<Factor>(AllDifferent(intArrayOf(ownerVar, 2)))
-            } else {
-                emptyArray<Factor>()
-            }
+    fun `inverse jumps should preserve pinned coordinates`() {
+        for (protection in listOf("source pin", "indicator pin", "Boolean pin")) {
             val problem = indicatorChannelProblem(
                 Array(3) { IntDomain(0, 1) },
                 source = 0,
                 channel = 1,
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.EQ, 0),
-                *owners,
             )
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
                 "indicator pin" -> Assumptions.None.withInt(1, 1)
-                "Boolean pin" -> Assumptions.None.withBool(0, true)
-                else -> Assumptions.None
+                else -> Assumptions.None.withBool(0, true)
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(3, 1)
-            if (protection.endsWith("owner")) {
-                state.seedImplicitFeasible()
-                val ownerFid = problem.numFactors - 1
-                state.seeding.setOwners(state, IntArray(3) { if (it == ownerVar || it == 2) ownerFid else -1 })
-            }
-            state.assignAndRecompute(0, 1, if (ownerVar == 0) 1L else 0L, bools = booleanArrayOf(true))
+            state.assignAndRecompute(0, 1, 1L, bools = booleanArrayOf(true))
             val before = state.assignment.snapshot()
 
             assertTrue(jumps(state, candidateVars = 1).isEmpty(), protection)
@@ -266,19 +251,14 @@ class ArgminJumpTest {
 
     @Test
     fun `Boolean inverse jumps should preserve source restrictions`() {
-        for (protection in listOf("source pin", "Boolean pin", "source owner", "fixed source")) {
+        for (protection in listOf("source pin", "Boolean pin", "fixed source")) {
             val domain = IntDomain(0, if (protection == "fixed source") 0L else 2L)
             val source = indicatorChannelProblem(
                 arrayOf(domain, IntDomain(0, 1), IntDomain(0, 2)),
                 source = 0,
                 channel = 1,
             )
-            val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false)))) +
-                if (protection == "source owner") {
-                    arrayOf<Factor>(AllDifferent(intArrayOf(0, 2)))
-                } else {
-                    emptyArray()
-                }
+            val factors = arrayOf<Factor>(source.factors[0], Clause(intArrayOf(Lit.make(0, false))))
             val lowered = Problem(1, 3, arrayOf(domain, IntDomain(0, 0), IntDomain(0, 2)), factors)
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
@@ -287,11 +267,6 @@ class ArgminJumpTest {
             }.withInt(1, 0)
             val state = LocalSearchState(LocalSearchModel.open(lowered), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1))).network(3, 1)
-            if (protection == "source owner") {
-                state.seedImplicitFeasible()
-                val ownerFid = lowered.numFactors - 1
-                state.seeding.setOwners(state, IntArray(3) { if (it == 0 || it == 2) ownerFid else -1 })
-            }
             state.assignment.setInt(0, 0)
             state.assignment.setInt(2, 1)
             state.assignment.setBool(0, true)

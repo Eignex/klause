@@ -889,17 +889,6 @@ final enum class com.eignex.klause.solver.result/QuadraticClaim : kotlin/Enum<co
     final fun values(): kotlin/Array<com.eignex.klause.solver.result/QuadraticClaim> // com.eignex.klause.solver.result/QuadraticClaim.values|values#static(){}[0]
 }
 
-final enum class com.eignex.klause.solver.search/BooleanTaskCheck : kotlin/Enum<com.eignex.klause.solver.search/BooleanTaskCheck> { // com.eignex.klause.solver.search/BooleanTaskCheck|null[0]
-    enum entry NativeRefutation // com.eignex.klause.solver.search/BooleanTaskCheck.NativeRefutation|null[0]
-    enum entry Unresolved // com.eignex.klause.solver.search/BooleanTaskCheck.Unresolved|null[0]
-
-    final val entries // com.eignex.klause.solver.search/BooleanTaskCheck.entries|#static{}entries[0]
-        final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.search/BooleanTaskCheck> // com.eignex.klause.solver.search/BooleanTaskCheck.entries.<get-entries>|<get-entries>#static(){}[0]
-
-    final fun valueOf(kotlin/String): com.eignex.klause.solver.search/BooleanTaskCheck // com.eignex.klause.solver.search/BooleanTaskCheck.valueOf|valueOf#static(kotlin.String){}[0]
-    final fun values(): kotlin/Array<com.eignex.klause.solver.search/BooleanTaskCheck> // com.eignex.klause.solver.search/BooleanTaskCheck.values|values#static(){}[0]
-}
-
 final enum class com.eignex.klause.solver.search/SearchBranchKind : kotlin/Enum<com.eignex.klause.solver.search/SearchBranchKind> { // com.eignex.klause.solver.search/SearchBranchKind|null[0]
     enum entry Arithmetic // com.eignex.klause.solver.search/SearchBranchKind.Arithmetic|null[0]
     enum entry Boolean // com.eignex.klause.solver.search/SearchBranchKind.Boolean|null[0]
@@ -1008,7 +997,6 @@ final enum class com.eignex.klause.solver.source/VarSelectorKind : kotlin/Enum<c
     enum entry INPUT_ORDER // com.eignex.klause.solver.source/VarSelectorKind.INPUT_ORDER|null[0]
     enum entry LARGEST_DOMAIN // com.eignex.klause.solver.source/VarSelectorKind.LARGEST_DOMAIN|null[0]
     enum entry LARGEST_UPPER_BOUND // com.eignex.klause.solver.source/VarSelectorKind.LARGEST_UPPER_BOUND|null[0]
-    enum entry LINUCB // com.eignex.klause.solver.source/VarSelectorKind.LINUCB|null[0]
     enum entry RANDOM // com.eignex.klause.solver.source/VarSelectorKind.RANDOM|null[0]
     enum entry SMALLEST_DOMAIN // com.eignex.klause.solver.source/VarSelectorKind.SMALLEST_DOMAIN|null[0]
     enum entry SMALLEST_LOWER_BOUND // com.eignex.klause.solver.source/VarSelectorKind.SMALLEST_LOWER_BOUND|null[0]
@@ -1652,7 +1640,6 @@ abstract interface com.eignex.klause.localsearch/Invariant { // com.eignex.klaus
     open fun isViolated(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.isViolated|isViolated(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     open fun proposeRepairMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeRepairMoves|proposeRepairMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
     open fun proposeStructuredMoves(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, com.eignex.klause.localsearch/MoveSink) // com.eignex.klause.localsearch/Invariant.proposeStructuredMoves|proposeStructuredMoves(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;com.eignex.klause.localsearch.MoveSink){}[0]
-    open fun seedFeasible(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.seedFeasible|seedFeasible(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     open fun updateBoolBreakMakeForFlip(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch/Invariant.updateBoolBreakMakeForFlip|updateBoolBreakMakeForFlip(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     open fun updateIntBreakMakeForIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long) // com.eignex.klause.localsearch/Invariant.updateIntBreakMakeForIntSet|updateIntBreakMakeForIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
     open fun violationDegree(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Int // com.eignex.klause.localsearch/Invariant.violationDegree|violationDegree(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
@@ -6355,8 +6342,6 @@ final class <#A: kotlin/Any?> com.eignex.klause.solver.source/ExecutionOption { 
             final fun <get-backtrackArms>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Int> // com.eignex.klause.solver.source/ExecutionOption.Companion.backtrackArms.<get-backtrackArms>|<get-backtrackArms>(){}[0]
         final val backtrackArmsByLabel // com.eignex.klause.solver.source/ExecutionOption.Companion.backtrackArmsByLabel|{}backtrackArmsByLabel[0]
             final fun <get-backtrackArmsByLabel>(): com.eignex.klause.solver.source/ExecutionOption<kotlin.collections/List<kotlin/String>> // com.eignex.klause.solver.source/ExecutionOption.Companion.backtrackArmsByLabel.<get-backtrackArmsByLabel>|<get-backtrackArmsByLabel>(){}[0]
-        final val booleanProofTasks // com.eignex.klause.solver.source/ExecutionOption.Companion.booleanProofTasks|{}booleanProofTasks[0]
-            final fun <get-booleanProofTasks>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Boolean> // com.eignex.klause.solver.source/ExecutionOption.Companion.booleanProofTasks.<get-booleanProofTasks>|<get-booleanProofTasks>(){}[0]
         final val cb // com.eignex.klause.solver.source/ExecutionOption.Companion.cb|{}cb[0]
             final fun <get-cb>(): com.eignex.klause.solver.source/ExecutionOption<kotlin/Double> // com.eignex.klause.solver.source/ExecutionOption.Companion.cb.<get-cb>|<get-cb>(){}[0]
         final val clauseShareLbd // com.eignex.klause.solver.source/ExecutionOption.Companion.clauseShareLbd|{}clauseShareLbd[0]
@@ -6558,23 +6543,6 @@ final class com.eignex.klause.backtrack.selector/LastConflict : com.eignex.klaus
     final fun onSolution(com.eignex.klause.solution/Sample) // com.eignex.klause.backtrack.selector/LastConflict.onSolution|onSolution(com.eignex.klause.solution.Sample){}[0]
     final fun onUnassign(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.backtrack.selector/LastConflict.onUnassign|onUnassign(com.eignex.klause.solver.search.VarRef){}[0]
     final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack.selector/LastConflict.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
-}
-
-final class com.eignex.klause.backtrack.selector/RegressionVariableSelector : com.eignex.klause.backtrack.selector/VariableSelector { // com.eignex.klause.backtrack.selector/RegressionVariableSelector|null[0]
-    final fun fresh(): com.eignex.klause.backtrack.selector/RegressionVariableSelector // com.eignex.klause.backtrack.selector/RegressionVariableSelector.fresh|fresh(){}[0]
-    final fun onConflict(com.eignex.klause.solver.search/VarRef) // com.eignex.klause.backtrack.selector/RegressionVariableSelector.onConflict|onConflict(com.eignex.klause.solver.search.VarRef){}[0]
-    final fun onConflict(com.eignex.klause.solver.search/VarRef, com.eignex.klause.propagation/PropagationResult.Unsat) // com.eignex.klause.backtrack.selector/RegressionVariableSelector.onConflict|onConflict(com.eignex.klause.solver.search.VarRef;com.eignex.klause.propagation.PropagationResult.Unsat){}[0]
-    final fun onPropagation(com.eignex.klause.propagation/PropagationResult.Implied) // com.eignex.klause.backtrack.selector/RegressionVariableSelector.onPropagation|onPropagation(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
-    final fun onRestart() // com.eignex.klause.backtrack.selector/RegressionVariableSelector.onRestart|onRestart(){}[0]
-    final fun onSolution(com.eignex.klause.solution/Sample) // com.eignex.klause.backtrack.selector/RegressionVariableSelector.onSolution|onSolution(com.eignex.klause.solution.Sample){}[0]
-    final fun pick(com.eignex.klause.propagation/PropagationSession, kotlin.random/Random): com.eignex.klause.solver.search/VarRef? // com.eignex.klause.backtrack.selector/RegressionVariableSelector.pick|pick(com.eignex.klause.propagation.PropagationSession;kotlin.random.Random){}[0]
-
-    final object Companion { // com.eignex.klause.backtrack.selector/RegressionVariableSelector.Companion|null[0]
-        final const val FEATURE_SIZE // com.eignex.klause.backtrack.selector/RegressionVariableSelector.Companion.FEATURE_SIZE|{}FEATURE_SIZE[0]
-            final fun <get-FEATURE_SIZE>(): kotlin/Int // com.eignex.klause.backtrack.selector/RegressionVariableSelector.Companion.FEATURE_SIZE.<get-FEATURE_SIZE>|<get-FEATURE_SIZE>(){}[0]
-
-        final fun linUcb(kotlin/Long = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ...): com.eignex.klause.backtrack.selector/RegressionVariableSelector // com.eignex.klause.backtrack.selector/RegressionVariableSelector.Companion.linUcb|linUcb(kotlin.Long;kotlin.Double;kotlin.Double;kotlin.Int){}[0]
-    }
 }
 
 final class com.eignex.klause.backtrack.selector/SolutionGuided : com.eignex.klause.backtrack.selector/ValueSelector { // com.eignex.klause.backtrack.selector/SolutionGuided|null[0]
@@ -10333,7 +10301,7 @@ final class com.eignex.klause.localsearch.strategy/AxisToken { // com.eignex.kla
 }
 
 final class com.eignex.klause.localsearch.strategy/LocalSearchRecipe { // com.eignex.klause.localsearch.strategy/LocalSearchRecipe|null[0]
-    constructor <init>(kotlin/String, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.<init>|<init>(kotlin.String;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;kotlin.Boolean;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/String, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., kotlin/Boolean = ...) // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.<init>|<init>(kotlin.String;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;kotlin.Boolean){}[0]
 
     final val feasibleDescent // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.feasibleDescent|{}feasibleDescent[0]
         final fun <get-feasibleDescent>(): com.eignex.klause.localsearch.strategy/FeasibleDescent // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.feasibleDescent.<get-feasibleDescent>|<get-feasibleDescent>(){}[0]
@@ -10343,8 +10311,6 @@ final class com.eignex.klause.localsearch.strategy/LocalSearchRecipe { // com.ei
         final fun <get-optimizeStrategy>(): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.optimizeStrategy.<get-optimizeStrategy>|<get-optimizeStrategy>(){}[0]
     final val perMoveInvariants // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.perMoveInvariants|{}perMoveInvariants[0]
         final fun <get-perMoveInvariants>(): kotlin/Boolean // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.perMoveInvariants.<get-perMoveInvariants>|<get-perMoveInvariants>(){}[0]
-    final val seedImplicitOnRestart // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.seedImplicitOnRestart|{}seedImplicitOnRestart[0]
-        final fun <get-seedImplicitOnRestart>(): kotlin/Boolean // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.seedImplicitOnRestart.<get-seedImplicitOnRestart>|<get-seedImplicitOnRestart>(){}[0]
     final val strategy // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.strategy|{}strategy[0]
         final fun <get-strategy>(): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/LocalSearchRecipe.strategy.<get-strategy>|<get-strategy>(){}[0]
 
@@ -10356,12 +10322,10 @@ final class com.eignex.klause.localsearch.strategy/LocalSearchRecipe { // com.ei
 }
 
 final class com.eignex.klause.localsearch.strategy/SourceDrivenStrategy { // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy|null[0]
-    constructor <init>(kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource>, com.eignex.klause.localsearch.scoring/MoveScoring = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule = ..., com.eignex.klause.localsearch.schedule/ScheduleBundle = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move?>? = ..., com.eignex.klause.localsearch.strategy/FeasibleDescent, com.eignex.klause.localsearch.acceptance/AcceptanceRule? = ..., kotlin/Int = ...) // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.<init>|<init>(kotlin.collections.List<com.eignex.klause.localsearch.movesource.ConfiguredSource>;com.eignex.klause.localsearch.scoring.MoveScoring;com.eignex.klause.localsearch.acceptance.AcceptanceRule;com.eignex.klause.localsearch.schedule.ScheduleBundle;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean;kotlin.Function1<com.eignex.klause.localsearch.LocalSearchState,com.eignex.klause.solution.Move?>?;com.eignex.klause.localsearch.strategy.FeasibleDescent;com.eignex.klause.localsearch.acceptance.AcceptanceRule?;kotlin.Int){}[0]
+    constructor <init>(kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource>, com.eignex.klause.localsearch.scoring/MoveScoring = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule = ..., com.eignex.klause.localsearch.schedule/ScheduleBundle = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Function1<com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move?>? = ..., com.eignex.klause.localsearch.strategy/FeasibleDescent, com.eignex.klause.localsearch.acceptance/AcceptanceRule? = ..., kotlin/Int = ...) // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.<init>|<init>(kotlin.collections.List<com.eignex.klause.localsearch.movesource.ConfiguredSource>;com.eignex.klause.localsearch.scoring.MoveScoring;com.eignex.klause.localsearch.acceptance.AcceptanceRule;com.eignex.klause.localsearch.schedule.ScheduleBundle;com.eignex.klause.localsearch.TabuFilter;kotlin.Function1<com.eignex.klause.localsearch.LocalSearchState,com.eignex.klause.solution.Move?>?;com.eignex.klause.localsearch.strategy.FeasibleDescent;com.eignex.klause.localsearch.acceptance.AcceptanceRule?;kotlin.Int){}[0]
 
     final val acceptance // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.acceptance|{}acceptance[0]
         final fun <get-acceptance>(): com.eignex.klause.localsearch.acceptance/AcceptanceRule // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.acceptance.<get-acceptance>|<get-acceptance>(){}[0]
-    final val configurationChecking // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.configurationChecking|{}configurationChecking[0]
-        final fun <get-configurationChecking>(): kotlin/Boolean // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.configurationChecking.<get-configurationChecking>|<get-configurationChecking>(){}[0]
     final val feasibleAcceptance // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.feasibleAcceptance|{}feasibleAcceptance[0]
         final fun <get-feasibleAcceptance>(): com.eignex.klause.localsearch.acceptance/AcceptanceRule? // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.feasibleAcceptance.<get-feasibleAcceptance>|<get-feasibleAcceptance>(){}[0]
     final val feasibleDescent // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.feasibleDescent|{}feasibleDescent[0]
@@ -10379,7 +10343,7 @@ final class com.eignex.klause.localsearch.strategy/SourceDrivenStrategy { // com
     final val tabu // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.tabu|{}tabu[0]
         final fun <get-tabu>(): com.eignex.klause.localsearch/TabuFilter // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.tabu.<get-tabu>|<get-tabu>(){}[0]
 
-    final fun copy(kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource> = ..., com.eignex.klause.localsearch.scoring/MoveScoring = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule = ..., com.eignex.klause.localsearch.schedule/ScheduleBundle = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ..., kotlin/Function1<com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move?>? = ..., com.eignex.klause.localsearch.strategy/FeasibleDescent = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule? = ..., kotlin/Int = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.copy|copy(kotlin.collections.List<com.eignex.klause.localsearch.movesource.ConfiguredSource>;com.eignex.klause.localsearch.scoring.MoveScoring;com.eignex.klause.localsearch.acceptance.AcceptanceRule;com.eignex.klause.localsearch.schedule.ScheduleBundle;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean;kotlin.Function1<com.eignex.klause.localsearch.LocalSearchState,com.eignex.klause.solution.Move?>?;com.eignex.klause.localsearch.strategy.FeasibleDescent;com.eignex.klause.localsearch.acceptance.AcceptanceRule?;kotlin.Int){}[0]
+    final fun copy(kotlin.collections/List<com.eignex.klause.localsearch.movesource/ConfiguredSource> = ..., com.eignex.klause.localsearch.scoring/MoveScoring = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule = ..., com.eignex.klause.localsearch.schedule/ScheduleBundle = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Function1<com.eignex.klause.localsearch/LocalSearchState, com.eignex.klause.solution/Move?>? = ..., com.eignex.klause.localsearch.strategy/FeasibleDescent = ..., com.eignex.klause.localsearch.acceptance/AcceptanceRule? = ..., kotlin/Int = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.copy|copy(kotlin.collections.List<com.eignex.klause.localsearch.movesource.ConfiguredSource>;com.eignex.klause.localsearch.scoring.MoveScoring;com.eignex.klause.localsearch.acceptance.AcceptanceRule;com.eignex.klause.localsearch.schedule.ScheduleBundle;com.eignex.klause.localsearch.TabuFilter;kotlin.Function1<com.eignex.klause.localsearch.LocalSearchState,com.eignex.klause.solution.Move?>?;com.eignex.klause.localsearch.strategy.FeasibleDescent;com.eignex.klause.localsearch.acceptance.AcceptanceRule?;kotlin.Int){}[0]
     final fun pickMove(com.eignex.klause.localsearch/LocalSearchState): com.eignex.klause.solution/Move? // com.eignex.klause.localsearch.strategy/SourceDrivenStrategy.pickMove|pickMove(com.eignex.klause.localsearch.LocalSearchState){}[0]
 }
 
@@ -10514,9 +10478,6 @@ final class com.eignex.klause.localsearch/ImplicitSeeding { // com.eignex.klause
 
     final val electedImplicit // com.eignex.klause.localsearch/ImplicitSeeding.electedImplicit|{}electedImplicit[0]
         final fun <get-electedImplicit>(): kotlin/IntArray // com.eignex.klause.localsearch/ImplicitSeeding.electedImplicit.<get-electedImplicit>|<get-electedImplicit>(){}[0]
-
-    final var ownerInt // com.eignex.klause.localsearch/ImplicitSeeding.ownerInt|{}ownerInt[0]
-        final fun <get-ownerInt>(): kotlin/IntArray? // com.eignex.klause.localsearch/ImplicitSeeding.ownerInt.<get-ownerInt>|<get-ownerInt>(){}[0]
 }
 
 final class com.eignex.klause.localsearch/InvariantNetwork { // com.eignex.klause.localsearch/InvariantNetwork|null[0]
@@ -10693,7 +10654,7 @@ final class com.eignex.klause.localsearch/LocalSearchSession : com.eignex.klause
 }
 
 final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.engine/ResumableOptimizer<com.eignex.klause.localsearch/LocalSearchParams>, com.eignex.klause.engine/ResumableSolver<com.eignex.klause.localsearch/LocalSearchParams> { // com.eignex.klause.localsearch/LocalSearchSolver|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy = ..., com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., com.eignex.klause.localsearch/RestartPolicy = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/CandidateCompletion? = ...) // com.eignex.klause.localsearch/LocalSearchSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;com.eignex.klause.localsearch.RestartPolicy;kotlin.Boolean;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.localsearch.CandidateCompletion?){}[0]
+    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.localsearch.strategy/SourceDrivenStrategy = ..., com.eignex.klause.localsearch.strategy/SourceDrivenStrategy? = ..., com.eignex.klause.localsearch/RestartPolicy = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Boolean = ..., com.eignex.klause.localsearch/CandidateCompletion? = ...) // com.eignex.klause.localsearch/LocalSearchSolver.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy;com.eignex.klause.localsearch.strategy.SourceDrivenStrategy?;com.eignex.klause.localsearch.RestartPolicy;kotlin.Boolean;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Boolean;com.eignex.klause.localsearch.CandidateCompletion?){}[0]
 
     final val completion // com.eignex.klause.localsearch/LocalSearchSolver.completion|{}completion[0]
         final fun <get-completion>(): com.eignex.klause.localsearch/CandidateCompletion? // com.eignex.klause.localsearch/LocalSearchSolver.completion.<get-completion>|<get-completion>(){}[0]
@@ -10709,8 +10670,6 @@ final class com.eignex.klause.localsearch/LocalSearchSolver : com.eignex.klause.
         final fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.localsearch/LocalSearchSolver.problem.<get-problem>|<get-problem>(){}[0]
     final val restartPolicy // com.eignex.klause.localsearch/LocalSearchSolver.restartPolicy|{}restartPolicy[0]
         final fun <get-restartPolicy>(): com.eignex.klause.localsearch/RestartPolicy // com.eignex.klause.localsearch/LocalSearchSolver.restartPolicy.<get-restartPolicy>|<get-restartPolicy>(){}[0]
-    final val seedImplicitOnRestart // com.eignex.klause.localsearch/LocalSearchSolver.seedImplicitOnRestart|{}seedImplicitOnRestart[0]
-        final fun <get-seedImplicitOnRestart>(): kotlin/Boolean // com.eignex.klause.localsearch/LocalSearchSolver.seedImplicitOnRestart.<get-seedImplicitOnRestart>|<get-seedImplicitOnRestart>(){}[0]
     final val strategy // com.eignex.klause.localsearch/LocalSearchSolver.strategy|{}strategy[0]
         final fun <get-strategy>(): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch/LocalSearchSolver.strategy.<get-strategy>|<get-strategy>(){}[0]
 
@@ -10742,16 +10701,12 @@ final class com.eignex.klause.localsearch/LocalSearchState { // com.eignex.klaus
 
     final val assignment // com.eignex.klause.localsearch/LocalSearchState.assignment|{}assignment[0]
         final fun <get-assignment>(): com.eignex.klause.solution/Assignment // com.eignex.klause.localsearch/LocalSearchState.assignment.<get-assignment>|<get-assignment>(){}[0]
-    final val boolConfChange // com.eignex.klause.localsearch/LocalSearchState.boolConfChange|{}boolConfChange[0]
-        final fun <get-boolConfChange>(): kotlin/BooleanArray // com.eignex.klause.localsearch/LocalSearchState.boolConfChange.<get-boolConfChange>|<get-boolConfChange>(){}[0]
     final val doublePayload // com.eignex.klause.localsearch/LocalSearchState.doublePayload|{}doublePayload[0]
         final fun <get-doublePayload>(): kotlin/DoubleArray // com.eignex.klause.localsearch/LocalSearchState.doublePayload.<get-doublePayload>|<get-doublePayload>(){}[0]
     final val factorDegree // com.eignex.klause.localsearch/LocalSearchState.factorDegree|{}factorDegree[0]
         final fun <get-factorDegree>(): kotlin/IntArray // com.eignex.klause.localsearch/LocalSearchState.factorDegree.<get-factorDegree>|<get-factorDegree>(){}[0]
     final val factors // com.eignex.klause.localsearch/LocalSearchState.factors|{}factors[0]
         final fun <get-factors>(): kotlin/Array<out com.eignex.klause.localsearch/Invariant> // com.eignex.klause.localsearch/LocalSearchState.factors.<get-factors>|<get-factors>(){}[0]
-    final val intConfChange // com.eignex.klause.localsearch/LocalSearchState.intConfChange|{}intConfChange[0]
-        final fun <get-intConfChange>(): kotlin/BooleanArray // com.eignex.klause.localsearch/LocalSearchState.intConfChange.<get-intConfChange>|<get-intConfChange>(){}[0]
     final val intPayload // com.eignex.klause.localsearch/LocalSearchState.intPayload|{}intPayload[0]
         final fun <get-intPayload>(): kotlin/IntArray // com.eignex.klause.localsearch/LocalSearchState.intPayload.<get-intPayload>|<get-intPayload>(){}[0]
     final val longPayload // com.eignex.klause.localsearch/LocalSearchState.longPayload|{}longPayload[0]
@@ -10804,7 +10759,6 @@ final class com.eignex.klause.localsearch/LocalSearchState { // com.eignex.klaus
     final fun refreshRealRows() // com.eignex.klause.localsearch/LocalSearchState.refreshRealRows|refreshRealRows(){}[0]
     final fun resetStepCounters() // com.eignex.klause.localsearch/LocalSearchState.resetStepCounters|resetStepCounters(){}[0]
     final fun restart() // com.eignex.klause.localsearch/LocalSearchState.restart|restart(){}[0]
-    final fun seedImplicitFeasible() // com.eignex.klause.localsearch/LocalSearchState.seedImplicitFeasible|seedImplicitFeasible(){}[0]
     final fun shapedBreakScore(com.eignex.klause.solution/Move): kotlin/Double // com.eignex.klause.localsearch/LocalSearchState.shapedBreakScore|shapedBreakScore(com.eignex.klause.solution.Move){}[0]
     final fun shapedObjectiveDelta(com.eignex.klause.solution/Move): kotlin/Double // com.eignex.klause.localsearch/LocalSearchState.shapedObjectiveDelta|shapedObjectiveDelta(com.eignex.klause.solution.Move){}[0]
     final fun synthesizeChannelingMove(kotlin/Int, kotlin/Long): com.eignex.klause.solution/Move // com.eignex.klause.localsearch/LocalSearchState.synthesizeChannelingMove|synthesizeChannelingMove(kotlin.Int;kotlin.Long){}[0]
@@ -10840,7 +10794,6 @@ final class com.eignex.klause.localsearch/MoveSink { // com.eignex.klause.locals
     final fun clear() // com.eignex.klause.localsearch/MoveSink.clear|clear(){}[0]
     final fun setAssumptions(com.eignex.klause.solution/Assumptions) // com.eignex.klause.localsearch/MoveSink.setAssumptions|setAssumptions(com.eignex.klause.solution.Assumptions){}[0]
     final fun setInvariants(com.eignex.klause.localsearch/InvariantNetwork?) // com.eignex.klause.localsearch/MoveSink.setInvariants|setInvariants(com.eignex.klause.localsearch.InvariantNetwork?){}[0]
-    final fun setOwners(kotlin/IntArray?) // com.eignex.klause.localsearch/MoveSink.setOwners|setOwners(kotlin.IntArray?){}[0]
 
     final object Companion { // com.eignex.klause.localsearch/MoveSink.Companion|null[0]
         final const val NO_PROPOSER // com.eignex.klause.localsearch/MoveSink.Companion.NO_PROPOSER|{}NO_PROPOSER[0]
@@ -10982,7 +10935,7 @@ final class com.eignex.klause.lp.bounding/LpParams { // com.eignex.klause.lp.bou
 }
 
 final class com.eignex.klause.lp.bounding/LpPlan { // com.eignex.klause.lp.bounding/LpPlan|null[0]
-    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...) // com.eignex.klause.lp.bounding/LpPlan.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...) // com.eignex.klause.lp.bounding/LpPlan.<init>|<init>(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
 
     final val booleanRlt // com.eignex.klause.lp.bounding/LpPlan.booleanRlt|{}booleanRlt[0]
         final fun <get-booleanRlt>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.booleanRlt.<get-booleanRlt>|<get-booleanRlt>(){}[0]
@@ -11032,8 +10985,6 @@ final class com.eignex.klause.lp.bounding/LpPlan { // com.eignex.klause.lp.bound
         final fun <get-lagrangian>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.lagrangian.<get-lagrangian>|<get-lagrangian>(){}[0]
     final val lagrangianIterations // com.eignex.klause.lp.bounding/LpPlan.lagrangianIterations|{}lagrangianIterations[0]
         final fun <get-lagrangianIterations>(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.lagrangianIterations.<get-lagrangianIterations>|<get-lagrangianIterations>(){}[0]
-    final val lbTreeSearch // com.eignex.klause.lp.bounding/LpPlan.lbTreeSearch|{}lbTreeSearch[0]
-        final fun <get-lbTreeSearch>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.lbTreeSearch.<get-lbTreeSearch>|<get-lbTreeSearch>(){}[0]
     final val learn // com.eignex.klause.lp.bounding/LpPlan.learn|{}learn[0]
         final fun <get-learn>(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.learn.<get-learn>|<get-learn>(){}[0]
     final val linMaxTightFace // com.eignex.klause.lp.bounding/LpPlan.linMaxTightFace|{}linMaxTightFace[0]
@@ -11110,15 +11061,14 @@ final class com.eignex.klause.lp.bounding/LpPlan { // com.eignex.klause.lp.bound
     final fun component39(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component39|component39(){}[0]
     final fun component4(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.component4|component4(){}[0]
     final fun component40(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component40|component40(){}[0]
-    final fun component41(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component41|component41(){}[0]
-    final fun component42(): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.lp.bounding/LpPlan.component42|component42(){}[0]
-    final fun component43(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component43|component43(){}[0]
+    final fun component41(): com.eignex.klause.lp.relaxation/LpSourcePreparation // com.eignex.klause.lp.bounding/LpPlan.component41|component41(){}[0]
+    final fun component42(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component42|component42(){}[0]
     final fun component5(): kotlin/Long // com.eignex.klause.lp.bounding/LpPlan.component5|component5(){}[0]
     final fun component6(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component6|component6(){}[0]
     final fun component7(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component7|component7(){}[0]
     final fun component8(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component8|component8(){}[0]
     final fun component9(): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.component9|component9(){}[0]
-    final fun copy(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpPlan.copy|copy(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., com.eignex.klause.lp.relaxation/LpSourcePreparation = ..., kotlin/Boolean = ...): com.eignex.klause.lp.bounding/LpPlan // com.eignex.klause.lp.bounding/LpPlan.copy|copy(kotlin.Boolean;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Double;kotlin.Double;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Int;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;com.eignex.klause.lp.relaxation.LpSourcePreparation;kotlin.Boolean){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.lp.bounding/LpPlan.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.lp.bounding/LpPlan.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.lp.bounding/LpPlan.toString|toString(){}[0]
@@ -15340,67 +15290,6 @@ final class com.eignex.klause.solver.search/AssembledSearchModel { // com.eignex
     final fun <#A1: kotlin/Any> valueOf(com.eignex.klause.solver.search/TypedSearchValueKey<#A1>): #A1? // com.eignex.klause.solver.search/AssembledSearchModel.valueOf|valueOf(com.eignex.klause.solver.search.TypedSearchValueKey<0:0>){0§<kotlin.Any>}[0]
 }
 
-final class com.eignex.klause.solver.search/BooleanCube { // com.eignex.klause.solver.search/BooleanCube|null[0]
-    constructor <init>(kotlin.collections/List<kotlin/Int>) // com.eignex.klause.solver.search/BooleanCube.<init>|<init>(kotlin.collections.List<kotlin.Int>){}[0]
-
-    final val literals // com.eignex.klause.solver.search/BooleanCube.literals|{}literals[0]
-        final fun <get-literals>(): kotlin.collections/List<kotlin/Int> // com.eignex.klause.solver.search/BooleanCube.literals.<get-literals>|<get-literals>(){}[0]
-
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/BooleanCube.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/BooleanCube.hashCode|hashCode(){}[0]
-}
-
-final class com.eignex.klause.solver.search/BooleanProofContext { // com.eignex.klause.solver.search/BooleanProofContext|null[0]
-    constructor <init>(com.eignex.klause.evidence/SourceScope, kotlin/String, com.eignex.util.numbers/BigFraction? = ...) // com.eignex.klause.solver.search/BooleanProofContext.<init>|<init>(com.eignex.klause.evidence.SourceScope;kotlin.String;com.eignex.util.numbers.BigFraction?){}[0]
-
-    final val cutoff // com.eignex.klause.solver.search/BooleanProofContext.cutoff|{}cutoff[0]
-        final fun <get-cutoff>(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.search/BooleanProofContext.cutoff.<get-cutoff>|<get-cutoff>(){}[0]
-    final val mapping // com.eignex.klause.solver.search/BooleanProofContext.mapping|{}mapping[0]
-        final fun <get-mapping>(): kotlin/String // com.eignex.klause.solver.search/BooleanProofContext.mapping.<get-mapping>|<get-mapping>(){}[0]
-    final val scope // com.eignex.klause.solver.search/BooleanProofContext.scope|{}scope[0]
-        final fun <get-scope>(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.solver.search/BooleanProofContext.scope.<get-scope>|<get-scope>(){}[0]
-
-    final fun component1(): com.eignex.klause.evidence/SourceScope // com.eignex.klause.solver.search/BooleanProofContext.component1|component1(){}[0]
-    final fun component2(): kotlin/String // com.eignex.klause.solver.search/BooleanProofContext.component2|component2(){}[0]
-    final fun component3(): com.eignex.util.numbers/BigFraction? // com.eignex.klause.solver.search/BooleanProofContext.component3|component3(){}[0]
-    final fun copy(com.eignex.klause.evidence/SourceScope = ..., kotlin/String = ..., com.eignex.util.numbers/BigFraction? = ...): com.eignex.klause.solver.search/BooleanProofContext // com.eignex.klause.solver.search/BooleanProofContext.copy|copy(com.eignex.klause.evidence.SourceScope;kotlin.String;com.eignex.util.numbers.BigFraction?){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/BooleanProofContext.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/BooleanProofContext.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.search/BooleanProofContext.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.solver.search/BooleanProofTasks { // com.eignex.klause.solver.search/BooleanProofTasks|null[0]
-    constructor <init>(com.eignex.klause.solver.search/BooleanProofContext, kotlin.collections/List<kotlin/Int>) // com.eignex.klause.solver.search/BooleanProofTasks.<init>|<init>(com.eignex.klause.solver.search.BooleanProofContext;kotlin.collections.List<kotlin.Int>){}[0]
-
-    final val closed // com.eignex.klause.solver.search/BooleanProofTasks.closed|{}closed[0]
-        final fun <get-closed>(): kotlin/Int // com.eignex.klause.solver.search/BooleanProofTasks.closed.<get-closed>|<get-closed>(){}[0]
-    final val context // com.eignex.klause.solver.search/BooleanProofTasks.context|{}context[0]
-        final fun <get-context>(): com.eignex.klause.solver.search/BooleanProofContext // com.eignex.klause.solver.search/BooleanProofTasks.context.<get-context>|<get-context>(){}[0]
-    final val nativeCoverageComplete // com.eignex.klause.solver.search/BooleanProofTasks.nativeCoverageComplete|{}nativeCoverageComplete[0]
-        final fun <get-nativeCoverageComplete>(): kotlin/Boolean // com.eignex.klause.solver.search/BooleanProofTasks.nativeCoverageComplete.<get-nativeCoverageComplete>|<get-nativeCoverageComplete>(){}[0]
-    final val pending // com.eignex.klause.solver.search/BooleanProofTasks.pending|{}pending[0]
-        final fun <get-pending>(): kotlin/Int // com.eignex.klause.solver.search/BooleanProofTasks.pending.<get-pending>|<get-pending>(){}[0]
-    final val size // com.eignex.klause.solver.search/BooleanProofTasks.size|{}size[0]
-        final fun <get-size>(): kotlin/Int // com.eignex.klause.solver.search/BooleanProofTasks.size.<get-size>|<get-size>(){}[0]
-
-    final fun acquire(kotlin/Int): com.eignex.klause.solver.search/BooleanTaskLease? // com.eignex.klause.solver.search/BooleanProofTasks.acquire|acquire(kotlin.Int){}[0]
-    final fun cancel() // com.eignex.klause.solver.search/BooleanProofTasks.cancel|cancel(){}[0]
-    final fun complete(com.eignex.klause.solver.search/BooleanTaskLease, kotlin/Function1<com.eignex.klause.solver.search/BooleanTaskLease, com.eignex.klause.solver.search/BooleanTaskCheck>): kotlin/Boolean // com.eignex.klause.solver.search/BooleanProofTasks.complete|complete(com.eignex.klause.solver.search.BooleanTaskLease;kotlin.Function1<com.eignex.klause.solver.search.BooleanTaskLease,com.eignex.klause.solver.search.BooleanTaskCheck>){}[0]
-    final fun loseWorker(kotlin/Int) // com.eignex.klause.solver.search/BooleanProofTasks.loseWorker|loseWorker(kotlin.Int){}[0]
-    final fun release(com.eignex.klause.solver.search/BooleanTaskLease): kotlin/Boolean // com.eignex.klause.solver.search/BooleanProofTasks.release|release(com.eignex.klause.solver.search.BooleanTaskLease){}[0]
-}
-
-final class com.eignex.klause.solver.search/BooleanTaskLease { // com.eignex.klause.solver.search/BooleanTaskLease|null[0]
-    final val context // com.eignex.klause.solver.search/BooleanTaskLease.context|{}context[0]
-        final fun <get-context>(): com.eignex.klause.solver.search/BooleanProofContext // com.eignex.klause.solver.search/BooleanTaskLease.context.<get-context>|<get-context>(){}[0]
-    final val cube // com.eignex.klause.solver.search/BooleanTaskLease.cube|{}cube[0]
-        final fun <get-cube>(): com.eignex.klause.solver.search/BooleanCube // com.eignex.klause.solver.search/BooleanTaskLease.cube.<get-cube>|<get-cube>(){}[0]
-    final val task // com.eignex.klause.solver.search/BooleanTaskLease.task|{}task[0]
-        final fun <get-task>(): kotlin/Int // com.eignex.klause.solver.search/BooleanTaskLease.task.<get-task>|<get-task>(){}[0]
-    final val worker // com.eignex.klause.solver.search/BooleanTaskLease.worker|{}worker[0]
-        final fun <get-worker>(): kotlin/Int // com.eignex.klause.solver.search/BooleanTaskLease.worker.<get-worker>|<get-worker>(){}[0]
-}
-
 final class com.eignex.klause.solver.search/BranchingConflict { // com.eignex.klause.solver.search/BranchingConflict|null[0]
     constructor <init>(kotlin/IntArray = ..., kotlin/IntArray = ...) // com.eignex.klause.solver.search/BranchingConflict.<init>|<init>(kotlin.IntArray;kotlin.IntArray){}[0]
 
@@ -16098,37 +15987,6 @@ final class com.eignex.klause.stats/ArmSchedule { // com.eignex.klause.stats/Arm
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/ArmSchedule.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.stats/ArmSchedule.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // com.eignex.klause.stats/ArmSchedule.toString|toString(){}[0]
-}
-
-final class com.eignex.klause.stats/BooleanProofStats { // com.eignex.klause.stats/BooleanProofStats|null[0]
-    constructor <init>(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Long, kotlin/String? = ..., kotlin/Int = ...) // com.eignex.klause.stats/BooleanProofStats.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.String?;kotlin.Int){}[0]
-
-    final val decline // com.eignex.klause.stats/BooleanProofStats.decline|{}decline[0]
-        final fun <get-decline>(): kotlin/String? // com.eignex.klause.stats/BooleanProofStats.decline.<get-decline>|<get-decline>(){}[0]
-    final val nativeRefutations // com.eignex.klause.stats/BooleanProofStats.nativeRefutations|{}nativeRefutations[0]
-        final fun <get-nativeRefutations>(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.nativeRefutations.<get-nativeRefutations>|<get-nativeRefutations>(){}[0]
-    final val probeSegments // com.eignex.klause.stats/BooleanProofStats.probeSegments|{}probeSegments[0]
-        final fun <get-probeSegments>(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.probeSegments.<get-probeSegments>|<get-probeSegments>(){}[0]
-    final val probeWork // com.eignex.klause.stats/BooleanProofStats.probeWork|{}probeWork[0]
-        final fun <get-probeWork>(): kotlin/Long // com.eignex.klause.stats/BooleanProofStats.probeWork.<get-probeWork>|<get-probeWork>(){}[0]
-    final val retainedProbes // com.eignex.klause.stats/BooleanProofStats.retainedProbes|{}retainedProbes[0]
-        final fun <get-retainedProbes>(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.retainedProbes.<get-retainedProbes>|<get-retainedProbes>(){}[0]
-    final val tasks // com.eignex.klause.stats/BooleanProofStats.tasks|{}tasks[0]
-        final fun <get-tasks>(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.tasks.<get-tasks>|<get-tasks>(){}[0]
-    final val workerWork // com.eignex.klause.stats/BooleanProofStats.workerWork|{}workerWork[0]
-        final fun <get-workerWork>(): kotlin/Long // com.eignex.klause.stats/BooleanProofStats.workerWork.<get-workerWork>|<get-workerWork>(){}[0]
-
-    final fun component1(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.component1|component1(){}[0]
-    final fun component2(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.component2|component2(){}[0]
-    final fun component3(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.component3|component3(){}[0]
-    final fun component4(): kotlin/Long // com.eignex.klause.stats/BooleanProofStats.component4|component4(){}[0]
-    final fun component5(): kotlin/Long // com.eignex.klause.stats/BooleanProofStats.component5|component5(){}[0]
-    final fun component6(): kotlin/String? // com.eignex.klause.stats/BooleanProofStats.component6|component6(){}[0]
-    final fun component7(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.component7|component7(){}[0]
-    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/String? = ..., kotlin/Int = ...): com.eignex.klause.stats/BooleanProofStats // com.eignex.klause.stats/BooleanProofStats.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;kotlin.String?;kotlin.Int){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/BooleanProofStats.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.stats/BooleanProofStats.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.stats/BooleanProofStats.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.stats/ChannelTraffic { // com.eignex.klause.stats/ChannelTraffic|null[0]
@@ -17047,14 +16905,12 @@ final class com.eignex.klause.stats/PortfolioPhaseStats { // com.eignex.klause.s
 }
 
 final class com.eignex.klause.stats/PortfolioStats { // com.eignex.klause.stats/PortfolioStats|null[0]
-    constructor <init>(kotlin.collections/List<com.eignex.klause.stats/ArmSchedule> = ..., com.eignex.klause.stats/ProblemProfile? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Double? = ..., kotlin/Long = ..., kotlin.collections/List<com.eignex.klause.stats/BooleanProofStats> = ...) // com.eignex.klause.stats/PortfolioStats.<init>|<init>(kotlin.collections.List<com.eignex.klause.stats.ArmSchedule>;com.eignex.klause.stats.ProblemProfile?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.Double?;kotlin.Long;kotlin.collections.List<com.eignex.klause.stats.BooleanProofStats>){}[0]
+    constructor <init>(kotlin.collections/List<com.eignex.klause.stats/ArmSchedule> = ..., com.eignex.klause.stats/ProblemProfile? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Double? = ..., kotlin/Long = ...) // com.eignex.klause.stats/PortfolioStats.<init>|<init>(kotlin.collections.List<com.eignex.klause.stats.ArmSchedule>;com.eignex.klause.stats.ProblemProfile?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.Double?;kotlin.Long){}[0]
 
     final val arms // com.eignex.klause.stats/PortfolioStats.arms|{}arms[0]
         final fun <get-arms>(): kotlin.collections/List<com.eignex.klause.stats/ArmSchedule> // com.eignex.klause.stats/PortfolioStats.arms.<get-arms>|<get-arms>(){}[0]
     final val baseSliceWork // com.eignex.klause.stats/PortfolioStats.baseSliceWork|{}baseSliceWork[0]
         final fun <get-baseSliceWork>(): kotlin/Long? // com.eignex.klause.stats/PortfolioStats.baseSliceWork.<get-baseSliceWork>|<get-baseSliceWork>(){}[0]
-    final val booleanProof // com.eignex.klause.stats/PortfolioStats.booleanProof|{}booleanProof[0]
-        final fun <get-booleanProof>(): kotlin.collections/List<com.eignex.klause.stats/BooleanProofStats> // com.eignex.klause.stats/PortfolioStats.booleanProof.<get-booleanProof>|<get-booleanProof>(){}[0]
     final val invocationNanos // com.eignex.klause.stats/PortfolioStats.invocationNanos|{}invocationNanos[0]
         final fun <get-invocationNanos>(): kotlin/Long // com.eignex.klause.stats/PortfolioStats.invocationNanos.<get-invocationNanos>|<get-invocationNanos>(){}[0]
     final val maxSliceWork // com.eignex.klause.stats/PortfolioStats.maxSliceWork|{}maxSliceWork[0]
@@ -17073,8 +16929,7 @@ final class com.eignex.klause.stats/PortfolioStats { // com.eignex.klause.stats/
     final fun component5(): kotlin/Long? // com.eignex.klause.stats/PortfolioStats.component5|component5(){}[0]
     final fun component6(): kotlin/Double? // com.eignex.klause.stats/PortfolioStats.component6|component6(){}[0]
     final fun component7(): kotlin/Long // com.eignex.klause.stats/PortfolioStats.component7|component7(){}[0]
-    final fun component8(): kotlin.collections/List<com.eignex.klause.stats/BooleanProofStats> // com.eignex.klause.stats/PortfolioStats.component8|component8(){}[0]
-    final fun copy(kotlin.collections/List<com.eignex.klause.stats/ArmSchedule> = ..., com.eignex.klause.stats/ProblemProfile? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Double? = ..., kotlin/Long = ..., kotlin.collections/List<com.eignex.klause.stats/BooleanProofStats> = ...): com.eignex.klause.stats/PortfolioStats // com.eignex.klause.stats/PortfolioStats.copy|copy(kotlin.collections.List<com.eignex.klause.stats.ArmSchedule>;com.eignex.klause.stats.ProblemProfile?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.Double?;kotlin.Long;kotlin.collections.List<com.eignex.klause.stats.BooleanProofStats>){}[0]
+    final fun copy(kotlin.collections/List<com.eignex.klause.stats/ArmSchedule> = ..., com.eignex.klause.stats/ProblemProfile? = ..., kotlin/Int? = ..., kotlin/Long? = ..., kotlin/Long? = ..., kotlin/Double? = ..., kotlin/Long = ...): com.eignex.klause.stats/PortfolioStats // com.eignex.klause.stats/PortfolioStats.copy|copy(kotlin.collections.List<com.eignex.klause.stats.ArmSchedule>;com.eignex.klause.stats.ProblemProfile?;kotlin.Int?;kotlin.Long?;kotlin.Long?;kotlin.Double?;kotlin.Long){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.stats/PortfolioStats.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.stats/PortfolioStats.hashCode|hashCode(){}[0]
     final fun mergedWith(com.eignex.klause.stats/PortfolioStats): com.eignex.klause.stats/PortfolioStats // com.eignex.klause.stats/PortfolioStats.mergedWith|mergedWith(com.eignex.klause.stats.PortfolioStats){}[0]
@@ -18771,20 +18626,20 @@ final object com.eignex.klause.localsearch.strategy/AxisEdits { // com.eignex.kl
 }
 
 final object com.eignex.klause.localsearch.strategy/ProbSat { // com.eignex.klause.localsearch.strategy/ProbSat|null[0]
-    final fun adaptive(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.adaptive|adaptive(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Boolean){}[0]
-    final fun bandit(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Long = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.bandit|bandit(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Long;kotlin.Boolean){}[0]
-    final fun invoke(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.invoke|invoke(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
+    final fun adaptive(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.adaptive|adaptive(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double){}[0]
+    final fun bandit(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Long = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.bandit|bandit(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Long){}[0]
+    final fun invoke(kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/ProbSat.invoke|invoke(kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter){}[0]
 }
 
 final object com.eignex.klause.localsearch.strategy/SimulatedAnnealing { // com.eignex.klause.localsearch.strategy/SimulatedAnnealing|null[0]
-    final fun invoke(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.invoke|invoke(kotlin.Double;kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
-    final fun optimizer(com.eignex.klause.localsearch.schedule/Schedule, kotlin/Int = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.optimizer|optimizer(com.eignex.klause.localsearch.schedule.Schedule;kotlin.Int;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
-    final fun withSchedule(com.eignex.klause.localsearch.schedule/Schedule, com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.withSchedule|withSchedule(com.eignex.klause.localsearch.schedule.Schedule;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
+    final fun invoke(kotlin/Double = ..., kotlin/Double = ..., kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.invoke|invoke(kotlin.Double;kotlin.Double;kotlin.Double;com.eignex.klause.localsearch.TabuFilter){}[0]
+    final fun optimizer(com.eignex.klause.localsearch.schedule/Schedule, kotlin/Int = ..., com.eignex.klause.localsearch/TabuFilter = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.optimizer|optimizer(com.eignex.klause.localsearch.schedule.Schedule;kotlin.Int;com.eignex.klause.localsearch.TabuFilter){}[0]
+    final fun withSchedule(com.eignex.klause.localsearch.schedule/Schedule, com.eignex.klause.localsearch/TabuFilter = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/SimulatedAnnealing.withSchedule|withSchedule(com.eignex.klause.localsearch.schedule.Schedule;com.eignex.klause.localsearch.TabuFilter){}[0]
 }
 
 final object com.eignex.klause.localsearch.strategy/WalkSat { // com.eignex.klause.localsearch.strategy/WalkSat|null[0]
-    final fun adaptive(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.adaptive|adaptive(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double;kotlin.Boolean){}[0]
-    final fun invoke(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Boolean = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.invoke|invoke(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Boolean){}[0]
+    final fun adaptive(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ..., kotlin/Int = ..., kotlin/Double = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.adaptive|adaptive(kotlin.Double;com.eignex.klause.localsearch.TabuFilter;kotlin.Int;kotlin.Double){}[0]
+    final fun invoke(kotlin/Double = ..., com.eignex.klause.localsearch/TabuFilter = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/WalkSat.invoke|invoke(kotlin.Double;com.eignex.klause.localsearch.TabuFilter){}[0]
 }
 
 final object com.eignex.klause.localsearch/BuiltInScoringProjectionProvider : com.eignex.klause.localsearch/ScoringProjectionProvider { // com.eignex.klause.localsearch/BuiltInScoringProjectionProvider|null[0]
@@ -18859,7 +18714,6 @@ final object com.eignex.klause.portfolio/LocalSearchCatalog { // com.eignex.klau
 
 final object com.eignex.klause.portfolio/PortfolioBuilder { // com.eignex.klause.portfolio/PortfolioBuilder|null[0]
     final fun build(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.portfolio/PortfolioScenario, com.eignex.klause.solver.objective/Objective? = ..., com.eignex.klause.solver.objective/IncrementalObjective? = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ..., com.eignex.klause.stats/ProblemProfile = ...): kotlin.collections/List<com.eignex.klause.portfolio/PortfolioWorker> // com.eignex.klause.portfolio/PortfolioBuilder.build|build(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.portfolio.PortfolioScenario;com.eignex.klause.solver.objective.Objective?;com.eignex.klause.solver.objective.IncrementalObjective?;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?;com.eignex.klause.stats.ProblemProfile){}[0]
-    final fun buildExplicit(com.eignex.klause.propagation/BakedProblem, kotlin.collections/List<kotlin/String>, kotlin/Int, com.eignex.klause.portfolio/Kind, kotlin/Long = ..., kotlin/Double = ..., com.eignex.klause.solver.objective/Objective? = ..., com.eignex.klause.solver.objective/IncrementalObjective? = ..., com.eignex.klause.localsearch/DefinitionalSweep? = ..., kotlin/Function2<kotlin/String, com.eignex.klause.engine/SearchEvent, kotlin/Unit>? = ...): kotlin.collections/List<com.eignex.klause.portfolio/PortfolioWorker> // com.eignex.klause.portfolio/PortfolioBuilder.buildExplicit|buildExplicit(com.eignex.klause.propagation.BakedProblem;kotlin.collections.List<kotlin.String>;kotlin.Int;com.eignex.klause.portfolio.Kind;kotlin.Long;kotlin.Double;com.eignex.klause.solver.objective.Objective?;com.eignex.klause.solver.objective.IncrementalObjective?;com.eignex.klause.localsearch.DefinitionalSweep?;kotlin.Function2<kotlin.String,com.eignex.klause.engine.SearchEvent,kotlin.Unit>?){}[0]
 }
 
 final object com.eignex.klause.presolve/PresolvePipeline { // com.eignex.klause.presolve/PresolvePipeline|null[0]

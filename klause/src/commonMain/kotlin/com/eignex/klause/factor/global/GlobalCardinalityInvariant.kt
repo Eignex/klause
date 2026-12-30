@@ -12,7 +12,6 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ValueSample
 import com.eignex.klause.localsearch.firstCandidate
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedDistance
@@ -226,103 +225,6 @@ internal class GlobalCardinalityInvariant(
         GLOBAL_STRUCTURED_MOVE_CAP,
         GLOBAL_MOVE_ATTEMPT_STRIDE,
     ) { s, idx -> presentGccInvFn(s, idx) }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        val counts = IntArray(cover.size)
-        val free = IntArrayList()
-        for (i in xs.indices) {
-            if (!presentGccInvFn(state, i)) continue
-            if (state.assumptions.isFrozenInt(xs[i])) {
-                val idx = coverIndexByValue.getOrDefault(state.assignment.intValue(xs[i]), -1)
-                if (idx >= 0) {
-                    counts[idx]++
-                } else if (closed) {
-                    return false
-                }
-            } else {
-                free.add(i)
-            }
-        }
-        val assigned = BooleanArray(xs.size)
-        if (countVars == null) {
-            val lo = requireNotNull(coverGroups.lowerBounds)
-            val hi = requireNotNull(coverGroups.upperBounds)
-            for (k in cover.indices) {
-                while (counts[k] < lo[k]) {
-                    val pos = takeFreeFor(state, free, assigned, cover[k]) ?: return false
-                    state.assignment.setInt(xs[pos], cover[k])
-                    counts[k]++
-                }
-                if (counts[k] > hi[k]) return false
-            }
-            for (fi in 0 until free.size) {
-                val pos = free[fi]
-                if (assigned[pos]) continue
-                val pick = pickUnderHigh(state, xs[pos], counts, hi) ?: return false
-                state.assignment.setInt(xs[pos], pick)
-                val idx = coverIndexByValue.getOrDefault(pick, -1)
-                if (idx >= 0) counts[idx]++
-            }
-        } else {
-            val cvArr = checkNotNull(countVars)
-            for (fi in 0 until free.size) {
-                val pos = free[fi]
-                val pick = firstCoverInDomain(state, xs[pos])
-                    ?: if (closed) return false else firstInDomain(state, xs[pos])
-                state.assignment.setInt(xs[pos], pick)
-                val idx = coverIndexByValue.getOrDefault(pick, -1)
-                if (idx >= 0) counts[idx]++
-            }
-            for (entry in cvArr.indices) {
-                val k = coverGroups.groupOf(entry)
-                val cv = cvArr[entry]
-                if (state.assumptions.isFrozenInt(cv)) {
-                    if (state.assignment.intValue(cv) != counts[k].toLong()) return false
-                } else {
-                    if (counts[k].toLong() !in state.rootDomains[cv]) return false
-                    state.assignment.setInt(cv, counts[k].toLong())
-                }
-            }
-        }
-        // A later write to an aliased coordinate can change an occurrence already counted.
-        counts.fill(0)
-        countOccurrences(state, counts)
-        return rawDegree(state, counts, ovVar = -1, ovVal = 0L) == 0L
-    }
-
-    private fun takeFreeFor(state: LocalSearchState, free: IntArrayList, assigned: BooleanArray, value: Long): Int? {
-        for (fi in 0 until free.size) {
-            val pos = free[fi]
-            if (assigned[pos]) continue
-            if (value in state.rootDomains[xs[pos]]) {
-                assigned[pos] = true
-                return pos
-            }
-        }
-        return null
-    }
-
-    private fun pickUnderHigh(state: LocalSearchState, varId: Int, counts: IntArray, hi: IntArray): Long? {
-        val domain = state.rootDomains[varId]
-        for (k in cover.indices) {
-            if (counts[k] < hi[k] && cover[k] in domain) return cover[k]
-        }
-        if (closed) return null
-        var candidate = domain.min
-        while (coverIndexByValue.containsKey(candidate)) {
-            if (candidate == domain.max) return null
-            candidate = domain.higher(candidate)
-        }
-        return candidate
-    }
-
-    private fun firstCoverInDomain(state: LocalSearchState, varId: Int): Long? {
-        val d = state.rootDomains[varId]
-        for (cv in cover) if (cv in d) return cv
-        return null
-    }
-
-    private fun firstInDomain(state: LocalSearchState, varId: Int): Long = state.rootDomains[varId].min
 
     private fun countsDegree(state: LocalSearchState, simCounts: IntArray, ovVar: Int, ovVal: Long): Long {
         val cvArr = countVars

@@ -264,50 +264,6 @@ object PortfolioBuilder {
         }
     }
 
-    /**
-     * Materializes the local-search configs in [lsLabels] (`["all"]` selects the whole pool),
-     * plus [backtrackWorkers] backtrack arms of [kind]. Bypasses [PortfolioComposition] and
-     * cross-arm sharing for per-worker attribution; remaining wiring matches [build]. For an [objective] minimised by
-     * its score, `["all"]` and the backtrack arms leave out the recipes that need a linear objective.
-     */
-    fun buildExplicit(
-        problem: BakedProblem,
-        lsLabels: List<String>,
-        backtrackWorkers: Int,
-        kind: Kind,
-        seed: Long = 0L,
-        lsLambda: Double = 1.0,
-        objective: Objective? = null,
-        lsObjective: IncrementalObjective? = null,
-        definitionalSweep: DefinitionalSweep? = null,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-    ): List<PortfolioWorker> {
-        val linear = objective as? LinearObjective
-        val scorer = scorerOf(objective, lsObjective, kind)
-        val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
-        val check = capturedRealAcceptance(problem, ExecutionControl.Never)
-        val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
-            .map { it.deciding(problem.semantics.relaxesFeasibility, check) }
-        return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->
-            val site = WorkerSite(problem, index, index, seed, lsLambda, definitionalSweep, onEvent)
-            if (scorer != null) arm.materializeScored(site, scorer) else arm.materialize(site, linear, lsObjective)
-        }
-    }
-
-    private fun explicitArms(
-        lsLabels: List<String>,
-        backtrackWorkers: Int,
-        kind: Kind,
-        facts: ProblemFacts,
-    ): List<WorkerConfig> {
-        require(backtrackWorkers >= 0) { "backtrackWorkers must be ≥ 0" }
-        val labels = if (lsLabels == listOf("all")) LocalSearchCatalog.labels(kind, facts) else lsLabels
-        return buildList {
-            labels.mapTo(this) { LocalSearchWorkerConfig.byLabel(it) }
-            if (backtrackWorkers > 0) addAll(BacktrackWorkerConfig.diverse(kind, backtrackWorkers, facts = facts))
-        }
-    }
-
     private fun runtimeBinding(problem: BakedProblem, objective: Objective?): EngineInvocation = EngineInvocation(
         problem.prepareExecutionPlan(objective as? LinearObjective, preferFinite = true),
         ModelIdentity.of(problem, objective),
@@ -326,21 +282,6 @@ object PortfolioBuilder {
             provesResults = worker.permitsSourceProofs,
         ),
     )
-
-    // Sharing would confound per-worker attribution. An arm's position is its armId and offsets its seed.
-    private fun materializeExplicit(
-        problem: BakedProblem,
-        arms: List<WorkerConfig>,
-        objective: Objective?,
-        create: (WorkerConfig, Int) -> PortfolioWorker,
-    ): List<PortfolioWorker> {
-        val binding = runtimeBinding(problem, objective)
-        val workers = materializeBound(arms.size, binding) { i ->
-            create(arms[i], i).bindEvidence(ModelIdentity.of(problem, objective))
-        }
-        check(workers.isNotEmpty()) { "portfolio produced no workers" }
-        return workers
-    }
 
     @Suppress("TooGenericExceptionCaught")
     private fun materializeBound(
@@ -482,8 +423,6 @@ object PortfolioBuilder {
             scorer = scorer,
             evidenceModel = identity,
             executionAssumptions = sampleParams?.assumptions ?: Assumptions.None,
-            mayHaveBooleanProofRecipe = config is BacktrackWorkerConfig && objective == null &&
-                weighted == null && config.arm != BacktrackArm.CoreGuided,
         )
     }
 }

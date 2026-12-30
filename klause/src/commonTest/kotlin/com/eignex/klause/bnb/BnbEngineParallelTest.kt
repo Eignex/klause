@@ -7,14 +7,11 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,70 +33,6 @@ class BnbEngineParallelTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -5, -4, -5, -4, -5, -4, -5, -4))
         return problem to objective
-    }
-
-    @Test
-    fun `parallel work stealing tree search matches single worker optimum and shares one tree`() {
-        val (problem, objective) = multiNodePackingProblem()
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val bnbConfig = BnbConfig(rootCutRounds = false, plungeLimit = 2)
-
-        fun createAdapter(idx: Int): FiniteBnbAdapter {
-            val opened = FiniteBnbAdapter.opening(
-                problem = problem,
-                objective = objective,
-                params = BacktrackParams(randomSeed = idx.toLong(), lpConfig = lpConfig),
-                lpConfig = lpConfig,
-                solveContext = LpSolveContext.finite(true),
-                sink = SolveStatsSink("bnb", LpRoute.NODE),
-                boundSupplier = { Double.POSITIVE_INFINITY },
-                onLocalIncumbent = { _, _ -> },
-                onDualBound = {},
-                stop = ExecutionControl.Never,
-            ).complete()
-            return assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
-        }
-
-        val single = BnbEngine.runParallel(1, bnbConfig, ExecutionControl.Never, createAdapter = ::createAdapter)
-        val parallel = BnbEngine.runParallel(4, bnbConfig, ExecutionControl.Never, createAdapter = ::createAdapter)
-
-        val singleOpt = assertIs<BnbTerminal.Optimal>(single.terminal)
-        val parallelOpt = assertIs<BnbTerminal.Optimal>(parallel.terminal)
-        assertEquals(singleOpt.objective, parallelOpt.objective, 1e-6)
-        val sample = assertIs<com.eignex.klause.solution.Sample>(parallelOpt.witness)
-        assertEquals(parallelOpt.objective, objective.evaluate(sample), 1e-6)
-        assertTrue(parallel.stats.nodesProcessed > 0L)
-        assertEquals(4, parallel.workerStats.size)
-    }
-
-    @Test
-    fun `parallel work stealing tree search proves infeasibility without premature exhaustion`() {
-        // 2*(x0+x1+x2+x3+x4) == 5 with x_i in [0, 1] is LP-feasible and integer-infeasible.
-        val problem = intProblem(
-            Array(5) { IntDomain(0, 1) },
-            Linear(intArrayOf(2, 2, 2, 2, 2), intArrayOf(0, 1, 2, 3, 4), LinearOp.EQ, 5),
-        ).bake()
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val bnbConfig = BnbConfig(rootCutRounds = false, dfsTieBreak = true, plungeLimit = 1)
-
-        val parallel = BnbEngine.runParallel(4, bnbConfig, ExecutionControl.Never) { idx ->
-            val opened = FiniteBnbAdapter.opening(
-                problem = problem,
-                objective = null,
-                params = BacktrackParams(randomSeed = idx.toLong(), lpConfig = lpConfig),
-                lpConfig = lpConfig,
-                solveContext = LpSolveContext.finite(true),
-                sink = SolveStatsSink("bnb", LpRoute.NODE),
-                boundSupplier = { Double.POSITIVE_INFINITY },
-                onLocalIncumbent = { _, _ -> },
-                onDualBound = {},
-                stop = ExecutionControl.Never,
-            ).complete()
-            assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
-        }
-
-        assertIs<BnbTerminal.Infeasible>(parallel.terminal)
-        assertTrue(parallel.stats.nodesProcessed > 1L)
     }
 
     @Test

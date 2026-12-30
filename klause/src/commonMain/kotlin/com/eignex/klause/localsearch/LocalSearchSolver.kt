@@ -51,9 +51,6 @@ class LocalSearchSolver(
     /** Maintains [definitionalSweep]'s definitions after every move and excludes defined vars from move
      *  generation. Requires [definitionalSweep]. */
     val perMoveInvariants: Boolean = false,
-    /** Seeds elected structural globals ([ImplicitSeeding.electedImplicit]) feasible after each restart, so their
-     *  structure-preserving moves are productive from the first step. */
-    val seedImplicitOnRestart: Boolean = false,
     /** Decides candidates of a model with LP-only continuous columns, which are scored only in floating point.
      *  Without one, such a model is declined except by minimization of an [Objective] known only by its score, which
      *  completes its own candidates at the continuous values it scored, or at the nearest feasible ones. */
@@ -76,7 +73,6 @@ class LocalSearchSolver(
         greedyRepairOnRestart = greedyRepairOnRestart,
         definitionalSweep = definitionalSweep.takeIf { model === problem },
         perMoveInvariants = perMoveInvariants && model === problem,
-        seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
         tuning = tuning,
         sharesStrategyWith = sharesStrategyWith,
@@ -92,7 +88,6 @@ class LocalSearchSolver(
             greedyRepairOnRestart = greedyRepairOnRestart,
             definitionalSweep = definitionalSweep,
             perMoveInvariants = perMoveInvariants,
-            seedImplicitOnRestart = seedImplicitOnRestart,
             completion = completion,
         )
         copy.engine = newEngine(tuning, sharesStrategyWith = engine).also { it.objectiveBound = engine.objectiveBound }

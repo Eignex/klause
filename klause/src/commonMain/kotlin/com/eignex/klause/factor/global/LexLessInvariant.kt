@@ -75,30 +75,6 @@ internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArr
         }
     }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        val len = minOf(xs.size, ys.size)
-        if (len == 0) return false
-        val x0 = xs[0]
-        val y0 = ys[0]
-        if (x0 == y0) return false
-        val xv = if (state.assumptions.isFrozenInt(x0)) {
-            state.assignment.intValue(x0)
-        } else {
-            state.rootDomains[x0].min
-        }
-        val yv = if (state.assumptions.isFrozenInt(y0)) {
-            state.assignment.intValue(y0)
-        } else {
-            state.rootDomains[y0].max
-        }
-        if (xv >= yv) return false
-        state.seedInt(x0, xv)
-        state.seedInt(y0, yv)
-        for (v in xs) if (v != x0 && v != y0) state.seedInt(v, state.rootDomains[v].min)
-        for (v in ys) if (v != x0 && v != y0) state.seedInt(v, state.rootDomains[v].min)
-        return true
-    }
-
     override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         val len = minOf(xs.size, ys.size)
         for (i in 0 until len) {

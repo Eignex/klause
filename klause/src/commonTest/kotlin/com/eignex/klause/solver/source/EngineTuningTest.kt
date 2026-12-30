@@ -162,10 +162,7 @@ class EngineTuningTest {
                 "backtrack.clause-primal-initial-work=1024",
                 "backtrack.clause-primal-work-divisor=4",
                 "backtrack.lp-guidance-max-candidates=2048",
-                "backtrack.lb-tree-budget=128",
                 "backtrack.pump-rounds=10",
-                "backtrack.regression-prop-squash=8.0",
-                "backtrack.regression-activity-decay=0.9",
                 "backtrack.learned-memory-work=1024",
                 "backtrack.vivify-batch=64",
                 "backtrack.inprocessing-work=5000",
@@ -181,10 +178,7 @@ class EngineTuningTest {
             clausePrimalInitialWork = 1024L,
             clausePrimalWorkDivisor = 4L,
             lpGuidanceMaxCandidates = 2048,
-            lbTreeBudget = 128L,
             pumpRounds = 10,
-            regressionPropSquash = 8.0,
-            regressionActivityDecay = 0.9,
         )
         val arm = BacktrackParams()
         assertEquals(expected, parsed.backtrack.copy(paramEdits = emptyMap()))

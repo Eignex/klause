@@ -233,7 +233,6 @@ internal class NValueEliminationMoves(
         val pins = state.assumptions.mergedWith(Assumptions(bools = boolPins, ints = intPins))
         val repairs = MoveSink(pins)
         repairs.setInvariants(state.invariants)
-        repairs.setOwners(state.seeding.ownerInt)
         val parts = state.buildRepairChain(move, NVALUE_ELIMINATION_MAX_REPAIR_DEPTH, repairs) ?: return
         if (parts.size > NVALUE_ELIMINATION_MAX_COMPLETED_PARTS ||
             !preservesCount(state, parts, expectedDistinct)

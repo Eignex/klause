@@ -12,7 +12,6 @@ import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class GlobalCardinalityInvariantTest {
@@ -82,25 +81,6 @@ class GlobalCardinalityInvariantTest {
         state.factors[0].proposeRepairMoves(state, 0, sink)
 
         assertEquals(setOf<Move>(Move.IntSet(0, 2), Move.IntSet(1, 2)), sink.list.toSet())
-    }
-
-    @Test
-    fun `feasible seeding should fill one occurrence for both cover entries`() {
-        val p = problem(intArrayOf(0, 1), intArrayOf(0, 0), intArrayOf(1, 1), intArrayOf(1, 1))
-        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-
-        state.recompute()
-        assertFalse(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
-    fun `feasible seeding should reject an invalid seed with repeated positions and cover entries`() {
-        val p = problem(intArrayOf(0, 0, 1), intArrayOf(0, 0), intArrayOf(1, 1), intArrayOf(1, 1), domainHi = 1)
-        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
-
-        assertFalse(state.factors[0].seedFeasible(state, 0))
     }
 
     @Test

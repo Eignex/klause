@@ -25,7 +25,6 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
-import com.eignex.klause.stats.ProblemClass
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).
@@ -165,7 +164,6 @@ internal data class LocalSearchWorkerConfig(
         optimizeStrategy = recipe.optimizeStrategy,
         definitionalSweep = sweep,
         perMoveInvariants = sweep != null && recipe.perMoveInvariants,
-        seedImplicitOnRestart = recipe.seedImplicitOnRestart,
         completion = completion,
     ).withTuning(localSearchTuning)
 
@@ -184,14 +182,6 @@ internal data class LocalSearchWorkerConfig(
 
     companion object {
         fun byLabel(label: String): LocalSearchWorkerConfig = LocalSearchWorkerConfig(LocalSearchCatalog.byLabel(label))
-
-        fun diverse(
-            kind: Kind,
-            count: Int,
-            nodeBudget: NodeBudget? = null,
-            problemClass: ProblemClass = ProblemClass.FiniteCp,
-        ): List<LocalSearchWorkerConfig> =
-            LocalSearchCatalog.diverse(kind, count, problemClass).map { LocalSearchWorkerConfig(it, nodeBudget) }
     }
 }
 

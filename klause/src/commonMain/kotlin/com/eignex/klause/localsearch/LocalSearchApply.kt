@@ -57,33 +57,26 @@ internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
 
 // Each phase is a per-move-type method holding one loop, so C2 compiles them apart instead of recompiling the
 // whole move on-stack for each loop it enters.
-@Suppress("LongParameterList")
 internal inline fun LocalSearchState.applyMove(
-    touchedFactors: IntArray,
     slot: Int,
     retract: () -> Unit,
     commit: () -> Unit,
     refresh: () -> Unit,
     settle: () -> Unit,
-    markMovedVar: () -> Unit,
 ) {
     retract()
     assignmentRevision++
     commit()
     refresh()
     settle()
-    trackMove(touchedFactors, slot, markMovedVar)
+    trackMove(slot)
 }
 
-internal inline fun LocalSearchState.trackMove(touchedFactors: IntArray, slot: Int, markMovedVar: () -> Unit) {
+internal fun LocalSearchState.trackMove(slot: Int) {
     if (!repairInitializing && !probe.active) {
         if (!trackedMoveStarted) {
             tabu.step++
             trackedMoveStarted = true
-        }
-        if (trackConfChange) {
-            markNeighborConfChange(touchedFactors)
-            markMovedVar()
         }
         tabu.lastTouched[slot] = tabu.step
         if (tabu.touchCount[slot] < Int.MAX_VALUE) tabu.touchCount[slot]++
@@ -166,7 +159,6 @@ internal fun LocalSearchState.applyBoolFlip(boolVar: Int) {
     definitionValues?.boolChanged(boolVar)
     val touched = projection.boolOccurrences[boolVar]
     applyMove(
-        touchedFactors = touched,
         slot = boolVar,
         retract = { retractForBoolFlip(touched) },
         commit = {
@@ -175,7 +167,6 @@ internal fun LocalSearchState.applyBoolFlip(boolVar: Int) {
         },
         refresh = { refreshForBoolFlip(touched, boolVar) },
         settle = { settleForBoolFlip(touched, boolVar) },
-        markMovedVar = { boolConfChange[boolVar] = false },
     )
 }
 
@@ -219,13 +210,11 @@ internal inline fun LocalSearchState.applyIntSet(
     definitionValues?.intChanged(intVar)
     val touched = projection.intOccurrences[intVar]
     applyMove(
-        touchedFactors = touched,
         slot = problem.numBoolVars + intVar,
         retract = { retractForIntSet(touched) },
         commit = { assignment.setInt(intVar, newValue) },
         refresh = { refresh(touched, old) },
         settle = { settleForIntSet(touched, intVar, old) },
-        markMovedVar = { intConfChange[intVar] = false },
     )
 }
 
@@ -268,13 +257,11 @@ internal fun LocalSearchState.applyRealSet(realVar: Int, newValue: Double) {
     if (old.toRawBits() == newValue.toRawBits()) return
     val touched = projection.realOccurrences[realVar]
     applyMove(
-        touchedFactors = touched,
         slot = problem.numBoolVars + problem.numIntVars + realVar,
         retract = { adjustBruteForceBreakMake(touched, -1) { false } },
         commit = { assignment.setReal(realVar, newValue) },
         refresh = { refreshForRealSet(touched, realVar, old, newValue) },
         settle = { settleBreakMake(touched, { false }, {}) },
-        markMovedVar = {},
     )
     if (!probe.active && ++realMovesSinceRefresh >= tuning.realRefreshInterval) refreshRealRows()
 }
@@ -302,14 +289,6 @@ private fun LocalSearchState.rollbackRealSet(
     assignment.setReal(realVar, old)
     rollbackRefreshed(touched, applied) { refreshRealFactor(it, realVar, newValue) }
     adjustBruteForceBreakMake(touched, +1) { false }
-}
-
-private fun LocalSearchState.markNeighborConfChange(factorIds: IntArray) {
-    for (factorId in factorIds) {
-        if (!confNeighbours[factorId]) continue
-        for (v in problem.factors[factorId].boolVars) boolConfChange[v] = true
-        for (v in problem.factors[factorId].intVars) intConfChange[v] = true
-    }
 }
 
 internal fun LocalSearchState.updateViolation(

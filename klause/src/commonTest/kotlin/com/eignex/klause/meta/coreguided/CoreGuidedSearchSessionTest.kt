@@ -3,7 +3,6 @@ package com.eignex.klause.meta.coreguided
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
@@ -230,10 +229,6 @@ class CoreGuidedSearchSessionTest {
         assertEquals(5L, objective.evaluateLong(optimum.sample))
         assertEquals(1, sessionsOpened)
     }
-
-    @Test
-    fun `persistent core search should grow regression selector across totalizers`() =
-        assertPersistentCoreSearchGrowsSelector(RegressionVariableSelector.linUcb())
 
     @Test
     fun `persistent core search should grow domwdeg selector across totalizers`() =

@@ -26,9 +26,6 @@ class LocalSearchRecipe(
     /** Per-arm switch for the per-move invariant network; off carves a diversity niche for cyclic
      *  definitional encodings whose reified indicators are otherwise search-excluded. */
     val perMoveInvariants: Boolean = true,
-    /** Per-arm switch for implicit-solving feasible init on every restart, paired with a CBLS whose
-     *  `implicitStructuredCap > 0`. */
-    val seedImplicitOnRestart: Boolean = false,
 ) {
     /**
      * How the optimize-phase strategy descends. On a COP the portfolio overlays an `objective ≤ incumbent` ratchet
@@ -46,7 +43,6 @@ class LocalSearchRecipe(
         model,
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
-        seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
         tuning = tuning,
     )
@@ -60,7 +56,6 @@ class LocalSearchRecipe(
         problem,
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
-        seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
     ).withTuning(tuning)
 
@@ -71,7 +66,6 @@ class LocalSearchRecipe(
             transform(strategy),
             optimizeStrategy?.let(transform),
             perMoveInvariants,
-            seedImplicitOnRestart,
         )
 
     /** A copy whose configured move sources are [transform]ed. */

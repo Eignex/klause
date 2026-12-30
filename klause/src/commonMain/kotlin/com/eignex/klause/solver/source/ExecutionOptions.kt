@@ -18,7 +18,6 @@ import com.eignex.klause.solver.source.ExecutionOptionScope.OPEN_LINEAR
 import com.eignex.klause.solver.source.ExecutionOptionScope.OPEN_STRATEGY
 import com.eignex.klause.solver.source.ExecutionOptionScope.POLYNOMIAL
 import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO
-import com.eignex.klause.solver.source.ExecutionOptionScope.PORTFOLIO_PROOF
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_BOUNDARY
 import com.eignex.klause.solver.source.ExecutionOptionScope.SOURCE_LP
 
@@ -592,13 +591,6 @@ class ExecutionOption<T> private constructor(
             "portfolio-progress", CAT_PORTFOLIO,
             "Emit phase and lifecycle progress of a finite portfolio. Open sources accept it without effect.", "false",
             OPEN_STRATEGY, PORTFOLIO,
-        )
-
-        /** Override disjoint task admission; omission permits eligible native first-fail satisfaction queries. */
-        val booleanProofTasks: ExecutionOption<Boolean> = bool(
-            "boolean-proof-tasks", CAT_PORTFOLIO,
-            "Enable or disable disjoint Boolean proof tasks in single-core portfolios.", "auto",
-            PORTFOLIO_PROOF,
         )
 
         /** The `ls-residuals` execution setting. */

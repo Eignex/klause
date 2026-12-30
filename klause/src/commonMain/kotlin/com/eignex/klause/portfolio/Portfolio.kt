@@ -39,7 +39,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
-import com.eignex.klause.stats.BooleanProofStats
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
@@ -173,11 +172,6 @@ class Portfolio(
             require(combined <= 1.0) { "combined shares must be shares of one run" }
             field = value.copyOf()
         }
-    internal var disjointBooleanProof: Boolean = false
-    internal var disjointBooleanProbe: Boolean = false
-    internal var automaticBooleanProof: Boolean = false
-    internal var lastBooleanProof: BooleanProofStats = proofStats(null, decline = null)
-        private set
     internal var incumbentProbeArms: Set<Int> = emptySet()
     internal var initialProbeWeights: IntArray = intArrayOf()
         set(value) {
@@ -245,19 +239,6 @@ class Portfolio(
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
         val bnbTokens = beginSharedBnbInvocation()
         val run = Schedule(cancellation, arrayOfNulls<ResumableSolve>(workers.size), reserveByNodeBudget = true)
-        lastBooleanProof =
-            proofStats(null, decline = if (disjointBooleanProof) "unsupported-schedule" else "disabled")
-        var proofTasks: BooleanProofPortfolio? = null
-        if (disjointBooleanProof && baseSliceWork == 5000L &&
-            maxSliceWork == 150000L && sliceGrowth == 1.5) {
-            lastBooleanProof = lastBooleanProof.copy(decline = null)
-            proofTasks = BooleanProofPortfolio.forWorkers(workers, disjointBooleanProbe && lanes == 1,
-                nativeOnly = automaticBooleanProof, cancellation = cancellation,
-                concurrent = lanes > 1) {
-                lastBooleanProof = lastBooleanProof.copy(decline = it)
-            }
-            proofTasks?.let { run.restrictAvailability(it::available) }
-        }
         val verdicts = ArrayList<SolveResult>()
         var decided: SolveResult? = null
 
@@ -268,8 +249,7 @@ class Portfolio(
             override val resultStats: SolveStats? get() = result?.stats
             override val claimsVerdict: Boolean get() = result is SolveResult.Sat || result is SolveResult.Unsat
 
-            override fun open(token: ExecutionControl): ResumableSolve? =
-                proofTasks?.open(arm, token) ?: worker.newResumableSolve(token)
+            override fun open(token: ExecutionControl): ResumableSolve? = worker.newResumableSolve(token)
 
             override fun opened(handle: ResumableSolve?, failure: Throwable?) {
                 claim.preparing = handle?.preparationPending == true
@@ -332,7 +312,7 @@ class Portfolio(
             private var closed = false
 
             override val isDone: Boolean get() = terminal != null
-            override val stats: SolveStats get() = finalStats ?: foldSolveStats(run, proofTasks)
+            override val stats: SolveStats get() = finalStats ?: run.folded()
             override val work: Long get() = run.locked { run.scheduler.chargedWork }
 
             @Suppress("TooGenericExceptionCaught")
@@ -378,32 +358,12 @@ class Portfolio(
                 if (closed) return
                 closed = true
                 val failure = primaryFailure.orFailureOf { run.close(primaryFailure) }
-                    .orFailureOf { proofTasks?.close() }
                 endSharedBnbInvocation(bnbTokens)
-                lastBooleanProof = proofStats(proofTasks, lastBooleanProof.decline)
-                finalStats = foldSolveStats(run, proofTasks)
+                finalStats = run.folded()
                 if (primaryFailure == null && failure != null) throw failure
             }
         }
     }
-
-    private fun foldSolveStats(run: Schedule<ResumableSolve>, proofTasks: BooleanProofPortfolio?): SolveStats =
-        run.folded().let { folded ->
-            val reportAttempt = disjointBooleanProof && (!automaticBooleanProof || proofTasks != null)
-            if (!reportAttempt) folded else folded.copy(portfolio = folded.portfolio.copy(
-                booleanProof = folded.portfolio.booleanProof + lastBooleanProof,
-            ))
-        }
-
-    private fun proofStats(proofTasks: BooleanProofPortfolio?, decline: String?) = BooleanProofStats(
-        tasks = proofTasks?.size ?: 0,
-        nativeRefutations = proofTasks?.completed ?: 0,
-        probeSegments = proofTasks?.probeSegments ?: 0,
-        probeWork = proofTasks?.probeWork ?: 0L,
-        workerWork = proofTasks?.work ?: 0L,
-        decline = decline,
-        retainedProbes = proofTasks?.retainedProbes ?: 0,
-    )
 
     private fun activeTurnFor(
         sliceMillis: Long,
@@ -1068,7 +1028,6 @@ class Portfolio(
         val handles: Array<H?>,
         reserveByNodeBudget: Boolean = false,
     ) {
-        private var availability: ((Int) -> Boolean)? = null
         private val observedContinuations = if (onProgress == null) null else BooleanArray(workers.size)
         val exits = if (workerExitReporting) onProgress?.let { PortfolioExitObservations(workers.size) } else null
 
@@ -1106,9 +1065,6 @@ class Portfolio(
                 handle?.isDone, outcome))
         }
 
-        fun restrictAvailability(available: (Int) -> Boolean) {
-            availability = available
-        }
         private val started = runTimeSource.markNow()
         private val epoch = invocationStarted ?: started
         private val lock = Mutex(concurrent = lanes > 1)
@@ -1360,7 +1316,7 @@ class Portfolio(
             if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
             for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
             if (remaining == 0) return@locked null
-            val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget), availability) ?: return@locked null
+            val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget)) ?: return@locked null
             claim.decisionsBefore = nodeBudget?.spent ?: 0L
             busy[claim.arm] = true
             diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,

@@ -96,14 +96,7 @@ class Xcsp3GlobalsMatrixTest {
 
     @Test
     fun `matrix result repairs should respect source and output protections`() {
-        for (protection in listOf(
-            "row pin",
-            "column pin",
-            "output pin",
-            "row owner",
-            "index owner",
-            "output owner",
-        )) {
+        for (protection in listOf("row pin", "column pin", "output pin")) {
             val parsed = parse(
                 "<element><matrix>(a,a)(a,b)</matrix><index>i j</index><value>v</value></element>",
                 """
@@ -113,17 +106,12 @@ class Xcsp3GlobalsMatrixTest {
             )
             val names = parsed.intVarNames
             val protected = when (protection) {
-                "row pin", "row owner" -> names.getValue("i")
+                "row pin" -> names.getValue("i")
                 "column pin" -> names.getValue("j")
-                "index owner" -> parsed.problem.factors.filterIsInstance<Element>().single().idx
                 else -> names.getValue("v")
             }
             val values = mapOf("a" to 0L, "b" to 1L, "i" to 0L, "j" to 0L)
-            val state = if (protection.endsWith("pin")) {
-                sweptState(parsed, values, Assumptions.None.withInt(protected, 0))
-            } else {
-                sweptState(parsed, values, owned = protected)
-            }
+            val state = sweptState(parsed, values, Assumptions.None.withInt(protected, 0))
 
             state.moveSink.addChannelingIntSet(state, names.getValue("v"), 1)
 

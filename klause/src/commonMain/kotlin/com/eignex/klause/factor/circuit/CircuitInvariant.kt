@@ -30,8 +30,6 @@ internal class CircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScoring)
         }
     }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = seedFullCycle(state)
-
     private fun proposeMergeSwaps(state: LocalSearchState, sink: MoveSink) {
         if (n < 3) return
         val cycleOf = IntArray(n) { -1 }

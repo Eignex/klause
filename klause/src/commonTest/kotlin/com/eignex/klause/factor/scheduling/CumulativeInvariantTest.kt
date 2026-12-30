@@ -19,7 +19,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class CumulativeInvariantTest {
     @Test
@@ -60,27 +59,6 @@ class CumulativeInvariantTest {
         assertEquals(2L, state.cost)
         state.apply(move)
         assertEquals(0L, state.cost)
-    }
-
-    @Test
-    fun `unary tasks should be seeded left packed in release order`() {
-        val factor = Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 3))
-        val problem = intProblem(factor, IntDomain(1, 9), IntDomain(0, 9))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-
-        assertEquals(listOf(3L, 0L), listOf(state.assignment.intValue(0), state.assignment.intValue(1)))
-    }
-
-    @Test
-    fun `optional unary tasks should decline seeding`() {
-        val presents = intArrayOf(Lit.make(0, true), Lit.make(0, false))
-        val factor = Cumulative.unary(intArrayOf(0, 1), longArrayOf(2, 3), presents)
-        val problem = Problem(1, 2, arrayOf(IntDomain(0, 9), IntDomain(0, 9)), arrayOf<Factor>(factor))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-
-        assertFalse(state.factors[0].seedFeasible(state, 0))
     }
 
     @Test
@@ -321,23 +299,6 @@ class CumulativeInvariantTest {
             state.apply(move)
             assertEquals(before + predicted, state.cost, coordinate)
         }
-    }
-
-    @Test
-    fun `capacity aware seeding should pack concurrent tasks within tight horizons`() {
-        val factor = Cumulative(
-            intArrayOf(0, 1, 2, 3),
-            longArrayOf(4, 4, 4, 4),
-            longArrayOf(2, 2, 2, 2),
-            capacity = 4,
-        )
-        // Serial seeding needs horizon 16; capacity 4 fits two tasks in parallel in horizon 8 (starts in [0, 4]).
-        val problem = intProblem(factor, *Array(4) { IntDomain(0, 4) })
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-        assertEquals(0L, state.cost)
     }
 
     @Test

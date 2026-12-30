@@ -98,7 +98,6 @@ class CblsTest {
             *Array<Factor>(256) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2) },
         )
         val state = LocalSearchState(problem.bake(), Random(7))
-        state.seedImplicitFeasible()
         for (v in 0..2) state.assignment.setInt(v, v.toLong())
         state.recompute()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, 0, 0))

@@ -169,7 +169,6 @@ internal data class BacktrackWorkerConfig(
             isLinearBnbModel(problem) &&
             (recipe.arm == BacktrackArm.LpDefault ||
                 recipe.arm == BacktrackArm.LpAggressive) &&
-            !params.lpPlan.lbTreeSearch &&
             LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective, lpTuning).bounding
         if (useBnbEngine) {
             val bnbParams = params
@@ -260,13 +259,6 @@ internal data class BacktrackWorkerConfig(
             withBound = withBound,
             withSharedIncumbents = if (objective != null) { p, shared -> p.copy(sharedIncumbents = shared) } else null,
         ).bindEvidence(evidenceModel).also {
-            if (objective == null) it.booleanProofRecipe = BooleanProofRecipe(solver, params) { cancellation, open ->
-                session.openOwnedSolve(params.withCancellation(cancellation)) { scoped ->
-                    check(scoped.assumptions.numInts == 0 && scoped.assumptions.deductions.isEmpty &&
-                        scoped.assumptions.bools == params.assumptions.bools) { "worker source condition changed" }
-                    open()
-                }
-            }
             it.controlsObjectiveCutoff = objective != null
             it.atomicOptimizationOpening = objective != null && solver.hasAtomicOptimizationOpening(params)
             it.restartingSearch = params.emaRestart || params.adaptiveRestart ||
@@ -291,7 +283,7 @@ internal data class BacktrackWorkerConfig(
         val pools = site.pools
         val workerLabel = "bt/${recipe.label}"
         val built = recipe.build(site.seed + 1000L + site.index, site.eventsFrom(workerLabel))
-        if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues || built.lpPlan.lbTreeSearch) {
+        if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues) {
             rejectScore()
         }
         val identity = ModelIdentity.of(problem, scorer.objective)
@@ -338,9 +330,6 @@ internal data class BacktrackWorkerConfig(
     }
 
     companion object {
-        fun ranked(kind: Kind): List<BacktrackWorkerConfig> =
-            BacktrackCatalog.ranked(kind).map { BacktrackWorkerConfig(it) }
-
         fun byLabel(label: String): BacktrackWorkerConfig = BacktrackWorkerConfig(BacktrackCatalog.byLabel(label))
 
         // The seed and event sink are overridden per slot, so one template is safe to reuse.

@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
-import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
@@ -62,7 +61,6 @@ internal interface TunableVariableSelector : VariableSelector {
 }
 
 internal fun VariableSelector.freshWithTuning(tuning: BacktrackTuning): VariableSelector = when (this) {
-    is RegressionVariableSelector -> withTuning(tuning)
     is TunableVariableSelector -> withTuning(tuning)
     else -> fresh()
 }
@@ -254,7 +252,6 @@ internal class BacktrackBrancher(
     internal fun onBoolVarsGrown(newCount: Int) {
         phase.growBoolVars(newCount)
         if (session.flatBoolPhaseSink != null) session.flatBoolPhaseSink = phase.denseBoolPhase
-        if (variables is RegressionVariableSelector) variables.growBoolVars(newCount)
     }
 
     internal fun resetForQuery(

@@ -4,9 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackRecipeOrigin
-import com.eignex.klause.backtrack.SelectorPortfolio
 import com.eignex.klause.backtrack.selector.ActivityBasedSearch
-import com.eignex.klause.backtrack.selector.ConflictOrdering
 import com.eignex.klause.backtrack.selector.DomWdeg
 import com.eignex.klause.backtrack.selector.Impact
 import com.eignex.klause.backtrack.selector.IndomainCompactDiffnEnds
@@ -14,7 +12,6 @@ import com.eignex.klause.backtrack.selector.IndomainMax
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.IndomainRandom
 import com.eignex.klause.backtrack.selector.MaxSd
-import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.Vsids
@@ -71,14 +68,6 @@ object BacktrackCatalog {
     private fun free(edit: BacktrackParams.() -> BacktrackParams = { this }): BacktrackBuild =
         { seed, onEvent -> BacktrackParams(randomSeed = seed, lubyRestartBase = 256L, onEvent = onEvent).edit() }
 
-    private fun linUcb() = free {
-        copy(
-            variableSelector = RegressionVariableSelector.linUcb(seed = requireNotNull(randomSeed)),
-            valueSelector = SolutionGuided(IndomainMin),
-            phaseSaving = true,
-        )
-    }
-
     // The fixed order many FD models are written for.
     private fun firstFail() = free { copy(variableSelector = SmallestDomain, valueSelector = IndomainMin) }
 
@@ -90,30 +79,6 @@ object BacktrackCatalog {
 
     private fun lpArm(emphasis: LpEmphasis) = conflictDriven { copy(lpConfig = LpConfig(emphasis)) }
 
-    private fun lpTreeSearchArm() = conflictDriven {
-        copy(lpConfig = LpConfig(LpEmphasis.DEFAULT), lpPlan = lpPlan.copy(lbTreeSearch = true))
-    }
-
-    // Switches its (variable, value) heuristic at every Luby restart under a UCB1 bandit. A fresh portfolio
-    // per worker because it holds mutable bandit state.
-    private fun selectorSwitch(): BacktrackBuild = { seed, onEvent ->
-        val palette = SelectorPortfolio.ucb1(
-            listOf(
-                SelectorPortfolio.Arm("vsids+min", Vsids(), IndomainMin),
-                SelectorPortfolio.Arm("domwdeg+solguided", DomWdeg(), SolutionGuided(IndomainMin)),
-                SelectorPortfolio.Arm("activity+impact", ActivityBasedSearch(), Impact()),
-                SelectorPortfolio.Arm("cos-domwdeg+min", ConflictOrdering(DomWdeg()), IndomainMin),
-            ),
-        )
-        BacktrackParams(
-            randomSeed = seed,
-            variableSelector = palette.variableSelector,
-            valueSelector = palette.valueSelector,
-            lubyRestartBase = 100L,
-            onEvent = onEvent,
-        )
-    }
-
     private fun objectiveGuided() = conflictDriven { copy(objectiveGuidedValues = true) }
 
     private fun make(arm: BacktrackArm): BacktrackRecipe =
@@ -122,7 +87,6 @@ object BacktrackCatalog {
     private fun template(arm: BacktrackArm): BacktrackBuild = when (arm) {
         BacktrackArm.SatOptimized -> satOptimized()
         BacktrackArm.ClausalBalanced -> clausal(0.975)
-        BacktrackArm.ClausalStable -> clausal(0.99)
         BacktrackArm.ConflictDriven -> conflictDriven()
         BacktrackArm.SupportAware -> supportAware()
         BacktrackArm.PropagationGuided -> propagationGuided()
@@ -131,11 +95,8 @@ object BacktrackCatalog {
         }
         BacktrackArm.LpAggressive -> lpArm(LpEmphasis.AGGRESSIVE)
         BacktrackArm.LpDefault -> lpArm(LpEmphasis.DEFAULT)
-        BacktrackArm.LpLbTree -> lpTreeSearchArm()
         BacktrackArm.LpConservative -> lpArm(LpEmphasis.CONSERVATIVE)
-        BacktrackArm.LinUcb -> linUcb()
         BacktrackArm.Free -> free()
-        BacktrackArm.SelectorSwitch -> selectorSwitch()
         BacktrackArm.FirstFail -> firstFail()
         BacktrackArm.DomWdeg -> domWdeg()
         BacktrackArm.Activity -> activity()
@@ -147,17 +108,13 @@ object BacktrackCatalog {
         BacktrackArm.ConflictDriven,
         BacktrackArm.LpDefault,
         BacktrackArm.LpAggressive,
-        BacktrackArm.LpLbTree,
         BacktrackArm.LpConservative,
         BacktrackArm.DomWdeg,
-        BacktrackArm.SelectorSwitch,
-        BacktrackArm.LinUcb,
         BacktrackArm.Free,
         BacktrackArm.FirstFail,
         BacktrackArm.Activity,
         BacktrackArm.ObjectiveGuided,
         BacktrackArm.ClausalBalanced,
-        BacktrackArm.ClausalStable,
         BacktrackArm.CoreGuided,
         BacktrackArm.SupportAware,
         BacktrackArm.PropagationGuided,
@@ -174,10 +131,8 @@ object BacktrackCatalog {
         BacktrackArm.DomWdeg,
         BacktrackArm.FirstFail,
         BacktrackArm.Free,
-        BacktrackArm.SelectorSwitch,
         BacktrackArm.Activity,
         BacktrackArm.ClausalBalanced,
-        BacktrackArm.ClausalStable,
         BacktrackArm.LpAggressive,
         BacktrackArm.LpConservative,
     )
@@ -236,22 +191,14 @@ internal enum class BacktrackArm(val label: String, val role: ArmRole, val needs
     BacktrackRecipeOrigin {
     SatOptimized("satOptimized", ArmRole.LearningProof),
     ClausalBalanced("clausal-balanced", ArmRole.LearningProof, setOf(ArmNeed.PureBoolean)),
-    ClausalStable("clausal-stable", ArmRole.LearningProof, setOf(ArmNeed.PureBoolean)),
     ConflictDriven("conflictDriven", ArmRole.LearningProof),
     SupportAware("support-aware", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
     PropagationGuided("propagation-guided", ArmRole.SelectorDiversity, setOf(ArmNeed.ExtensionalSupports)),
     CoreGuided("core-guided", ArmRole.ObjectiveCores, setOf(ArmNeed.BooleanObjective)),
     LpAggressive("lp-aggressive", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.AGGRESSIVE))),
     LpDefault("lp-default", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.DEFAULT))),
-    LpLbTree(
-        "lp-lbtree",
-        ArmRole.LpBounding,
-        setOf(ArmNeed.Objective, ArmNeed.LinearObjective, ArmNeed.Relaxation(LpEmphasis.DEFAULT)),
-    ),
     LpConservative("lp-conservative", ArmRole.LpBounding, setOf(ArmNeed.Relaxation(LpEmphasis.CONSERVATIVE))),
-    LinUcb("linucb", ArmRole.SelectorDiversity),
     Free("free", ArmRole.SelectorDiversity),
-    SelectorSwitch("selector-switch", ArmRole.SelectorDiversity),
     DomWdeg("domwdeg", ArmRole.SelectorDiversity),
     FirstFail("first-fail", ArmRole.SelectorDiversity),
     Activity("activity", ArmRole.SelectorDiversity),

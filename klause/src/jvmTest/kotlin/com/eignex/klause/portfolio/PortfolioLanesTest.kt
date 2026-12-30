@@ -383,11 +383,9 @@ class PortfolioLanesTest {
         val problem = pigeonhole(pigeons = 4, holes = 3)
         Portfolio.thompson(
             lanes = 4,
-            workers = PortfolioBuilder.buildExplicit(
+            workers = PortfolioBuilder.build(
                 problem.bake(),
-                emptyList(),
-                backtrackWorkers = 1,
-                kind = Kind.CSP,
+                PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
             ),
         ).use { p ->
             assertTrue(p.workers.any { it.label.startsWith("bt/") })
@@ -399,11 +397,9 @@ class PortfolioLanesTest {
     fun `three backtrack workers should cycle through the complete configs and solve`() {
         Portfolio.thompson(
             lanes = 4,
-            workers = PortfolioBuilder.buildExplicit(
+            workers = PortfolioBuilder.build(
                 exactlyOneOver(5).bake(),
-                emptyList(),
-                backtrackWorkers = 3,
-                kind = Kind.CSP,
+                PortfolioScenario(cores = 1, arms = 3, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
             ),
         ).use { p ->
             assertEquals(3, p.workers.count { it.label.startsWith("bt/") })

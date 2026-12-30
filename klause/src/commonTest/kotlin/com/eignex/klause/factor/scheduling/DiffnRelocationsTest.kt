@@ -149,14 +149,11 @@ class DiffnRelocationsTest {
         val domains = arrayOf(IntDomain(0, 4).excludeValue(3), IntDomain(0, 2), IntDomain(0, 0), IntDomain(0, 0))
         val state = LocalSearchState(Problem(0, 4, domains, listOf(factor)).bake(), Random(17))
         state.assignAndRecompute(0, 2)
-        for (protected in listOf(false, true)) {
-            val sink = MoveSink(Assumptions(ints = if (protected) mapOf(1 to 2L) else emptyMap()))
-            if (!protected) sink.setOwners(intArrayOf(-1, 1, -1, -1))
+        val sink = MoveSink(Assumptions(ints = mapOf(1 to 2L)))
 
-            repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
+        repeat(8) { state.factors[0].proposeStructuredMoves(state, 0, sink) }
 
-            assertTrue(sink.list.isEmpty())
-        }
+        assertTrue(sink.list.isEmpty())
     }
 
     @Test

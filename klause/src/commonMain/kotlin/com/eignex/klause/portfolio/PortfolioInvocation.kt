@@ -12,7 +12,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -42,7 +41,6 @@ internal data class PortfolioInvocationControls(
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val diagnostics: PortfolioDiagnostics? = null,
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
-    val booleanProofTasks: Boolean? = false,
     val reproducible: Boolean = false,
     val executionScope: ExecutionScope? = null,
 )
@@ -197,13 +195,6 @@ internal class PortfolioInvocation(
             it.preIncumbentShares = selected.preIncumbentShares
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
-            val automatic = controls.booleanProofTasks == null && objective == null &&
-                selected.profile?.let { profile ->
-                    profile.problemClass == ProblemClass.Sat && !profile.optimizing
-                } == true
-            it.disjointBooleanProof = controls.booleanProofTasks == true || automatic
-            it.disjointBooleanProbe = it.disjointBooleanProof
-            it.automaticBooleanProof = automatic
         }
     } catch (failure: Throwable) {
         for (worker in workers.asReversed()) failure.suppressing { worker.close() }

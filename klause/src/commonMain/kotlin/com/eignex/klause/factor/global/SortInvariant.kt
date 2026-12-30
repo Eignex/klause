@@ -46,13 +46,6 @@ internal class SortInvariant(private val xs: IntArray, private val ys: IntArray)
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) =
         proposeRandomSwaps(state, xs, sink, GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) { _, _ -> true }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        val sortedXs = LongArray(xs.size) { state.assignment.intValue(xs[it]) }.also { it.sort() }
-        for (i in ys.indices) if (!state.admitsSeed(ys[i], sortedXs[i])) return false
-        for (i in ys.indices) state.seedInt(ys[i], sortedXs[i])
-        return true
-    }
-
     // The positions of `ys` that differ from sorted `xs`.
     override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
         val xsVals = LongArray(xs.size) { i -> if (xs[i] == changed) value else state.assignment.intValue(xs[i]) }

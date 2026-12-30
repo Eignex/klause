@@ -154,15 +154,6 @@ internal class TableInvariant(
         return sink.size > before
     }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (row in 0 until numTuples) {
-            val parts = buildTupleMove(state, row) ?: continue
-            for (part in parts) state.assignment.setInt(part.varId, part.newValue)
-            return true
-        }
-        return false
-    }
-
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val s = state.refPayload[factorId] as TableLsState
         val old = state.assignment.intValue(intVar)

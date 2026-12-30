@@ -6,20 +6,14 @@ import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.checkMpsWitness
-import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
@@ -34,7 +28,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchComponentStop
@@ -595,137 +588,6 @@ class ResumableMinimizeRealLeafTest {
                 assertEquals(SearchEvent.BacktrackIncomplete.Path.UnresolvedLeaf,
                     events.filterIsInstance<SearchEvent.BacktrackIncomplete>().single().path)
             }
-        }
-    }
-
-    @Test
-    fun `mixed tree probes should preserve original MPS coordinates objective and sense`() {
-        for (sense in listOf("MIN", "MAX")) {
-            for (exact in listOf(false, true)) {
-                val overrides =
-                    if (exact) SemanticOverrides(feasibilityTolerance = SourceTolerance()) else SemanticOverrides()
-                val source = Mps.parse(
-                    "NAME TREE\nOBJSENSE\n $sense\nROWS\n N COST\n E R\nCOLUMNS\n" +
-                        " M0 'MARKER' 'INTORG'\n I COST 1 R 1\n M1 'MARKER' 'INTEND'\n" +
-                        " X COST 10 R 2\nRHS\n RHS R 2 COST -3\nBOUNDS\n" +
-                        " BV B I\n LO B X 0.25\n UP B X 1.25\nENDATA",
-                    overrides,
-                )
-                val compiled = source.toProblem(semanticOverrides = overrides)
-                val linear = assertNotNull(source.toLinearSourceProblem(overrides))
-                val sourceObjective = assertNotNull(compiled.objective).toLinearObjective()
-                val objective = if (compiled.maximize) sourceObjective.negated() else sourceObjective
-                val offered = ArrayList<Sample>()
-                val params = BacktrackParams(
-                    randomSeed = 0L,
-                    maxDecisions = 0L,
-                    toleranceCheck = if (exact) {
-                        null
-                    } else {
-                        { sample ->
-                            val values = compiled.columns.mapNotNull { column ->
-                                if (column.real) {
-                                    BigFraction.ofDouble(sample.reals[column.id])
-                                } else {
-                                    BigFraction.ofLong(sample.ints[column.id])
-                                }
-                            }
-                            linear.checkMpsWitness(values) != null
-                        }
-                    },
-                    lpPlan = LpPlan(bounding = true, probe = false, lbTreeSearch = true, rootCutHarvest = false),
-                )
-
-                BacktrackSolver(compiled.model.bake()).resumable(objective, params).use { search ->
-                    search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
-                }
-
-                val sample = offered.single()
-                val reals = sample.exactReals ?: sample.reals.map { assertNotNull(BigFraction.ofDouble(it)) }
-                val witness = assertNotNull(linear.checkMpsWitness(compiled.columns.map {
-                    if (it.real) reals[it.id] else BigFraction.ofLong(sample.ints[it.id])
-                }))
-                assertEquals(if (compiled.maximize) "13" else "9", witness.objective.toString())
-                assertEquals(
-                    if (compiled.maximize) listOf("0", "1") else listOf("1", "1/2"),
-                    witness.values.map { it.toString() },
-                )
-                if (exact) {
-                    assertNotNull(sample.exactReals)
-                } else {
-                    assertNull(sample.exactReals)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `mixed tree decisions should spend the containing solve allowance`() {
-        val problem = mixedCoverProblem().bake()
-        val objective = LinearObjective(
-            intCoefficients = longArrayOf(1, 1, 1),
-            realCoefficients = doubleArrayOf(0.5),
-        )
-        for (limit in listOf(0L, 1L)) {
-            val budget = NodeBudget(limit)
-            val offered = ArrayList<Sample>()
-            val params = BacktrackParams(
-                randomSeed = 0L,
-                nodeBudget = budget,
-                maxDecisions = 0L,
-                lpPlan = LpPlan(bounding = true, lbTreeSearch = true, probe = false, rootCutHarvest = false),
-            )
-
-            BacktrackSolver(problem).resumable(objective, params).use { search ->
-                val result = search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
-                assertIs<MinimizeResult.Unknown>(result)
-                assertTrue(search.work >= limit)
-            }
-
-            assertEquals(limit, budget.spent)
-            assertTrue(offered.isEmpty())
-        }
-    }
-
-    @Test
-    fun `mixed tree probing should keep tolerance witnesses separate from exact certification`() {
-        for (acceptance in listOf(null, false, true)) {
-            val tolerated = acceptance == true
-            val fixture = UnresolvedRealLeafFixture(true)
-            fixture.acceptProof = { _, _ -> false }
-            val offered = ArrayList<Sample>()
-            val check: ((Sample) -> Boolean)? = if (acceptance != null) {
-                { sample ->
-                    acceptance && sample.ints.single() + 2.0 * sample.reals.single() == 2.0 &&
-                        sample.reals.single() in 0.0..1.0
-                }
-            } else {
-                null
-            }
-            val params = fixture.params.copy(
-                maxDecisions = 0L,
-                toleranceCheck = check,
-                lpPlan = fixture.params.lpPlan.copy(
-                    bounding = true,
-                    lbTreeSearch = true,
-                    probe = false,
-                    rootCutHarvest = false,
-                ),
-            )
-
-            fixture.solver.resumable(fixture.objective, params).use { search ->
-                val result = search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
-                assertTrue(result !is MinimizeResult.Optimal)
-            }
-
-            assertEquals(if (tolerated) 1 else 0, offered.size)
-            if (tolerated) {
-                assertEquals(1L, offered.single().ints.single())
-                assertEquals(0.5, offered.single().reals.single())
-                assertNull(offered.single().exactReals)
-            }
-            assertEquals(fixture.opened, fixture.closed)
-            assertEquals(fixture.persistentOpened, fixture.persistentClosed)
         }
     }
 
