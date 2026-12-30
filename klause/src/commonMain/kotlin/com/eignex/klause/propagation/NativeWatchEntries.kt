@@ -37,14 +37,17 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         return maxOf(geometry.size * 2, index + 1).toLong() * Int.SIZE_BYTES
     }
 
-    operator fun get(index: Int): Long {
-        val page = pageIndex(index)
-        return checkNotNull(pageAt(page))[pageSlot(index, page)]
+    private inline fun <T> withPosting(index: Int, action: (LongArray, Int) -> T): T {
+        val position = index + pageOffset
+        val page = position ushr PAGE_SHIFT
+        return if (page == 0) action(checkNotNull(firstPage), index)
+        else action(checkNotNull(laterPages[page - 1]), position and PAGE_MASK)
     }
 
+    operator fun get(index: Int): Long = withPosting(index) { page, slot -> page[slot] }
+
     operator fun set(index: Int, value: Long) {
-        val page = pageIndex(index)
-        checkNotNull(pageAt(page))[pageSlot(index, page)] = value
+        withPosting(index) { page, slot -> page[slot] = value }
     }
 
     val pageGeometryWork: Long get() = directorySize * 3L + 4L
