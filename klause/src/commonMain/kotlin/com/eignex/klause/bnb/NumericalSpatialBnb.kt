@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
+import com.eignex.klause.lp.lp
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession

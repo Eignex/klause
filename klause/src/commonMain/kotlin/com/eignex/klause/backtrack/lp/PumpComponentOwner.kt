@@ -14,6 +14,7 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.authoritativeModel
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel

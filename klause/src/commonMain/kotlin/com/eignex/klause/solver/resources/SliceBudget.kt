@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.solver.resources
 
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation

@@ -1,9 +1,9 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.stats.LocalSearchStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SearchStats

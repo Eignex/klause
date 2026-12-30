@@ -124,11 +124,16 @@ internal fun SolveStats.withPresolve(presolve: PresolveStats?): SolveStats {
     return copy(lp = lp.mergedWith(presolve.lpStats), presolve = presolve)
 }
 
+// Implemented by the LP module so SolveStatsSink can merge LP telemetry without depending on lp.engine.
+internal interface LpStatsCollector {
+    fun snapshot(): LpStats
+}
+
 // Single-threaded: a backend fanning out across threads keeps one sink per worker and merges the snapshots.
-internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRoute.NODE) {
+internal class SolveStatsSink(var backend: String, val lpProbeRoute: LpRoute = LpRoute.NODE) {
     val search: SearchStatsSink = SearchStatsSink()
     val ca: ConflictAnalysisStatsSink = ConflictAnalysisStatsSink()
-    val lp: LpStatsSink = LpStatsSink(lpProbeRoute)
+    internal var lpCollector: LpStatsCollector? = null
     val scheduling: SchedulingStatsSink = SchedulingStatsSink()
     val ls: LocalSearchStatsSink = LocalSearchStatsSink()
     var openTheory: OpenTheoryWorkStats = OpenTheoryWorkStats()
@@ -165,7 +170,7 @@ internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRou
             run = RunStats(backend = backend, wallMs = elapsedMs, timedOut = timedOut),
             search = searchStats,
             ca = ca.snapshot(),
-            lp = lp.snapshot().let { live ->
+            lp = (lpCollector?.snapshot() ?: LpStats()).let { live ->
                 val prepared = presolve?.lpStats
                 if (prepared == null) live else live.mergedWith(prepared)
             },

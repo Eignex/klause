@@ -1,4 +1,4 @@
-package com.eignex.klause.stats
+package com.eignex.klause.lp
 
 import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -8,6 +8,17 @@ import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
+import com.eignex.klause.stats.LpBasisVerificationStats
+import com.eignex.klause.stats.LpCertifierRouteStats
+import com.eignex.klause.stats.LpCertifierStats
+import com.eignex.klause.stats.LpContinuationStats
+import com.eignex.klause.stats.LpPhaseStats
+import com.eignex.klause.stats.LpRoute
+import com.eignex.klause.stats.LpRouteSolveStats
+import com.eignex.klause.stats.LpSchedulingStats
+import com.eignex.klause.stats.LpStats
+import com.eignex.klause.stats.LpStatsCollector
+import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.kumulant.stat.summary.CountStat
 import com.eignex.kumulant.stat.summary.MaxStat
 import com.eignex.kumulant.stat.summary.SumResult
@@ -15,7 +26,27 @@ import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
-internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
+internal val SolveStatsSink.lp: LpStatsSink
+    get() {
+        val existing = lpCollector
+        if (existing is LpStatsSink) return existing
+        check(existing == null) { "SolveStatsSink already has an incompatible LP stats collector" }
+        return LpStatsSink(lpProbeRoute).also { lpCollector = it }
+    }
+
+internal val SolveStatsSink.lpOrNull: LpStatsSink?
+    get() = lpCollector as? LpStatsSink
+
+internal fun ExactContinuationMetrics.toStats() = LpContinuationStats(
+    calls = 1, eligible = if (eligible) 1 else 0, successes = if (success) 1 else 0,
+    builds = builds.toLong(), imports = imports.toLong(), pivots = pivots.toLong(), repairs = repairs.toLong(),
+    restarts = restarts.toLong(), resumes = if (resumed) 1 else 0, invalidations = if (invalidated) 1 else 0,
+    checks = checks.toLong(), work = workByPhase.mapKeys { it.key.name },
+    allocation = allocationByPhase.mapKeys { it.key.name },
+    declines = decline?.let { mapOf("${phase.name}_${it.name}" to 1L) } ?: emptyMap(), elapsedNs = elapsedNs,
+)
+
+internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) : LpStatsCollector {
     private val phases = LinkedHashMap<String, LpPhaseStats>()
     private val directionalOutcomes = LinkedHashMap<String, Long>()
     private var directionalCalls = 0L
@@ -566,7 +597,7 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         componentBlocks.update(blocks.toDouble())
     }
 
-    fun snapshot(): LpStats = LpStats(
+    override fun snapshot(): LpStats = LpStats(
         phases = phaseSnapshot(),
         nodePasses = SumResult(nodePasses.toDouble()),
         nodeRoute = routeMetrics[LpRoute.NODE.ordinal].snapshot(),

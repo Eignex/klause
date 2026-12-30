@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.lp.Contribution
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.cut.CircuitArcModel
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
@@ -31,7 +32,6 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.encodingSourceRealCount
 import com.eignex.klause.theory.finiteLinearModel
 import com.eignex.klause.theory.privateLinearCompletion

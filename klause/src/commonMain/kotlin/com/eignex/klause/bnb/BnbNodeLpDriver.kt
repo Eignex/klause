@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -19,7 +20,6 @@ import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.lp.primal.LpDiveScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList

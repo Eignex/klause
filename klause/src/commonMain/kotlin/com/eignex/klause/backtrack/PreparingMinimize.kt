@@ -12,6 +12,7 @@ import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.cancelledWhen

@@ -3,6 +3,7 @@ package com.eignex.klause.solver.source
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceFormat
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.SourceMapping
@@ -35,7 +36,6 @@ import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.validation.readsToleranceSlack
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 

@@ -3,7 +3,6 @@ package com.eignex.klause.meta.coreguided
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.ResumableSatisfaction
 import com.eignex.klause.engine.ReseedGuard
@@ -36,6 +35,7 @@ import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.stats.CoreGuidedStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

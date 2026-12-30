@@ -1,6 +1,8 @@
-package com.eignex.klause.stats
+package com.eignex.klause.lp
 
 import com.eignex.klause.lp.engine.CutFamily
+import com.eignex.klause.stats.LpPhaseStats
+import com.eignex.klause.stats.LpRoute
 import kotlin.time.TimeSource
 
 internal enum class LpCutRecipe { ORDINARY, STRUCTURAL }

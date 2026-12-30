@@ -11,6 +11,8 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation

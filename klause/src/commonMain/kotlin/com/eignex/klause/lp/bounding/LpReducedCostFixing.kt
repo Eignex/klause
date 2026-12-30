@@ -22,6 +22,7 @@ import com.eignex.klause.lp.engine.finiteExactInput
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.mixedRowBounds
 import com.eignex.klause.lp.engine.sourceObjective
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
