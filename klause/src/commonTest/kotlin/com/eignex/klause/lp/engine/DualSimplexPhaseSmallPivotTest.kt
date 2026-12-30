@@ -73,7 +73,7 @@ class DualSimplexPhaseSmallPivotTest {
     fun `genuine small slack pivot below btran noise floor should still decline numerical dual infeasibility`() {
         val model = LpBuilder().apply {
             val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
-            val z = addRealVar(Double.NEGATIVE_INFINITY, 0.0, cost = 0.0)
+            val z = addRealVar(0.0, 10.0, cost = 0.0)
             addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 2.0)
             addRealRow(intArrayOf(x, z), doubleArrayOf(5e-16, 1e-6), Relation.EQ, 1.0)
         }.build(Sense.MINIMIZE)
@@ -85,6 +85,52 @@ class DualSimplexPhaseSmallPivotTest {
             assertNull(solver.solve())
             assertNull(solver.infeasibleRay)
             assertTrue(solver.lastTermination != LpFloatTermination.INFEASIBLE_CANDIDATE)
+        }
+    }
+
+    @Test
+    fun `matching btran and ftran lu backward error should refine to zero and not block infeasibility`() {
+        val model = infeasibleFreeParallelRowsWithInequalitySlackModel()
+        var injectedBtran = false
+        var injectedFtran = false
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        val unitRhs = x.count == 1
+                        delegate.btran(x, expectedDensity)
+                        if (unitRhs) {
+                            val dense = x.toDoubleArray()
+                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
+                                dense[2] = -5e-11
+                                x.scatter(dense)
+                                if (delegate.updateCount == 0) injectedBtran = true
+                            }
+                        }
+                    }
+
+                    override fun ftran(x: IndexedVector, expectedDensity: Double) {
+                        val isSlackTwo = x.count == 1 && x[2] == 1.0
+                        delegate.ftran(x, expectedDensity)
+                        if (isSlackTwo && injectedBtran && delegate.updateCount == 0) {
+                            val dense = x.toDoubleArray()
+                            dense[1] = -5e-11
+                            x.scatter(dense)
+                            injectedFtran = true
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            assertNull(solver.solve())
+            assertTrue(injectedBtran)
+            assertTrue(injectedFtran)
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertNotNull(solver.infeasibleRay)
         }
     }
 

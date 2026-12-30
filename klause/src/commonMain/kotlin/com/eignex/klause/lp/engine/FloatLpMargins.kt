@@ -110,8 +110,8 @@ internal fun dualPivotColumnCancellationNoise(terms: Int, magnitudeSum: Double):
     if (terms < 2) 0.0 else maxOf((terms + 4) * UNIT_ROUNDOFF, ROUNDING_MARGIN) * magnitudeSum
 
 // Relative binary64 BTRAN noise floor for a dual pivot-row component `ρ_i` against `‖ρ‖₂`: shares
-// `NEGLIGIBLE_DUAL` (~9 * UNIT_ROUNDOFF). Entries within this floor are checked against an independent FTRAN on
-// fresh LU factors and discarded only when BTRAN and FTRAN disagree, preserving confirmed small pivots.
+// `NEGLIGIBLE_DUAL` (~9 * UNIT_ROUNDOFF). Entries within this floor are checked against fresh-LU FTRAN and
+// compensated residual refinement, preserving genuine small pivots.
 internal fun dualPivotBtranEntryNoise(pivotRowNorm: Double): Double = NEGLIGIBLE_DUAL * pivotRowNorm
 
 // Maximum relative discrepancy between BTRAN `ρ·A_j` and independent FTRAN `(B⁻¹A_j)[r]` on fresh LU factors
