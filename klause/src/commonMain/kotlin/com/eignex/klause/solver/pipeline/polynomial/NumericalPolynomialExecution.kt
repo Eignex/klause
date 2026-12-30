@@ -523,10 +523,16 @@ private class NumericalPolynomialExecution(
                     ).takeIf { it.mayDescend }
                 } else null
                 val factorRays = if (quadraticSource == null && objective != null) {
-                    val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
-                    NumericalSourceRays(model.source, minimized, feasibility, tuning.lp) { id ->
-                        backtrack.assumptions.intValueOrNull(id) != null
-                    }.takeIf { it.mayDescend }
+                    val minimized = if (invocation.maximizeSourceObjective) {
+                        objective.copy(constant = 0L).negatedOrNull()
+                    } else {
+                        objective
+                    }
+                    minimized?.let {
+                        NumericalSourceRays(model.source, it, feasibility, tuning.lp) { id ->
+                            backtrack.assumptions.intValueOrNull(id) != null
+                        }.takeIf { rays -> rays.mayDescend }
+                    }
                 } else null
                 val rayChecker: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = when {
                     logisticRecession != null || quadraticRays != null -> { primal, direction, checkStop ->
@@ -754,10 +760,12 @@ private class NumericalPolynomialExecution(
         // walks keep independent starts and can consult the pool on later restarts.
         val seedOpening = sequentialMixed && hasContinuousSourceCoordinates()
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
-        val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+        val lsObjective = reducedObjective?.let {
+            if (invocation.maximizeSourceObjective) it.negatedOrNull() else it
+        }
         val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
         val lsSelection = lsProviders.prepare(lsProblem)
-        val lsSupported = localSearchSupports(
+        val lsSupported = (reducedObjective == null || lsObjective != null) && localSearchSupports(
             LocalSearchModel.open(lsProblem, lsSelection),
             completes = lsProblem.numRealVars > 0,
         )
