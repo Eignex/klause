@@ -137,8 +137,7 @@ class CpSearchComponent(
                     if (context.intLowerBound(source) != value || context.intUpperBound(source) != value) {
                         return IntegerRowUnusable.GuardShape
                     }
-                    SearchAtomPremise.All(listOf(context.intLowerBoundPremise(source),
-                        context.intUpperBoundPremise(source)))
+                    SearchAtomPremise.All(context.intLowerBoundPremise(source), context.intUpperBoundPremise(source))
                 }
                 if (!context.canExplainAtoms(premise)) {
                     return IntegerRowUnusable.GuardPremise
@@ -384,7 +383,7 @@ class CpSearchComponent(
                             }
                             ComponentResult.Conflict(
                                 context.explainAtoms(
-                                    SearchAtomPremise.All(listOf(SearchAtomPremise.Asserted(decision), premise)),
+                                    SearchAtomPremise.All(SearchAtomPremise.Asserted(decision), premise),
                                 ),
                             )
                         } else {
@@ -634,9 +633,7 @@ class CpSearchComponent(
             if (context.intLowerBound(source) == value && context.intUpperBound(source) == value) {
                 return@publishFacts ComponentResult.Consistent
             }
-            val premise = SearchAtomPremise.All(
-                listOf(premises.bound(variable, false), premises.bound(variable, true)),
-            )
+            val premise = SearchAtomPremise.All(premises.bound(variable, false), premises.bound(variable, true))
             checkCompleteFixpoint()
             publish(SearchDecision.IntEqual(source, value), premise)
         }
