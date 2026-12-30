@@ -89,12 +89,15 @@ internal fun <T> MipParsedModel.prepare(
     val dropped = captured.droppedCoefficients
     val nonlinear = quadratics != null || hasFunctionConstraints
     if (nonlinear && !semantics.relaxesFeasibility) {
-        val quadratic = quadratics?.let {
-            affine.captureMipQuadratics(it, stop, foldDeclarations = true) ?: return cancelled
+        if (hasFunctionConstraints) {
+            val quadratic = quadratics?.let {
+                affine.captureMipQuadratics(it, stop, foldDeclarations = true) ?: return cancelled
+            }
+            return MipExactSource(affine, quadratic, rowNames, settings, stop, dropped)
+                .prepareFunctions(functions, expressions, sense)
         }
-        val source = MipExactSource(affine, quadratic, rowNames, settings, stop, dropped)
-        return if (hasFunctionConstraints) source.prepareFunctions(functions, expressions, sense)
-        else source.prepareQuadratics(objectiveSense)
+        return MipExactSource(affine, null, rowNames, settings, stop, dropped)
+            .prepareQuadratics(requireNotNull(quadratics), objectiveSense)
     }
     val attachment = if (!nonlinear) SourceAttachment(affine, settings) else {
         val terms = quadratics ?: MipQuadraticTerms<T>(emptyList(), { null }) { _, _ -> null }

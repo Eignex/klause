@@ -42,3 +42,7 @@ internal const val QP_DUAL_REPAIR_MAX_PASSES: Int = 2
 // singular PSD factors and equality rows; exceeding declines dual certification cleanly and lets spatial
 // B&B continue.
 internal const val QP_DUAL_ABSORB_MAX_DIM: Int = 64
+
+// Maximum exact rational active-set KKT refinement steps per starting active set during exact convex QP
+// certification; exceeding stops refining that seed and falls back to remaining seeds or exact CAD.
+internal const val QP_EXACT_ACTIVE_SET_MAX_STEPS: Int = 64

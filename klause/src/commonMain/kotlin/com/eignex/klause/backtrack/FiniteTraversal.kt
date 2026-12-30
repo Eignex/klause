@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.search.MeteredSearchComponent
 import com.eignex.klause.solver.search.PreparingSearchComponent
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBrancher
@@ -19,6 +20,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.stats.ValueOrderingStats
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.saturatedAdd
 
 // The finite layer below every traversal, whatever it searches for: the propagation component, the session it shares
 // with its peers and the verdict their root reached. The owner decides which components take part, in what order they
@@ -33,7 +35,16 @@ internal class FiniteTraversal(
         branching = CpBranching.None,
     )
     private var opened: SearchSession? = null
+    private var meteredComponents: List<MeteredSearchComponent> = emptyList()
     val session: SearchSession get() = checkNotNull(opened) { "the finite session is not open" }
+
+    fun componentWork(): Long {
+        var total = 0L
+        for (component in meteredComponents) {
+            total = saturatedAdd(total, component.nativeWork)
+        }
+        return total
+    }
 
     // The verdict the root reached before any search, null while search may go on. The base verdict is the one from
     // before any assumption was bound above the root, so it stands in every binding.
@@ -67,6 +78,7 @@ internal class FiniteTraversal(
         controls: SearchExecutionControls = SearchExecutionControlAdapter(params.cancellation),
     ): SearchSession {
         val enforcers = components.filterIsInstance<FiniteFactorEnforcer>()
+        meteredComponents = components.filterIsInstance<MeteredSearchComponent>()
         cp.useEnforcingPeers(enforcers.flatMap { it.enforcingFiniteFactors(problem) }.toSet())
         val atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
             SearchAtomRegistry(problem.numBoolVars)

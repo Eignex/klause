@@ -2,9 +2,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
+import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
@@ -48,6 +51,9 @@ internal class QuadraticBranchCompletion(
     val algebraic = AlgebraicArithmetic(arithmetic)
     val pointFixings = PolynomialPointFixings(model.service.formula)
 
+    private val isPureDiscreteTrivial: Boolean =
+        model.service.realCount == 0 && model.service.formula == PolynomialRealFormula.Constant(true)
+
     fun check(
         finite: Sample,
         proposed: PolynomialCondition,
@@ -58,17 +64,32 @@ internal class QuadraticBranchCompletion(
         finite: Sample,
         proposed: PolynomialCondition,
         cancellation: ExecutionControl,
+        onFeasible: ((QuadraticIncumbent) -> Unit)? = null,
+        feasibilityOnly: Boolean = false,
     ): RetainedArithmeticCursor<QuadraticBranchResult> {
+        if (isPureDiscreteTrivial && proposed.lower.isEmpty() && proposed.upper.isEmpty()) {
+            return RetainedArithmeticCursor {
+                sequence { yield(evaluatePureDiscrete(finite, proposed, cancellation)) }.iterator()
+            }
+        }
         val expression = objective.polynomialFor(finite).let {
             if (sense == ObjectiveSense.MINIMIZE) it else PolynomialExpression.Product(listOf(
                 PolynomialExpression.Constant.of(bigIntOf(-1)), it,
             ))
         }
+        val stop = JoinedStop(native.polynomial) { cancellation }
         return boundQuadraticCondition(
             model.service.formula, expression, model.service.boolCount, model.service.realCount, proposed, limits,
-            native, JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation },
+            native, stop, JoinedStop(native.numerical) { cancellation },
             pointFixings,
             tuning = tuning,
+            onFeasible = onFeasible?.let { publish ->
+                { assignment ->
+                    val localAlgebraic = AlgebraicArithmetic(PolynomialArithmetic(stop, limits))
+                    publish(capture(assignment, finite, localAlgebraic))
+                }
+            },
+            feasibilityOnly = feasibilityOnly,
         ) { result, searched, algebraic ->
             when (result) {
                 is QuadraticRelaxationResult.Minimum -> {
@@ -88,6 +109,25 @@ internal class QuadraticBranchCompletion(
                     QuadraticBranchResult.Unknown
                 }
             }
+        }
+    }
+
+    private fun evaluatePureDiscrete(
+        finite: Sample,
+        proposed: PolynomialCondition,
+        cancellation: ExecutionControl,
+    ): QuadraticBranchResult {
+        val localArithmetic = PolynomialArithmetic(JoinedStop(native.polynomial) { cancellation }, limits)
+        val localAlgebraic = AlgebraicArithmetic(localArithmetic)
+        return try {
+            localArithmetic.step()
+            val point = capture(QfNraAssignment(finite.bools, emptyList()), finite, localAlgebraic)
+            QuadraticBranchResult.Optimal(point, point.value, QuadraticEngineDerivation.Condition(proposed))
+        } catch (_: PolynomialInterrupted) {
+            QuadraticBranchResult.Unknown
+        } catch (stop: PolynomialResourceLimit) {
+            native.decline(stop.resource)
+            QuadraticBranchResult.Unknown
         }
     }
 

@@ -19,7 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 
-/** Parsed SMT-LIB commands awaiting budgeted reduction and lowering into a solver source. */
+/** Parsed SMT-LIB commands awaiting budgeted lowering into a solver source. */
 class SmtLibDocument internal constructor(
     private val commands: List<SExpr>,
     private val unboundedIntLo: Long,
@@ -60,7 +60,7 @@ data class SmtLibProblem(
     /** Retained lexical source snapshot, independent of every lowered representation. */
     val originalSource: SmtSourceSnapshot? = null,
     internal val privateBindings: Map<String, SmtReconstruction> = emptyMap(),
-    /** Original-source checks contributed by composite reductions. */
+    /** Checks of a candidate against the original source. */
     val sourceChecks: List<SmtSourceCheck> = emptyList(),
     internal val encodingIntVarNames: Map<String, Int> = intVarNames,
     internal val encodingBoolVarNames: Map<String, Int> = boolVarNames,

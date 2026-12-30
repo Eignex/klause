@@ -242,3 +242,12 @@ internal inline fun IntSpan.forEachValue(visit: (Long) -> Unit) {
 
 internal fun IntDomain.withStorage(settings: DomainStorageSettings): IntDomain =
     (this as? AbstractIntDomain)?.withStorage(settings) ?: this
+
+// Batched form of `includeInteriorValue` for sorted, distinct interior holes in `values[0 until count]`.
+internal fun IntDomain.includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain {
+    if (this is AbstractIntDomain) return includeInteriorValues(values, count)
+    require(count in 0..values.size)
+    var domain = this
+    for (i in 0 until count) domain = domain.includeInteriorValue(values[i])
+    return domain
+}

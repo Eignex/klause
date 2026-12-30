@@ -237,6 +237,8 @@ model from the incremental session: the clauses of its circuits, and beside them
 every comparison of integers or reals and a product for every multiplication of two unknowns. A session that
 searches puts large operations off until they matter. One that only produces a model writes
 every operation out, since the engines of the portfolio know nothing of what was put off.
+A script of numbers and truth values alone needs no session: its comparisons become rows and
+polynomials directly.
 Conversions between words and integers stay exact. A word read as an integer is a weighted sum
 of its bits. Turning an unbounded integer into an 8-bit word introduces a quotient `k` with
 `x = word + 256k`, and neither `x` nor `k` receives an invented bound.
@@ -249,9 +251,12 @@ model with a negative `x`. Only the branch that an `ite` or a `match` leaves out
 session keeps the conditions under which each logarithm is reached. An integer power with an
 unknown exponent uses the same formula. Small cases such as `0 ** n` and `(- 1) ** n` are clauses,
 and any other `b ** n` with a positive `n` has the size `exp(n · log |b|)` and a sign that follows
-the parity of `n`.
+the parity of `n`. The polynomial power `x ^ n` is no function of its exponent, only a short way to
+write a product, so the script has to fix its exponent. Where a session states the script, an
+equality, an array element or a choice that another assertion settles can do that. A script that
+leaves the exponent open is refused.
 
-**Arrays and functions are reduced to the terms that occur.** A function symbol without a
+**Arrays and functions are stated for the terms that occur.** A function symbol without a
 definition may be any function, as long as equal arguments give equal results. Only
 finitely many applications appear in a formula, so it is enough to give each one a result
 variable and to enforce that rule between them. If `f(a)` and `f(b)` occur, one clause says that
@@ -295,13 +300,13 @@ but always the same for the same `x`. A formula claiming that `n` divided by zer
 therefore satisfiable. Klause treats the result as a function of `x` like any other, and
 includes the chosen interpretation when it reports the model.
 
-A solution of the reduced problem is not yet a solution of the formula. Words, arrays,
-datatypes and functions are rebuilt from the private variables, and the original
-operations, or the assertions of a script that holds any of these, are evaluated on them
-before `sat` is reported. A session evaluates every active assertion and assumption, exactly as
-written, on the values it rebuilt. If one of them is false, something between the script and its search
-went wrong, and the answer is `unknown` instead of `sat`. An assertion whose value a session
-cannot compute leaves the answer as the search gave it.
+A solution of the encoding is not yet a solution of the formula. Words, arrays, datatypes and
+functions are rebuilt from the private variables, and every assertion of a script that holds any of
+these is evaluated on them before `sat` is reported. In a script of numbers alone, it is each
+division, rounding and power that is checked. A session evaluates every active assertion and
+assumption, exactly as written, on the values it rebuilt. If one of them is false, something between
+the script and its search went wrong, and the answer is `unknown` instead of `sat`. An assertion
+whose value a session cannot compute leaves the answer as the search gave it.
 
 **A script is a conversation.** Files contain commands: assert this, check, push a scope,
 add something, check again, pop. For quantifier-free scripts over uninterpreted functions,

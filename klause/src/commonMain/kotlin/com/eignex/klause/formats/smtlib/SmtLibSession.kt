@@ -107,6 +107,9 @@ class SmtLibSession private constructor(
 
     // The query definitions over abstract values, which mean something in the current model only.
     private val modelDefinitions = ArrayList<SExpr.SList>()
+    private val modelDefinitionNames = HashSet<String>()
+    private var modelScopeModel: SmtSessionModel? = null
+    private var syncedAbstractCount = 0
 
     // Whether a check now asks for every solution. With an objective it asks for the improving ones.
     private val enumeratesModels: Boolean get() = enumerates && objectiveSource == null
@@ -596,7 +599,7 @@ class SmtLibSession private constructor(
         val terms = command.items[1] as? SExpr.SList ?: fail("get-value expects a term list")
         if (terms.items.isEmpty()) fail("get-value expects at least one term")
         val current = model()
-        val abstracts = current.abstractValues()
+        syncModelValues(current)
         val mark = sessionScope.mark()
         var committed = false
         val prepared: SmtSessionQueries
@@ -604,38 +607,71 @@ class SmtLibSession private constructor(
         val ofModel = ArrayList<SExpr.SList>()
         val lasting = ArrayList<SExpr.SList>()
         try {
-            prepared = sessionScope.withModelValues(abstracts) {
+            prepared = sessionScope.withActiveModelValues {
                 prepareSmtSessionQueries(sessionScope, terms.items, cancellation)
             }
             val definitions = queryDefinitions + prepared.definitions
             pairs = prepared.terms.mapIndexed { index, term ->
                 "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
-            val modelNames = abstracts.keys.mapTo(HashSet(), ::smtSymbol)
-            modelDefinitions.mapTo(modelNames, ::definedSymbol)
-            for (definition in prepared.definitions) {
-                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
-                if (free.any { it in modelNames }) {
-                    modelNames += definedSymbol(definition)
-                    ofModel += definition
-                } else {
-                    lasting += definition
-                }
+            if (prepared.definitions.isNotEmpty()) {
+                classifyQueryDefinitions(prepared.definitions, ofModel, lasting)
             }
             committed = true
         } finally {
             if (!committed) sessionScope.rollback(mark)
         }
         modelDefinitions += ofModel
+        ofModel.mapTo(modelDefinitionNames, ::definedSymbol)
         addQueryDefinitions(lasting)
         queryDefinitions += prepared.definitions
         channels.regular(pairs.joinToString(" ", "(", ")"))
+    }
+
+    private fun classifyQueryDefinitions(
+        definitions: List<SExpr.SList>,
+        ofModel: MutableList<SExpr.SList>,
+        lasting: MutableList<SExpr.SList>,
+    ) {
+        val addedModelNames = HashSet<String>()
+        sessionScope.withActiveModelValues {
+            for (definition in definitions) {
+                val free = freeSmtSymbols(definition.items[4], sessionScope, cancellation)
+                val dependsOnModel = free.any {
+                    sessionScope.hasModelValue(it) || it in modelDefinitionNames || it in addedModelNames
+                }
+                if (dependsOnModel) {
+                    addedModelNames += definedSymbol(definition)
+                    ofModel += definition
+                } else {
+                    lasting += definition
+                }
+            }
+        }
+    }
+
+    private fun syncModelValues(current: SmtSessionModel) {
+        if (modelScopeModel !== current) {
+            sessionScope.clearModelValues()
+            modelScopeModel = current
+            syncedAbstractCount = 0
+        }
+        if (current is IncrementalAbstractModel) {
+            syncedAbstractCount = current.syncAbstractValues(syncedAbstractCount, sessionScope::modelValue)
+        } else {
+            sessionScope.clearModelValues()
+            current.abstractValues().forEach { (name, sort) -> sessionScope.modelValue(name, sort) }
+        }
     }
 
     private fun forgetQueries() {
         queryDefinitions.clear()
         for (definition in modelDefinitions) sessionScope.forget(definedSymbol(definition))
         modelDefinitions.clear()
+        modelDefinitionNames.clear()
+        sessionScope.clearModelValues()
+        modelScopeModel = null
+        syncedAbstractCount = 0
     }
 
     private fun definedSymbol(definition: SExpr.SList): String = smtSymbol(definition.atom(1))

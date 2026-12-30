@@ -91,3 +91,11 @@ internal const val QP_DUAL_REPAIR_PROGRESS_RATIO: Double = 0.5
 // absorption across singular PSD factors and equality rows; values below 1 prove C invertible in R^s and
 // 0.5 keeps the amplification factor 1 / (1 - rho) <= 2.
 internal const val QP_DUAL_ABSORB_MAX_DEFECT: Double = 0.5
+
+// Scaled primal residual and dual multiplier cutoffs used to extract candidate active inequality sets from
+// the numerical IPM iterate before exact rational KKT certification; mismatches are repaired or rejected
+// in exact arithmetic without affecting soundness.
+internal const val QP_EXACT_IPM_STRICT_RESIDUAL_TOL: Double = 1e-8
+internal const val QP_EXACT_IPM_TIGHT_RESIDUAL_TOL: Double = 1e-6
+internal const val QP_EXACT_IPM_LOOSE_RESIDUAL_TOL: Double = 1e-4
+internal const val QP_EXACT_IPM_ACTIVE_DUAL_TOL: Double = 1e-7

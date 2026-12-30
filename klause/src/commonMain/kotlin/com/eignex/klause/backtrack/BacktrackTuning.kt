@@ -6,6 +6,10 @@ package com.eignex.klause.backtrack
 // Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
 internal const val LP_WORK_PER_NODE: Long = 600L
 
+// Converts component theory work (such as exact polynomial arithmetic) to approximate CP-node cost for slice
+// accounting; follows [LP_WORK_PER_NODE] so complete and local-search polynomial arms price work at the same rate.
+internal const val THEORY_WORK_PER_NODE: Long = LP_WORK_PER_NODE
+
 // Converts propagation visits to approximate CP-node cost without changing slice sizes.
 internal const val PROPAGATION_WORK_PER_NODE: Long = 4_000L
 

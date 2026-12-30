@@ -24,6 +24,7 @@ import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.meta.weighted.WeightedClauseSearch
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.ArmNeed
 import com.eignex.klause.portfolio.AttributedImprovement
@@ -150,10 +151,28 @@ internal class FiniteExecution(
 )
 
 internal fun FinitePipeline.openResumableOptimize(request: FiniteExecutionRequest): ResumableBlock<ResumableSearch>? {
-    if (!request.optimize || request.objective == null || request.sourceControls != null ||
-        request.preparedPlan.weightedClauses != null
-    ) return null
-    return openBlock(request, { solver, params -> solver.resumable(request.objective, params) }) {
+    if (!request.optimize || request.sourceControls != null) return null
+    val weighted = request.preparedPlan.weightedClauses
+    if (request.objective == null && weighted == null) return null
+    if (request.engine == FiniteEngine.FIXED && weighted != null) {
+        val plan = planFixedBacktrack(request.fixedPlan())
+        if (plan.dryRun) return null
+        val relaxation = WeightedClauseRelaxation.prepare(
+            request.problem, WeightedClauseObjective(weighted), request.cancellation,
+        ) ?: return null
+        val tolerance = request.toleranceCheck
+        val params = plan.params.copy(
+            toleranceCheck = if (tolerance == null) null
+            else { sample -> relaxation.sourceSample(sample, plan.params.cancellation)?.let(tolerance) == true },
+            optimalityGap = request.optimalityGap,
+        )
+        val search = WeightedClauseSearch(
+            request.backtrackSolver(relaxation.problem).resumable(relaxation.objective, params),
+            project = { relaxation.sourceResult(it, request.cancellation) },
+        )
+        return ResumableBlock(search, "fixed", completeSearchAdmitted = true)
+    }
+    return openBlock(request, { solver, params -> solver.resumable(requireNotNull(request.objective), params) }) {
         it.openMinimize(request.cancellation)
     }
 }

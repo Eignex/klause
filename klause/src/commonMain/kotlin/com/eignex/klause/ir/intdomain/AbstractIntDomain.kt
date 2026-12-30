@@ -13,6 +13,8 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
 
     abstract fun withStorage(settings: DomainStorageSettings): IntDomain
 
+    internal abstract fun includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain
+
     internal abstract fun forEachRun(action: RunConsumer)
 
     // Holes = span − present. Exact for the reps whose `size` is an exact present count (bitset,

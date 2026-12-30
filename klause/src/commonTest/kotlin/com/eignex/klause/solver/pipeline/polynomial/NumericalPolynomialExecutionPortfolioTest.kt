@@ -15,6 +15,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineTuning
+import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -360,5 +361,61 @@ class NumericalPolynomialExecutionPortfolioTest {
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         // Setting every even variable to 1 and every odd variable to 0 scores -10*37 - 15*37 = -925.
         assertTrue(checked.toDouble() <= -900.0)
+    }
+
+    @Test
+    fun `reproducible mixed numerical polynomial solve matches across repeated runs`() {
+        val n = 8
+        val linear = (0 until n).joinToString(" ") { i ->
+            val w = if (i % 2 == 0) -17 else 11
+            if (w >= 0) "+ $w x$i" else "- ${-w} x$i"
+        }
+        val quad = buildList {
+            for (i in 0 until n) {
+                for (j in i + 1 until n) {
+                    if ((i + j) % 2 == 0) {
+                        val c = if (i % 2 == 0 && j % 2 == 0) -20 else 28
+                        add(if (c >= 0) "+ $c x$i * x$j" else "- ${-c} x$i * x$j")
+                    }
+                }
+            }
+        }.joinToString(" ")
+        val vars = (0 until n).joinToString(" ") { "x$it" }
+        val lp = """
+            Minimize
+             obj: $linear + [ $quad ] / 2
+            Subject To
+            Binary
+             $vars
+            End
+        """.trimIndent()
+        val parsed = Lp.parse(lp)
+
+        fun runOnce() = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = prepareSource(
+                    SourceAttachment(parsed, ProblemSettings()),
+                    ExecutionOperation.OPTIMIZE,
+                    FiniteEngine.MIXED,
+                ),
+                executionOptions = ExecutionOptions(
+                    ExecutionOption.reproducible(true),
+                    ExecutionOption.seed(2L),
+                ),
+                cores = 1,
+                nodeBudget = NodeBudget(32),
+            ),
+        )
+
+        val first = runOnce()
+        val second = runOnce()
+
+        assertEquals(first.answer::class, second.answer::class)
+        val firstObjective = assertNotNull(first.linearSource?.incumbent?.objective)
+        assertEquals(firstObjective, second.linearSource?.incumbent?.objective)
+        assertEquals(
+            first.stats.portfolio.arms.map { it.work },
+            second.stats.portfolio.arms.map { it.work },
+        )
     }
 }

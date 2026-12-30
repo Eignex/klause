@@ -411,7 +411,11 @@ internal class QuadraticIntegerOptimization(
         ): BnbNodeEvaluation {
             pause = shouldPause
             relaxed?.let { return RelaxedNode(it) }
-            val query = relaxing ?: relaxation.prepare(node.state.condition, lifetime).also { relaxing = it }
+            val query = relaxing ?: relaxation.prepare(node.state.condition, lifetime) { assignment ->
+                if (source.integerCoordinates.all { algebraic.exactInteger(assignment.realValue(it)) != null }) {
+                    ledger.accept(capture(assignment), heuristic = !global)
+                }
+            }.also { relaxing = it }
             val result = finish(query) ?: return BnbNodeEvaluation.Paused()
             relaxing = null
             relaxed = result

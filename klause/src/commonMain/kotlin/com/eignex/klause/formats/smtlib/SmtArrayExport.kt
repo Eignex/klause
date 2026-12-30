@@ -3,10 +3,12 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.smt.SmtArrayNode
 import com.eignex.klause.theory.smt.SmtArrayRead
+import com.eignex.klause.theory.smt.SmtDatatypeNode
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 
 // States for a recording session what its search would find about arrays, in terms of the elements that are read:
 //  - A read passes through stores, choices and constant arrays down to an array that is free, whose elements at equal
@@ -96,6 +98,7 @@ internal class SmtArrayExport(
 
     private val elements = HashMap<Pair<SmtArrayNode, Any>, SmtTerm>()
     private val storeKeys = HashMap<SmtArrayNode, Any>()
+    private val constantStoreRuns = HashMap<SmtArrayNode, StoreRunSlot?>()
     private val sortValues = HashMap<SmtTermSort, List<SmtTerm>>()
     private val sortDepths = HashMap<SmtTermSort, Int>()
     private val dominators = HashMap<SmtArrayNode, Dominator>()
@@ -337,11 +340,25 @@ internal class SmtArrayExport(
     // Follows a read at [index] as far as no model can turn it. A null [index] is one that no term stands for.
     private fun placeOf(start: SmtArrayNode, index: SmtTerm?, key: Any = keyOf(index)): Place {
         var node = plain(start)
+        val constantQuery = bindsSelected && (index == null || isDisjointConstant(key))
         while (true) {
             step()
             when (val form = node.form) {
                 is SmtArrayNode.Constant -> return Place(node, key, form.element)
                 is SmtArrayNode.Stored -> {
+                    if (constantQuery) {
+                        val slot = constantStoreRunOf(node)
+                        if (slot != null) {
+                            if (index == null) {
+                                node = plain(slot.run.base)
+                                continue
+                            }
+                            val hit = slot.run.lookup(slot.depth, key)
+                            if (hit != null) return Place(node, key, hit)
+                            node = plain(slot.run.base)
+                            continue
+                        }
+                    }
                     if (index != null) {
                         val stored = keyOf(node, form)
                         if (stored == key) return Place(node, key, form.value)
@@ -353,6 +370,102 @@ internal class SmtArrayExport(
             }
         }
     }
+
+    // Scalar/word constants compare by exact equality: equal keys match and distinct keys always differ.
+    private fun isDisjointConstant(key: Any): Boolean = key !is SmtDatatypeNode && facts.isConstant(key)
+
+    private fun constantStoreRunOf(start: SmtArrayNode): StoreRunSlot? {
+        if (start in constantStoreRuns) return constantStoreRuns[start]
+        val chain = ArrayList<SmtArrayNode>()
+        var cursor = start
+        while (cursor !in constantStoreRuns) {
+            step()
+            val form = cursor.form as? SmtArrayNode.Stored ?: break
+            if (!isDisjointConstant(keyOf(cursor, form))) break
+            chain.add(cursor)
+            cursor = form.base.resolved()
+        }
+        if (chain.isEmpty()) {
+            constantStoreRuns[start] = null
+            return null
+        }
+        for (i in chain.lastIndex downTo 0) {
+            step()
+            val current = chain[i]
+            val form = current.form as SmtArrayNode.Stored
+            val key = keyOf(current, form)
+            val pred = form.base.resolved()
+            val predSlot = constantStoreRuns[pred]
+            if (predSlot != null && predSlot.depth == predSlot.run.size) {
+                val depth = predSlot.run.add(key, form.value)
+                constantStoreRuns[current] = StoreRunSlot(predSlot.run, depth)
+                continue
+            }
+            val predForm = pred.form as? SmtArrayNode.Stored
+            if (predForm != null && pred in constantStoreRuns && predSlot == null &&
+                isDisjointConstant(keyOf(pred, predForm))
+            ) {
+                val run = ConstantStoreRun(predForm.base.resolved())
+                val firstDepth = run.add(keyOf(pred, predForm), predForm.value)
+                constantStoreRuns[pred] = StoreRunSlot(run, firstDepth)
+                val secondDepth = run.add(key, form.value)
+                constantStoreRuns[current] = StoreRunSlot(run, secondDepth)
+                continue
+            }
+            if (i > 0) {
+                val run = ConstantStoreRun(pred)
+                val depth = run.add(key, form.value)
+                constantStoreRuns[current] = StoreRunSlot(run, depth)
+                continue
+            }
+            constantStoreRuns[current] = null
+        }
+        return constantStoreRuns[start]
+    }
+
+    private class WriteHistory(private val firstDepth: Int, private val firstValue: SmtTerm) {
+        private var moreDepths: IntArrayList? = null
+        private var moreValues: ArrayList<SmtTerm>? = null
+
+        fun append(depth: Int, value: SmtTerm) {
+            val depths = moreDepths ?: IntArrayList(2).also { moreDepths = it }
+            val values = moreValues ?: ArrayList<SmtTerm>(2).also { moreValues = it }
+            depths.add(depth)
+            values.add(value)
+        }
+
+        fun latestAtOrBefore(depth: Int): SmtTerm? {
+            if (depth < firstDepth) return null
+            val depths = moreDepths ?: return firstValue
+            val values = moreValues ?: return firstValue
+            if (depth < depths[0]) return firstValue
+            val last = depths.size - 1
+            if (depth >= depths[last]) return values[last]
+            var lo = 0
+            var hi = last
+            while (lo < hi) {
+                val mid = (lo + hi + 1) ushr 1
+                if (depths[mid] <= depth) lo = mid else hi = mid - 1
+            }
+            return values[lo]
+        }
+    }
+
+    private class ConstantStoreRun(val base: SmtArrayNode) {
+        var size = 0
+        private val writes = HashMap<Any, WriteHistory>()
+
+        fun add(key: Any, value: SmtTerm): Int {
+            val depth = ++size
+            val existing = writes[key]
+            if (existing == null) writes[key] = WriteHistory(depth, value) else existing.append(depth, value)
+            return depth
+        }
+
+        fun lookup(depth: Int, key: Any): SmtTerm? = writes[key]?.latestAtOrBefore(depth)
+    }
+
+    private class StoreRunSlot(val run: ConstantStoreRun, val depth: Int)
 
     private fun knownElement(place: Place): SmtTerm? = place.element ?: when {
         place.node.form !== SmtArrayNode.Free -> elements[place.node to place.key]

@@ -22,6 +22,7 @@ import com.eignex.klause.lowering.PolynomialRealLowering.Companion.relation
 import com.eignex.klause.lowering.PolynomialRealLowering.Companion.sum
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
@@ -86,6 +87,17 @@ internal class SmtLibPolynomialEvaluator(
         }
         validateOperator(node)
         withOperands(arguments) { push(combine(node, it)) }
+    }
+
+    override fun callKey(value: PolynomialValue): Any = when (value) {
+        is PolynomialValue.Boolean -> when (value.formula) {
+            is PolynomialRealFormula.Constant, is PolynomialRealFormula.BooleanVariable -> value
+            else -> IdentityKey(value.formula)
+        }
+        is PolynomialValue.Real -> when (value.expression) {
+            is PolynomialExpression.Constant, is PolynomialExpression.Variable -> value
+            else -> IdentityKey(value.expression) to value.integer
+        }
     }
 
     override val retainsDomains: Boolean get() = functions != null

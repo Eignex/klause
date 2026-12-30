@@ -1,0 +1,192 @@
+package com.eignex.klause.theory.qflra
+
+import com.eignex.klause.arithmetic.difference.RealDifferenceDisequality
+import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
+import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class DifferencePropagationComponentTest {
+    @Test
+    fun `tight chords inside a known zero-weight cycle preserve the checked disequality prefix`() {
+        val count = 64
+        val edges = buildList {
+            for (i in 0 until count) {
+                add(RealDifferenceEdge(i, (i + 1) % count, BigFraction.ZERO))
+            }
+            for (i in 0 until count) {
+                add(RealDifferenceEdge(i, (i + 2) % count, BigFraction.ZERO, guard = Lit.make(i, true)))
+            }
+        }
+        val disequalities = List(count) { RealDifferenceDisequality(0, 1, BigFraction.ofLong(it + 1L)) }
+        val fragment = RealDifferenceFragment(edges, disequalities)
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, count, ExecutionControl.Never))
+        val session = startedSession(count)
+        val trail = IntArrayList()
+        val values = IntArray(count) { LIRA_UNASSIGNED }
+        val levels = IntArray(count) { it + 1 }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        var work = 0L
+        val slice = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
+        val costs = LongArray(count)
+
+        for (variable in 0 until count) {
+            trail.add(variable)
+            values[variable] = LIRA_TRUE
+            work = 0L
+            assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, slice, null))
+            costs[variable] = work
+        }
+
+        assertEquals(costs[0], costs.last())
+    }
+
+    @Test
+    fun `activating a disequality after implied chords still refutes entailed equality`() {
+        val chordA = Lit.make(0, true)
+        val chordB = Lit.make(1, true)
+        val conflictDiseq = Lit.make(2, true)
+        val openDiseq = Lit.make(3, true)
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ZERO),
+                RealDifferenceEdge(1, 2, BigFraction.ZERO),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO),
+                RealDifferenceEdge(3, 0, BigFraction.ZERO),
+                RealDifferenceEdge(0, 2, BigFraction.ZERO, guard = chordA),
+                RealDifferenceEdge(1, 3, BigFraction.ZERO, guard = chordB),
+            ),
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ofLong(2L)),
+                RealDifferenceDisequality(0, 2, BigFraction.ZERO, guard = conflictDiseq),
+                RealDifferenceDisequality(0, 2, BigFraction.ONE, guard = openDiseq),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 4, ExecutionControl.Never))
+        val session = startedSession(4)
+        val trail = IntArrayList()
+        val values = IntArray(4) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1, 1, 2, 1)
+        val unlimited = ExecutionControl.Never
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        trail.add(1)
+        values[1] = LIRA_TRUE
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+
+        trail.add(2)
+        values[2] = LIRA_TRUE
+        val conflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, unlimited, null),
+        )
+
+        val literals = assertNotNull(conflict.explanation).literals
+        assertTrue(Lit.negate(conflictDiseq) in literals)
+        for (lit in literals) {
+            val value = values[Lit.variable(lit)]
+            assertTrue(value != LIRA_UNASSIGNED && (value == LIRA_TRUE) != Lit.isPositive(lit))
+        }
+
+        graph.retract(0, 0)
+        trail.clear()
+        values.fill(LIRA_UNASSIGNED)
+        trail.add(3)
+        values[3] = LIRA_TRUE
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+        val point = assertNotNull(graph.sourcePoint(4, { null }, { null }, unlimited))
+        assertEquals(point[0], point[2])
+    }
+
+    @Test
+    fun `retracting a cycle edge and activating another component edge still detects conflict`() {
+        val closeSmall = Lit.make(0, true)
+        val chord = Lit.make(1, true)
+        val closeLarge = Lit.make(2, true)
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ZERO),
+                RealDifferenceEdge(1, 2, BigFraction.ZERO),
+                RealDifferenceEdge(2, 0, BigFraction.ZERO, guard = closeSmall),
+                RealDifferenceEdge(0, 2, BigFraction.ZERO, guard = chord),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO),
+                RealDifferenceEdge(3, 0, BigFraction.ZERO, guard = closeLarge),
+            ),
+            listOf(RealDifferenceDisequality(0, 3, BigFraction.ZERO)),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 3, ExecutionControl.Never))
+        val session = startedSession(3)
+        val trail = IntArrayList()
+        val values = IntArray(3) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1, 2, 1)
+        val unlimited = ExecutionControl.Never
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+        trail.add(1)
+        values[1] = LIRA_TRUE
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+
+        graph.retract(0, 0)
+        trail.clear()
+        values.fill(LIRA_UNASSIGNED)
+        trail.add(2)
+        values[2] = LIRA_TRUE
+
+        val conflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, unlimited, null),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(closeLarge)), assertNotNull(conflict.explanation).literals)
+    }
+
+    @Test
+    fun `implied chord preserves completed guard sweep when implications are enabled`() {
+        val count = 32
+        val edges = buildList {
+            for (i in 0 until count) {
+                add(RealDifferenceEdge(i, (i + 1) % count, BigFraction.ZERO))
+            }
+            add(RealDifferenceEdge(0, 2, BigFraction.ZERO, guard = Lit.make(0, true)))
+            for (i in 1 until count) {
+                add(RealDifferenceEdge(i, (i + 1) % count, BigFraction.ONE, guard = Lit.make(i, true)))
+            }
+        }
+        val disequalities = List(count) {
+            RealDifferenceDisequality(0, 1, BigFraction.ofLong(it + 1L), guard = Lit.make(count + it, true))
+        }
+        val numBools = count * 2
+        val fragment = RealDifferenceFragment(edges, disequalities)
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, numBools, ExecutionControl.Never))
+        val session = startedSession(numBools)
+        val trail = IntArrayList()
+        val values = IntArray(numBools) { LIRA_UNASSIGNED }
+        val levels = IntArray(numBools) { 1 }
+        val imply: (Int, SearchExplanation) -> ComponentResult = { _, _ -> ComponentResult.Consistent }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, imply),
+        )
+        var work = 0L
+        val slice = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
+
+        trail.add(0)
+        values[0] = LIRA_TRUE
+
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, slice, imply))
+    }
+}

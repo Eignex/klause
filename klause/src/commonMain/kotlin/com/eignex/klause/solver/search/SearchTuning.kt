@@ -60,7 +60,7 @@ internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
 internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
 
 // Highest literal id eligible for dense O(k) stamp equality checks in learned-clause deduplication; larger literal
-// ids fall back to the O(k^2) multiset comparison without allocating a large stamp array.
+// ids fall back to a sparse multiset comparison without allocating a large stamp array.
 internal const val LEARNED_MAX_DENSE_EQ_LITERAL: Int = 1 shl 20
 
 // Reclamation work charged per retired learned clause during budgeted count-cap reduction.

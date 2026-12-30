@@ -305,8 +305,8 @@ class MpsModeLoadingTest {
 
             assertEquals(listOf(realFirst, !realFirst), original.variables.map { !it.integer })
             assertEquals(if (exact) 2 else 1, backing.numIntVars)
-            // The numerical objective has an auxiliary real coordinate as well as Z.
-            assertEquals(if (exact) 0 else 2, backing.numRealVars)
+            // Separable objectives keep Z without an auxiliary objective real coordinate.
+            assertEquals(if (exact) 0 else 1, backing.numRealVars)
             val bounds = (0 until backing.numIntVars).map {
                 backing.intBounds.lower(it) to backing.intBounds.upper(it)
             }.toSet()

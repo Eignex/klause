@@ -1,8 +1,10 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -271,6 +273,147 @@ class SmtArrayExportTest {
         val elements = assertIs<SmtValue.Array>(values.getValue("a")).entries.map { it.second.toSmtLib() }
         assertEquals(2, elements.toSet().size)
         assertTrue(elements.all { it.startsWith("(root-obj") })
+    }
+
+    @Test
+    fun `snapshot equality over disjoint constant store chain should export linearly`() {
+        fun exportWork(storeCount: Int): Long {
+            val script = buildString {
+                appendLine("(declare-const a (Array Int Int))")
+                var current = "a"
+                repeat(storeCount) { i -> current = "(store $current $i ${i + 100})" }
+                appendLine("(assert (= $current a))")
+            }
+            var work = 0L
+            val control = ExecutionControl(accounting = WorkMeter { work += it })
+            assertNotNull(
+                exportSmtBitVectors(
+                    captureSmtSource(SExprReader(script).readAll(), control),
+                    ProblemSettings(),
+                    control,
+                    smtLibSemantics.resolve(),
+                ),
+            )
+            return work
+        }
+
+        val smallWork = exportWork(16)
+        val largeWork = exportWork(64)
+
+        assertTrue(largeWork < smallWork * 8, "expected linear export work, got $smallWork -> $largeWork")
+    }
+
+    @Test
+    fun `snapshot equality over disjoint constant store chain should reconstruct stored values`() {
+        val parsed = export(
+            "(declare-const a (Array Int Int)) " +
+                "(assert (= (store (store (store a 0 7) 1 8) 2 9) a))",
+        )
+
+        val a = assertIs<SmtValue.Array>(parsed.modelValues().getValue("a"))
+
+        assertEquals(SmtValue.Integer("7"), a.entries.last { it.first == SmtValue.Integer("0") }.second)
+        assertEquals(SmtValue.Integer("8"), a.entries.last { it.first == SmtValue.Integer("1") }.second)
+        assertEquals(SmtValue.Integer("9"), a.entries.last { it.first == SmtValue.Integer("2") }.second)
+    }
+
+    @Test
+    fun `snapshot equality over disjoint constant store chain should reject conflicting base read`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) " +
+                "(assert (= (store (store (store a 0 7) 1 8) 2 9) a)) " +
+                "(assert (= (select a 0) 99))",
+        )
+    }
+
+    @Test
+    fun `overwritten constant keys in store chain should satisfy reads matching each version`() {
+        val parsed = export(
+            """
+            (declare-const a (Array Int Int))
+            (assert (let ((s1 (store (store a 0 7) 1 8)))
+                (let ((s2 (store (store s1 0 9) 2 10)))
+                    (and (= (select s1 0) 7) (= (select s2 0) 9) (= (select s2 1) 8)))))
+            """.trimIndent(),
+        )
+
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `overwritten constant keys in store chain should reject reads conflicting with an earlier version`() {
+        assertUnsat(
+            """
+            (declare-const a (Array Int Int))
+            (assert (let ((s1 (store (store a 0 7) 1 8)))
+                (let ((s2 (store (store s1 0 9) 2 10)))
+                    (distinct (select s1 0) 7))))
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `possible alias above disjoint store chain should take the latest write when indexes match`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const k Int) " +
+                "(assert (= k 0)) " +
+                "(assert (distinct (select (store (store (store a 0 7) 1 8) k 9) 0) 9))",
+        )
+    }
+
+    @Test
+    fun `possible alias above disjoint store chain should fall through to earlier writes when indexes differ`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const k Int) " +
+                "(assert (distinct k 0)) " +
+                "(assert (distinct (select (store (store (store a 0 7) 1 8) k 9) 0) 7))",
+        )
+    }
+
+    @Test
+    fun `extensional equality over disjoint store chain should propagate base reads to peers`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const b (Array Int Int)) " +
+                "(assert (= (store (store (store a 0 7) 1 8) 2 9) b)) " +
+                "(assert (= (select a 5) 10)) (assert (= (select b 5) 20))",
+        )
+    }
+
+    @Test
+    fun `extensional equality over disjoint store chain should compare store writes across peers`() {
+        assertUnsat(
+            "(declare-const a (Array Int Int)) (declare-const b (Array Int Int)) " +
+                "(assert (= (store (store a 0 7) 1 8) (store (store b 0 7) 1 9)))",
+        )
+    }
+
+    @Test
+    fun `bitvector store chain witness validation should stay subquadratic across chain lengths`() {
+        fun validationWork(storeCount: Int): Long {
+            val script = buildString {
+                appendLine("(declare-const a (Array (_ BitVec 8) (_ BitVec 8)))")
+                var current = "a"
+                repeat(storeCount) { i ->
+                    val addr = i.toString(16).padStart(2, '0')
+                    current = "(store $current #x$addr #x00)"
+                }
+                appendLine("(assert (= $current a))")
+            }
+            val parsed = export(script)
+            val assignment = parsed.satisfyingAssignment()
+            var work = 0L
+            val checked = parsed.source.witnessValidators.single().validate(
+                assignment,
+                ExecutionControl(accounting = WorkMeter { work += it }),
+            )
+            assertIs<SourceEvidenceCheck.Checked>(checked)
+            return work
+        }
+
+        val smallWork = validationWork(16)
+        val largeWork = validationWork(64)
+
+        assertTrue(largeWork < smallWork * 12, "expected subquadratic growth, got $smallWork -> $largeWork")
     }
 
     private fun assertUnsat(script: String) {

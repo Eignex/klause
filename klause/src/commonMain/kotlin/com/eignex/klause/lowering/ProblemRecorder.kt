@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
@@ -15,8 +16,10 @@ import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 
@@ -51,6 +54,7 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
     private val equalLiterals = IntArrayList()
 
     private val distinctColumns = ArrayList<IntArray>()
+    private val reifiedDistincts = ArrayList<ReifiedDistinct>()
 
     private val lowerBounds = LongArrayList()
     private val upperBounds = LongArrayList()
@@ -172,6 +176,22 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         distinctColumns.add(columns)
     }
 
+    // Reifies pairwise distinctness of [columns] over `[domainMin, domainMin + domainSize - 1]`, returning the
+    // positive literal equivalent to `all_different(columns)` while witnessing equal indices on the false branch.
+    fun reifiedDistinct(columns: IntArray, domainMin: Long, domainSize: Int): Int {
+        require(columns.size >= 2) { "reified distinct needs at least two columns" }
+        require(domainSize > 0) { "reified distinct domain must be non-empty" }
+        control.polynomialSourceCheckpoint(columns.size.toLong())
+        val vars = IntArray(columns.size) { Term.intVar(columns[it]) }
+        val dLit = allocate()
+        val lastPos = (vars.size - 1).toLong()
+        val p = integer(BIG_ZERO, bigIntOf(lastPos))
+        val q = integer(BIG_ZERO, bigIntOf(lastPos))
+        val witness = integer(bigIntOf(domainMin), bigIntOf(domainMin + (domainSize - 1).toLong()))
+        reifiedDistincts.add(ReifiedDistinct(vars, dLit, p, q, witness))
+        return dLit
+    }
+
     // The constant [literal] was fixed to, where [one] is the true literal, or [literal] itself.
     fun resolve(literal: Int, one: Int): Int = when (truth(literal)) {
         OPEN -> literal
@@ -232,6 +252,7 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         val arithmetic = ArrayList<Factor>()
         forEachRow { row, guard, relation, strict -> addRow(row, guard, relation, strict, arithmetic) }
         addDistinctTo(arithmetic)
+        addReifiedDistinctsTo(arithmetic)
         addProductsTo(arithmetic)
         val factors = arrayOfNulls<Factor>(clauseCount + arithmetic.size)
         var size = 0
@@ -251,6 +272,7 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
         }
         clauseCount = 0
         atoms.clear()
+        reifiedDistincts.clear()
     }
 
     // The rows with the guard that decides them, or [Lit.NONE] for one that holds in every model. A guard that is fixed
@@ -304,6 +326,34 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
             } else {
                 val row = Row(columns, listOf(BigFraction.ONE, BigFraction.MINUS_ONE), BigFraction.ZERO)
                 addRow(row, Lit.NONE, LinearOp.NE, strict = false, factors)
+            }
+        }
+    }
+
+    private fun addReifiedDistinctsTo(factors: MutableList<Factor>) {
+        for (entry in reifiedDistincts) {
+            control.polynomialSourceCheckpoint(entry.vars.size.toLong())
+            val cells = LongArray(entry.vars.size) { entry.vars[it].toLong() }
+            when (truth(entry.activatorLit)) {
+                TRUE -> factors += AllDifferent(entry.vars)
+                FALSE -> {
+                    factors += Element(entry.p, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+                    factors += Element(entry.q, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+                    factors += Linear(intArrayOf(1, -1), intArrayOf(entry.p, entry.q), LinearOp.LE, -1)
+                }
+                else -> {
+                    factors += AllDifferent(entry.vars, presents = IntArray(entry.vars.size) { entry.activatorLit })
+                    factors += Element(entry.p, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+                    factors += Element(entry.q, entry.witness, cells, arrIsVars = true, indexOffset = 0)
+                    factors += Linear(intArrayOf(1, -1), intArrayOf(entry.p, entry.q), LinearOp.LE, 0)
+                    factors += Linear.reified(
+                        entry.activatorLit,
+                        intArrayOf(1, -1),
+                        intArrayOf(entry.q, entry.p),
+                        LinearOp.LE,
+                        0,
+                    )
+                }
             }
         }
     }
@@ -388,6 +438,14 @@ internal class ProblemRecorder(private val control: ExecutionControl) {
             if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.EQUIVALENT, guard,
         )
     }
+
+    private class ReifiedDistinct(
+        val vars: IntArray,
+        val activatorLit: Int,
+        val p: Int,
+        val q: Int,
+        val witness: Int,
+    )
 
     private companion object {
         const val OPEN: Byte = 0

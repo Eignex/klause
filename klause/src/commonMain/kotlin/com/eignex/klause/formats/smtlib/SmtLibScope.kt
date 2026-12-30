@@ -17,15 +17,15 @@ internal class SmtLibScope(
 ) {
     internal class ScopeMark(
         val undoSize: Int,
+        val assertionCount: Int,
+        val declarationCount: Int,
         val objectiveSeen: Boolean,
         val querySeen: Boolean,
         val exited: Boolean,
         val symbolIdentity: Int,
         val sortParameterIdentity: Int,
-        val hasArraySortTerm: Boolean,
         val hasPartialLog: Boolean,
         val hasRealFunction: Boolean,
-        val hasConstantArray: Boolean,
         val logicTheories: SmtLogicTheories,
     )
     private sealed interface UndoEntry {
@@ -53,6 +53,8 @@ internal class SmtLibScope(
         class Record(val expression: SExpr) : Frame
     }
     private val globals = HashMap<String, Signature>()
+    private val modelGlobals = HashMap<String, Signature>()
+    private var includeModelValues = false
     private val globalSortParameters = LinkedHashSet<String>()
     val sortParameters: Set<String> get() = globalSortParameters.toSet()
     private val typedSymbols = ArrayList<SmtTypedSymbol>()
@@ -74,13 +76,9 @@ internal class SmtLibScope(
     private val assertionNodes = ArrayList<Int>()
     private var symbolIdentity = 0
     private var logicTheories = SmtLogicTheories.ALL
-    var hasArraySortTerm: Boolean = false
-        private set
     var hasPartialLog: Boolean = false
         private set
     var hasRealFunction: Boolean = false
-        private set
-    var hasConstantArray: Boolean = false
         private set
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
@@ -92,7 +90,13 @@ internal class SmtLibScope(
         if (trackUndo) undoLog += UndoEntry.Global(name, previous)
     }
 
-    internal fun hasGlobal(name: String): Boolean = name in globals
+    private fun lookupGlobal(name: String): Signature? =
+        if (includeModelValues) modelGlobals[name] ?: globals[name] else globals[name]
+
+    internal fun hasGlobal(name: String): Boolean =
+        name in globals || (includeModelValues && name in modelGlobals)
+
+    internal fun hasModelValue(name: String): Boolean = name in modelGlobals
 
     internal fun forget(name: String) {
         globals.remove(name)
@@ -106,15 +110,15 @@ internal class SmtLibScope(
         check(trackUndo) { "scope mark requires undo tracking" }
         return ScopeMark(
             undoLog.size,
+            assertionNodes.size,
+            originalDeclarations.size,
             objectiveSeen,
             querySeen,
             exited,
             symbolIdentity,
             sortParameterIdentity,
-            hasArraySortTerm,
             hasPartialLog,
             hasRealFunction,
-            hasConstantArray,
             logicTheories,
         )
     }
@@ -135,15 +139,17 @@ internal class SmtLibScope(
                 is UndoEntry.Datatype -> datatypes.removeDeclared(entry.names)
             }
         }
+        while (assertionNodes.size > mark.assertionCount) assertionNodes.removeAt(assertionNodes.lastIndex)
+        while (originalDeclarations.size > mark.declarationCount) {
+            originalDeclarations.removeAt(originalDeclarations.lastIndex)
+        }
         objectiveSeen = mark.objectiveSeen
         querySeen = mark.querySeen
         exited = mark.exited
         symbolIdentity = mark.symbolIdentity
         sortParameterIdentity = mark.sortParameterIdentity
-        hasArraySortTerm = mark.hasArraySortTerm
         hasPartialLog = mark.hasPartialLog
         hasRealFunction = mark.hasRealFunction
-        hasConstantArray = mark.hasConstantArray
         logicTheories = mark.logicTheories
     }
 
@@ -154,9 +160,6 @@ internal class SmtLibScope(
         datatype: SmtTypedDatatypeOperator? = null,
     ): Int {
         sort.checkpointStructure(cancellation)
-        if (!hasArraySortTerm && smtSortContainsArray(sort) { cancellation.polynomialSourceCheckpoint(1) }) {
-            hasArraySortTerm = true
-        }
         if (datatype == null && operator == "log") hasPartialLog = true
         if (!hasRealFunction && operator in smtRealFunctionOperators) hasRealFunction = true
         if (!retainTerms) {
@@ -370,7 +373,7 @@ internal class SmtLibScope(
     }
 
     private fun isTakenSymbol(name: String): Boolean =
-        name in globals || datatypes.hasOperator(name) || theoryFunction(name) || reservedName(name)
+        hasGlobal(name) || datatypes.hasOperator(name) || theoryFunction(name) || reservedName(name)
 
     private fun registerDefinition(name: String, declaration: SmtSourceDeclaration,
         parameters: List<Int>, body: Int): Boolean {
@@ -414,24 +417,24 @@ internal class SmtLibScope(
 
     internal fun modelValue(name: String, sort: SmtSort) {
         require(name.startsWith('@'))
-        recordGlobal(smtSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
+        val key = smtSymbol(name)
+        val existing = modelGlobals[key]
+        if (existing == null || existing.result != sort) {
+            modelGlobals[key] = Signature(emptyList(), sort, symbolIdentity++)
+        }
     }
 
-    internal fun <T> withModelValues(values: Map<String, SmtSort>, block: () -> T): T {
-        if (values.isEmpty()) return block()
-        val previous = ArrayList<Pair<String, Signature?>>(values.size)
-        for ((name, sort) in values) {
-            require(name.startsWith('@'))
-            val key = smtSymbol(name)
-            previous += key to globals.put(key, Signature(emptyList(), sort, symbolIdentity++))
-        }
+    internal fun clearModelValues() {
+        modelGlobals.clear()
+    }
+
+    internal inline fun <T> withActiveModelValues(block: () -> T): T {
+        val previous = includeModelValues
+        includeModelValues = true
         return try {
             block()
         } finally {
-            for (index in previous.lastIndex downTo 0) {
-                val (key, prior) = previous[index]
-                if (prior == null) globals.remove(key) else globals[key] = prior
-            }
+            includeModelValues = previous
         }
     }
 
@@ -540,7 +543,7 @@ internal class SmtLibScope(
                         val result = literalSort(node.text)?.let {
                             term("literal:${if (it == SmtSort.Bool) name else node.text}", emptyList(), it)
                         }
-                            ?: localStacks[name]?.lastOrNull() ?: globals[name]?.takeIf { it.parameters.isEmpty() }
+                            ?: localStacks[name]?.lastOrNull() ?: lookupGlobal(name)?.takeIf { it.parameters.isEmpty() }
                             ?.let { term("symbol:${it.identity}:$name", emptyList(), it.result) }
                             ?: datatypes.resolve(name, emptyList())?.let {
                                 datatypeTerm(it, emptyList())
@@ -590,7 +593,7 @@ internal class SmtLibScope(
                                 values.addLast(local)
                                 continue
                             }
-                            val signature = globals[name]
+                            val signature = lookupGlobal(name)
                             val result = signature?.takeIf { it.parameters.isEmpty() }?.let {
                                 instantiateSmtRank(it.parameters, it.result, globalSortParameters, emptyList(),
                                     targetSort, cancellation)?.second
@@ -647,7 +650,7 @@ internal class SmtLibScope(
                         } else {
                             val name = smtSymbol(head)
                             if (name in localStacks) return null
-                            val signature = globals[name]
+                            val signature = lookupGlobal(name)
                             work.addLast(Frame.Combine(head, node.items.size - 1, signature, qualification))
                             for (argument in node.items.drop(1).asReversed()) {
                                 work.addLast(Frame.Evaluate(argument))
@@ -760,7 +763,6 @@ internal class SmtLibScope(
         val isElement = args.size == 1 && (args[0] == sort.element ||
             (args[0] == SmtSort.Int && sort.element == SmtSort.Real))
         if (smtSymbol(frame.head) != "const" || !isElement) return null
-        hasConstantArray = true
         return sort
     }
 

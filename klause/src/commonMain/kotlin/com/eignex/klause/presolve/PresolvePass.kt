@@ -7,6 +7,7 @@ import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
 import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
+import com.eignex.klause.presolve.linear.SparsifyResume
 import com.eignex.klause.presolve.linear.isAffineDefinition
 import com.eignex.klause.presolve.structural.ComparisonClauseFold
 import com.eignex.klause.presolve.structural.DuplicateColumns
@@ -50,7 +51,7 @@ internal class MatrixPassState(
     val aggregateCursor = MatrixChangeCursor()
     val aggregateResume = SweepResume()
     val sparsifyCursor = MatrixChangeCursor()
-    val sparsifyResume = SweepResume()
+    val sparsifyResume = SparsifyResume()
     val dependentCursor = MatrixChangeCursor()
     val singletonCursor = MatrixChangeCursor()
     val realSingletonCursor = MatrixChangeCursor()
@@ -66,9 +67,9 @@ internal class MatrixPassState(
     val implicationCursor = MatrixChangeCursor()
     val implicationResume = ImplicationResume()
     val bveCursor = MatrixChangeCursor()
-    val bveResume = SweepResume()
+    val bveResume = BveResume()
     val bceCursor = MatrixChangeCursor()
-    val bceResume = SweepResume()
+    val bceResume = ClauseSweepResume()
     val probeOpenCursor = MatrixChangeCursor()
     val probeOpenResume = PassResume()
     val probeCursor = MatrixChangeCursor()

@@ -233,6 +233,32 @@ internal class MatrixOccurrenceIndex(
         return out.toIntArray()
     }
 
+    internal fun prepareBoolSlotList(v: Int, matrix: PresolveMatrix): IntArrayList? =
+        prepareSlotList(bools, v, matrix) { slot -> matrix.slotMentionsBool(slot, v) }
+
+    internal fun rawBoolSlotList(v: Int): IntArrayList? = bools.slots(v)
+
+    internal fun prepareIntSlotList(v: Int, matrix: PresolveMatrix): IntArrayList? =
+        prepareSlotList(ints, v, matrix) { slot -> matrix.slotMentionsInt(slot, v) }
+
+    internal fun rawIntSlotList(v: Int): IntArrayList? = ints.slots(v)
+
+    private inline fun prepareSlotList(
+        columns: ColumnOccurrences,
+        variable: Int,
+        matrix: PresolveMatrix,
+        mentions: (Int) -> Boolean,
+    ): IntArrayList? {
+        if (columns.isUnread(variable, matrix)) return null
+        val list = columns.slots(variable) ?: return null
+        if (columns.takeDirty(variable)) {
+            if (compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)) {
+                columns.markDirty(variable)
+            }
+        }
+        return list
+    }
+
     private inline fun forEachLiveSlot(
         columns: ColumnOccurrences,
         variable: Int,
@@ -241,13 +267,7 @@ internal class MatrixOccurrenceIndex(
         mentions: (Int) -> Boolean,
         action: (Int) -> Boolean,
     ): Boolean {
-        if (columns.isUnread(variable, matrix)) return true
-        val list = columns.slots(variable) ?: return true
-        if (columns.takeDirty(variable)) {
-            if (compact(list, matrix, mentions, keepTombstoned = matrix.inTransaction)) {
-                columns.markDirty(variable)
-            }
-        }
+        val list = prepareSlotList(columns, variable, matrix, mentions) ?: return true
         control.charge(1L)
         var i = 0
         while (i < list.size) {

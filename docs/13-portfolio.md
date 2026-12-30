@@ -60,9 +60,10 @@ first solution ends the run. For clausal optimization, the core worker goes firs
 half of the single-core schedule alongside conflict-driven search, Boolean local search, and
 neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
 goes first and normally keeps half the schedule. Before the first solution the scheduler
-allows one turn for startup. If the LP worker then spends at least a turn per relaxation
-without cuts, fixings, pruning or reward, a complete worker without LP takes that reservation.
-The LP worker still gets regular turns and regains its share as soon as it helps.
+allows one turn for startup and waits until at least one relaxation completes. If the LP
+worker then spends at least a turn per completed relaxation without cuts, fixings, pruning
+or reward, a complete worker without LP takes that reservation. The LP worker still gets
+regular turns and regains its share as soon as it helps.
 For other optimization models,
 conflict-driven and LP-bounded complete workers go before local search so easy optima settle
 without waiting on heuristic walks and the relaxation can publish a root point and dual bound
@@ -135,8 +136,15 @@ rewards second:
   back and competes by reward like the others.
 - Until there is a first solution, complete search keeps a minimum share of the time.
 - Once there is a solution, each complete search that never restarts is guaranteed its
-  share of half the time since the last improvement, divided across the active complete
-  proof workers. Most of the standard workers do restart, and compete by reward instead.
+  share of the proof budget since the last improvement, starting at half and growing as
+  stalled heuristic search tapers, divided across the active complete proof workers. Most
+  of the standard workers do restart, and compete by reward instead.
+- When complete proof workers are available and local or neighborhood search runs several
+  consecutive turns without improving the best solution (or, before a first solution with a
+  single active heuristic walk, without lowering constraint violation), their combined share
+  tapers geometrically toward a small floor so complete search receives the bulk of
+  remaining optimality and refutation time. Any new improvement or lower violation resets
+  the taper immediately.
 - Whatever remains is assigned by reward.
 
 A heuristic worker that makes no headway for several turns may be restarted from a fresh

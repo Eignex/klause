@@ -198,6 +198,40 @@ class DifferenceEngineTest {
     }
 
     @Test
+    fun `tight edge inside a known zero-reduced scc should preserve component labels`() {
+        val edges = listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(1, 2, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(2, 0, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(0, 2, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(2, 3, BigFraction.ZERO, strict = false),
+        )
+        val (fragment, engine) = engineOf(edges)
+        val n0 = fragment.nodeOf(0)
+        val n2 = fragment.nodeOf(2)
+        val n3 = fragment.nodeOf(3)
+        for (edge in 0..2) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(edge, 0, ExecutionControl.Never))
+        }
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+
+        val chord = engine.activateEdge(3, 1, ExecutionControl.Never)
+        var work = 0L
+        val metered = ExecutionControl(accounting = WorkMeter { work += it })
+        assertTrue(engine.ensureZeroReducedScc(metered))
+
+        assertEquals(DifferenceActivation.Consistent.Implied, chord)
+        assertEquals(0L, work)
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
+        assertFalse(engine.sameZeroReducedScc(n0, n3))
+
+        val external = engine.activateEdge(4, 1, ExecutionControl.Never)
+        assertEquals(DifferenceActivation.Consistent.Tight, external)
+        assertTrue(engine.ensureZeroReducedScc(metered))
+        assertTrue(work > 0L)
+    }
+
+    @Test
     fun `work budget cancellation should abandon activation without corrupting state`() {
         val edges = List(20) { i ->
             RealDifferenceEdge(i, (i + 1) % 20, BigFraction.ofLong(-1L), strict = false)

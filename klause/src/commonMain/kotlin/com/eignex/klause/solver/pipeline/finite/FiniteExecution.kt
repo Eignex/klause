@@ -213,9 +213,10 @@ internal fun FinitePipeline.solve(
         check(mapping == null || mapping.guarantees.coversSource) { "presolve lost source points a score may prefer" }
         sourceScorer(score, mapping, invocation?.request?.scoreFrame, numbering?.scope)
     }
+    val allowComponents = request.toleranceCheck == null && lpSolveContext == request.lpSolveContext
     val execution = executeIndependent(
         // A custom LP policy can depend on the order of whole-model incumbent callbacks.
-        preparation.layout.takeIf { request.toleranceCheck == null && lpSolveContext == request.lpSolveContext },
+        preparation.layout.takeIf { allowComponents },
         FiniteExecutionRequest(
             problem = preparation.executableProblem().compactRoot,
             preparedPlan = executionPlan,
@@ -282,6 +283,7 @@ internal fun FinitePipeline.solve(
                 )
             },
         ),
+        preparation.weightedLayout.takeIf { allowComponents },
     )
     val qualified = result(
         preparation, preparationElapsed, execution.outcome.sourceOutcome(request.shape, preparation),

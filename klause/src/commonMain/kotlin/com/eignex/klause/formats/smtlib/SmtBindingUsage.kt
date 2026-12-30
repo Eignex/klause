@@ -1,12 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
-
 internal class SmtBindingUsage(
     val sharedParams: BooleanArray,
     private val sharedLets: Map<SmtExpressionIdentity, BooleanArray>,
@@ -148,55 +141,6 @@ internal fun isTrivialSmtValue(expression: SExpr): Boolean = when (expression) {
         }
     }
 }
-
-internal fun smtLiteralKey(expression: SExpr): String? = when (expression) {
-    is SExpr.Atom -> {
-        val text = expression.text
-        when {
-            text == "true" || text == "false" -> "bool:$text"
-            text.startsWith("#b") && text.length > 2 && text.drop(2).all { it == '0' || it == '1' } ->
-                "bv:${text.length - 2}:${parseUnsignedBase(text.drop(2), 2)}"
-            text.startsWith("#x") && text.length > 2 && text.drop(2).all { it.digitToIntOrNull(16) != null } ->
-                "bv:${(text.length - 2) * 4}:${parseUnsignedBase(text.drop(2), 16)}"
-            text.isNotEmpty() && text.all { it in '0'..'9' } ->
-                "int:${parseBigInt(text)}"
-            else -> null
-        }
-    }
-    is SExpr.SList -> {
-        val head = expression.headText
-        when {
-            head == "_" && expression.items.size == 3 -> {
-                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol)
-                val width = (expression.items[2] as? SExpr.Atom)?.text?.toIntOrNull()
-                if (numeral != null && width != null && width > 0 && numeral.startsWith("bv") &&
-                    numeral.length > 2 && numeral.drop(2).all { it in '0'..'9' }
-                ) {
-                    "bv:$width:${parseBigInt(numeral.drop(2))}"
-                } else null
-            }
-            head == "-" && expression.items.size == 2 -> {
-                val inner = (expression.items[1] as? SExpr.Atom)?.text
-                if (inner != null && inner.isNotEmpty() && inner.all { it in '0'..'9' }) {
-                    val value = parseBigInt(inner)
-                    if (value == BIG_ZERO) "int:0" else "int:-$value"
-                } else null
-            }
-            else -> null
-        }
-    }
-}
-
-internal fun parseUnsignedBase(digits: String, radix: Int): BigInt {
-    var acc = BIG_ZERO
-    val base = bigIntOf(radix.toLong())
-    for (ch in digits) {
-        acc = acc * base + bigIntOf(ch.digitToInt(radix).toLong())
-    }
-    return acc
-}
-
-internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean = root.anyPart(step) { it is SmtSort.Array }
 
 internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean =
     names.isNotEmpty() && root.anyPart(step) {

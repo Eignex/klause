@@ -8,7 +8,8 @@ import kotlin.time.TimeSource
 
 // Where a pausable search's current slice ends: after a number of work units or at a wall-clock deadline,
 // whichever comes first. A work budget makes the pause point a property of the search rather than of machine load.
-// A unit is one search node; LP work costs LP_WORK_PER_NODE and propagation work PROPAGATION_WORK_PER_NODE per unit.
+// A unit is one search node; LP work costs LP_WORK_PER_NODE, propagation work PROPAGATION_WORK_PER_NODE, and component
+// theory work THEORY_WORK_PER_NODE per unit.
 internal class SliceBudget(
     private val nodeCount: () -> Long,
     private val lpWork: () -> Long,
@@ -17,6 +18,7 @@ internal class SliceBudget(
     // A containing budget already charges cumulative work and repays overspend for private searches.
     private val ownsWorkDebt: Boolean = true,
     private val lpWorkPerNode: Long = LP_WORK_PER_NODE,
+    private val theoryWork: () -> Long = { 0L },
 ) {
     var deadline: TimeSource.Monotonic.ValueTimeMark? = null
         private set
@@ -38,6 +40,7 @@ internal class SliceBudget(
     // included, is charged to the next one.
     private var lpWorkMark: Long = preparation?.lpWorkMark ?: 0L
     private var propagationWorkMark: Long = preparation?.propagationWorkMark ?: 0L
+    private var theoryWorkMark: Long = preparation?.theoryWorkMark ?: 0L
 
     // Atomic LP setup, factorization and certification can overrun a slice even when numerical iterations yield.
     // The excess is repaid from the slices that follow.
@@ -49,6 +52,7 @@ internal class SliceBudget(
     fun inheritPreparation(preparation: SliceBudget) {
         lpWorkMark = preparation.lpWorkMark
         propagationWorkMark = preparation.propagationWorkMark
+        theoryWorkMark = preparation.theoryWorkMark
         nodeDebt = preparation.nodeDebt
     }
 
@@ -71,6 +75,7 @@ internal class SliceBudget(
         if (!ownsWorkDebt) {
             lpWorkMark = lpWork()
             propagationWorkMark = propagationWork()
+            theoryWorkMark = theoryWork()
         }
         charge()
         if (!workBounded) return true
@@ -97,9 +102,13 @@ internal class SliceBudget(
         return (allowance - fractional).coerceAtLeast(0L)
     }
 
-    // Nodes plus LP and propagation work, charged or not.
+    // Nodes plus LP, propagation and theory work, charged or not.
     fun spent(): Long = saturatedAdd(
-        saturatedAdd(nodeCount(), lpWork() / lpWorkPerNode), propagationWork() / PROPAGATION_WORK_PER_NODE,
+        saturatedAdd(
+            saturatedAdd(nodeCount(), lpWork() / lpWorkPerNode),
+            propagationWork() / PROPAGATION_WORK_PER_NODE,
+        ),
+        theoryWork() / THEORY_WORK_PER_NODE,
     )
 
     fun expired(): Boolean {
@@ -132,6 +141,9 @@ internal class SliceBudget(
         val propagationNodes = (propagationWork() - propagationWorkMark) / PROPAGATION_WORK_PER_NODE
         auxiliaryNodes = saturatedAdd(auxiliaryNodes, propagationNodes)
         propagationWorkMark += propagationNodes * PROPAGATION_WORK_PER_NODE
+        val theoryNodes = (theoryWork() - theoryWorkMark) / THEORY_WORK_PER_NODE
+        auxiliaryNodes = saturatedAdd(auxiliaryNodes, theoryNodes)
+        theoryWorkMark += theoryNodes * THEORY_WORK_PER_NODE
     }
 
     // Carries what the slice spent past its budget, uncharged work included, into the next.

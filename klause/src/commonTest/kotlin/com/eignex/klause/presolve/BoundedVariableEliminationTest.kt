@@ -383,7 +383,7 @@ class BoundedVariableEliminationTest {
         val protected = setOf(3, 4, 5)
         val matrix = unseededMatrix(problem)
         val cursor = matrix.newCursor()
-        val resume = SweepResume()
+        val resume = BveResume()
 
         val full = PresolveBudget(Long.MAX_VALUE)
         val probeMatrix = unseededMatrix(problem)
@@ -395,7 +395,7 @@ class BoundedVariableEliminationTest {
         for (step in 1..20) {
             val m = unseededMatrix(problem)
             val c = m.newCursor()
-            val r = SweepResume()
+            val r = BveResume()
             val b = PresolveBudget(full.spent() * step / 21)
             val first = BoundedVariableElimination.eliminateOnMatrix(
                 m, c, protected, b.orSpent(ExecutionControl.Never), r,
@@ -416,5 +416,64 @@ class BoundedVariableEliminationTest {
         assertTrue(sawPartial)
         assertFalse(matrix.infeasible)
         assertEquals(0, resume.nextIndex)
+    }
+
+    @Test
+    fun `short grants should resume column eligibility and candidate ordering for disjoint bve`() {
+        val count = 64
+        val clauses = List(count) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
+        val problem = Problem(2 * count, 0, emptyArray(), clauses)
+        val matrix = unseededMatrix(problem)
+        val cursor = matrix.newCursor()
+        val resume = BveResume()
+
+        var finished = false
+        for (grant in 0 until 128) {
+            val res = BoundedVariableElimination.eliminateOnMatrix(
+                matrix,
+                cursor,
+                control = PresolveBudget(640L).orSpent(ExecutionControl.Never),
+                resume = resume,
+            )
+            if (!res.interrupted) {
+                finished = true
+                break
+            }
+        }
+        assertTrue(finished)
+        assertEquals(0, matrix.liveSlotCount)
+        val solved = BooleanArray(2 * count)
+        matrix.composedRebuilds().rebuildInto(solved)
+        assertTrue(clausesHold(problem.factors, solved))
+    }
+
+    @Test
+    fun `external matrix edits between short grants should invalidate cached bve eligibility`() {
+        val clauses = List(8) { i -> clause(pos(2 * i), pos(2 * i + 1)) }
+        val problem = openColumnProblem(
+            16,
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 7),
+            *clauses.toTypedArray(),
+        )
+        val matrix = unseededMatrix(problem)
+        val cursor = matrix.newCursor()
+        val resume = BveResume()
+
+        val first = BoundedVariableElimination.eliminateOnMatrix(
+            matrix,
+            cursor,
+            control = PresolveBudget(120L).orSpent(ExecutionControl.Never),
+            resume = resume,
+        )
+        assertTrue(first.interrupted)
+
+        matrix.addFactor(Linear.reified(Lit.make(14, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3))
+        matrix.addFactor(Linear.reified(Lit.make(15, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 5))
+
+        val resumed = BoundedVariableElimination.eliminateOnMatrix(
+            matrix, cursor, control = ExecutionControl.Never, resume = resume,
+        )
+        assertFalse(resumed.interrupted)
+        assertTrue(matrix.isLive(clauses.size))
     }
 }

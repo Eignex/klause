@@ -114,4 +114,112 @@ class NativeSatStateCancellationTest {
         assertNull(session.boolValue(1))
         for (v in 2 until 1501) assertEquals(true, session.boolValue(v))
     }
+
+    @Test
+    fun `a watch list of medium clauses should pause and resume without dropping later implications`() {
+        val clauseCount = 64
+        val fillerCount = 62
+        val clauses = List(clauseCount) { idx ->
+            IntArray(2 + fillerCount) { pos ->
+                when (pos) {
+                    0 -> 0
+                    1 -> 2 * (1 + idx)
+                    else -> 2 * (1 + clauseCount + (pos - 2))
+                }
+            }.let(::Clause)
+        }
+        val numVars = 1 + clauseCount + fillerCount
+        val session = PropagationSession(Problem(numVars, 0, emptyArray(), clauses), nativeSat = true)
+        val state = session.explanationState
+        for (v in (1 + clauseCount) until numVars) assertTrue(state.pinBool(v, false))
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(0, false))
+        var paused = 0
+
+        do {
+            var polls = 0
+            state.runCancelled = false
+            val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            if (state.runCancelled && paused++ == 0) {
+                assertNull(session.boolValue(clauseCount))
+            }
+        } while (state.runCancelled && paused < 16)
+
+        assertTrue(paused > 0)
+        assertFalse(state.runCancelled)
+        for (v in 1..clauseCount) assertEquals(true, session.boolValue(v))
+    }
+
+    @Test
+    fun `a long clause with bounded polling should pause and finish its scan across resumes`() {
+        val session = clauseSession(3000, Clause(IntArray(3000) { it * 2 }), nativeSat = true)
+        val state = session.explanationState
+        for (v in 2 until 3000) assertTrue(state.pinBool(v, false))
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(0, false))
+        var paused = 0
+
+        do {
+            var polls = 0
+            state.runCancelled = false
+            val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            if (state.runCancelled && paused++ == 0) {
+                assertNull(session.boolValue(1))
+            }
+        } while (state.runCancelled && paused < 8)
+
+        assertTrue(paused > 0)
+        assertFalse(state.runCancelled)
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `an already cancelled resume should preserve the paused scan until allowed`() {
+        val clauses = List(2500) { Clause(intArrayOf(1, 2, 6 + 2 * it)) } + Clause(intArrayOf(1, 4))
+        val session = PropagationSession(Problem(2503, 0, emptyArray(), clauses), nativeSat = true)
+        session.pinBool(1, true)
+        val state = session.explanationState
+        assertTrue(state.pinLit(0))
+        var polls = 0
+
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { ++polls == 2 }.withBoundedPolling()))
+        assertTrue(state.runCancelled)
+        assertNull(session.boolValue(2))
+
+        state.runCancelled = false
+        assertNull(state.runToFixpoint(false, cancellation = ExecutionControl { true }))
+        assertTrue(state.runCancelled)
+        assertNull(session.boolValue(2))
+
+        state.runCancelled = false
+        assertNull(state.runToFixpoint(false))
+        assertFalse(state.runCancelled)
+        assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `native propagation should reach the same implications with and without bounded polling`() {
+        val clauses = buildList {
+            for (i in 0 until 40) add(Clause(intArrayOf(2 * i + 1, 2 * (i + 1))))
+            for (i in 0 until 40) add(Clause(intArrayOf(2 * i + 1, 2 * (i + 1) + 1, 2 * (41 + i))))
+            add(Clause(IntArray(42) { idx -> if (idx == 41) 2 * 81 else 2 * idx + 1 }))
+        }
+        val problem = Problem(82, 0, emptyArray(), clauses)
+        val unpolled = PropagationSession(problem, nativeSat = true)
+        val polled = PropagationSession(problem, nativeSat = true)
+
+        assertTrue(unpolled.explanationState.pinBool(0, true))
+        assertNull(unpolled.explanationState.runToFixpoint(false, cancellation = ExecutionControl.Never))
+        assertTrue(polled.explanationState.pinBool(0, true))
+        val stop = ExecutionControl { false }.withBoundedPolling()
+        assertNull(polled.explanationState.runToFixpoint(false, cancellation = stop))
+
+        for (v in 0 until 82) {
+            assertEquals(unpolled.boolValue(v), polled.boolValue(v))
+        }
+        assertEquals(true, polled.boolValue(40))
+        assertEquals(true, polled.boolValue(81))
+    }
 }

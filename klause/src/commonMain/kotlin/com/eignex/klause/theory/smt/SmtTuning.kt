@@ -135,6 +135,36 @@ internal object SmtTuning {
 
     /** Bit pairs of an overflow check per pair of the product, which it forms at twice the width. */
     const val BV_OVERFLOW_PRODUCT_WEIGHT: Long = 4L
+
+    /**
+     * Maximum bit-vector width for channeling snapshot distinctness into a finite-domain integer
+     * `AllDifferent` (`2^12 = 4,096` domain values). Wider words route to the sorting network or
+     * pairwise circuit instead of introducing large finite integer domains.
+     */
+    const val BV_DISTINCT_ALLDIFF_MAX_WIDTH: Int = 12
+
+    /**
+     * Minimum arity for channeling small-width bit-vector distinctness into `AllDifferent` in
+     * snapshot lowering, matching `ALL_DIFFERENT_WITNESS_MIN_ARITY`. Below four words, pairwise
+     * bit equality keeps small pure-Boolean problems compact without integer channeling columns.
+     */
+    const val BV_DISTINCT_ALLDIFF_MIN_ARITY: Int = 4
+
+    /**
+     * Minimum arity for lowering bit-vector distinctness via Batcher's odd-even mergesort and
+     * adjacent neighbor comparisons rather than pairwise equality circuits. At 32 words, odd-even
+     * mergesort emits fewer clauses than pairwise equalities (191 comparators vs 496 pairs) and
+     * scales as `O(w n log² n)` instead of `Θ(w n²)`. Below this threshold pairwise equalities
+     * emit fewer clauses.
+     */
+    const val BV_DISTINCT_SORT_MIN_ARITY: Int = 32
+
+    /**
+     * Rolling gate-deduplication cap for the sorting network used by large-arity bit-vector
+     * distinctness, matching the SMT-LIB bit-vector gate cache limit. Exceeding it rotates out the
+     * older half of cached gates without affecting soundness or completeness.
+     */
+    const val BV_DISTINCT_SORT_GATE_CACHE_LIMIT: Int = 65_536
 }
 
 internal data class SmtProbeLimits(

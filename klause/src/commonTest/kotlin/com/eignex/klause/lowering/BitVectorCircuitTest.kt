@@ -241,6 +241,74 @@ class BitVectorCircuitTest {
         assertEquals(List(256) { it == 3 }, wideR)
     }
 
+    @Test
+    fun `nested concatenations should preserve prefixes bit order widths and linear step cost`() {
+        var steps = 0
+        val countingCircuit = BitVectorCircuit(object : BitVectorGates<Boolean> {
+            override val zero = false
+            override val one = true
+            override fun step() {
+                steps++
+            }
+            override fun not(value: Boolean): Boolean = !value
+            override fun and(left: Boolean, right: Boolean): Boolean = left && right
+            override fun or(left: Boolean, right: Boolean): Boolean = left || right
+            override fun xor(left: Boolean, right: Boolean): Boolean = left != right
+            override fun ite(condition: Boolean, yes: Boolean, no: Boolean): Boolean = if (condition) yes else no
+        })
+        val chunks = List(64) { index -> bits(index and 0xFF, 8) }
+        val prefixes = ArrayList<List<Boolean>>(chunks.size)
+        var acc: List<Boolean> = chunks[0]
+        prefixes.add(acc)
+        for (i in 1 until chunks.size) {
+            acc = countingCircuit.concat(acc, chunks[i])
+            prefixes.add(acc)
+        }
+        val concatSteps = steps
+        val flattened = countingCircuit.concat(chunks)
+
+        assertEquals(512, acc.size)
+        assertEquals(acc, flattened)
+        assertEquals(true, concatSteps < 1000)
+        for (i in chunks.indices) {
+            assertEquals((i + 1) * 8, prefixes[i].size)
+            val extracted = countingCircuit.extract(acc, (chunks.size - i) * 8 - 1, (chunks.size - 1 - i) * 8)
+            assertEquals(chunks[i], extracted)
+        }
+        assertEquals(chunks[0] + chunks[1], countingCircuit.concat(chunks[1], chunks[0]))
+    }
+
+    @Test
+    fun `sorting network should sort representative power and non power of two arities`() {
+        val cases = listOf(
+            listOf(1, 0),
+            listOf(2, 0, 1),
+            listOf(3, 1, 2, 0),
+            listOf(4, 1, 3, 1, 0),
+            listOf(5, 2, 5, 0, 4, 1, 3),
+            listOf(7, 3, 6, 1, 5, 2, 4, 0),
+            listOf(8, 0, 7, 1, 6, 2, 5, 3, 4),
+            listOf(9, 9, 0, 4, 4, 15, 2, 7, 7, 1, 12),
+        )
+        for (input in cases) {
+            val words = input.map { bits(it, 4) }
+            val sorted = circuit.sort(words).map(::value)
+            assertEquals(input.sorted(), sorted)
+        }
+    }
+
+    @Test
+    fun `circuit distinct should match exact pairwise distinctness on true false and pigeonhole cases`() {
+        assertEquals(true, circuit.distinct(listOf(bits(3, 4))))
+        assertEquals(false, circuit.distinct(listOf(bits(0, 1), bits(1, 1), bits(0, 1))))
+        assertEquals(true, circuit.distinct(listOf(bits(7, 4), bits(2, 4), bits(15, 4), bits(0, 4), bits(9, 4))))
+        assertEquals(false, circuit.distinct(listOf(bits(7, 4), bits(2, 4), bits(15, 4), bits(2, 4), bits(9, 4))))
+        val distinctEight = List(8) { i -> bits((i * 5 + 3) and 15, 4) }
+        assertEquals(true, circuit.distinct(distinctEight))
+        val duplicateEight = distinctEight.toMutableList().apply { this[6] = this[1] }
+        assertEquals(false, circuit.distinct(duplicateEight))
+    }
+
     private fun bits(value: Int, width: Int): List<Boolean> = List(width) { value and (1 shl it) != 0 }
 
     private fun value(bits: List<Boolean>): Int = bits.indices.sumOf { if (bits[it]) 1 shl it else 0 }

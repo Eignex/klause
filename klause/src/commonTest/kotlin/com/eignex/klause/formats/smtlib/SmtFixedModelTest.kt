@@ -389,4 +389,70 @@ class SmtFixedModelTest {
         }.concatToString()
         assertEquals(expected, model.evaluate(term))
     }
+
+    @Test
+    fun `many query evaluations over scalar declarations should stay within a linear work budget`() {
+        val count = 250
+        val source = buildString {
+            for (i in 0 until count) appendLine("(declare-const x$i Int)")
+        }.let { SExprReader(it).readAll() }
+        val entries = List(count) { i ->
+            SmtSourceDeclaration("x$i", emptyList(), SmtSort.Int) to SmtValue.Integer(i.toString())
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+        val model = SmtFixedModel(source, SmtSourceModel(entries), unreadValues, control)
+
+        for (i in 0 until count) {
+            assertEquals(i.toString(), model.evaluate(SExpr.Atom("x$i")))
+        }
+        assertTrue(work < 40_000L)
+    }
+
+    @Test
+    fun `many query evaluations over uninterpreted declarations should reuse abstract values linearly`() {
+        val count = 200
+        val sort = SmtSort.Uninterpreted("U")
+        val source = buildString {
+            appendLine("(declare-sort U 0)")
+            for (i in 0 until count) appendLine("(declare-const u$i U)")
+        }.let { SExprReader(it).readAll() }
+        val entries = List(count) { i ->
+            SmtSourceDeclaration("u$i", emptyList(), sort) to SmtValue.Uninterpreted(sort, "@u$i")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+        val model = SmtFixedModel(source, SmtSourceModel(entries), unreadValues, control)
+
+        for (i in 0 until count) {
+            assertEquals("(as @u$i U)", model.evaluate(SExpr.Atom("u$i")))
+        }
+        assertEquals("true", model.evaluate(SExprReader("(= @u0 u0)").readAll().single()))
+        assertTrue(work < 40_000L)
+    }
+
+    @Test
+    fun `query local named definitions should stay isolated across evaluations`() {
+        val parsed = admitSmt("(declare-const x Int) (assert (= x 4))")
+        val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf(4L)))
+
+        assertEquals("5", model.evaluate(SExprReader("(! (+ x 1) :named plus_one)").readAll().single()))
+        assertFailsWith<UnsupportedSmtException> {
+            model.evaluate(SExpr.Atom("plus_one"))
+        }
+    }
+
+    @Test
+    fun `failed queries with named definitions should not leak into later evaluations`() {
+        val parsed = admitSmt("(declare-const x Int) (assert (= x 4))")
+        val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf(4L)))
+
+        assertFailsWith<UnsupportedSmtException> {
+            model.evaluate(SExprReader("(and (! true :named broken_lbl) 1)").readAll().single())
+        }
+        assertFailsWith<UnsupportedSmtException> {
+            model.evaluate(SExpr.Atom("broken_lbl"))
+        }
+        assertEquals("4", model.evaluate(SExpr.Atom("x")))
+    }
 }

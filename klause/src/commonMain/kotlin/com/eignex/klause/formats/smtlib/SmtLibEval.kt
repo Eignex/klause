@@ -13,10 +13,25 @@ import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.trueLit
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.parseBigInt
 import kotlin.math.abs
+
+internal sealed interface MacroArgKey {
+    data class Bool(val lit: Int) : MacroArgKey
+    data class NarrowInt(val coeffs: Map<Int, Long>, val constant: Long) : MacroArgKey
+    data class WideInt(val coeffs: Map<Int, BigInt>, val constant: BigInt) : MacroArgKey
+    data class Real(
+        val intCoeffs: Map<Int, BigFraction>,
+        val realCoeffs: Map<Int, BigFraction>,
+        val constant: BigFraction,
+    ) : MacroArgKey
+}
+
+internal data class MacroCallKey(val name: String, val args: List<MacroArgKey>)
 
 internal enum class Sort { BOOL, INT, REAL }
 
@@ -40,9 +55,10 @@ private fun Res.asReal(): RealComb = when (this) {
 private sealed interface Frame {
     class Eval(val node: SExpr, val sort: Sort) : Frame
     class Combine(val node: SExpr.SList, val sort: Sort, val argc: Int) : Frame
-    class MakeScope(val names: List<String>, val bools: BooleanArray, val isolated: Boolean = false) : Frame
+    class MakeScope(val names: List<String>, val bools: BooleanArray) : Frame
+    class ApplyMacro(val name: String, val macro: Compiler.Macro, val sort: Sort, val resultSort: Sort) : Frame
     class RestoreBindings(val scope: Compiler.Builder.BindingScope) : Frame
-    class CacheNullary(val name: String) : Frame
+    class CacheMacro(val key: MacroCallKey) : Frame
     object PromoteReal : Frame
     object PopScope : Frame
 }
@@ -61,18 +77,19 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
 
             is Frame.PromoteReal -> vals.addLast(Res.R(vals.removeLast().asReal()))
 
-            is Frame.CacheNullary -> {
+            is Frame.CacheMacro -> {
                 val res = vals.last()
                 if (res is Res.I) {
                     (res.term as? IntComb.Narrow)?.lin?.asSimpleVar()?.let { closeIteChain(it) }
                 }
-                nullaryMacroCache[fr.name] = res
+                macroCallCache[fr.key] = res
             }
 
             is Frame.RestoreBindings -> bindingScope = fr.scope
 
+            is Frame.ApplyMacro -> applyMacro(fr, work, vals)
+
             is Frame.MakeScope -> {
-                if (fr.isolated) bindingScope = Compiler.Builder.BindingScope()
                 val k = fr.names.size
                 // Values were pushed in binding order, so the top-of-stack is the last binding.
                 val popped = ArrayList<Res>(k)
@@ -175,21 +192,91 @@ private fun Compiler.Builder.scheduleMacro(
     if ((sort == Sort.BOOL) != m.isBool || (sort == Sort.INT && m.isReal)) {
         smtUnsupported("'$head' result has an incompatible sort")
     }
-    if (m.params.isEmpty() && !inferringBounds) {
-        val cached = nullaryMacroCache[head]
+    if (m.params.isEmpty()) {
+        val key = if (!inferringBounds) MacroCallKey(head, emptyList()) else null
+        val cached = key?.let(macroCallCache::get)
         if (cached != null) {
             vals.addLast(if (sort == Sort.REAL && resultSort == Sort.INT) Res.R(cached.asReal()) else cached)
             return
         }
+        // Free names in the body see declarations only, never the caller's locals.
+        work.addLast(Frame.RestoreBindings(bindingScope))
+        if (sort == Sort.REAL && resultSort == Sort.INT) work.addLast(Frame.PromoteReal)
+        if (key != null) work.addLast(Frame.CacheMacro(key))
+        work.addLast(Frame.Eval(m.body, resultSort))
+        bindingScope = Compiler.Builder.BindingScope()
+        return
     }
-    val bools = BooleanArray(callArgs.size) { m.parameterSorts[it] == Sort.BOOL }
-    // Arguments see the caller; free names in the body see declarations and its own parameters.
-    work.addLast(Frame.RestoreBindings(bindingScope))
-    if (sort == Sort.REAL && resultSort == Sort.INT) work.addLast(Frame.PromoteReal)
-    if (m.params.isEmpty() && !inferringBounds) work.addLast(Frame.CacheNullary(head))
-    work.addLast(Frame.Eval(m.body, resultSort))
-    work.addLast(Frame.MakeScope(m.params, bools, isolated = true))
+    // Arguments see the caller; once evaluated, `ApplyMacro` checks the cache or enters an isolated body scope.
+    work.addLast(Frame.ApplyMacro(head, m, sort, resultSort))
     for (i in callArgs.indices.reversed()) work.addLast(Frame.Eval(callArgs[i], m.parameterSorts[i]))
+}
+
+private fun Compiler.Builder.applyMacro(
+    fr: Frame.ApplyMacro,
+    work: ArrayDeque<Frame>,
+    vals: ArrayDeque<Res>,
+) {
+    val k = fr.macro.params.size
+    val argVals = ArrayList<Res>(k)
+    repeat(k) { argVals.add(vals.removeLast()) }
+    argVals.reverse()
+    val key = if (!inferringBounds) MacroCallKey(fr.name, argVals.map { macroArgKey(it) }) else null
+    val cached = key?.let(macroCallCache::get)
+    if (cached != null) {
+        val value = if (fr.sort == Sort.REAL && fr.resultSort == Sort.INT) Res.R(cached.asReal()) else cached
+        vals.addLast(value)
+        return
+    }
+    val bound = ArrayList<Pair<String, Compiler.Builder.Binding>>(k)
+    for (i in 0 until k) {
+        val res = argVals[i]
+        val isBool = fr.macro.parameterSorts[i] == Sort.BOOL
+        val isReal = res is Res.R
+        val b = Compiler.Builder.Binding(isBool = isBool, isReal = isReal)
+        when {
+            isBool -> b.lit = res.asLit()
+            isReal -> b.real = res.comb
+            else -> b.lin = res.asIntComb()
+        }
+        bound.add(fr.macro.params[i] to b)
+    }
+    // Free names in the body see declarations and its own parameters, never the caller's locals.
+    work.addLast(Frame.RestoreBindings(bindingScope))
+    if (fr.sort == Sort.REAL && fr.resultSort == Sort.INT) work.addLast(Frame.PromoteReal)
+    if (key != null) work.addLast(Frame.CacheMacro(key))
+    work.addLast(Frame.Eval(fr.macro.body, fr.resultSort))
+    bindingScope = Compiler.Builder.BindingScope()
+    pushScopeBindings(bound)
+}
+
+private fun Compiler.Builder.macroArgKey(res: Res): MacroArgKey = when (res) {
+    is Res.B -> MacroArgKey.Bool(res.lit)
+    is Res.I -> when (val term = res.term) {
+        is IntComb.Narrow -> {
+            val coeffs = term.lin.coeffs
+            if (coeffs.isNotEmpty()) sourceCancellation.polynomialSourceCheckpoint(coeffs.size.toLong())
+            val normalized = if (coeffs.values.all { it != 0L }) coeffs else coeffs.filterValues { it != 0L }
+            MacroArgKey.NarrowInt(normalized, term.lin.constant)
+        }
+        is IntComb.Wide -> {
+            val coeffs = term.lin.coeffs
+            if (coeffs.isNotEmpty()) sourceCancellation.polynomialSourceCheckpoint(coeffs.size.toLong())
+            val normalized = if (coeffs.values.all { it != BIG_ZERO }) coeffs
+            else coeffs.filterValues { it != BIG_ZERO }
+            MacroArgKey.WideInt(normalized, term.lin.constant)
+        }
+    }
+    is Res.R -> {
+        val comb = res.comb
+        val size = comb.intCoeffs.size + comb.realCoeffs.size
+        if (size > 0) sourceCancellation.polynomialSourceCheckpoint(size.toLong())
+        val ints = if (comb.intCoeffs.values.all { !it.isZero }) comb.intCoeffs
+        else comb.intCoeffs.filterValues { !it.isZero }
+        val reals = if (comb.realCoeffs.values.all { !it.isZero }) comb.realCoeffs
+        else comb.realCoeffs.filterValues { !it.isZero }
+        MacroArgKey.Real(ints, reals, comb.constant)
+    }
 }
 
 private fun Compiler.Builder.childTasks(node: SExpr.SList, sort: Sort): List<Pair<SExpr, Sort>> {
