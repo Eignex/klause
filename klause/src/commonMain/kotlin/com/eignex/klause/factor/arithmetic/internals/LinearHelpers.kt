@@ -512,7 +512,7 @@ private class CompactProgress : Trailed {
     }
 }
 
-internal interface CompactLinearRange {
+internal sealed interface CompactLinearRange {
     val sumLo: Long
     val sumHi: Long
     fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray?
@@ -539,6 +539,22 @@ private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
     // The queue polls between fires. Polling across short fires can abort a trial that must
     // restart from its first row on every slice. A long fire polls in preparation-sized batches.
     private var untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+
+    fun reset() {
+        scanned = 0
+        sumLo = 0L
+        sumHi = 0L
+        loOverflow = false
+        hiOverflow = false
+        productOverflow = false
+        widest = 0uL
+        enforcing = false
+        next = 0
+        feasibility = null
+        exclusion = null
+        reason = null
+        untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
+    }
 
     fun visit(state: PropagationState) {
         if (interruptible && state.work >= state.workLimit) throw FinitePropagationInterrupted()
@@ -749,6 +765,14 @@ internal fun propagateLinearInterval(
     }
 }
 
+// Remove the scratch before propagation. A nested fire or a paused row must own a separate scan.
+private fun PropagationState.takeIndicatorScan(interruptible: Boolean): CompactScan {
+    if (!interruptible) return CompactScan(false)
+    val scan = indicatedRangeScratch as? CompactScan ?: return CompactScan(true)
+    indicatedRangeScratch = null
+    return scan
+}
+
 // Reuses one resumable activity scan across indicator settling and demanded bound enforcement, avoiding
 // a second pass when the indicator is active and leaving pair-equality payloads untouched.
 @Suppress("LongParameterList")
@@ -768,7 +792,7 @@ internal fun propagateIndicatedCompactLinear(
     val ownsSlot = resumable && owner is IndicatedLinearPropagator
     val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = progress?.resume(state) ?: CompactScan(interruptible = ownsSlot || direct)
+    val scan = progress?.resume(state) ?: state.takeIndicatorScan(interruptible = ownsSlot || direct)
     return try {
         scan.sum(state, coeffs, vars)
         val settled = if (!scan.enforcing) {
@@ -790,6 +814,10 @@ internal fun propagateIndicatedCompactLinear(
             )
         }
         progress?.restore()
+        if (scan.interruptible) {
+            scan.reset()
+            state.indicatedRangeScratch = scan
+        }
         ok
     } catch (stop: FinitePropagationInterrupted) {
         if (ownsSlot) {
