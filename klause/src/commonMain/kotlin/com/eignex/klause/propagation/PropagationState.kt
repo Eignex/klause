@@ -1,6 +1,6 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
@@ -12,9 +12,7 @@ import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.ReginTarjanScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingScratch
 import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
-import com.eignex.klause.factor.table.SparseRegularPropagator
 import com.eignex.klause.factor.table.TablePropagator
-import com.eignex.klause.factor.table.internals.RegularExplainer
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -440,14 +438,16 @@ class PropagationState private constructor(
     internal var holeReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
+    // Count of parked compact linear scans so completed fires skip factor and payload lookups.
+    internal var pausedCompactScans: Int = 0
+    internal var compactScanAllocations: Long = 0L
+
     internal var affineDistinctGraph: ReginGraphScratch? = null
 
     internal var affineMatchingScratch: AffineMatchingScratch? = null
 
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
     internal var tableReasonRows: IntArrayList? = null
-    internal var sparseRegularScratch: SparseRegularPropagator.Scratch? = null
-    internal var regularCutScratch: RegularExplainer.Scratch? = null
     internal var hallReasonScratch: HallReasonScratch? = null
     internal var reginDirtyScratch: ReginDirtyScratch? = null
 
@@ -1608,8 +1608,8 @@ class PropagationState private constructor(
 
     private fun enqueueBoolOccurrence(queue: PropagationQueue, fid: Int, variable: Int, atCurrentLevel: Boolean) {
         if (nativeBaseClauses != null) {
-            val cardinality = baseFactors[fid] as? ReifiedCardinalityPropagator
-            if (cardinality?.wakesOnBoolPin(this, variable) == false) return
+            val sum = baseFactors[fid] as? ReifiedSumPropagator
+            if (sum?.wakesOnBoolPin(this, variable) == false) return
         }
         enqueue(queue, fid, atCurrentLevel)
     }

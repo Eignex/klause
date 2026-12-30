@@ -86,4 +86,66 @@ class PseudoBooleanInvariantTest {
         assertTrue(proposed.isNotEmpty())
         assertTrue(proposed.all { v -> state.assignment.boolValue(v) }, "$proposed")
     }
+
+    @Test
+    fun `structured moves on signed equality with negated literal should preserve satisfaction`() {
+        val factor = PseudoBoolean(
+            weights = longArrayOf(1, -1, 1),
+            literals = intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true)),
+            op = PbOp.EQ,
+            bound = 1L,
+        )
+        val problem = Problem(3, 0, emptyArray(), listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignment.setBool(0, true)
+        state.assignment.setBool(1, true)
+        state.assignment.setBool(2, false)
+        state.recompute()
+        assertEquals(0L, state.cost)
+
+        val sink = MoveSink()
+        state.factors[0].proposeStructuredMoves(state, 0, sink)
+
+        val pairs = sink.list.filterIsInstance<Move.Compound>().map { compound ->
+            compound.parts.map { (it as Move.BoolFlip).varId }.toSet()
+        }.toSet()
+        assertEquals(setOf(setOf(0, 2), setOf(1, 2)), pairs)
+        for (move in sink.list) {
+            assertEquals(0L, state.netDelta(move), "move $move broke equality")
+        }
+    }
+
+    @Test
+    fun `structured moves should combine both polarities per variable`() {
+        val factor = PseudoBoolean(
+            weights = longArrayOf(3, 1, 2, 2, 2),
+            literals = intArrayOf(
+                Lit.make(0, true), Lit.make(0, false),
+                Lit.make(1, true),
+                Lit.make(2, true), Lit.make(2, false),
+            ),
+            op = PbOp.EQ,
+            bound = 5L,
+        )
+        val problem = Problem(3, 0, emptyArray(), listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignment.setBool(0, true)
+        state.assignment.setBool(1, false)
+        state.assignment.setBool(2, true)
+        state.recompute()
+        assertEquals(0L, state.cost)
+
+        val sink = MoveSink()
+        state.factors[0].proposeStructuredMoves(state, 0, sink)
+
+        val singles = sink.list.filterIsInstance<Move.BoolFlip>().map { it.varId }.toSet()
+        val pairs = sink.list.filterIsInstance<Move.Compound>().map { compound ->
+            compound.parts.map { (it as Move.BoolFlip).varId }.toSet()
+        }.toSet()
+        assertEquals(setOf(2), singles)
+        assertEquals(setOf(setOf(0, 1)), pairs)
+        for (move in sink.list) {
+            assertEquals(0L, state.netDelta(move), "move $move broke dual-polarity equality")
+        }
+    }
 }

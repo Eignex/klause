@@ -78,12 +78,13 @@ internal class RunsDomain(
     internal fun runEqualsAt(index: Int, lo: Long, hi: Long): Boolean =
         index + 1 < runs.size && runs[index] == lo && runs[index + 1] == hi
 
-    override fun forEachRun(action: RunConsumer) {
+    override fun forEachRunWhile(action: RunPredicate): Boolean {
         var k = 0
         while (k < runs.size) {
-            action.accept(runs[k], runs[k + 1])
+            if (!action.accept(runs[k], runs[k + 1])) return false
             k += 2
         }
+        return true
     }
 
     override fun contains(value: Long): Boolean = value in min..max && runIndexContaining(value) >= 0

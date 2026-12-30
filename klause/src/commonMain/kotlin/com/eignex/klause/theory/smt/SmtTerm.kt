@@ -6,7 +6,9 @@ import com.eignex.klause.lowering.forEachBit
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.IdentityPair
+import com.eignex.klause.util.postOrder
+import com.eignex.klause.util.treeHash
+import com.eignex.klause.util.treesEqual
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -156,82 +158,27 @@ sealed interface SmtTermValue {
         /** Reconstructed field values in constructor declaration order. */
         val arguments: List<SmtTermValue>,
     ) : SmtTermValue {
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is Datatype) return false
-            if (sort != other.sort || constructor != other.constructor ||
-                arguments.size != other.arguments.size) return false
-            if (arguments.isEmpty()) return true
-            val left = ArrayDeque<SmtTermValue>()
-            val right = ArrayDeque<SmtTermValue>()
-            val seen = HashSet<IdentityPair>()
-            seen.add(IdentityPair(this, other))
-            for (i in arguments.lastIndex downTo 0) {
-                left.addLast(arguments[i])
-                right.addLast(other.arguments[i])
+        override fun equals(other: Any?): Boolean = other is Datatype &&
+            treesEqual<SmtTermValue>(this, other, {}, { it.parts() }) { a, b ->
+                if (a is Datatype && b is Datatype) a.sort == b.sort && a.constructor == b.constructor else a == b
             }
-            while (left.isNotEmpty()) {
-                val a = left.removeLast()
-                val b = right.removeLast()
-                if (a === b) continue
-                if (a is Datatype && b is Datatype) {
-                    if (!seen.add(IdentityPair(a, b))) continue
-                    if (a.sort != b.sort || a.constructor != b.constructor ||
-                        a.arguments.size != b.arguments.size) return false
-                    for (i in a.arguments.lastIndex downTo 0) {
-                        left.addLast(a.arguments[i])
-                        right.addLast(b.arguments[i])
-                    }
-                } else if (a != b) {
-                    return false
-                }
-            }
-            return true
-        }
 
-        override fun hashCode(): kotlin.Int {
-            if (arguments.isEmpty()) return 31 * (31 * sort.hashCode() + constructor.hashCode())
-            val hashes = HashMap<IdentityKey, kotlin.Int>()
-            val stack = ArrayList<Datatype>()
-            val indices = ArrayList<kotlin.Int>()
-            stack.add(this)
-            indices.add(0)
-            while (stack.isNotEmpty()) {
-                val top = stack.lastIndex
-                val node = stack[top]
-                val nodeKey = IdentityKey(node)
-                if (nodeKey in hashes) {
-                    stack.removeAt(top)
-                    indices.removeAt(top)
-                    continue
-                }
-                val idx = indices[top]
-                if (idx < node.arguments.size) {
-                    indices[top] = idx + 1
-                    val child = node.arguments[idx]
-                    if (child is Datatype && child.arguments.isNotEmpty() && IdentityKey(child) !in hashes) {
-                        stack.add(child)
-                        indices.add(0)
-                    }
+        override fun hashCode(): kotlin.Int =
+            HashMap<IdentityKey, kotlin.Int>().postOrder<_, SmtTermValue, _>(
+                this, ::IdentityKey, {}, { it.parts() },
+            ) { node, hashes ->
+                if (node is Datatype) {
+                    treeHash(31 * node.sort.hashCode() + node.constructor.hashCode(), hashes)
                 } else {
-                    stack.removeAt(top)
-                    indices.removeAt(top)
-                    var result = 31 * node.sort.hashCode() + node.constructor.hashCode()
-                    for (arg in node.arguments) {
-                        val argHash = if (arg is Datatype && arg.arguments.isNotEmpty()) {
-                            hashes.getValue(IdentityKey(arg))
-                        } else {
-                            arg.hashCode()
-                        }
-                        result = 31 * result + argHash
-                    }
-                    hashes[nodeKey] = 31 * result + node.arguments.size
+                    node.hashCode()
                 }
             }
-            return hashes.getValue(IdentityKey(this))
-        }
     }
 }
+
+// The values directly inside this one.
+internal fun SmtTermValue.parts(): List<SmtTermValue> =
+    if (this is SmtTermValue.Datatype) arguments else emptyList()
 
 /** Interned typed term handle owned by one [SmtTermSession]. */
 class SmtTerm internal constructor(

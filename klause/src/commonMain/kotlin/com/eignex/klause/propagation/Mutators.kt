@@ -107,10 +107,16 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
         seedConflictFactor(currentFactor)
         return false
     }
+    pinFreshBool(v, value, antecedents)
+    return true
+}
+
+// The caller has observed an unassigned Boolean and has not advanced propagation since.
+internal fun PropagationState.pinFreshBool(v: Int, value: Boolean, antecedents: IntArray?) {
     if (undoLogging) logBoolPin(v)
     if (antecedents != null && !booleanReasons.tracksPositions) enableBoolPositionTracking()
     if (currentFactor >= 0) propagations++
-    pins.assignFresh(v, value)
+    assignments.assignFresh(v, value)
     // The undo mark owns the pin's lifetime, even when its clause cites facts from a shallower level.
     // Dating it before that mark lets an asserting backjump erase several supposedly surviving literals.
     val level = maxOf(currentLevel, levelToDecisionVar.size)
@@ -124,7 +130,6 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     // The native-SAT lane sweeps the pin trail directly and never drains dirtyBools; skipping the
     // enqueue keeps that queue from growing unbounded across a solve. The general path still uses it.
     if (nativeEngine == null) dirtyBools.addLast(v)
-    return true
 }
 
 // A root-level prior bound is a global fact and needs no citation.

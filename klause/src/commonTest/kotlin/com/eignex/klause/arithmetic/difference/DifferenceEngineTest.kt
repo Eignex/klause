@@ -472,4 +472,38 @@ class DifferenceEngineTest {
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertFalse(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
     }
+
+    @Test
+    fun `interrupted zero reduced path resumes across short grants and invalidates on retract`() {
+        val sinkCount = 1024
+        val edges = buildList(sinkCount + 2) {
+            add(RealDifferenceEdge(0, 1, BigFraction.ZERO, strict = false))
+            add(RealDifferenceEdge(1, 0, BigFraction.ZERO, strict = false))
+            for (i in 0 until sinkCount) {
+                add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO, strict = false))
+            }
+        }
+        val (fragment, engine) = engineOf(edges)
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
+        for (i in 1 until edges.size) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 1, ExecutionControl.Never))
+        }
+        val from = fragment.nodeOf(1)
+        val to = fragment.nodeOf(0)
+
+        var path: IntArray? = null
+        var calls = 0
+        while (path == null && calls < 32) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
+            calls++
+            path = engine.zeroReducedPath(from, to, grant)
+        }
+
+        assertEquals(listOf(1), assertNotNull(path).toList())
+        assertTrue(calls > 1)
+
+        engine.retractTo(0)
+        assertNull(engine.zeroReducedPath(from, to, ExecutionControl.Never))
+    }
 }

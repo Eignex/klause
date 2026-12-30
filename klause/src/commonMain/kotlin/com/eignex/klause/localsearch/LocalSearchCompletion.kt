@@ -51,8 +51,10 @@ internal suspend fun <T> SequenceScope<T?>.decide(
         checkNotNull(unscoredCandidateCheck).check(candidate, state.assumptions, cancellation)
     } else Completion.Witness(candidate)
     val control = checkpoint as? LocalSearchRunControl
-    val cursor = if (preliminary is Completion.Witness && control != null && completer is LeafRealCompletion) {
-        completer.openContinuous(candidate, control.completionStop)
+    val cursor = if (preliminary is Completion.Witness && control != null &&
+        completer is ResumableCandidateCompletion
+    ) {
+        completer.openCompletion(candidate, control.completionStop)
     } else null
     var charged = 0L
     val real = when {

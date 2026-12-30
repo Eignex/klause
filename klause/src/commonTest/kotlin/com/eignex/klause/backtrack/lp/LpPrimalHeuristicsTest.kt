@@ -149,7 +149,6 @@ class LpPrimalHeuristicsTest {
     private val producers: List<Pair<String, LpEngine.(LinearObjective, ExecutionControl) -> Sample?>> = listOf(
         "the rounding probe" to { objective, token -> lpRoundingProbe(objective, token) },
         "the feasibility pump" to { objective, token -> lpFeasibilityPump(objective, token) },
-        "the best-bound tree search" to { objective, token -> lbTreeSearch(objective, token)?.sample },
     )
 
     private fun instance(rng: Random): Pair<Problem, LinearObjective> {
@@ -178,7 +177,7 @@ class LpPrimalHeuristicsTest {
             val engine = LpEngine(
                 problem,
                 objective,
-                LpParams(lpPlan = LpPlan(bounding = true, probe = true, lbTreeSearch = true)),
+                LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
                 SolveStatsSink(backend = "lp-proposal-test"),
             )
             val verifier = finiteWitnessVerifier(problem.bake(), objective)

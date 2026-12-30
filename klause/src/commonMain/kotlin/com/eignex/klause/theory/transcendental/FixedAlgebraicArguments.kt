@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.transcendental
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -15,6 +14,7 @@ import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.mapStored
 import com.eignex.util.numbers.BigFraction

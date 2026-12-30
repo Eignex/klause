@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
@@ -21,7 +22,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -295,17 +295,30 @@ object PresolvePipeline {
                 return@observePreparation null
             }
             val reuse = prebaked is BakedProblem && prebaked.reusesBake(selected?.providers, selected)
-            if (!reuse && presolveBudget?.admitsRootConstruction(
-                    prebaked, token, nativeWatches = selected?.nativePropagation != false,
-                ) == false
-            ) {
-                observation.preparationInterrupted()
-                return@observePreparation null
-            }
-            val root = when {
-                selected == null -> prebaked.bake(token)
-                optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
-                else -> prebaked.bake(selected, token)
+            val root = if (reuse) {
+                prebaked as BakedProblem
+            } else {
+                when (val byComponent = ComponentRootBake.bakeRoot(prebaked, selected, presolveBudget, token)) {
+                    is ComponentBakeResult.Ready -> byComponent.baked
+                    ComponentBakeResult.Interrupted -> {
+                        observation.preparationInterrupted()
+                        return@observePreparation null
+                    }
+                    ComponentBakeResult.Fallback -> {
+                        if (presolveBudget?.admitsRootConstruction(
+                                prebaked, token, nativeWatches = selected?.nativePropagation != false,
+                            ) == false
+                        ) {
+                            observation.preparationInterrupted()
+                            return@observePreparation null
+                        }
+                        when {
+                            selected == null -> prebaked.bake(token)
+                            optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
+                            else -> prebaked.bake(selected, token)
+                        }
+                    }
+                }
             }
             baseBakeComplete = reuse || (observation?.interrupted != true && (presolveBudget != null || !token()))
             if (!numericalLp && harvestPlan != null && presolveBudget != null &&

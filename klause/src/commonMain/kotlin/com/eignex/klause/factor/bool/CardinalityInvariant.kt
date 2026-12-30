@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
 import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
+import com.eignex.klause.factor.bool.internals.rangeDistance
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.factor.compressViolation
@@ -12,7 +13,6 @@ import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.collections.IntLongMap
 
 internal class CardinalityInvariant(
@@ -43,7 +43,7 @@ internal class CardinalityInvariant(
     private fun cardHolds(n: Long): Boolean = n >= min && n <= max
 
     private fun cardDegree(n: Long, softCap: Int): Int {
-        val dist = (if (n < min) min - n else 0L) + (if (n > max) n - max else 0L)
+        val dist = rangeDistance(n, min.toLong(), max.toLong())
         if (dist == 0L) return 0
         return compressViolation(dist, softCap)
     }
@@ -78,8 +78,7 @@ internal class CardinalityInvariant(
 
     // Swaps one true literal with one false literal, preserving the count during objective descent.
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (boolVars.size < 2 || literals.size < 2) return
-        if (boolVars.size != literals.size) return
+        if (literals.size < 2 || boolVars.size != literals.size) return
         val capacity = minOf(literals.size, LINEAR_REPAIR_SAMPLE_CAP)
         val trueLits = IntArray(capacity)
         val falseLits = IntArray(capacity)
@@ -99,12 +98,7 @@ internal class CardinalityInvariant(
         if (total <= BOOL_PAIR_PROPOSAL_CAP) {
             for (i in 0 until nT) {
                 for (j in 0 until nF) {
-                    sink.addCompound(
-                        listOf(
-                            BoolFlip(trueLits[i]),
-                            BoolFlip(falseLits[j]),
-                        ),
-                    )
+                    sink.addBoolPair(trueLits[i], falseLits[j])
                 }
             }
         } else {
@@ -112,12 +106,7 @@ internal class CardinalityInvariant(
             repeat(BOOL_PAIR_PROPOSAL_CAP) {
                 val a = trueLits[rng.nextInt(nT)]
                 val b = falseLits[rng.nextInt(nF)]
-                sink.addCompound(
-                    listOf(
-                        BoolFlip(a),
-                        BoolFlip(b),
-                    ),
-                )
+                sink.addBoolPair(a, b)
             }
         }
     }

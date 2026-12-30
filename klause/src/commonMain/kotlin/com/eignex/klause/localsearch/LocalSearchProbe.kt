@@ -25,11 +25,16 @@ internal class LocalSearchProbe(
     private val touched: BooleanArray,
     private val wasViolated: BooleanArray,
 ) {
-    private enum class Phase { IDLE, PREPARING, APPLYING, READING, RESTORING }
+    private enum class Phase(val checksWork: Boolean, val checksObjective: Boolean = false) {
+        IDLE(false),
+        PREPARING(true),
+        APPLYING(true, checksObjective = true),
+        READING(true, checksObjective = true),
+        RESTORING(false),
+    }
 
     private var phase = Phase.IDLE
     val active: Boolean get() = phase != Phase.IDLE
-    private val cancellable: Boolean get() = phase == Phase.APPLYING || phase == Phase.READING
 
     private val problem get() = state.problem
     private val assignment get() = state.assignment
@@ -109,7 +114,7 @@ internal class LocalSearchProbe(
     val scoringControl: ExecutionControl get() = scoringCancellation
 
     val checksWork: Boolean
-        get() = (phase == Phase.PREPARING || cancellable) &&
+        get() = phase.checksWork &&
             (scoringWork != null || scoringCancellation !== ExecutionControl.Never)
 
     fun checkScoringWork() = chargeAndPollScoring()
@@ -129,7 +134,7 @@ internal class LocalSearchProbe(
     }
 
     fun checkWork() {
-        if (phase == Phase.PREPARING || cancellable) {
+        if (phase.checksWork) {
             scoringWork?.charge(1L)
             if (scoringCancellation === ExecutionControl.Never) return
             if (scoringPolling?.due(1) == false) return
@@ -138,7 +143,7 @@ internal class LocalSearchProbe(
     }
 
     private fun checkObjectiveProbeWork() {
-        if (cancellable) chargeAndPollScoring()
+        if (phase.checksObjective) chargeAndPollScoring()
     }
 
     // One objective call can outlast the stride between ordinary scoring polls.

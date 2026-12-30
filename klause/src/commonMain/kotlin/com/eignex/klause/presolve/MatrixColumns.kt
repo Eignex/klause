@@ -109,6 +109,13 @@ internal class MatrixColumns private constructor(
         return maxAbs > NO_SCALING_MAX_MAGNITUDE && absTolerance * (2.0 * maxAbs) >= 0.5
     }
 
+    // Whether power-of-two row equilibration on a rewritten integer coefficient scales source tolerance to >= 0.5.
+    internal fun coeffEquilibrationAdmitsIntegerSlack(coeff: Long): Boolean {
+        if (!semantics.relaxesRows(0) || absTolerance <= 0.0) return false
+        val mag = abs(coeff.toDouble())
+        return (mag > NO_SCALING_MAX_MAGNITUDE || absTolerance < 0.5) && absTolerance * (2.0 * mag) >= 0.5
+    }
+
     private fun maxMagnitude(coeffs: LongArray): Double {
         var maxAbs = 0.0
         for (c in coeffs) {
@@ -338,11 +345,7 @@ internal class MatrixColumns private constructor(
             refuteInt(v, journal)
             return IntExcludeResult.INFEASIBLE
         }
-        if (narrowed === domain || (narrowed.min == domain.min && narrowed.max == domain.max &&
-                narrowed.holeCount == domain.holeCount)
-        ) {
-            return IntExcludeResult.ALREADY_EXCLUDED
-        }
+        if (narrowed === domain) return IntExcludeResult.ALREADY_EXCLUDED
         recordInt(v, journal)
         storeInt(v, narrowed)
         return IntExcludeResult.EXCLUDED

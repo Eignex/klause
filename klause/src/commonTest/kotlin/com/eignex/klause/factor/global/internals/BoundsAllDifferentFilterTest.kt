@@ -17,6 +17,8 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -60,7 +62,7 @@ class BoundsAllDifferentFilterTest {
             val problem = intProblem(AllDifferent(vars, boundsConsistent = true), *domains)
             val state = PropagationState(problem, Assumptions.None)
 
-            val conflict = assertNotNull(boundsAllDifferentFilter(state, vars), label)
+            val conflict = assertIs<AllDifferentConflict.Hall>(boundsAllDifferentFilter(state, vars), label).vars
 
             assertEquals(expected, conflict.toSet(), label)
             val minLo = conflict.minOf { domains[it].min }
@@ -99,7 +101,7 @@ class BoundsAllDifferentFilterTest {
         val problem = intProblem(AllDifferent(vars, boundsConsistent = true), *domains)
         val state = PropagationState(problem, Assumptions.None)
 
-        val conflict = assertNotNull(boundsAllDifferentFilter(state, vars))
+        val conflict = assertIs<AllDifferentConflict.Hall>(boundsAllDifferentFilter(state, vars)).vars
 
         assertEquals(3, conflict.size)
         assertEquals(3, conflict.toSet().size)
@@ -133,7 +135,7 @@ class BoundsAllDifferentFilterTest {
             val problem = intProblem(AllDifferent(vars, boundsConsistent = true), *domains)
             val state = PropagationState(problem, Assumptions.None)
 
-            val conflict = assertNotNull(boundsAllDifferentFilter(state, vars), label)
+            val conflict = assertIs<AllDifferentConflict.Hall>(boundsAllDifferentFilter(state, vars), label).vars
 
             assertEquals(setOf(0, 1, 2), conflict.toSet(), label)
         }
@@ -151,7 +153,7 @@ class BoundsAllDifferentFilterTest {
         val problem = intProblem(AllDifferent(vars, boundsConsistent = true), *domains)
         val state = PropagationState(problem, Assumptions.None)
 
-        val conflict = assertNotNull(boundsAllDifferentFilter(state, vars))
+        val conflict = assertIs<AllDifferentConflict.Hall>(boundsAllDifferentFilter(state, vars)).vars
 
         assertEquals(setOf(prefix, prefix + 1, prefix + 2), conflict.toSet())
 
@@ -294,5 +296,45 @@ class BoundsAllDifferentFilterTest {
             }
         }
         assertEquals(2, polls)
+    }
+
+    @Test
+    fun `gap skipping tightening conflict should cite the hall interval instead of all variables`() {
+        val sparse = IntDomain(1, 5).excludeValue(2).excludeValue(3).excludeValue(4)
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = true),
+            IntDomain(1, 2),
+            IntDomain(4, 5),
+            sparse,
+            IntDomain(0, 9),
+        )
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "gap-skip") { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMin(1, 5) && state.tightenIntMax(3, 7)
+        }
+        assertEquals(Outcome.CONFLICT, outcome)
+
+        for (boundsConsistent in listOf(true, false)) {
+            val wideProblem = intProblem(
+                AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = boundsConsistent),
+                IntDomain(1, 2),
+                IntDomain(4, 5),
+                sparse,
+                IntDomain(0L, 1_099_511_627_776L),
+            )
+            val state = recordingState(wideProblem, level = 1)
+            check(state.tightenIntMax(0, 1) && state.tightenIntMin(1, 5) && state.tightenIntMax(3, 7))
+            state.currentFactor = 0
+
+            assertFalse(state.factorAt(0).propagate(state, 0))
+            val reason = assertNotNull(state.factorAt(0).conflictReason(state, 0))
+            val cited = state.citedAtoms(reason).toSet()
+
+            assertEquals(
+                setOf(Triple(1, AtomKind.GE, 5L), Triple(2, AtomKind.GE, 5L)),
+                cited,
+                "boundsConsistent=$boundsConsistent",
+            )
+            assertTrue(cited.none { it.first == 3 }, "unrelated wide variable must not be cited")
+        }
     }
 }

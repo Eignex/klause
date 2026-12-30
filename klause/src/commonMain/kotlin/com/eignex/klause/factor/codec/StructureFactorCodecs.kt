@@ -7,8 +7,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
 import kotlinx.serialization.Serializable
@@ -70,27 +68,6 @@ internal class ConflictTablePayload(
 )
 
 @Serializable
-internal class RegularPayload(
-    val seq: IntArray,
-    val states: Int,
-    val alphabet: Int,
-    val transitions: LongArray,
-    val initial: Int,
-    val accepting: IntArray,
-)
-
-@Serializable
-internal class SparseRegularPayload(
-    val seq: IntArray,
-    val states: Int,
-    val srcStates: IntArray,
-    val symbols: LongArray,
-    val dstStates: IntArray,
-    val initial: Int,
-    val accepting: IntArray,
-)
-
-@Serializable
 internal class MddPayload(
     val seq: IntArray,
     val statesPerLayer: IntArray,
@@ -118,34 +95,6 @@ internal class SymmetryGeneratorPayload(val ints: IntArray, val bools: IntArray)
 
 @Serializable
 internal class SymmetryHandlingPayload(val generators: List<SymmetryGeneratorPayload>, val lexOrder: IntArray? = null)
-
-@Serializable
-private class BinaryDiffnPayload(
-    val xs: IntArray,
-    val ys: IntArray,
-    val widths: LongArray,
-    val heights: LongArray,
-    val widthVars: PresentCollection<IntArray>? = null,
-    val heightVars: PresentCollection<IntArray>? = null,
-    val nonStrict: Boolean = false,
-)
-
-@Serializable
-private class BinaryElementPayload(
-    val index: Int,
-    val result: Int,
-    val values: PresentCollection<LongArray>? = null,
-    val realValues: PresentCollection<DoubleArray>? = null,
-    val vars: PresentCollection<IntArray>? = null,
-    val real: Boolean = false,
-    val indexOffset: Int = 1,
-)
-
-@Serializable
-private class BinarySymmetryHandlingPayload(
-    val generators: List<SymmetryGeneratorPayload>,
-    val lexOrder: PresentCollection<IntArray>? = null,
-)
 
 private fun rows(flat: LongArray, arity: Int): List<LongArray> =
     List(flat.size / arity) { row -> flat.copyOfRange(row * arity, (row + 1) * arity) }
@@ -212,16 +161,6 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "diffn",
         { DiffnPayload(it.xs, it.ys, it.widths, it.heights, it.widthVars, it.heightVars, it.nonStrict) },
         { Diffn(it.xs, it.ys, it.widths, it.heights, it.widthVars, it.heightVars, it.nonStrict) },
-    ).withNonJsonPayload(
-        { p ->
-            BinaryDiffnPayload(
-                p.xs, p.ys, p.widths, p.heights, p.widthVars?.let(::PresentCollection),
-                p.heightVars?.let(::PresentCollection), p.nonStrict,
-            )
-        },
-        { p ->
-            DiffnPayload(p.xs, p.ys, p.widths, p.heights, p.widthVars?.elements, p.heightVars?.elements, p.nonStrict)
-        },
     ),
     factorCodec<Element, ElementPayload>(
         "element",
@@ -241,18 +180,6 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
             }
         },
         { it.toElement() },
-    ).withNonJsonPayload(
-        { p ->
-            BinaryElementPayload(
-                p.index, p.result, p.values?.let(::PresentCollection), p.realValues?.let(::PresentCollection),
-                p.vars?.let(::PresentCollection), p.real, p.indexOffset,
-            )
-        },
-        { p ->
-            ElementPayload(
-                p.index, p.result, p.values?.elements, p.realValues?.elements, p.vars?.elements, p.real, p.indexOffset,
-            )
-        },
     ),
     factorCodec<Table, TablePayload>(
         "table",
@@ -263,20 +190,6 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "conflictTable",
         { t -> ConflictTablePayload(t.xs, rows(t.tuples, t.arity), t.hi?.let { rows(it, t.arity) }) },
         { p -> ConflictTable(p.vars, flatten(p.tuples, p.vars.size), p.upper?.let { flatten(it, p.vars.size) }) },
-    ),
-    factorCodec<Regular, RegularPayload>(
-        "regular",
-        { RegularPayload(it.seq, it.numStates, it.alphabetSize, it.transitions, it.q0, it.accepting) },
-        { Regular(it.seq, it.states, it.alphabet, it.transitions, it.initial, it.accepting) },
-    ),
-    factorCodec<SparseRegular, SparseRegularPayload>(
-        "sparseRegular",
-        {
-            SparseRegularPayload(
-                it.seq, it.numStates, it.srcStates, it.symbols, it.dstStates, it.q0, it.accepting,
-            )
-        },
-        { SparseRegular(it.seq, it.states, it.srcStates, it.symbols, it.dstStates, it.initial, it.accepting) },
     ),
     factorCodec<Mdd, MddPayload>(
         "mdd",
@@ -301,8 +214,5 @@ internal fun structureFactorCodecs(): List<FactorCodec<*, *>> = listOf(
             )
         },
         { p -> SymmetryHandling(p.generators.map { it.ints to it.bools }, p.lexOrder) },
-    ).withNonJsonPayload(
-        { BinarySymmetryHandlingPayload(it.generators, it.lexOrder?.let(::PresentCollection)) },
-        { SymmetryHandlingPayload(it.generators, it.lexOrder?.elements) },
     ),
 )

@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.bounding.LpNogoodPool
 import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.CpSearchComponent
@@ -13,7 +14,6 @@ import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunLifecycle
 import com.eignex.klause.solver.search.SearchTraversalPolicy
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.pollStop
 

@@ -117,7 +117,7 @@ internal class ObjectiveCutoffPropagator(
         val activity = view.intActivity ?: return true
         if (!activity.synced) return true
         state.work++
-        if (!activity.advance(slot)) return false
+        if (!activity.advanceInt(slot)) return false
         if (integerOnly && view.compactIntBound) return !activity.slackCovers(view.compactBound)
         return true
     }

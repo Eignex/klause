@@ -9,13 +9,24 @@ internal fun interface RunConsumer {
     fun accept(lo: Long, hi: Long)
 }
 
+internal fun interface RunPredicate {
+    fun accept(lo: Long, hi: Long): Boolean
+}
+
 internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
 
     abstract fun withStorage(settings: DomainStorageSettings): IntDomain
 
     internal abstract fun includeInteriorValues(values: LongArray, count: Int = values.size): IntDomain
 
-    internal abstract fun forEachRun(action: RunConsumer)
+    internal abstract fun forEachRunWhile(action: RunPredicate): Boolean
+
+    internal fun forEachRun(action: RunConsumer) {
+        forEachRunWhile { lo, hi ->
+            action.accept(lo, hi)
+            true
+        }
+    }
 
     // Holes = span − present. Exact for the reps whose `size` is an exact present count (bitset,
     // survivors); ContiguousDomain (no holes) and RunsDomain (whose `size` saturates) override.
@@ -113,12 +124,12 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
 
     private fun matchesRuns(other: RunsDomain): Boolean {
         var idx = 0
-        var equal = true
-        forEachRun { lo, hi ->
-            if (!equal || !other.runEqualsAt(idx, lo, hi)) {
-                equal = false
+        val equal = forEachRunWhile { lo, hi ->
+            if (!other.runEqualsAt(idx, lo, hi)) {
+                false
             } else {
                 idx += 2
+                true
             }
         }
         return equal && idx == other.storedEndpointCount

@@ -285,7 +285,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             var second = -1
             for (k in 0 until len) {
                 val lit = literals[k]
-                state.work += litWork(lit)
                 if (evalLit(lit) != LIT_FALSE) {
                     if (first < 0) first = k
                     else {
@@ -589,7 +588,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 return false
             }
             val unitLit = payloads.literalAt(learnedIndex, 0)
-            state.work += litWork(unitLit)
             when (evalLit(unitLit)) {
                 LIT_FALSE -> {
                     unitCursor = 0
@@ -648,7 +646,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             var secondFalseLevel = 0
             for (k in 0 until len) {
                 val lit = slab[start + k]
-                state.work += litWork(lit)
                 when (evalLit(lit)) {
                     LIT_TRUE -> {
                         open = 2
@@ -734,8 +731,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 continue
             }
             val blocker = (entry ushr 32).toInt()
-            localWork += litWork(blocker)
-            val blockerTruth = evalLit(blocker)
+            val blockerTruth = evalLit(blocker) { localWork += it }
             if (blockerTruth == LIT_TRUE) {
                 wi++
                 continue
@@ -764,8 +760,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             val otherIdx = if (slot0IsFalse) i1 else i0
             val otherLit = slab[start + otherIdx]
             val otherTruth = if (otherLit == blocker) blockerTruth else {
-                localWork += litWork(otherLit)
-                evalLit(otherLit)
+                evalLit(otherLit) { localWork += it }
             }
             if (otherTruth == LIT_TRUE) {
                 list[wi] = packWatch(learnedIndex, otherLit, binary = false)
@@ -779,8 +774,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             while (remaining > 0) {
                 if (k != lIdx && k != otherIdx) {
                     val cand = slab[start + k]
-                    localWork += litWork(cand)
-                    if (evalLit(cand) != LIT_FALSE) {
+                    if (evalLit(cand) { localWork += it } != LIT_FALSE) {
                         replacement = k
                         break
                     }
@@ -963,8 +957,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         return best
     }
 
-    private fun litWork(lit: Int): Long = if ((lit ushr 1) < state.problem.numBoolVars) 1L else 2L
-
     private fun litLevel(lit: Int): Int {
         val v = lit ushr 1
         val numBools = state.problem.numBoolVars
@@ -975,17 +967,21 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
     }
 
+    private fun evalLit(lit: Int): Int = evalLit(lit) { state.work += it }
+
     // Unboxed literal truth: LIT_UNDEF (0), LIT_TRUE (1), or LIT_FALSE (2).
-    private fun evalLit(lit: Int): Int {
+    private inline fun evalLit(lit: Int, charge: (Long) -> Unit): Int {
         val v = lit ushr 1
         val neg = lit and 1
         val numBools = state.problem.numBoolVars
         if (v < numBools) {
+            charge(1L)
             val assignments = state.assignments
             return if (!assignments.assignedAt(v)) {
                 LIT_UNDEF
             } else if (assignments.valueAt(v) == (neg == 0)) LIT_TRUE else LIT_FALSE
         }
+        charge(2L)
         return evalAtomLit(v - numBools, neg)
     }
 

@@ -43,6 +43,12 @@ internal fun pbDistance(sum: Long, op: PbOp, bound: Long): Long = when (op) {
     PbOp.EQ -> if (sum >= bound) sum - bound else bound - sum
 }
 
+internal fun rangeDistance(sum: Long, lower: Long, upper: Long): Long = when {
+    sum < lower -> lower - sum
+    sum > upper -> sum - upper
+    else -> 0L
+}
+
 internal inline fun reifiedDegree(aux: Boolean, holds: Boolean, violatedDegree: () -> Int): Int = when {
     aux == holds -> 0
     aux -> violatedDegree()
@@ -269,24 +275,24 @@ internal fun pbConflictAntecedents(
     state: PropagationState,
     coefficients: LongConstList,
     literals: IntArray,
-    op: PbOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
     extraLit: Int = Lit.NONE,
 ): IntArray? {
     val range = pbSumRange(state, coefficients, literals)
     return pbRefutingAntecedents(
-        state, coefficients, literals, op, bound, range.lo, range.hi, excludeVar = -1, extraLit,
+        state, coefficients, literals, lower, upper, range.lo, range.hi, excludeVar = -1, extraLit,
     ) ?: emptyIntArray()
 }
 
-// Why a row whose sum lies in [lo, hi] misses `bound`; an undecided range cites every assigned literal.
+// Why a row whose sum lies in [lo, hi] misses [lower, upper]; an undecided range cites every assigned literal.
 @Suppress("LongParameterList")
 private fun pbRefutingAntecedents(
     state: PropagationState,
     coefficients: LongConstList,
     literals: IntArray,
-    op: PbOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
     lo: Long,
     hi: Long,
     excludeVar: Int,
@@ -294,9 +300,9 @@ private fun pbRefutingAntecedents(
     assignedSnapshot: ByteArray? = null,
     snapshotHasDuplicates: Boolean = false,
 ): IntArray? {
-    val useLo = op != PbOp.GE && lo > bound
-    if (!useLo && (op == PbOp.LE || hi >= bound)) return pbFalseFormAntecedents(state, literals, excludeVar, extraLit)
-    val slack = if (useLo) pbStrictSlack(lo, bound) else pbStrictSlack(bound, hi)
+    val useLo = lo > upper
+    if (!useLo && hi >= lower) return pbFalseFormAntecedents(state, literals, excludeVar, extraLit)
+    val slack = if (useLo) pbStrictSlack(lo, upper) else pbStrictSlack(lower, hi)
     return pbDirectionalAntecedents(
         state, coefficients, literals, useLo, slack, excludeVar, extraLit, assignedSnapshot, snapshotHasDuplicates,
     )
@@ -307,43 +313,44 @@ internal fun pbReifiedPinAntecedents(
     state: PropagationState,
     coefficients: LongConstList,
     literals: IntArray,
-    op: PbOp,
-    bound: Long,
-    sumLo: Long,
-    sumHi: Long,
+    lower: Long,
+    upper: Long,
+    range: PbSumRange,
     alwaysHolds: Boolean,
     excludeVar: Int,
 ): IntArray? {
     if (!state.booleanReasons.storesAntecedents) return null
-    return if (alwaysHolds) {
-        when (op) {
-            PbOp.LE -> pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
-                slack = pbNonStrictSlack(bound, sumHi), excludeVar = excludeVar, extraLit = Lit.NONE)
+    return when {
+        !alwaysHolds -> pbRefutingAntecedents(
+            state, coefficients, literals, lower, upper, range.lo, range.hi, excludeVar, extraLit = Lit.NONE,
+        )
 
-            PbOp.GE -> pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
-                slack = pbNonStrictSlack(sumLo, bound), excludeVar = excludeVar, extraLit = Lit.NONE)
+        lower == PB_NO_LOWER -> pbDirectionalAntecedents(state, coefficients, literals, useLo = false,
+            slack = pbNonStrictSlack(upper, range.hi), excludeVar = excludeVar, extraLit = Lit.NONE)
 
-            PbOp.EQ -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
-        }
-    } else {
-        pbRefutingAntecedents(state, coefficients, literals, op, bound, sumLo, sumHi, excludeVar, extraLit = Lit.NONE)
+        upper == PB_NO_UPPER -> pbDirectionalAntecedents(state, coefficients, literals, useLo = true,
+            slack = pbNonStrictSlack(range.lo, lower), excludeVar = excludeVar, extraLit = Lit.NONE)
+
+        else -> pbFalseFormAntecedents(state, literals, excludeVar = excludeVar, extraLit = Lit.NONE)
     }
 }
 
 // extraLit threads a reif-var pin into each implied propagation's antecedents (Lit.NONE = none).
-@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "LongParameterList")
 internal fun propagatePbBounds(
     state: PropagationState,
     coefficients: LongConstList,
     literals: IntArray,
-    op: PbOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
+    range: PbSumRange = pbSumRange(state, coefficients, literals),
     extraLit: Int = Lit.NONE,
 ): Boolean {
-    val range = pbSumRange(state, coefficients, literals)
     val sumLo = range.lo
     val sumHi = range.hi
-    if (!pbFeasible(op, sumLo, sumHi, bound)) return false
+    if (!pbFeasible(lower, upper, sumLo, sumHi)) return false
+    // No single literal can use up the slack on either side.
+    if (sumLo + range.widest <= upper && sumHi - range.widest >= lower) return true
     // Snapshot the pre-fire assignment lazily on the first forced literal so later pins in the same
     // fire cite only the pre-fire state that produced `sumLo`/`sumHi`.
     var assignedSnapshot: ByteArray? = null
@@ -356,8 +363,8 @@ internal fun propagatePbBounds(
         if (state.boolValues[v] != null) continue
         val otherLo = sumLo - minOf(0L, w)
         val otherHi = sumHi - maxOf(0L, w)
-        val trueOk = pbFeasible(op, otherLo + w, otherHi + w, bound)
-        val falseOk = pbFeasible(op, otherLo, otherHi, bound)
+        val trueOk = pbFeasible(lower, upper, otherLo + w, otherHi + w)
+        val falseOk = pbFeasible(lower, upper, otherLo, otherHi)
         if (!trueOk && !falseOk) return false
         if (!trueOk || !falseOk) {
             val ant = if (needsAntecedents) {
@@ -378,7 +385,7 @@ internal fun propagatePbBounds(
                 }
                 val refuted = if (trueOk) 0L else w
                 pbRefutingAntecedents(
-                    state, coefficients, literals, op, bound, otherLo + refuted, otherHi + refuted,
+                    state, coefficients, literals, lower, upper, otherLo + refuted, otherHi + refuted,
                     excludeVar = v, extraLit, assignedSnapshot, snapshotHasDuplicates,
                 )
             } else {
@@ -391,17 +398,23 @@ internal fun propagatePbBounds(
     return true
 }
 
-internal fun pbFeasible(op: PbOp, lo: Long, hi: Long, bound: Long): Boolean = when (op) {
-    PbOp.LE -> lo <= bound
-    PbOp.GE -> hi >= bound
-    PbOp.EQ -> lo <= bound && hi >= bound
-}
+// The open sides of a range that a one-sided comparison leaves.
+internal const val PB_NO_LOWER = Long.MIN_VALUE
+internal const val PB_NO_UPPER = Long.MAX_VALUE
 
-internal class PbSumRange(val lo: Long, val hi: Long)
+internal fun PbOp.lower(bound: Long): Long = if (this == PbOp.LE) PB_NO_LOWER else bound
+
+internal fun PbOp.upper(bound: Long): Long = if (this == PbOp.GE) PB_NO_UPPER else bound
+
+internal fun pbFeasible(lower: Long, upper: Long, lo: Long, hi: Long): Boolean = lo <= upper && hi >= lower
+
+// The reachable sums, and the largest change a single unassigned literal makes to either end.
+internal class PbSumRange(val lo: Long, val hi: Long, val widest: Long)
 
 internal fun pbSumRange(state: PropagationState, coefficients: LongConstList, literals: IntArray): PbSumRange {
     var lo = 0L
     var hi = 0L
+    var widest = 0L
     for (i in literals.indices) {
         val w = coefficients.at(i)
         val v = Lit.variable(literals[i])
@@ -410,6 +423,7 @@ internal fun pbSumRange(state: PropagationState, coefficients: LongConstList, li
             b == null -> {
                 lo += minOf(0L, w)
                 hi += maxOf(0L, w)
+                widest = maxOf(widest, abs(w))
             }
 
             Lit.evaluate(literals[i], b) -> {
@@ -420,7 +434,7 @@ internal fun pbSumRange(state: PropagationState, coefficients: LongConstList, li
             else -> {}
         }
     }
-    return PbSumRange(lo, hi)
+    return PbSumRange(lo, hi, widest)
 }
 
 internal fun buildParityByVar(boolVars: IntArray, literals: IntArray): CoeffLookup {

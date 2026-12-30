@@ -98,64 +98,52 @@ internal interface IntConflictLiteralValuePolicy {
     fun guidedIntValue(varId: Int): Long? = null
 }
 
+// The literal hooks of a selector that wraps [base], which gets its plain hooks when it has no literal ones.
+internal open class WrappedIntLiterals(private val base: VariableSelector) : IntConflictLiteralSelector {
+    private val literals: IntConflictLiteralSelector? = base.asIntConflictLiteralSelector()
+
+    override val supportsIntConflictLiterals: Boolean get() = literals?.supportsIntConflictLiterals == true
+
+    override fun onSessionAttached(session: PropagationSession) {
+        literals?.onSessionAttached(session)
+    }
+
+    override fun pickBranch(
+        session: PropagationSession,
+        rng: Random,
+        allowIntLiterals: Boolean,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): IntBranchChoice? = literals?.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+        ?: base.pick(session, rng)?.let(out::setVariable)
+
+    override fun pickOpenIntLiteralForVar(
+        session: PropagationSession,
+        varId: Int,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): Boolean = literals?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) == true
+
+    override fun onConflictWithLiterals(
+        varRef: VarRef?,
+        conflict: BranchingConflict,
+        unsat: PropagationResult.Unsat?,
+        intLiterals: IntConflictLiteralBuffer?,
+    ) = when {
+        literals != null -> literals.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+        varRef != null && unsat != null -> base.onConflict(varRef, unsat)
+        else -> base.onConflict(varRef, conflict)
+    }
+
+    override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+        literals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+    }
+}
+
 internal fun VariableSelector.asIntConflictLiteralSelector(): IntConflictLiteralSelector? = when (this) {
     is IntConflictLiteralSelector -> this
-    is LastConflict -> object : IntConflictLiteralSelector {
-        override val supportsIntConflictLiterals: Boolean
-            get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
-        override fun onSessionAttached(session: PropagationSession) =
-            this@asIntConflictLiteralSelector.onSessionAttached(session)
-        override fun pickBranch(
-            session: PropagationSession,
-            rng: Random,
-            allowIntLiterals: Boolean,
-            out: IntBranchChoice,
-            openPredicate: IntLiteralOpenPredicate,
-        ): IntBranchChoice? =
-            this@asIntConflictLiteralSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
-        override fun pickOpenIntLiteralForVar(
-            session: PropagationSession,
-            varId: Int,
-            out: IntBranchChoice,
-            openPredicate: IntLiteralOpenPredicate,
-        ): Boolean = this@asIntConflictLiteralSelector.pickOpenIntLiteralForVar(session, varId, out, openPredicate)
-        override fun onConflictWithLiterals(
-            varRef: VarRef?,
-            conflict: BranchingConflict,
-            unsat: PropagationResult.Unsat?,
-            intLiterals: IntConflictLiteralBuffer?,
-        ) = this@asIntConflictLiteralSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-        override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) =
-            this@asIntConflictLiteralSelector.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
-    }
-    is TieredVariableSelector -> object : IntConflictLiteralSelector {
-        override val supportsIntConflictLiterals: Boolean
-            get() = this@asIntConflictLiteralSelector.supportsIntConflictLiterals
-        override fun onSessionAttached(session: PropagationSession) =
-            this@asIntConflictLiteralSelector.onSessionAttached(session)
-        override fun pickBranch(
-            session: PropagationSession,
-            rng: Random,
-            allowIntLiterals: Boolean,
-            out: IntBranchChoice,
-            openPredicate: IntLiteralOpenPredicate,
-        ): IntBranchChoice? =
-            this@asIntConflictLiteralSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
-        override fun pickOpenIntLiteralForVar(
-            session: PropagationSession,
-            varId: Int,
-            out: IntBranchChoice,
-            openPredicate: IntLiteralOpenPredicate,
-        ): Boolean = this@asIntConflictLiteralSelector.pickOpenIntLiteralForVar(session, varId, out, openPredicate)
-        override fun onConflictWithLiterals(
-            varRef: VarRef?,
-            conflict: BranchingConflict,
-            unsat: PropagationResult.Unsat?,
-            intLiterals: IntConflictLiteralBuffer?,
-        ) = this@asIntConflictLiteralSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-        override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) =
-            this@asIntConflictLiteralSelector.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
-    }
+    is LastConflict -> intLiterals
+    is TieredVariableSelector -> intLiterals
     else -> null
 }
 
@@ -185,7 +173,6 @@ internal fun ValueSelector.guidedIntValueOrNull(varId: Int): Long? = when (this)
 // its [VariableSelector.onUnassign] calls boxed.
 internal fun VariableSelector.primitiveUnassign(): PrimitiveUnassignSelector = when (this) {
     is PrimitiveUnassignSelector -> this
-    is ConflictOrdering -> base.primitiveUnassign()
     is LastConflict -> base.primitiveUnassign()
     is TieredVariableSelector -> fallback.primitiveUnassign()
     is Chb -> object : PrimitiveUnassignSelector {
@@ -205,7 +192,6 @@ internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is DomWdeg -> true
     is Chb,
     is ActivityBasedSearch,
-    is RegressionVariableSelector,
     SmallestDomain,
     MostConstrained,
     Occurrence,
@@ -225,7 +211,6 @@ internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
     is TieredVariableSelector -> fallback.needsPropagationImplied()
     is Chb, is ActivityBasedSearch -> true
     is DomWdeg,
-    is RegressionVariableSelector,
     SmallestDomain,
     MostConstrained,
     Occurrence,

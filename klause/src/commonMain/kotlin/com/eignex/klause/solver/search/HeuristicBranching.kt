@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.lubyN
+import com.eignex.klause.util.LubyIterator
 import kotlin.random.Random
 
 /** Notified for each Boolean variable a retraction frees. */
@@ -157,26 +157,26 @@ class HeuristicBooleanBranching internal constructor(
     }
 }
 
-// Runs `lubyN(idx) * base` decisions per run (Luby, Sinclair and Zuckerman, "Optimal speedup of Las Vegas
+// Runs `luby(i) * base` decisions per run (Luby, Sinclair and Zuckerman, "Optimal speedup of Las Vegas
 // algorithms", Inf. Process. Lett. 47, 1993, https://doi.org/10.1016/0020-0190(93)90029-9).
 internal class LubySearchRestart(private val base: Long) : SearchRestartPolicy {
     init {
         require(base > 0L) { "Luby restart base must be positive" }
     }
 
-    private var lubyIdx = 1L
+    private val luby = LubyIterator()
     private var perRunBudget = Long.MAX_VALUE
 
     override fun beginRun() {
-        // Saturate instead of overflowing on a large lubyIdx.
-        val limit = lubyN(lubyIdx)
+        // Saturate instead of overflowing on a late run.
+        val limit = luby.value
         perRunBudget = if (limit > Long.MAX_VALUE / base) Long.MAX_VALUE else limit * base
     }
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean = decisionsThisRun >= perRunBudget
 
     override fun onRestart() {
-        lubyIdx++
+        luby.advance()
     }
 }
 

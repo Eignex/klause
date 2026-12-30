@@ -31,8 +31,19 @@ class TabuFilterTest {
             else sink.addPrimitive(MoveSink.keyOf(move), MoveSink.operandOf(move))
         }
         val output = IntArrayList()
-        filterSink(state, sink, IntArrayList().apply { for (i in moves.indices) add(i) }, output)
+        filterSink(state, sink, output)
         return List(output.size) { sink.moveAt(output[it]) }
+    }
+
+    @Test
+    fun `a tabu second part should exclude the whole compound when another move is available`() {
+        val state = smallState()
+        val allowed = Move.BoolFlip(1)
+        val compound = Move.Compound(listOf(allowed, Move.BoolFlip(0)))
+
+        val out = TabuFilter(tenure = 1).admitted(state, listOf(allowed, compound))
+
+        assertEquals(listOf<Move>(allowed), out)
     }
 
     @Test

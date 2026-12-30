@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
@@ -10,6 +9,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.rationalSample
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceColumns
 import com.eignex.klause.solver.source.SourceCompletion

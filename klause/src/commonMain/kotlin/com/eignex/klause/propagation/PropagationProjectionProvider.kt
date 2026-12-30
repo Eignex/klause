@@ -115,8 +115,8 @@ object BuiltInPropagationProjectionProvider : PropagationProjectionProvider {
         is RealFunction -> continuous
         is ObjectiveBoundFactor -> objective
         is Increasing -> bounds
-        is Table, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality, is NValue,
-        is SymmetricAllDifferent, is Inverse, is ValuePrecede, is ValuePrecedeChain -> domain
+        is Table, is RootedTree, is Mdd, is GlobalCardinality, is NValue,
+        is Inverse, is ValuePrecedeChain -> domain
         is Circuit, is Cumulative, is Reified, is BinPacking, is ConflictTable,
         is Diffn, is BoxPacking, is ComparisonClause, is Xor,
         is LexLess, is Sort, is AllDifferentTuples, is GaussianXor, is SymmetryHandling -> filtering

@@ -257,8 +257,7 @@ Read `klause-bench/README.md` before benchmarking. In short:
   swappable, so widening it is the thing to refuse.
 - The vocabulary every engine shares lies below the engines, in this order: `util`, `stats` (counters and
   telemetry snapshots), `ir`, `solution` (values and assumptions), `evidence` (the proof kernel), `result`
-  (verdicts). Each imports only packages before it in the list, except that `stats` also reads
-  `simplex.exact` and `lp.engine`, and `evidence` reads `arithmetic`. `engine` holds the contracts search
+  (verdicts). Each imports only packages before it in the list. `engine` holds the contracts search
   engines implement and the events they emit; beyond that vocabulary it imports only `solver.objective`,
   `solver.search`, `propagation` and, for default counting, `count`. None of these packages imports
   `solver`, `solver.pipeline` or an input format.
@@ -273,8 +272,8 @@ Read `klause-bench/README.md` before benchmarking. In short:
   or remapped selections start a fresh one.
 - `bound` owns the combinatorial bounds a CP constraint admits on its own: Lagrangian duals over
   AllDifferent and multi-knapsack structure, energetic and flow feasibility over `Cumulative`. It
-  reads factors, `ir`, `solver.objective`, and propagation state, and may read `lp.relaxation`
-  views — never `lp.engine`. Needing the simplex is what puts a bound under `lp` instead.
+  reads factors, `ir`, `solver.objective`, and propagation state — never `lp` or `lp.engine`.
+  Needing the simplex is what puts a bound under `lp` instead.
 - `theory.qflra` decides complete open-model fragments, integer difference rows included. It must
   not materialize finite CP domains.
 - `solver.source` selects a source's route and its open theory once; `solver.pipeline` runs the

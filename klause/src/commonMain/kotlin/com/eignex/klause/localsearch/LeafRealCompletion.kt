@@ -1,9 +1,9 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
@@ -11,12 +11,12 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.forProblem
-import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
@@ -27,7 +27,6 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
@@ -47,7 +46,7 @@ internal class LeafRealCompletion(
     private val context: LpSolveContext = LpSolveContext.forProblem(problem, numericalLp, tuning = lpEngineTuning)
         .copy(sparsePointRecovery = !toleranceCheck.permitsToleranceOptimum()),
     private val encoders: PreparedFactorProjections = problem.selectedFactorProjections(),
-) : CandidateCompletion, AutoCloseable {
+) : ResumableCandidateCompletion, AutoCloseable {
     constructor(problem: Problem, objective: LinearObjective?) : this(problem, objective, null)
 
     private val encoding = LinearCompletionEncoding(encoders)
@@ -59,6 +58,19 @@ internal class LeafRealCompletion(
     private val absCompletion = if (exactChoices && completesByChoice) AbsRealCompletion(problem, encoders) else null
     private val realFactors = problem.factors.indices.filter { problem.factors[it].variables.reals.isNotEmpty() }
         .toIntArray()
+    private var solver: LeafRealSolver? = null
+    private var closed = false
+
+    private fun leafSolver(): LeafRealSolver {
+        check(!closed) { "leaf real completion is closed" }
+        return solver ?: LeafRealSolver(
+            problem,
+            objective,
+            sink = null,
+            context = context,
+            citeFloatInfeasibility = true,
+        ).also { solver = it }
+    }
 
     // The objective's exact costs over the reals, when it reads one, and the exact search over the choices of the real
     // relations that minimizes them where the source has such choices.
@@ -70,26 +82,41 @@ internal class LeafRealCompletion(
     var observeLp: ((LpVerdict, LpStats) -> Unit)? = null
     var observeFloat: ((Sample) -> Unit)? = null
 
-    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion {
+    override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
+        complete(candidate, cancellation, realPins = null)
+
+    internal fun complete(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        realPins: DoubleArray?,
+    ): Completion {
         // The LP states a strict row as its closure and the exact search encodes only relations over the reals.
         val discrete = discreteRows.decide(candidate, cancellation)
         if (discrete !is Completion.Witness) return discrete
-        val completion = completeReals(candidate, cancellation)
+        val completion = completeReals(candidate, cancellation, realPins)
         return if (discrete.work == 0L) completion else completion.after(discrete.work)
     }
 
-    private fun completeReals(candidate: Sample, cancellation: ExecutionControl): Completion {
+    private fun completeReals(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        realPins: DoubleArray?,
+    ): Completion {
         val realObjective = objective != null && objective.realCoefficientValues.any { it != 0.0 }
-        if (realObjective) return optimizedCompletion(candidate, cancellation)
+        if (realObjective) return optimizedCompletion(candidate, cancellation, realPins)
         return absCompletion?.let { exactSearch(it, candidate, cancellation) }
-            ?: linearCompletion(candidate, cancellation)
+            ?: linearCompletion(candidate, cancellation, realPins)
     }
 
     // A candidate whose objective reads a real coordinate takes the LP optimum when the LP certifies one, as a
     // backtrack leaf does, and is otherwise minimized exactly over the choices of its real relations.
-    private fun optimizedCompletion(candidate: Sample, cancellation: ExecutionControl): Completion {
+    private fun optimizedCompletion(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        realPins: DoubleArray?,
+    ): Completion {
         var verdict: LpVerdict? = null
-        val linear = linearCompletion(candidate, cancellation) { verdict = it.verdict }
+        val linear = linearCompletion(candidate, cancellation, realPins) { verdict = it.verdict }
         val decided = (linear is Completion.Witness && verdict != LpVerdict.FEASIBLE) || linear is Completion.Refuted
         if (cancellation() || decided) return linear
         val costs = realCosts ?: return linear
@@ -131,20 +158,33 @@ internal class LeafRealCompletion(
         problem.numIntVars == 0 && problem.numBoolVars == 0 && problem.numRealVars > 0 &&
         encoding.independentOfCandidate
 
-    // With no discrete pins the walk has one residual LP. The cursor owns its simplex until completion or close.
-    fun openContinuous(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? {
-        if (problem.numIntVars != 0 || problem.numBoolVars != 0 || problem.numRealVars == 0 ||
-            absCompletion != null || choiceSearch != null
-        ) return null
+    override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? =
+        openContinuous(candidate, cancellation)
+
+    // Resumable LP completion for pure-continuous and mixed discrete-continuous leaves, retaining simplex state
+    // across candidates and resuming across slice boundaries.
+    fun openContinuous(
+        candidate: Sample,
+        cancellation: ExecutionControl,
+        realPins: DoubleArray? = null,
+    ): LpSolveCursor<Completion>? {
+        if (problem.numRealVars == 0 || absCompletion != null || choiceSearch != null) return null
         return LpSolveCursor {
             val discrete = discreteRows.decide(candidate, cancellation)
             if (discrete !is Completion.Witness) return@LpSolveCursor discrete
             val encoded = encoding.modelFor(candidate, cancellation)
                 ?: return@LpSolveCursor Completion.Undecided(movesFor(0.0)).after(discrete.work)
             val sink = LpStatsSink(LpRoute.STANDALONE)
-            val real = LeafRealSolver(problem, objective, sink, context).use { solver ->
-                await(solver.openSolve(candidate, cancellation, acceptanceCheck(), sourceEncoding = encoded))
-            }
+            val real = await(
+                leafSolver().openSolve(
+                    candidate,
+                    cancellation,
+                    acceptanceCheck(),
+                    sourceEncoding = encoded,
+                    sink = sink,
+                    realPins = realPins,
+                ),
+            )
             checkedCompletion(candidate, cancellation, real, sink).after(discrete.work)
         }
     }
@@ -152,20 +192,18 @@ internal class LeafRealCompletion(
     private fun linearCompletion(
         candidate: Sample,
         cancellation: ExecutionControl,
+        realPins: DoubleArray? = null,
         observeLeaf: (LeafRealResult) -> Unit = {},
     ): Completion {
         val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(movesFor(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
-        val real = leafRealFeasibility(
-            problem,
-            objective,
+        val real = leafSolver().solve(
             candidate,
             cancellation,
-            sink = sink,
-            context = context,
             toleranceCheck = acceptanceCheck(),
-            encoders = encoders,
+            sink = sink,
             sourceEncoding = encoded,
+            realPins = realPins,
         )
         observeLeaf(real)
         return checkedCompletion(candidate, cancellation, real, sink)
@@ -212,7 +250,13 @@ internal class LeafRealCompletion(
         }
     }
 
-    override fun close() = Unit
+    override fun close() {
+        if (closed) return
+        closed = true
+        val retained = solver
+        solver = null
+        retained?.close()
+    }
 
     companion object {
         // LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per

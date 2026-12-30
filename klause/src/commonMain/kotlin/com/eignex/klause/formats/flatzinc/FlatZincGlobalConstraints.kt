@@ -10,15 +10,13 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
@@ -73,7 +71,7 @@ internal fun FlatZincCompiler.emitSymmetricAllDifferent(c: FznConstraint) {
     expectArity(c, 1)
     val xs = evalIntVarArray(c.args[0])
     if (xs.isEmpty()) return
-    factors.add(SymmetricAllDifferent(xs, indexOffset = 1))
+    factors.add(Inverse(f = xs, g = xs, fOffset = 1, gOffset = 1))
 }
 
 internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
@@ -89,7 +87,7 @@ internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
         if (q0 !in accepting) postFalseFactor()
         return
     }
-    factors.add(Regular(seq, numStates, numSymbols, transitions, q0, accepting))
+    factors.add(Automaton.ofTable(numStates, numSymbols, transitions, q0, accepting).toMdd(seq))
 }
 
 private fun FlatZincCompiler.validateRegularDfa(numStates: Int, numSymbols: Int, transitionCount: Int, q0: Int) {
@@ -239,7 +237,7 @@ internal fun FlatZincCompiler.emitValuePrecede(c: FznConstraint) {
     val s = evalIntConst(c.args[0])
     val t = evalIntConst(c.args[1])
     val xs = evalIntVarArray(c.args[2])
-    if (xs.isNotEmpty()) factors.add(ValuePrecede(s, t, xs))
+    factors.postValuePrecedence(xs, longArrayOf(s, t))
 }
 
 internal fun FlatZincCompiler.emitValuePrecedeChain(c: FznConstraint) {

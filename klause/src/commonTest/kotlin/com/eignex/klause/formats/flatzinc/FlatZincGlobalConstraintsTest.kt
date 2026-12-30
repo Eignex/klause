@@ -10,6 +10,7 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
@@ -17,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class FlatZincGlobalConstraintsTest {
@@ -426,5 +428,75 @@ class FlatZincGlobalConstraintsTest {
                 constraint,
             )
         }
+    }
+
+    @Test
+    fun `nvalue maximization should reach the true optimum without cutting off solutions`() {
+        val program = parseFlatZinc(
+            """
+            var 2..3: n :: output_var;
+            var 4..7: q :: output_var;
+            var 3..4: p :: output_var;
+            var 4..6: r :: output_var;
+            var 0..50: o :: output_var;
+            constraint fzn_nvalue(n,[2,n,q,p]);
+            constraint int_lin_eq([1,1,2,-1],[q,p,r,o],0);
+            solve maximize o;
+            """.trimIndent(),
+        )
+        val objective = assertNotNull(program.linearObjective())
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(program.problem.bake()).minimize(objective, BacktrackParams(randomSeed = 0L)),
+        )
+        val n = optimal.assignment.intValue(program.intVarsByName.getValue("n"))
+        val q = optimal.assignment.intValue(program.intVarsByName.getValue("q"))
+        val p = optimal.assignment.intValue(program.intVarsByName.getValue("p"))
+        val r = optimal.assignment.intValue(program.intVarsByName.getValue("r"))
+        val o = optimal.assignment.intValue(program.intVarsByName.getValue("o"))
+
+        assertEquals(22L, o)
+        assertEquals(o, q + p + 2L * r)
+        assertEquals(n.toInt(), setOf(2L, n, q, p).size)
+    }
+
+    @Test
+    fun `nvalue enumeration should keep solutions above the squeezed window`() {
+        val program = parseFlatZinc(
+            """
+            var 2..3: n :: output_var;
+            var 4..7: q :: output_var;
+            var 3..4: p :: output_var;
+            constraint fzn_nvalue(n,[2,n,q,p]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val nVar = program.intVarsByName.getValue("n")
+        val qVar = program.intVarsByName.getValue("q")
+        val pVar = program.intVarsByName.getValue("p")
+
+        val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { Triple(it.ints[nVar], it.ints[qVar], it.ints[pVar]) }
+            .toSet()
+
+        assertTrue(Triple(3L, 7L, 3L) in actual)
+    }
+
+    @Test
+    fun `sort with a shared gapped variable should find its valid solution`() {
+        val program = parseFlatZinc(
+            """
+            predicate fzn_sort(array [int] of var int: x, array [int] of var int: y);
+            var {0,2,3}: a :: output_var;
+            var 0..1: b :: output_var;
+            var 1..2: c :: output_var;
+            constraint fzn_sort([b,a],[a,c]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val sat = assertIs<SolveResult.Sat>(program.solve())
+        assertEquals(0L, sat.assignment.intValue(program.intVarsByName.getValue("a")))
+        assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("b")))
+        assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("c")))
     }
 }

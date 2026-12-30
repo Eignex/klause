@@ -40,6 +40,7 @@ internal data class SymbolicLocalSearchModel(
     val linearObjective: LinearObjective? = null,
     val guideWork: WorkMeter? = null,
     val updateAuxReals: (Sample, DoubleArray) -> Unit = { _, _ -> },
+    val refutingFactors: ((Sample) -> IntArray)? = null,
 )
 
 // Evaluates a quadratic objective in binary64, negated when maximizing so lower is always better.
@@ -209,6 +210,7 @@ internal fun buildNonlinearIntegerLocalSearchModel(
         linearObjective = linearObjective,
         guideWork = guideWork,
         updateAuxReals = { sample, reals -> for (step in auxSteps) step(sample, reals) },
+        refutingFactors = if (fixedSource) null else { candidate -> guide.refutingFactors(candidate, wideIntPins) },
     )
 }
 

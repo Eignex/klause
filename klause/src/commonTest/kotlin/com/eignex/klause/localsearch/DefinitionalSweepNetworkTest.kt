@@ -93,37 +93,33 @@ class DefinitionalSweepNetworkTest {
 
     @Test
     fun `unblocked definitions should propagate current inputs through an unchanged seed`() {
-        for (block in listOf("pin", "owner")) {
-            val problem = Problem(0, 3, Array(3) { IntDomain(0, 20) }, emptyArray())
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-            state.invariants = InvariantNetwork(
-                listOf(
-                    DefinitionalSweep.SweepNode.IntDef(
-                        FunctionalObjective.Plus(1, FunctionalObjective.Operand.v(0), FunctionalObjective.Operand.c(1)),
-                        intArrayOf(0),
-                    ),
-                    DefinitionalSweep.SweepNode.IntDef(
-                        FunctionalObjective.Plus(2, FunctionalObjective.Operand.v(1), FunctionalObjective.Operand.c(1)),
-                        intArrayOf(1),
-                    ),
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 20) }, emptyArray())
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.invariants = InvariantNetwork(
+            listOf(
+                DefinitionalSweep.SweepNode.IntDef(
+                    FunctionalObjective.Plus(1, FunctionalObjective.Operand.v(0), FunctionalObjective.Operand.c(1)),
+                    intArrayOf(0),
                 ),
-                3,
-                0,
-            )
-            state.apply(Move.IntSet(0, 2))
-            if (block == "pin") state.moveSink.setAssumptions(Assumptions(ints = mapOf(1 to 3L)))
-            else state.moveSink.setOwners(intArrayOf(-1, 7, -1))
-            state.apply(Move.IntSet(0, 5))
-            assertEquals(3L, state.assignment.intValue(1))
-            assertEquals(4L, state.assignment.intValue(2))
-            state.moveSink.setAssumptions(Assumptions.None)
-            state.moveSink.setOwners(null)
+                DefinitionalSweep.SweepNode.IntDef(
+                    FunctionalObjective.Plus(2, FunctionalObjective.Operand.v(1), FunctionalObjective.Operand.c(1)),
+                    intArrayOf(1),
+                ),
+            ),
+            3,
+            0,
+        )
+        state.apply(Move.IntSet(0, 2))
+        state.moveSink.setAssumptions(Assumptions(ints = mapOf(1 to 3L)))
+        state.apply(Move.IntSet(0, 5))
+        assertEquals(3L, state.assignment.intValue(1))
+        assertEquals(4L, state.assignment.intValue(2))
+        state.moveSink.setAssumptions(Assumptions.None)
 
-            state.apply(Move.IntSet(0, 5))
+        state.apply(Move.IntSet(0, 5))
 
-            assertEquals(6L, state.assignment.intValue(1))
-            assertEquals(7L, state.assignment.intValue(2))
-        }
+        assertEquals(6L, state.assignment.intValue(1))
+        assertEquals(7L, state.assignment.intValue(2))
     }
 
     @Test
@@ -213,28 +209,6 @@ class DefinitionalSweepNetworkTest {
                 assertEquals(listOf(4, 5), structuralCone.map { network.node(it).out })
             }
         }
-    }
-
-    @Test
-    fun `definition propagation should preserve implicitly owned outputs`() {
-        val problem = intProblem(Product(0, 1, 2), IntDomain(0, 1), IntDomain(3, 3), IntDomain(0, 3))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3)).network(3, 0)
-        state.moveSink.setOwners(intArrayOf(-1, -1, 7))
-        state.assignment.setInt(0, 0)
-        state.assignment.setInt(1, 3)
-        state.assignment.setInt(2, 0)
-        state.recompute()
-
-        val predicted = state.netDelta(Move.IntSet(0, 1))
-        state.apply(Move.IntSet(0, 1))
-
-        assertEquals(0L, state.assignment.intValue(2))
-        assertTrue(state.cost > 0L)
-        assertEquals(state.cost, predicted)
-        val cost = state.cost
-        state.recompute()
-        assertEquals(cost, state.cost)
     }
 
     @Test

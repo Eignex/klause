@@ -52,7 +52,7 @@ internal class MddExplainer(
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun prune(state: PropagationState, pos: Int, atTrail: Int, value: Long? = null): IntArray {
-        val cut = Cut(state, atTrail)
+        val cut = Cut(state, atTrail, reachTo = pos, acceptFrom = pos + 1)
         val idx = index()
         if (value != null) {
             val symbols = idx.symbolSupports(transitions) { state.checkFiniteWork() }
@@ -112,7 +112,7 @@ internal class MddExplainer(
 
     @Suppress("ReturnCount")
     fun pruneBound(state: PropagationState, pos: Int, lower: Boolean, bound: Long, atTrail: Int): IntArray {
-        val cut = Cut(state, atTrail)
+        val cut = Cut(state, atTrail, reachTo = pos, acceptFrom = pos + 1)
         val root = state.rootDomains[seq[pos]]
         if (if (lower) bound <= root.min else bound >= root.max) return IntArray(0)
         val from = if (lower) root.min else bound + 1L
@@ -129,7 +129,7 @@ internal class MddExplainer(
     }
 
     fun conflict(state: PropagationState, atTrail: Int): IntArray {
-        val cut = Cut(state, atTrail)
+        val cut = Cut(state, atTrail, reachTo = n, acceptFrom = n)
         if (accepting.any { it in 0 until numStatesPerLayer[n] && cut.fwd[n][it] }) {
             // Only the cost can then be at odds with the diagram.
             check(cost >= 0) { "an mdd without cost failed with an accepted word" }
@@ -140,7 +140,7 @@ internal class MddExplainer(
     }
 
     fun costBound(state: PropagationState, lower: Boolean, atTrail: Int): IntArray {
-        val cut = Cut(state, atTrail)
+        val cut = Cut(state, atTrail, reachTo = 0, acceptFrom = n)
         val bound = cut.livePathWeight(lower) ?: return cut.finish()
         cut.cutLighter(lower, bound)
         return cut.finish()
@@ -176,8 +176,15 @@ internal class MddExplainer(
         return cut.finish()
     }
 
+    // Forward reachability holds up to layer `reachTo` and backward from layer `acceptFrom`. A prune walks the
+    // prefix before its position and the suffix after it, a conflict the prefix alone, a cost bound neither.
     @Suppress("TooManyFunctions")
-    private inner class Cut(private val state: PropagationState, val atTrail: Int) : ReasonLiterals() {
+    private inner class Cut(
+        private val state: PropagationState,
+        val atTrail: Int,
+        reachTo: Int,
+        acceptFrom: Int,
+    ) : ReasonLiterals() {
         private val idx = index()
         private val domains = Array(n) {
             state.checkFiniteWork()
@@ -192,17 +199,46 @@ internal class MddExplainer(
 
         init {
             if (initial in 0 until numStatesPerLayer[0]) fwd[0][initial] = true
-            for (i in 0 until n) {
+            for (i in 0 until reachTo) markReachable(i)
+            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) bwd[n][q] = true
+            for (i in n - 1 downTo acceptFrom) markAccepting(i)
+        }
+
+        // Both sweeps read an edge's past domain only while its far state is unmarked.
+        private fun markReachable(layer: Int) {
+            val head = idx.fwdHead[layer]
+            val ptr = idx.fwdPtr[layer]
+            val next = fwd[layer + 1]
+            for (src in 0 until numStatesPerLayer[layer]) {
                 state.checkFiniteWork()
-                forEachRecord(i) { src, lo, hi, dst, _ ->
-                    if (fwd[i][src] && contains(i, lo, hi)) fwd[i + 1][dst] = true
+                if (!fwd[layer][src]) continue
+                for (k in head[src] until head[src + 1]) {
+                    state.checkFiniteWork()
+                    val p = ptr[k]
+                    val dst = transitions[p + 2].toInt()
+                    if (dst in next.indices && !next[dst] && contains(layer, transitions[p + 1], recordHi(p))) {
+                        next[dst] = true
+                    }
                 }
             }
-            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) bwd[n][q] = true
-            for (i in n - 1 downTo 0) {
+        }
+
+        private fun markAccepting(layer: Int) {
+            val head = idx.bwdHead[layer]
+            val srcs = idx.bwdSrc[layer]
+            val syms = idx.bwdSym[layer]
+            val symsHi = idx.bwdSymHi?.get(layer)
+            val previous = bwd[layer]
+            for (dst in 0 until numStatesPerLayer[layer + 1]) {
                 state.checkFiniteWork()
-                forEachRecord(i) { src, lo, hi, dst, _ ->
-                    if (bwd[i + 1][dst] && contains(i, lo, hi)) bwd[i][src] = true
+                if (!bwd[layer + 1][dst]) continue
+                for (k in head[dst] until head[dst + 1]) {
+                    state.checkFiniteWork()
+                    val src = srcs[k]
+                    val lo = syms[k]
+                    if (src in previous.indices && !previous[src] && contains(layer, lo, symsHi?.get(k) ?: lo)) {
+                        previous[src] = true
+                    }
                 }
             }
         }

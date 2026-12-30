@@ -15,7 +15,7 @@ internal abstract class TrailedSlackRows(protected val state: PropagationState) 
 
     protected fun logSlack(rowId: Int, oldSlack: Long) {
         if (!state.undoLogging) return
-        val value = if (oldSlack in 0L..Int.MAX_VALUE.toLong()) oldSlack else {
+        val value = if (oldSlack ushr (Int.SIZE_BITS - 1) == 0L) oldSlack else {
             wide.add(oldSlack)
             0xFFFFFFFFL
         }

@@ -70,11 +70,15 @@ object PortfolioBuilder {
             problem, scenario, objective as? LinearObjective, lsObjective, definitionalSweep, onEvent, profile,
             scorer = scorer,
         )
+        val primary = factories.filter { it.descriptor?.standbyForLp != true }
+        val standby = factories.filter { it.descriptor?.standbyForLp == true }
         val single = scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
-            factories.size == 1
-        val count = if (single) 1 else maxOf(factories.size, scenario.cores)
-        return materializeBound(count, binding) { index ->
-            factories[index % factories.size].materialize(index, scenario.seed, scenario.nodeBudget)
+            primary.size == 1
+        val primaryCount = if (single) 1 else maxOf(primary.size, scenario.cores)
+        val totalCount = primaryCount + standby.size
+        return materializeBound(totalCount, binding) { index ->
+            val factory = if (index < primaryCount) primary[index % primary.size] else standby[index - primaryCount]
+            factory.materialize(index, scenario.seed, scenario.nodeBudget)
         }
     }
 
@@ -135,11 +139,12 @@ object PortfolioBuilder {
         }
         val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val configs = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
+        val standbyConfigs = plan.standbyArms
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
         }
         val strategies = configs.map { it.strategy }.filter { it != ExecutionStrategy.COMPLETE }.toSet()
-        val deferredHints = scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&
+        val deferredHints = scenario.engine == EngineMix.MIXED &&
             strategies.isNotEmpty() && weightedSource == null && sourceHints != null
         val viewsProvider = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
             if (strategies.isEmpty() || weightedSource != null) null else sourceHints?.invoke(strategies)
@@ -153,10 +158,12 @@ object PortfolioBuilder {
         val maxSat = profile.problemClass == ProblemClass.Sat && scenario.kind == Kind.COP
         val deferCore = scenario.engine == EngineMix.MIXED && scenario.btPool == null &&
             !maxSat && (count > scenario.cores || scenario.cores == 1)
-        val clausePeers = (0 until count).count {
+        val primaryClausePeers = (0 until count).count {
             val config = configs[it % configs.size]
             config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig
-        } > 1
+        }
+        val standbyClausePeers = standbyConfigs.count { it is BacktrackWorkerConfig || it is CoreGuidedWorkerConfig }
+        val clausePeers = primaryClausePeers + standbyClausePeers > 1
         val hasCompletePeers = configs.any {
             it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
         }
@@ -176,19 +183,23 @@ object PortfolioBuilder {
             scorer = scorer,
         ) else null
         val identity = weighted?.identity ?: ModelIdentity.of(problem, scorer?.objective ?: objective)
-        return configs.mapIndexed { armId, config ->
+        val allConfigs = configs + standbyConfigs
+        val allSeats = plan.seats + List(standbyConfigs.size) { "standby/${ArmRole.LearningProof.label}" }
+        return allConfigs.mapIndexed { armId, config ->
+            val standbyForLp = armId >= configs.size
             val family = config.strategy.family
-            val auxiliaryProof = config is CoreGuidedWorkerConfig && deferCore
+            val auxiliaryProof = !standbyForLp && config is CoreGuidedWorkerConfig && deferCore
             val earlyCoreTrial = auxiliaryProof && scenario.earlyCoreAdmission
             val improvementOnly = when {
+                standbyForLp -> false
                 auxiliaryProof -> !scenario.earlyCoreAdmission
                 config is AlnsWorkerConfig && scenario.cores == 1 &&
                     scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP -> true
                 else -> armId >= plan.firstSolutionCount
             }
             val descriptor = descriptorFor(
-                config, armId, family, plan.seats[armId], problem, objective, scorer, weighted, pools, identity,
-                scenario, auxiliaryProof, earlyCoreTrial, improvementOnly,
+                config, armId, family, allSeats[armId], problem, objective, scorer, weighted, pools, identity,
+                scenario, auxiliaryProof, earlyCoreTrial, improvementOnly, standbyForLp,
             )
             onEvent?.let { observe ->
                 val authority = when {
@@ -204,7 +215,7 @@ object PortfolioBuilder {
                         WorkerSourceMapping.CHECKED_RECONSTRUCTION
                     } else WorkerSourceMapping.WORKING_COORDINATES)
                 observe("portfolio", SearchEvent.WorkerAdmission(config.label, true,
-                    requirements.toString(), emptyList(), selected = true, role = plan.seats[armId]))
+                    requirements.toString(), emptyList(), selected = true, role = allSeats[armId]))
             }
             FinitePortfolioFactory(armId, family, descriptor) { index, seed, budget ->
                 val admitted = when {
@@ -242,57 +253,14 @@ object PortfolioBuilder {
                 }
                 worker.bindEvidence(identity).also {
                     if (weighted != null) it.family = family
-                    it.role = plan.seats[armId]
+                    it.role = allSeats[armId]
                     it.earlyCoreTrial = earlyCoreTrial
                     it.retainInitialProofCoverage = auxiliaryProof
                     it.improvementOnly = improvementOnly
+                    it.standbyForLp = standbyForLp
                 }
                 worker
             }
-        }
-    }
-
-    /**
-     * Materializes the local-search configs in [lsLabels] (`["all"]` selects the whole pool),
-     * plus [backtrackWorkers] backtrack arms of [kind]. Bypasses [PortfolioComposition] and
-     * cross-arm sharing for per-worker attribution; remaining wiring matches [build]. For an [objective] minimised by
-     * its score, `["all"]` and the backtrack arms leave out the recipes that need a linear objective.
-     */
-    fun buildExplicit(
-        problem: BakedProblem,
-        lsLabels: List<String>,
-        backtrackWorkers: Int,
-        kind: Kind,
-        seed: Long = 0L,
-        lsLambda: Double = 1.0,
-        objective: Objective? = null,
-        lsObjective: IncrementalObjective? = null,
-        definitionalSweep: DefinitionalSweep? = null,
-        onEvent: ((worker: String, event: SearchEvent) -> Unit)? = null,
-    ): List<PortfolioWorker> {
-        val linear = objective as? LinearObjective
-        val scorer = scorerOf(objective, lsObjective, kind)
-        val facts = ProblemFacts.assumed(kind, linearObjective = scorer == null)
-        val check = capturedRealAcceptance(problem, ExecutionControl.Never)
-        val arms = explicitArms(lsLabels, backtrackWorkers, kind, facts)
-            .map { it.deciding(problem.semantics.relaxesFeasibility, check) }
-        return materializeExplicit(problem, arms, scorer?.objective ?: objective) { arm, index ->
-            val site = WorkerSite(problem, index, index, seed, lsLambda, definitionalSweep, onEvent)
-            if (scorer != null) arm.materializeScored(site, scorer) else arm.materialize(site, linear, lsObjective)
-        }
-    }
-
-    private fun explicitArms(
-        lsLabels: List<String>,
-        backtrackWorkers: Int,
-        kind: Kind,
-        facts: ProblemFacts,
-    ): List<WorkerConfig> {
-        require(backtrackWorkers >= 0) { "backtrackWorkers must be ≥ 0" }
-        val labels = if (lsLabels == listOf("all")) LocalSearchCatalog.labels(kind, facts) else lsLabels
-        return buildList {
-            labels.mapTo(this) { LocalSearchWorkerConfig.byLabel(it) }
-            if (backtrackWorkers > 0) addAll(BacktrackWorkerConfig.diverse(kind, backtrackWorkers, facts = facts))
         }
     }
 
@@ -314,21 +282,6 @@ object PortfolioBuilder {
             provesResults = worker.permitsSourceProofs,
         ),
     )
-
-    // Sharing would confound per-worker attribution. An arm's position is its armId and offsets its seed.
-    private fun materializeExplicit(
-        problem: BakedProblem,
-        arms: List<WorkerConfig>,
-        objective: Objective?,
-        create: (WorkerConfig, Int) -> PortfolioWorker,
-    ): List<PortfolioWorker> {
-        val binding = runtimeBinding(problem, objective)
-        val workers = materializeBound(arms.size, binding) { i ->
-            create(arms[i], i).bindEvidence(ModelIdentity.of(problem, objective))
-        }
-        check(workers.isNotEmpty()) { "portfolio produced no workers" }
-        return workers
-    }
 
     @Suppress("TooGenericExceptionCaught")
     private fun materializeBound(
@@ -429,6 +382,7 @@ object PortfolioBuilder {
         auxiliaryProof: Boolean,
         earlyCoreTrial: Boolean,
         improvementOnly: Boolean,
+        standbyForLp: Boolean,
     ): PortfolioWorkerDescriptor {
         val label = (config as? AlnsWorkerConfig)?.profile?.label ?: config.label
         val sampleParams = (config as? BacktrackWorkerConfig)?.recipe?.build(scenario.seed + 1000L + armId, null)
@@ -454,6 +408,8 @@ object PortfolioBuilder {
             earlyCoreTrial = earlyCoreTrial,
             retainInitialProofCoverage = auxiliaryProof,
             improvementOnly = improvementOnly,
+            standbyForLp = standbyForLp,
+            deferParallelMaterialization = weighted == null || standbyForLp,
             restartingSearch = restartingSearch,
             controlsObjectiveCutoff = config is BacktrackWorkerConfig && objective != null,
             permitsSourceProofs = permitsSourceProofs,
@@ -467,8 +423,6 @@ object PortfolioBuilder {
             scorer = scorer,
             evidenceModel = identity,
             executionAssumptions = sampleParams?.assumptions ?: Assumptions.None,
-            mayHaveBooleanProofRecipe = config is BacktrackWorkerConfig && objective == null &&
-                weighted == null && config.arm != BacktrackArm.CoreGuided,
         )
     }
 }

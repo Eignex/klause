@@ -17,6 +17,7 @@ import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
@@ -60,7 +61,7 @@ class Mdd(
         require(seq.isNotEmpty()) { "Mdd: empty seq" }
         require(numStatesPerLayer.size == seq.size + 1) { "Mdd: numStatesPerLayer must be seq.size+1" }
         if (layerStarts.size == 2 && seq.size > 1) {
-            require(recordStride == 4 && layerStarts[0] == 0 && layerStarts[1] == transitions.size)
+            require(layerStarts[0] == 0 && layerStarts[1] == transitions.size)
             require(numStatesPerLayer.all { it == numStatesPerLayer[0] })
         } else {
             require(layerStarts.size == seq.size + 1) { "Mdd: layerStarts must be seq.size+1" }
@@ -134,7 +135,38 @@ class Mdd(
             newTransitions[p + 1] = valueMap(newTransitions[p + 1])
             p += recordStride
         }
-        return Mdd(seq, numStatesPerLayer, layerStarts, newTransitions, initial, accepting, recordStride, cost)
+        val relabelled = if (inRecordOrder(transitions)) sortedRecords(newTransitions) else newTransitions
+        return Mdd(seq, numStatesPerLayer, layerStarts, relabelled, initial, accepting, recordStride, cost)
+    }
+
+    private fun compareRecords(records: LongArray, a: Int, b: Int): Int {
+        for (k in 0 until recordStride) {
+            val order = records[a + k].compareTo(records[b + k])
+            if (order != 0) return order
+        }
+        return 0
+    }
+
+    private fun inRecordOrder(records: LongArray): Boolean = (0 until layerStarts.lastIndex).all { block ->
+        (layerStarts[block] + recordStride until layerStarts[block + 1] step recordStride).all {
+            compareRecords(records, it - recordStride, it) <= 0
+        }
+    }
+
+    // Relabelled symbols leave an ordered block out of order, and the verifier compares the keys record by record.
+    private fun sortedRecords(records: LongArray): LongArray {
+        val sorted = LongArray(records.size)
+        for (block in 0 until layerStarts.lastIndex) {
+            val start = layerStarts[block]
+            val order = argsortBy((layerStarts[block + 1] - start) / recordStride) { a, b ->
+                compareRecords(records, start + a * recordStride, start + b * recordStride)
+            }
+            for (i in order.indices) {
+                val from = start + order[i] * recordStride
+                records.copyInto(sorted, start + i * recordStride, from, from + recordStride)
+            }
+        }
+        return sorted
     }
 
     override val variables: VarList = SpanIntVars(if (cost >= 0) seq + intArrayOf(cost) else seq.copyOf())

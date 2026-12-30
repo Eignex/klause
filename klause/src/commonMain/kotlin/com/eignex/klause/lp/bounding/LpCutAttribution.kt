@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.bounding
 
+import com.eignex.klause.lp.LpCutRecipe
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutSeparator
 import com.eignex.klause.lp.cut.SharedCut
@@ -9,8 +10,8 @@ import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.hasIntegralObjective
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.LpRelaxation
-import com.eignex.klause.stats.LpCutRecipe
 import com.eignex.klause.stats.LpPhaseStats
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
@@ -19,11 +20,7 @@ import kotlin.time.TimeSource
 
 internal fun LpEngine.beginCutAttribution(route: LpRoute) {
     sink.lp.cutLifecycle.recipe = route
-    sink.lp.cutLifecycle.kind = when {
-        params.lpPlan.componentOwnership -> LpCutRecipe.COMPONENT
-        ordinaryCutSeparation -> LpCutRecipe.ORDINARY
-        else -> LpCutRecipe.STRUCTURAL
-    }
+    sink.lp.cutLifecycle.kind = if (ordinaryCutSeparation) LpCutRecipe.ORDINARY else LpCutRecipe.STRUCTURAL
 }
 
 internal fun LpEngine.constructCuts(separator: CutSeparator, context: CutContext): List<Cut> =

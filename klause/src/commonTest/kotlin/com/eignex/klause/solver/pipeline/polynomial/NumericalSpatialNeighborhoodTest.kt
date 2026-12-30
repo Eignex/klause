@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
@@ -14,6 +13,7 @@ import com.eignex.klause.bnb.SpatialObjective
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertFalse

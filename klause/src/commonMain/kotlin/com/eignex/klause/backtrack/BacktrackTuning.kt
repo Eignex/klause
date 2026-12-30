@@ -1,17 +1,6 @@
 package com.eignex.klause.backtrack
 
-// Fixed non-heuristic backtracking constants: cross-engine work-unit calibrations, per-operation work charges,
-// and initial growing-table capacity.
-
-// Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
-internal const val LP_WORK_PER_NODE: Long = 600L
-
-// Converts component theory work (such as exact polynomial arithmetic) to approximate CP-node cost for slice
-// accounting; follows [LP_WORK_PER_NODE] so complete and local-search polynomial arms price work at the same rate.
-internal const val THEORY_WORK_PER_NODE: Long = LP_WORK_PER_NODE
-
-// Converts propagation visits to approximate CP-node cost without changing slice sizes.
-internal const val PROPAGATION_WORK_PER_NODE: Long = 4_000L
+// Fixed non-heuristic backtracking constants: per-operation work charges and initial growing-table capacity.
 
 // Root learned retirement work charged per capture.
 internal const val RETIREMENT_CAPTURE_WORK: Long = 2L
@@ -84,10 +73,6 @@ internal data class BacktrackTuning(
     // Upper bound on variables/candidates scanned by LP branching and indexed by directional history; exceeding skips
     // LP branching or ignores additional directional-history candidates and falls back to the baseline selector.
     val lpGuidanceMaxCandidates: Int = 8192,
-    // Best-bound tree search: exceeding lbTreeBudget ends root primal tree search and returns the best seed found;
-    // exceeding rootCrashWorkLimit stops crash-basis construction and starts from the current/standard basis.
-    val lbTreeBudget: Long = 256L,
-    val rootCrashWorkLimit: Long = 100_000L,
     // Directional history: observations beyond directionalHistoryMaxDepth are ignored, keeping baseline ordering.
     val directionalHistoryMaxDepth: Int = 128,
     // Checked directional history: the divisor of the engine's solve work its probes may spend, and the least
@@ -103,9 +88,6 @@ internal data class BacktrackTuning(
     val pumpMinFlip: Int = 3,
     val pumpAssemblyMaxStorageUnits: Long = 262_144L,
     val pumpComponentStorageBytes: Long = 16L * 1024L * 1024L,
-    // Features of the regression variable selector.
-    val regressionPropSquash: Double = 16.0,
-    val regressionActivityDecay: Double = 0.95,
     // The BacktrackParams fields set through `--tune backtrack.<key>=<value>`, by key. A field without an entry keeps
     // each arm's configured value.
     val paramEdits: Map<String, (BacktrackParams) -> BacktrackParams> = emptyMap(),
@@ -140,8 +122,6 @@ internal data class BacktrackTuning(
 
     private fun validateLpAndSelector() {
         require(lpGuidanceMaxCandidates >= 0) { "lpGuidanceMaxCandidates must be non-negative" }
-        require(lbTreeBudget >= 0L) { "lbTreeBudget must be non-negative" }
-        require(rootCrashWorkLimit >= 1L) { "rootCrashWorkLimit must be positive" }
         require(directionalHistoryMaxDepth >= 0) { "directionalHistoryMaxDepth must be non-negative" }
         require(checkedHistoryWorkShare >= 1L) { "checkedHistoryWorkShare must be positive" }
         require(checkedHistoryMinWork >= 0L) { "checkedHistoryMinWork must be non-negative" }
@@ -150,12 +130,6 @@ internal data class BacktrackTuning(
         require(pumpMinFlip >= 1) { "pumpMinFlip must be positive" }
         require(pumpAssemblyMaxStorageUnits >= 0L) { "pumpAssemblyMaxStorageUnits must be non-negative" }
         require(pumpComponentStorageBytes >= 0L) { "pumpComponentStorageBytes must be non-negative" }
-        require(regressionPropSquash.isFinite() && regressionPropSquash > 0.0) {
-            "regressionPropSquash must be positive"
-        }
-        require(regressionActivityDecay.isFinite() && regressionActivityDecay > 0.0 && regressionActivityDecay <= 1.0) {
-            "regressionActivityDecay must be in (0, 1]"
-        }
     }
 
     companion object {

@@ -107,24 +107,6 @@ class MddInvariantTest {
     }
 
     @Test
-    fun `cost-MDD seed should set the cost var to an edge weight beyond Int range`() {
-        val factor = Mdd(
-            seq = intArrayOf(0),
-            numStatesPerLayer = intArrayOf(1, 1),
-            layerStarts = intArrayOf(0, 4),
-            transitions = longArrayOf(0, 1, 0, 3_000_000_000L),
-            initial = 0,
-            accepting = intArrayOf(0),
-            recordStride = 4,
-            cost = 1,
-        )
-        val problem = Problem(0, 2, arrayOf(IntDomain(1, 1), IntDomain(0, 5_000_000_000L)), arrayOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        assertEquals(3_000_000_000L, state.assignment.intValue(1))
-    }
-
-    @Test
     fun `incremental degree and delta should match a full recompute over a stream of moves`() {
         val problem = intProblem(pairMdd(), IntDomain(1, 2), IntDomain(1, 2))
         val state = LocalSearchState(problem.bake(), Random(7))

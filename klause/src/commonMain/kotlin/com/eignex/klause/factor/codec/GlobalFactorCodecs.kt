@@ -12,8 +12,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
@@ -80,9 +78,6 @@ internal class IncreasingPayload(val xs: IntArray, val strict: Boolean)
 internal class SortPayload(val xs: IntArray, val ys: IntArray)
 
 @Serializable
-internal class ValuePrecedePayload(val s: Long, val t: Long, val xs: IntArray)
-
-@Serializable
 internal class ValuePrecedeChainPayload(val values: LongArray, val xs: IntArray, val covered: Boolean = false)
 
 @Serializable
@@ -92,33 +87,10 @@ internal class LexLessPayload(val xs: IntArray, val ys: IntArray, val strict: Bo
 internal class InversePayload(val f: IntArray, val g: IntArray, val fOffset: Int = 0, val gOffset: Int = 0)
 
 @Serializable
-internal class SymmetricAllDifferentPayload(val xs: IntArray, val indexOffset: Int = 0)
-
-@Serializable
 internal class CircuitPayload(val succ: IntArray, val subcircuit: Boolean = false)
 
 @Serializable
 internal class BinPackingPayload(val bins: IntArray, val sizes: LongArray, val capacity: Long)
-
-@Serializable
-private class BinaryGlobalCardinalityPayload(
-    val xs: IntArray,
-    val cover: LongArray,
-    val countVars: PresentCollection<IntArray>? = null,
-    val countLow: PresentCollection<IntArray>? = null,
-    val countHigh: PresentCollection<IntArray>? = null,
-    val closed: Boolean = false,
-    val presents: IntArray? = null,
-)
-
-private fun GlobalCardinalityPayload.toBinary() = BinaryGlobalCardinalityPayload(
-    xs, cover, countVars?.let(::PresentCollection), countLow?.let(::PresentCollection),
-    countHigh?.let(::PresentCollection), closed, presents,
-)
-
-private fun BinaryGlobalCardinalityPayload.toPayload() = GlobalCardinalityPayload(
-    xs, cover, countVars?.elements, countLow?.elements, countHigh?.elements, closed, presents,
-)
 
 private fun IntArray.orNullIfEmpty(): IntArray? = takeIf { it.isNotEmpty() }
 
@@ -230,7 +202,7 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 it.xs, it.cover, it.countVars, it.countLow, it.countHigh, it.closed, it.presents ?: IntArray(0),
             )
         },
-    ).withNonJsonPayload(GlobalCardinalityPayload::toBinary, BinaryGlobalCardinalityPayload::toPayload),
+    ),
     factorCodec<NValue, NValuePayload>(
         "nValue",
         { NValuePayload(it.n, it.xs, it.mode, it.presents.orNullIfEmpty(), it.exceptSet.orNullIfEmpty()) },
@@ -242,11 +214,6 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         { Increasing(it.xs, it.strict) },
     ),
     factorCodec<Sort, SortPayload>("sort", { SortPayload(it.xs, it.ys) }, { Sort(it.xs, it.ys) }),
-    factorCodec<ValuePrecede, ValuePrecedePayload>(
-        "valuePrecede",
-        { ValuePrecedePayload(it.s, it.t, it.xs) },
-        { ValuePrecede(it.s, it.t, it.xs) },
-    ),
     factorCodec<ValuePrecedeChain, ValuePrecedeChainPayload>(
         "valuePrecedeChain",
         { ValuePrecedeChainPayload(it.values, it.xs, it.covered) },
@@ -261,11 +228,6 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "inverse",
         { InversePayload(it.f, it.g, it.fOffset, it.gOffset) },
         { Inverse(it.f, it.g, it.fOffset, it.gOffset) },
-    ),
-    factorCodec<SymmetricAllDifferent, SymmetricAllDifferentPayload>(
-        "symmetricAllDifferent",
-        { SymmetricAllDifferentPayload(it.xs, it.indexOffset) },
-        { SymmetricAllDifferent(it.xs, it.indexOffset) },
     ),
     factorCodec<Circuit, CircuitPayload>(
         "circuit",

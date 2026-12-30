@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb.linear
 
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
@@ -27,6 +26,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing

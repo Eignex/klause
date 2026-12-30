@@ -72,8 +72,10 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
     private val continuous = inert(AssignmentCheckCapability.SOURCE_CERTIFICATION, CONTINUOUS_ENFORCEMENT)
     private val emptyDomain = inert(AssignmentCheckCapability.SOURCE_CERTIFICATION,
         "Empty real membership is enforced by finite propagation and exact source certification.")
-    private val redundant = inert(AssignmentCheckCapability.REDUNDANT,
-        "Posted with the source rows that enforce the same assignments in local search.")
+    private val gaussianParity = inert(
+        AssignmentCheckCapability.UNSUPPORTED,
+        "Enforced by candidate checks unless peer Xor rows are scored in local search.",
+    )
     private val symmetry = inert(AssignmentCheckCapability.REDUNDANT,
         "Symmetry restrictions select CP representatives without restricting source witnesses.")
     private val propagationOnly = inert(AssignmentCheckCapability.UNSUPPORTED, "Custom propagation-only factor.")
@@ -102,10 +104,10 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is ObjectiveBoundFactor -> heuristic
         is RealFiniteDomain -> if (factor.size == 0) emptyDomain else heuristic
         is RealFunction -> heuristic
-        is GaussianXor -> redundant
+        is GaussianXor -> gaussianParity
         is SymmetryHandling -> symmetry
-        is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,
-        is NValue, is SymmetricAllDifferent, is Inverse, is ValuePrecede, is ValuePrecedeChain,
+        is Table, is ConflictTable, is RootedTree, is Mdd, is GlobalCardinality,
+        is NValue, is Inverse, is ValuePrecedeChain,
         is DivMod, is Increasing,
         is Circuit, is Cumulative, is Reified, is BinPacking, is Diffn, is BoxPacking,
         is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> graded

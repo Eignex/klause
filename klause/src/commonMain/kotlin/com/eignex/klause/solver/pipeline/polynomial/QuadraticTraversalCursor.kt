@@ -3,12 +3,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
-import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.backtrack.TraversalSlice
-import com.eignex.klause.backtrack.searchWork
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

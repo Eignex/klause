@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.RealDomainInvalid
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
@@ -27,6 +25,8 @@ import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

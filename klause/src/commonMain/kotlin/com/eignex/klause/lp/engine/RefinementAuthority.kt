@@ -276,11 +276,16 @@ internal class RefinementMeter(
     }
 
     fun number(value: BigFraction): BigFraction {
+        chargeNumber(value)
+        return value
+    }
+
+    private fun chargeNumber(value: BigFraction): Int {
         val bits = value.maxBitLength()
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         charge(bytes = 64L + (bits.toLong() + 7L) / 4L)
-        return value
+        return bits
     }
 
     fun multiply(a: BigFraction, b: BigFraction): BigFraction {
@@ -373,9 +378,7 @@ internal class RefinementMeter(
     }
 
     private fun operands(a: BigFraction, b: BigFraction) {
-        number(a)
-        number(b)
-        val bits = a.maxBitLength().toLong() + b.maxBitLength().toLong() + 1L
+        val bits = chargeNumber(a).toLong() + chargeNumber(b).toLong() + 1L
         if (bits > limits.maxBits) stop(LpRefinementDecline.BITS)
         val limbs = (bits + 63L) / 64L
         charge(limbs * limbs, 128L + 4L * bits)

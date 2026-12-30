@@ -1,9 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.BqpGraphBuilder
 import com.eignex.klause.lp.cut.BqpProductGraph
@@ -19,6 +19,7 @@ import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.sortedKeys
@@ -348,34 +349,20 @@ private fun sharedSumRows(
  * a discrete one when there is one.
  */
 internal fun mirrorRepresentatives(graph: SpatialExpressionGraph): IntArray {
-    val parent = IntArray(graph.numColumns) { it }
-    fun find(x: Int): Int {
-        var r = x
-        while (parent[r] != r) r = parent[r]
-        var c = x
-        while (c != r) {
-            val next = parent[c]
-            parent[c] = r
-            c = next
-        }
-        return r
-    }
-    fun preferFirst(a: Int, b: Int): Boolean {
-        val ka = graph.columns[a].kind
-        val kb = graph.columns[b].kind
-        if (ka != kb) return ka != BnbColumnKind.REAL
-        return a < b
-    }
+    val mirrors = IntDisjointSet(graph.numColumns)
     for (row in graph.linearRows) {
         if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
         if (row.exactLower != BigFraction.ZERO || row.exactUpper != BigFraction.ZERO) continue
         val a0 = row.exactCoeff(0)
         if (row.columns[0] == row.columns[1] || a0.isZero || a0 != row.exactCoeff(1).negated()) continue
-        val ra = find(row.columns[0])
-        val rb = find(row.columns[1])
-        if (preferFirst(ra, rb)) parent[rb] = ra else parent[ra] = rb
+        mirrors.union(row.columns[0], row.columns[1])
     }
-    return IntArray(graph.numColumns) { find(it) }
+    val representatives = IntArray(graph.numColumns)
+    for (group in mirrors.groups()) {
+        val representative = group.firstOrNull { graph.columns[it].kind != BnbColumnKind.REAL } ?: group.first()
+        for (column in group) representatives[column] = representative
+    }
+    return representatives
 }
 
 internal fun rltCutOriginSlack(cut: RltCut, boxes: Array<RealBox>): Any? {

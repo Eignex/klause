@@ -1,12 +1,10 @@
 package com.eignex.klause.evidence
 
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.latched
@@ -173,9 +171,9 @@ class SourceEvidenceVerifier(
         block()
     } catch (stop: ProofStop) {
         stop.verdict
-    } catch (_: PolynomialInterrupted) {
+    } catch (_: ArithmeticInterrupted) {
         SourceEvidenceCheck.Unavailable("original-source arithmetic check cancelled")
-    } catch (_: PolynomialResourceLimit) {
+    } catch (_: ArithmeticResourceLimit) {
         SourceEvidenceCheck.Unavailable("original-source arithmetic allowance exhausted")
     }
 
@@ -364,8 +362,7 @@ class SourceEvidenceVerifier(
                 !scope.condition.implies(imported.scope.condition)
             ) rejectProof("import has a foreign source, objective or stronger assumptions")
             if (claim is SourceClaim.Witness || claim is SourceClaim.Ray ||
-                claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded ||
-                claim is SourceClaim.Extension
+                claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded
             ) rejectProof("import does not establish the requested claim")
             val matching = if (claim is SourceClaim.Bound && imported.claim == SourceClaim.Refutation) {
                 if (scope.objective == null) rejectProof("objective bound has no objective scope")
@@ -435,8 +432,7 @@ class SourceEvidenceVerifier(
                     frames.add(ProofFrame.CheckClaim(SourceClaim.Bound(claim.value), pair.bound, scope))
                     startClaim(SourceClaim.Witness(claim.sample), pair.witness, scope)
                 }
-                is SourceClaim.Clause -> processClause(claim, derivation, scope)
-                is SourceClaim.Limit, is SourceClaim.Unbounded, is SourceClaim.Extension ->
+                is SourceClaim.Limit, is SourceClaim.Unbounded ->
                     stopProof(SourceEvidenceCheck.Unavailable("source-specific claim requires a supported derivation"))
                 SourceClaim.Refutation -> {
                     frames.add(ProofFrame.CheckRefutationInequality)
@@ -450,24 +446,6 @@ class SourceEvidenceVerifier(
                     startInequality(derivation, scope)
                 }
             }
-        }
-
-        private fun processClause(claim: SourceClaim.Clause, derivation: SourceDerivation, scope: SourceScope) {
-            val discharged = derivation as? SourceDerivation.Discharge
-                ?: rejectProof("clause requires a checked conditional refutation")
-            val condition = scope.condition.pinAll(claim.literalCount) { put ->
-                claim.forEachLiteral { id, value ->
-                    step()
-                    if (!context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, id)) ||
-                        scope.condition.booleanValue(id) != null
-                    ) rejectProof("clause discharge requires unpinned declared source Booleans")
-                    put(id, !value)
-                }
-            }
-            if (discharged.refutation.claim != SourceClaim.Refutation) {
-                rejectProof("clause discharge has no refutation claim")
-            }
-            enterEvidence(discharged.refutation, scope.copy(condition = condition))
         }
 
         private fun finishClaim(): Boolean {
@@ -631,18 +609,13 @@ class SourceEvidenceVerifier(
             if (!context.matchesAffineObjective(derived, sign)) {
                 rejectProof("derivation does not establish the source objective coefficients")
             }
-            val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-            val exact = when (val value = claim.value) {
-                is SourceValue.Rational -> algebraic.rational(value.value)
-                is SourceValue.Algebraic -> value.value
-                is SourceValue.Extension ->
-                    stopProof(SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable"))
-            }
-            val rhs = algebraic.multiply(
-                algebraic.rational(sign),
-                algebraic.subtract(exact, algebraic.rational(context.objectiveConstant)),
-            )
-            val comparison = algebraic.compare(algebraic.rational(derived.rhs), rhs)
+            val exact = ExactScalar.of(claim.value)
+                ?: stopProof(SourceEvidenceCheck.Unavailable("symbolic objective checker unavailable"))
+            val evaluator = ExactScalarEvaluator(cancellation)
+            val rhs = evaluator.scaledDifference(sign, exact, context.objectiveConstant)
+                ?: stopProof(SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE))
+            val comparison = evaluator.compare(ExactScalar.Rational(derived.rhs), rhs)
+                ?: stopProof(SourceEvidenceCheck.Unavailable(ALGEBRAIC_UNAVAILABLE))
             if (comparison > 0 || (comparison == 0 && !derived.strict && claim.strict)) {
                 rejectProof("derivation does not establish the objective bound")
             }

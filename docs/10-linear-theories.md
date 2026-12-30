@@ -98,18 +98,6 @@ fractional value, say `n = 3.5`, the search splits into `n <= 3` and `n >= 4`. K
 tries [cuts](09-linear-programming.md#cuts) at such points, since one cut can replace many
 splits.
 
-An incumbent can make the remaining search finite. For example, when minimizing
-`x + y` over nonnegative integers, a solution worth 20 lets the next round impose
-`x + y <= 19`. Each variable is then at most 19. In an exact integer descent, Klause
-can propagate the first local improvement cutoff through unconditional rows. If
-every range closes and the finite propagators can enforce the whole round, the
-next search session uses finite domains. Guarded rows still apply during search.
-
-The narrower domains belong only to that improving search and its stricter local
-cutoffs. The original model keeps its open sides. A failed closure leaves the theory
-in charge, and a proof that no improvement exists establishes optimality for the
-incumbent. All rounds share the solve's remaining work and decision allowances.
-
 Splitting alone does not always end. Consider
 
 ```text
@@ -160,9 +148,9 @@ interface equalities as search proceeds. When every constraint in the query is a
 constraint, the graph refutes conflicts along the trail and supplies the exact leaf model
 directly from its potentials, without building or solving a simplex tableau; disequalities
 that cannot be separated integrally fall back to difference splits within the same graph.
-When only some rows are differences, the graph still rules out contradicted guards and
-checks conflicts along the trail while deferring LP solves after the root until an integer
-split or a leaf model is needed.
+When only some rows are differences, the graph still rules out contradicted guards at the
+root and checks conflicts along the trail while deferring LP solves after the root until an
+integer split or a leaf model is needed.
 
 A short probe for a nonlinear query makes a different trade-off. The linear relaxation
 can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open

@@ -3,29 +3,26 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
 import com.eignex.klause.lp.cut.CutSeparator
-import com.eignex.klause.lp.engine.ComponentLpSolverCapability
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutRowKey
-import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.FloatLpResult
-import com.eignex.klause.lp.engine.FloatNodeView
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
-import com.eignex.klause.lp.engine.ReconstructionLimits
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.RootDomains
+import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
@@ -54,20 +51,10 @@ internal fun LpEngine.rootLpRelaxationBound(
         cut.family == CutFamily.SCHEDULING_COMPLETION ||
             cut.provenance?.facts?.any { it.premise is CutPremise.SchedulingResource } == true
     } else globalCuts
-    val route = when {
-        params.lpPlan.componentOwnership -> "COMPONENT"
-        retainedRootEnabled -> "SPARSE"
-        else -> "STANDALONE"
-    }
-    var stage = "ENTRY"
+    var stage = "AT_SOURCE_LAYOUT"
     val bound = try {
-        if (retainedRootEnabled) {
-            retainedRootLpRelaxationBound(relaxer, sourceCuts, cancellation) { stage = it }
-        } else {
-            stage = "AT_SOURCE_LAYOUT"
-            standaloneRootLpRelaxationBound(relaxer, sourceCuts, cancellation).also {
-                stage = if (it.isNaN()) "DECLINED" else "BOUND"
-            }
+        standaloneRootLpRelaxationBound(relaxer, sourceCuts, cancellation).also {
+            stage = if (it.isNaN()) "DECLINED" else "BOUND"
         }
     } catch (_: CheckedLongOverflowException) {
         stage = "SCALAR_WIDTH"
@@ -76,100 +63,10 @@ internal fun LpEngine.rootLpRelaxationBound(
         stage = "ASSEMBLY_CANCELLED"
         Double.NaN
     } finally {
-        timer.finish("${route}_$stage", totalSolveWork() - before)
+        timer.finish("STANDALONE_$stage", totalSolveWork() - before)
     }
     val preCut = rootBoundBeforeSchedulingCuts?.takeIf { it.first === relaxer }?.second ?: return bound
     return if (bound.isNaN() || preCut > bound) preCut else bound
-}
-
-@Suppress("LongMethod", "CyclomaticComplexMethod") // Root ownership cleanup covers every admission boundary.
-private fun LpEngine.retainedRootLpRelaxationBound(
-    relaxer: CpToLpRelaxation,
-    globalCuts: List<Cut>,
-    cancellation: ExecutionControl,
-    observeStage: (String) -> Unit,
-): Double {
-    if (retainedRootRemainingWork() <= 0L) {
-        observeStage("NO_INITIAL_WORK")
-        return Double.NaN
-    }
-    if (cancellation.pollStop()) {
-        observeStage("CANCELLED_INITIAL")
-        return Double.NaN
-    }
-    // Cut owners retain propagation-derived bounds across root-to-node adoption.
-    val root = if (globalCuts.isEmpty()) null else {
-        observeStage("AT_ROOT_PROPAGATION")
-        PropagationSession(problem, cancellation)
-    }
-    observeStage("AT_SOURCE_LAYOUT")
-    val relaxation = (if (root == null) {
-        val preparation = cancellation or params.cancellation or
-            ExecutionControl { retainedRootRemainingWork() <= 0L }
-        sourceRootRelaxation(relaxer, globalCuts, preparation)
-    } else nodeRelaxation(relaxer, root, globalCuts)) ?: run {
-        cpAdapter.reset()
-        if (retainedRootRemainingWork() <= 0L) {
-            observeStage("SOURCE_LAYOUT_NO_WORK")
-            return Double.NaN
-        }
-        if (cancellation.pollStop()) {
-            observeStage("SOURCE_LAYOUT_CANCELLED")
-            return Double.NaN
-        }
-        observeStage("AT_FALLBACK")
-        return standaloneRootLpRelaxationBound(relaxer, globalCuts, cancellation).also {
-            observeStage(if (it.isNaN()) "FALLBACK_DECLINED" else "FALLBACK_BOUND")
-        }
-    }
-    if (relaxation.model.n == 0) {
-        observeStage("EMPTY_MODEL")
-        return Double.NaN
-    }
-    retainRootPrimalOwner(relaxation)
-    try {
-        if (retainedRootRemainingWork() <= 0L || cancellation.pollStop()) {
-            sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
-            observeStage("QUERY_LOOP_STOPPED")
-            return Double.NaN
-        }
-        observeStage("AT_NUMERICAL_QUERY")
-        val attempt = solveNode(relaxation.model, null, cancellation)
-        if (attempt == null) {
-            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
-            observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
-            return Double.NaN
-        }
-        // Scoped preparation has already charged its scaling-construction reservation.
-        val metrics = if (nodeUsesTrail) propagator.lastMetrics.copy(preparationOps = 0L)
-        else attempt.first.lastMetrics
-        observeRootSolve(attempt.first, metrics)
-        val component = attempt.first as? ComponentLpSolverCapability
-        if (attempt.second?.optimal != true) {
-            retainRootPartialPrimalGuidance(relaxation, component, cancellation)
-        }
-        observeStage("AT_CERTIFICATION")
-        val lower = retainedRootLowerBound(
-            relaxation.model, attempt.second, cancellation,
-            component,
-        )
-        retainRootPrimalGuidance(relaxation, attempt.second, cancellation)
-        val stopped = cancellation.pollStop()
-        val bound = if (stopped) Double.NaN else projectCertifiedLowerBound(relaxation, lower)
-        observeStage(
-            when {
-                stopped -> "CANCELLED_AFTER_QUERY"
-                attempt.second == null && !bound.isNaN() -> "PARTIAL_BOUND"
-                attempt.second == null -> "NO_FLOAT_${attempt.first.lastTermination?.name ?: "NO_TERMINATION"}"
-                lower == null -> "CERTIFICATE_DECLINED"
-                bound.isNaN() -> "SOURCE_PROJECTION_DECLINED"
-                else -> "BOUND"
-            },
-        )
-        return bound
-    } finally {
-        cpAdapter.retainRootProbe(root)
-    }
 }
 
 private fun LpEngine.standaloneRootLpRelaxationBound(
@@ -177,7 +74,12 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     globalCuts: List<Cut>,
     cancellation: ExecutionControl,
 ): Double {
-    val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
+    val domains = if (problem.intBounds.hasOpenSides) {
+        RootDomains(problem)
+    } else {
+        SessionDomains(PropagationSession(problem))
+    }
+    val relaxation = relaxer.build(domains, globalCuts, cancellation)
     // Charged after the solve, so a slice smaller than the assembly still opens a solve that later slices resume.
     return try {
         if (relaxation.model.n == 0) Double.NaN else solveStandaloneRoot(relaxation, cancellation)
@@ -208,12 +110,12 @@ private fun LpEngine.solveStandaloneRoot(relaxation: LpRelaxation, cancellation:
     LpRowGeneration.eligibleRows(relaxation.model, relaxation.rowFactorIds)
         ?.takeIf { LpRowGeneration.affordable(relaxation.model, rowGenLimit) }
         ?.let { omissible -> return rowGenerationRootBound(relaxation, omissible, rowGenLimit, cancellation) }
-    if (params.lpPlan.probe && !params.lpPlan.componentOwnership) {
+    if (params.lpPlan.probe) {
         return resumableStandaloneRootBound(relaxation, workLimit, cancellation)
     }
     val simplex = dualSimplex(relaxation.model, cancellation, workLimit)
     val result = observedRootSolve(simplex) { simplex.solve() }
-    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+    val bound = result?.let { checkedRootBound(relaxation, it) } ?: Double.NaN
     retainRootPrimalGuidance(relaxation, result, cancellation)
     return bound
 }
@@ -232,7 +134,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     val invocation = MutableExecutionControl(cancellation)
     val simplex = dualSimplex(relaxation.model, invocation, workLimit = quantum)
     fun conclude(result: FloatLpResult?, termination: LpFloatTermination?): Double {
-        val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+        val bound = result?.let { checkedRootBound(relaxation, it) } ?: Double.NaN
         if (result?.optimal == true) {
             retainRootPrimalGuidance(relaxation, result, cancellation)
         } else if (result != null &&
@@ -300,7 +202,7 @@ private fun LpEngine.rowGenerationRootBound(
     )
     val outcome = generation.solve()
     val result = (outcome as? LpRowGenerationOutcome.Solved)?.result
-    val bound = result?.let { checkedRootBound(relaxation, it, cancellation) } ?: Double.NaN
+    val bound = result?.let { checkedRootBound(relaxation, it) } ?: Double.NaN
     retainRootPrimalGuidance(relaxation, result, cancellation)
     val label = when {
         outcome is LpRowGenerationOutcome.Infeasible -> "INFEASIBLE"
@@ -317,55 +219,10 @@ private fun LpEngine.rowGenerationRootBound(
 private fun LpEngine.checkedRootBound(
     relaxation: LpRelaxation,
     result: FloatLpResult,
-    cancellation: ExecutionControl,
     charged: Boolean = false,
 ): Double {
-    val lower = if (retainedRootEnabled) {
-        retainedRootLowerBound(relaxation.model, result, cancellation)
-    } else {
-        objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver(), charged)
-    }
+    val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver(), charged)
     return projectCertifiedLowerBound(relaxation, lower)
-}
-
-private fun LpEngine.retainedRootLowerBound(
-    model: LpModel,
-    result: FloatLpResult?,
-    cancellation: ExecutionControl,
-    component: ComponentLpSolverCapability? = null,
-): Double? {
-    if (result == null && component == null) return null
-    val projectionWork = model.extent() * LpNodeOverhead.EXACT
-    if (retainedRootRemainingWork() <= projectionWork || cancellation.pollStop()) return null
-    // Source-range and objective projection scans share the existing whole-model overhead charge.
-    if (!numericalDeductions) model.alsoCharged(this)
-    val candidateBytes = if (result == null) model.m.toLong() * Double.SIZE_BYTES else 0L
-    val candidateAllocation = solveContext.reconstructionLimits(model, retainedRootRemainingWork()).maxAllocation
-    if (candidateBytes > candidateAllocation) return null
-    val remaining = retainedRootRemainingWork()
-    val duals = result?.duals ?: component?.partialBoundDuals(cancellation) ?: return null
-    if (duals.size != model.m || cancellation.pollStop()) return null
-    if (numericalDeductions) {
-        val cert = FloatDeductionCertificate.of(
-            model, duals, null, FloatNodeView(model, cancellation),
-            feasibilityTolerance = solveContext.feasibilityTolerance,
-            onWork = { work -> noteNodeOverhead(work) },
-        ) ?: return null
-        return if (cancellation.pollStop()) null else cert.roundedLowerBound
-    }
-    val baseLimits = solveContext.reconstructionLimits(model, remaining)
-    if (candidateBytes > baseLimits.maxAllocation) return null
-    val checked = checkRetainedRootBound(
-        model,
-        duals,
-        baseLimits.copy(maxAllocation = baseLimits.maxAllocation - candidateBytes),
-        cancellation,
-    ) ?: return null
-    if (cancellation.pollStop()) return null
-    val lower = if (model.hasIntegralObjective()) {
-        checked.ceilLongOrNull()?.let(BigFraction::ofLong) ?: checked
-    } else checked
-    return lower.lowerBoundDouble()
 }
 
 internal fun LpEngine.checkOrdinaryRootBound(
@@ -391,29 +248,6 @@ internal fun LpEngine.checkOrdinaryRootBound(
         continuedRootLowerBound = bound
     }
     return bound
-}
-
-private fun LpEngine.checkRetainedRootBound(
-    model: LpModel,
-    duals: DoubleArray,
-    limits: ReconstructionLimits,
-    cancellation: ExecutionControl,
-): BigFraction? {
-    val observer = rootCertificationObserver()
-    val integer = if (model.exactState != null) {
-        certifyLpIntegerBoundOnly(
-            model, duals, limits, cancellation, observer, solveContext.certificationPolicy, solveContext.tuning,
-        )
-    } else null
-    integer?.bound?.let { return it.value }
-    if (cancellation.pollStop()) return null
-    val work = minOf(retainedRootRemainingWork(), limits.maxWork - (integer?.metrics?.work ?: 0L))
-    val allocation = limits.maxAllocation - (integer?.metrics?.allocation ?: 0L)
-    if (work <= 0L || allocation <= 0L) return null
-    return certifyLpBoundOnly(
-        model, duals, limits.copy(maxWork = work, maxAllocation = allocation), cancellation,
-        observer, solveContext.certificationPolicy, tuning = solveContext.tuning,
-    ).bound?.value
 }
 
 private fun LpEngine.projectCertifiedLowerBound(relaxation: LpRelaxation, lower: Double?): Double {
@@ -504,7 +338,7 @@ internal fun LpEngine.harvestRootCuts(
                 ).mapNotNull { mapGlobalCut(it, relaxation) }
                 if (beforeScheduling && structural.any { it.family == CutFamily.SCHEDULING_COMPLETION }) {
                     beforeScheduling = false
-                    val before = checkedRootBound(relaxation, result, cancellation, charged = true)
+                    val before = checkedRootBound(relaxation, result, charged = true)
                     if (before.isFinite()) rootBoundBeforeSchedulingCuts = relaxer to before
                 }
                 val candidates = structural + mappedTableau

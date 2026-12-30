@@ -53,9 +53,7 @@ internal class ContiguousDomain(
         else -> value + 1
     }
 
-    override fun forEachRun(action: RunConsumer) {
-        action.accept(min, max)
-    }
+    override fun forEachRunWhile(action: RunPredicate): Boolean = action.accept(min, max)
 
     override fun valueAt(i: Int): Long = min + i
 

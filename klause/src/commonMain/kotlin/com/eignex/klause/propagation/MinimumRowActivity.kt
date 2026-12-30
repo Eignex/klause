@@ -27,7 +27,6 @@ internal open class MinimumRowActivity(
 
     private val priorTerm = IntArrayList()
     private val priorBound = LongArrayList()
-    private val priorMinimum = LongArrayList()
 
     // Whether no bound of the row can tighten at [bound] with the summed activity.
     fun slackCovers(bound: Long): Boolean {
@@ -36,29 +35,26 @@ internal open class MinimumRowActivity(
         return minimum <= bound && (slack >= widest || ((bound xor minimum) and (bound xor slack)) < 0L)
     }
 
-    // Sum term [term] at its live minimizing bound; false when that bound did not move.
-    fun advance(term: Int): Boolean {
-        val variable = vars[term]
-        val coefficient = coeffs[term]
-        val bound = if (variable >= 0) {
-            val domain = state.intDomains[variable]
-            minimizingBound(coefficient, domain.min, domain.max)
-        } else {
-            val b = rowBoolVar(variable)
-            if (state.boolAssignedAt(b)) {
-                if (state.boolValueAt(b)) 1L else 0L
-            } else {
-                if (coefficient > 0L) 0L else 1L
-            }
-        }
-        return move(term, bound)
+    fun advanceInt(term: Int): Boolean {
+        val domain = state.intDomains[vars[term]]
+        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
     }
+
+    // The Boolean watch fires only for the assignment that raises the least activity.
+    fun advanceBool(term: Int): Boolean = move(term, if (coeffs[term] < 0L) 0L else 1L)
 
     // Sum every term at its live bound. An interrupted sync stays unsynced with each moved term summed exactly.
     fun sync() {
         for (term in vars.indices) {
             state.checkFiniteWork()
-            advance(term)
+            val variable = vars[term]
+            if (variable >= 0) {
+                advanceInt(term)
+            } else {
+                val b = rowBoolVar(variable)
+                val value = if (state.boolAssignedAt(b)) state.boolValueAt(b) else coeffs[term] <= 0L
+                move(term, if (value) 1L else 0L)
+            }
         }
         if (synced) return
         log(SYNC, 0L)
@@ -69,27 +65,29 @@ internal open class MinimumRowActivity(
         val previous = seen[term]
         if (previous == bound) return false
         log(term, previous)
-        seen[term] = bound
-        minimum += coeffs[term] * (bound - previous)
+        changeBound(term, previous, bound)
         return true
+    }
+
+    // Undo runs in reverse order, so the current bound is the one installed by the matching move.
+    private fun changeBound(term: Int, previous: Long, bound: Long) {
+        minimum += coeffs[term] * (bound - previous)
+        seen[term] = bound
     }
 
     private fun log(term: Int, bound: Long) {
         if (!state.undoLogging) return
         priorTerm.add(term)
         priorBound.add(bound)
-        priorMinimum.add(minimum)
         state.logReversible(this)
     }
 
     final override fun restore() {
         val last = priorTerm.size - 1
         val term = priorTerm[last]
-        if (term == SYNC) synced = false else seen[term] = priorBound[last]
-        minimum = priorMinimum[last]
+        if (term == SYNC) synced = false else changeBound(term, seen[term], priorBound[last])
         priorTerm.truncateTo(last)
         priorBound.truncateTo(last)
-        priorMinimum.truncateTo(last)
     }
 
     companion object {

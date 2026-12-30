@@ -232,6 +232,7 @@ class SearchRun internal constructor(
             started = true
             lifecycle.onStart(session).toEvent(SearchComponentStop.Site.Start)?.let { return it }
         }
+        if (session.isRootRefuted) return finish(SearchRunEvent.Exhausted)
         pendingLearnedPropagation?.let { pending ->
             if (session.cancelled()) return pauseLearnedPropagation()
             when (pending.continuePropagation(session)) {

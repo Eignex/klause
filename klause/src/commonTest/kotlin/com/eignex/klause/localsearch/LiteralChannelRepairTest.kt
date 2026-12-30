@@ -93,15 +93,13 @@ class LiteralChannelRepairTest {
     }
 
     @Test
-    fun `Boolean predicate repairs should respect source pins and owners`() {
-        for (protection in listOf("source pin", "source owner", "Boolean pin")) {
+    fun `Boolean predicate repairs should respect source pins`() {
+        for (protection in listOf("source pin", "Boolean pin")) {
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 42)
-                "Boolean pin" -> Assumptions.None.withBool(0, true)
-                else -> Assumptions.None
+                else -> Assumptions.None.withBool(0, true)
             }
             val state = substitutedChannelState(42, desired = false, assumptions)
-            if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
 
             state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
 
@@ -141,17 +139,14 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `equality index repairs should respect protected coordinates`() {
-        for (protection in listOf("source pin", "source owner", "output pin", "output owner")) {
+        for (protection in listOf("source pin", "output pin")) {
             val problem = equalityIndexProblem()
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
-                "output pin" -> Assumptions.None.withInt(2, 0)
-                else -> Assumptions.None
+                else -> Assumptions.None.withInt(2, 0)
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(2, 3))).network(4, 1)
-            if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1))
-            if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, -1, 7, -1))
             state.assignAndRecompute(0, 0)
 
             state.moveSink.addChannelingIntSet(state, 2, 8)
@@ -179,7 +174,7 @@ class LiteralChannelRepairTest {
 
     @Test
     fun `searched predicate choices should preserve protected coordinates`() {
-        for (protection in listOf("source pin", "source owner", "output pin", "output owner", "Boolean pin")) {
+        for (protection in listOf("source pin", "output pin", "Boolean pin")) {
             val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1)),
                 source = 0,
@@ -189,13 +184,10 @@ class LiteralChannelRepairTest {
             val assumptions = when (protection) {
                 "source pin" -> Assumptions.None.withInt(0, 0)
                 "output pin" -> Assumptions.None.withInt(1, 1)
-                "Boolean pin" -> Assumptions.None.withBool(0, true)
-                else -> Assumptions.None
+                else -> Assumptions.None.withBool(0, true)
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
-            if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
             state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)
@@ -239,42 +231,16 @@ class LiteralChannelRepairTest {
     }
 
     @Test
-    fun `channel fanout should preserve independently owned outputs`() {
-        val problem = indicatorChannelProblem(
-            arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 1)),
-            source = 0,
-            channel = 1,
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(2), LinearOp.EQ, 1),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1, 2))).network(3, 1)
-        state.moveSink.setOwners(intArrayOf(-1, -1, 7))
-        state.assignAndRecompute(0, 1, 1, bools = booleanArrayOf(true))
-
-        state.moveSink.addChannelingIntSet(state, 1, 0)
-        val move = state.moveSink.list.first()
-        val predicted = state.predictAndApply(move)
-
-        assertEquals(0L, state.assignment.intValue(1))
-        assertEquals(1L, state.assignment.intValue(2))
-        assertTrue(state.factorDegree[2] > 0)
-        assertEquals(state.cost, predicted)
-    }
-
-    @Test
-    fun `channel inverse repairs should preserve pinned and owned variables`() {
-        for (protection in listOf("output pin", "source pin", "Boolean pin", "output owner", "source owner")) {
+    fun `channel inverse repairs should preserve pinned variables`() {
+        for (protection in listOf("output pin", "source pin", "Boolean pin")) {
             val problem = indicatorChannelProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 1)), source = 0, channel = 1)
             val assumptions = when (protection) {
                 "output pin" -> Assumptions.None.withInt(1, 1)
                 "source pin" -> Assumptions.None.withInt(0, 0)
-                "Boolean pin" -> Assumptions.None.withBool(0, true)
-                else -> Assumptions.None
+                else -> Assumptions.None.withBool(0, true)
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(2, 1)
-            if (protection == "output owner") state.moveSink.setOwners(intArrayOf(-1, 7))
-            if (protection == "source owner") state.moveSink.setOwners(intArrayOf(7, -1))
             state.assignAndRecompute(0, 1, bools = booleanArrayOf(true))
 
             state.moveSink.addChannelingIntSet(state, 1, 0)

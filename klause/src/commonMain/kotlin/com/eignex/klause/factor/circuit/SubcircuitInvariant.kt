@@ -76,40 +76,4 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScori
             }
         }
     }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        if (n < 2) return false
-        if (seedFullCycle(state)) return true
-        return seedTwoCycleWithExcluded(state)
-    }
-
-    private fun seedTwoCycleWithExcluded(state: LocalSearchState): Boolean {
-        for (i in 0 until n) {
-            if (state.assumptions.isFrozenInt(succ[i])) return false
-        }
-        for (u in 0 until n) {
-            val du = state.rootDomains[succ[u]]
-            for (v in u + 1 until n) {
-                if (v.toLong() !in du || u.toLong() !in state.rootDomains[succ[v]]) continue
-                var restSelfLoop = true
-                for (w in 0 until n) {
-                    if (w != u && w != v && w.toLong() !in state.rootDomains[succ[w]]) {
-                        restSelfLoop = false
-                        break
-                    }
-                }
-                if (!restSelfLoop) continue
-                for (w in 0 until n) {
-                    val target = when (w) {
-                        u -> v.toLong()
-                        v -> u.toLong()
-                        else -> w.toLong()
-                    }
-                    state.assignment.setInt(succ[w], target)
-                }
-                return true
-            }
-        }
-        return false
-    }
 }

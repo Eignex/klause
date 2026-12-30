@@ -2,7 +2,6 @@ package com.eignex.klause.stats
 
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.kumulant.stat.summary.WeightedMeanResult
 import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
@@ -29,16 +28,6 @@ internal fun pickByViolation(violA: Double, objA: Double, violB: Double, objB: D
     violB.isNaN() -> objA
     violB < violA -> objB
     else -> objA
-}
-
-internal fun mergeDepthMean(a: WeightedMeanResult, b: WeightedMeanResult): WeightedMeanResult {
-    val weights = a.totalWeights + b.totalWeights
-    val mean = when {
-        a.totalWeights == 0.0 -> b.mean
-        b.totalWeights == 0.0 -> a.mean
-        else -> (a.mean * a.totalWeights + b.mean * b.totalWeights) / weights
-    }
-    return WeightedMeanResult(totalWeights = weights, mean = mean)
 }
 
 /**
@@ -124,11 +113,16 @@ internal fun SolveStats.withPresolve(presolve: PresolveStats?): SolveStats {
     return copy(lp = lp.mergedWith(presolve.lpStats), presolve = presolve)
 }
 
+// Implemented by the LP module so SolveStatsSink can merge LP telemetry without depending on lp.engine.
+internal interface LpStatsCollector {
+    fun snapshot(): LpStats
+}
+
 // Single-threaded: a backend fanning out across threads keeps one sink per worker and merges the snapshots.
-internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRoute.NODE) {
+internal class SolveStatsSink(var backend: String, val lpProbeRoute: LpRoute = LpRoute.NODE) {
     val search: SearchStatsSink = SearchStatsSink()
     val ca: ConflictAnalysisStatsSink = ConflictAnalysisStatsSink()
-    val lp: LpStatsSink = LpStatsSink(lpProbeRoute)
+    internal var lpCollector: LpStatsCollector? = null
     val scheduling: SchedulingStatsSink = SchedulingStatsSink()
     val ls: LocalSearchStatsSink = LocalSearchStatsSink()
     var openTheory: OpenTheoryWorkStats = OpenTheoryWorkStats()
@@ -165,7 +159,7 @@ internal class SolveStatsSink(var backend: String, lpProbeRoute: LpRoute = LpRou
             run = RunStats(backend = backend, wallMs = elapsedMs, timedOut = timedOut),
             search = searchStats,
             ca = ca.snapshot(),
-            lp = lp.snapshot().let { live ->
+            lp = (lpCollector?.snapshot() ?: LpStats()).let { live ->
                 val prepared = presolve?.lpStats
                 if (prepared == null) live else live.mergedWith(prepared)
             },

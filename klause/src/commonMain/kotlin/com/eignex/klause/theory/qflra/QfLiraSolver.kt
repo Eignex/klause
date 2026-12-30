@@ -35,6 +35,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
+import com.eignex.klause.lp.toStats
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
@@ -235,7 +236,7 @@ class ExactLiraSearchComponent internal constructor(
         set(value) {
             field = value
             unconsumedLpPoint = null
-            if (systemDelegate.isInitialized()) system.core.resetGmiAttempt()
+            if (systemDelegate.isInitialized()) system.resetGmiAttempt()
         }
     private var dirty = true
     private var useIntegerDifference = false
@@ -278,7 +279,7 @@ class ExactLiraSearchComponent internal constructor(
         rowIndex = rowIndex,
         bools = bools,
         boolLevels = boolLevels,
-        coreProvider = { system.core },
+        coreProvider = { system },
         lpProvider = { lp },
     )
 
@@ -323,7 +324,7 @@ class ExactLiraSearchComponent internal constructor(
                 override fun observeContinuation(metrics: ExactContinuationMetrics) {
                     chargeRelaxation(metrics.work)
                     primaryLpObserver?.observeContinuation(metrics)
-                    smtStats?.observeContinuation(metrics)
+                    smtStats?.observeContinuation(metrics.toStats())
                 }
                 override fun observeContinuationRejection(key: String, count: Long) {
                     primaryLpObserver?.observeContinuationRejection(key, count)
@@ -345,18 +346,17 @@ class ExactLiraSearchComponent internal constructor(
     private val system get() = systemDelegate.value
 
     private fun newSystem() = lazy {
-        LiveQfLraSystem(
-            source = model,
+        IncrementalLiraCore(
             lp = lp,
-            rowForms = if (stableSourceMatrix) emptyList() else exactForms,
-            strictMargin = model.numIntVars == 0,
-            preparationStop = lpStop,
+            modelKey = model,
+            marginPosition = if (model.numIntVars == 0) MarginPosition.Trailing else MarginPosition.None,
             solveContext = { solveContext },
             lpTuning = lpTuning,
             onWork = { smtStats?.observeSourceLp(it) },
         ).also { created ->
-            if (mixedPointCompletion) created.core.enableMixedPointCompletion()
-            if (tableauGmiRequested && model.numIntVars > 0) created.core.enableTableauGmi()
+            created.registerStaticProblemColumns(model)
+            if (mixedPointCompletion) created.enableMixedPointCompletion()
+            if (tableauGmiRequested && model.numIntVars > 0) created.enableTableauGmi()
         }
     }
 
@@ -385,14 +385,14 @@ class ExactLiraSearchComponent internal constructor(
     internal fun useMixedPointCompletion() {
         check(context == null)
         mixedPointCompletion = true
-        if (systemDelegate.isInitialized()) system.core.enableMixedPointCompletion()
+        if (systemDelegate.isInitialized()) system.enableMixedPointCompletion()
     }
 
     internal fun useTableauGmi() {
         check(context == null)
         if (model.numIntVars > 0) {
             tableauGmiRequested = true
-            if (systemDelegate.isInitialized()) system.core.enableTableauGmi()
+            if (systemDelegate.isInitialized()) system.enableTableauGmi()
         }
     }
 
@@ -693,7 +693,7 @@ class ExactLiraSearchComponent internal constructor(
     override fun retract(decisionLevel: Int) = lp.retract(decisionLevel)
 
     override fun onRestart(context: SearchContext) {
-        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
+        if (systemDelegate.isInitialized()) system.clearFloatCandidate()
         pointHints.clearActive()
         lp.onRestart(context)
     }
@@ -891,8 +891,8 @@ class ExactLiraSearchComponent internal constructor(
                     context = context,
                     mixedPointCompletion = mixedPointCompletion,
                     exact = candidate,
-                    numerical = if (systemDelegate.isInitialized()) system.core.currentFloatCandidate else null,
-                    core = system.core,
+                    numerical = if (systemDelegate.isInitialized()) system.currentFloatCandidate else null,
+                    core = system,
                 ) {
                     outcome = ComponentCheck.Indeterminate
                 }
@@ -921,7 +921,7 @@ class ExactLiraSearchComponent internal constructor(
         assignment = null
         outcome = null
         candidate = null
-        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
+        if (systemDelegate.isInitialized()) system.clearFloatCandidate()
         val priorHints = pointHints.snapshotValues()
         pointHints.clearActive()
         val wasDirty = dirty
@@ -1071,10 +1071,40 @@ class ExactLiraSearchComponent internal constructor(
         rowIndex.markChangedIntVar(variable)
     }
 
+    // The initial matrix holds the unconditional rows. A stable one gives every row a free slack, so only bounds depend
+    // on the Boolean trail and the continuation can rebind across siblings.
     private fun installSource(): Boolean {
         if (sourceInstalled) return true
-        sourceInstalled = if (stableSourceMatrix) installSourceTerms() else system.install()
+        val terms = LinkedHashSet<ExactOrderedTerms>()
+        for (prepared in preparedRows) {
+            lpStop.charge(1L)
+            if (lpStop.poll()) return false
+            if (!stableSourceMatrix && !prepared.unconditional) continue
+            val strictSides = strictSides(prepared)
+            lpStop.charge((strictSides.size + 1L) * (prepared.form.ordered.size + 1L))
+            system.preInternRow(prepared.form, strictSides, terms)
+        }
+        sourceInstalled = !lpStop() && system.install(terms.toList(), lpStop)
         return sourceInstalled
+    }
+
+    // The sides on which the row, or in a stable matrix its complement, can become strict.
+    private fun strictSides(prepared: PreparedSourceRow): List<LinearOp> {
+        val relation = prepared.form.relation
+        val reversible = stableSourceMatrix && (prepared.row.activator != LinearRow.ALWAYS ||
+            (prepared.disjunction && !rowIndex.boolGuardedByFactor.containsKey(prepared.address.factor)))
+        return when (relation) {
+            LinearOp.LE, LinearOp.GE -> when {
+                prepared.form.strict -> listOf(relation)
+                reversible -> listOf(relation.complemented())
+                else -> emptyList()
+            }
+            LinearOp.EQ, LinearOp.NE -> if (reversible || (stableSourceMatrix && relation == LinearOp.NE)) {
+                listOf(LinearOp.LE, LinearOp.GE)
+            } else {
+                emptyList()
+            }
+        }
     }
 
     // Partial checks can finish the search without ever needing a continuation. Pay for the full
@@ -1105,40 +1135,6 @@ class ExactLiraSearchComponent internal constructor(
         floatSourceCheckedPoint = null
         floatSourceCheckedTrailPrefix = 0
         return lp.initialize(context) is ComponentResult.Consistent
-    }
-
-    // Only bounds depend on the Boolean trail. Free slacks let the continuation rebind across siblings.
-    private fun installSourceTerms(): Boolean {
-        val core = system.core
-        val terms = LinkedHashSet<ExactOrderedTerms>()
-        for (prepared in preparedRows) {
-            val form = prepared.form
-            val ordered = form.ordered
-            lpStop.charge(ordered.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            if (ordered.isEmpty()) continue
-            val canonical = core.preInternTerm(ordered).ordered
-            if (canonical.size != 1) terms.add(canonical)
-            val reversible = prepared.row.activator != LinearRow.ALWAYS ||
-                (prepared.disjunction && !rowIndex.boolGuardedByFactor.containsKey(prepared.address.factor))
-            fun includeStrict(reversed: Boolean) {
-                lpStop.charge(ordered.size.toLong() + 1L)
-                val oriented = if (reversed) ordered.negated() else ordered
-                val interior = core.preInternStrictMarginTerm(oriented, ordered, reversed) ?: return
-                if (interior.ordered.size != 1) terms.add(interior.ordered)
-            }
-            when (form.relation) {
-                LinearOp.LE, LinearOp.GE -> if (form.strict || reversible) {
-                    val strictSide = if (form.strict) form.relation else form.relation.complemented()
-                    includeStrict(reversed = strictSide == LinearOp.GE)
-                }
-                LinearOp.EQ, LinearOp.NE -> if (form.relation == LinearOp.NE || reversible) {
-                    includeStrict(reversed = false)
-                    includeStrict(reversed = true)
-                }
-            }
-        }
-        return !lpStop() && core.install(terms.toList(), lpStop)
     }
 
     private class SourceBatch {
@@ -1445,7 +1441,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun relaxWithin(context: SearchContext): ComponentResult {
         if (operationStop()) return ComponentResult.Indeterminate
         if (!dirty) return ComponentResult.Consistent
-        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
+        if (systemDelegate.isInitialized()) system.clearFloatCandidate()
         pointHints.clearActive()
         // Root publications precede their delivery to components during shared initialization.
         if (context.decisionLevel == 0 && unassignedBooleans > 0 &&
@@ -1491,7 +1487,7 @@ class ExactLiraSearchComponent internal constructor(
             return ComponentResult.Indeterminate
         }
         if (lp.state?.conflict != null) {
-            val pending = system.core.solvePendingConflict(
+            val pending = system.solvePendingConflict(
                 context,
                 sparsePointRecovery = true,
                 onQueryComplete = { primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics) },
@@ -1560,11 +1556,11 @@ class ExactLiraSearchComponent internal constructor(
         firstNumericalQuery = false
         if (complete) smtStats?.observeCompleteSearchLinearCheck()
         var projectedWitness: ExactLiraAssignment? = null
-        val solved = system.core.solveRelaxation(
+        val solved = system.solveRelaxation(
             context = context,
             partialConflictOnly = lpPartialConflictOnly,
             sparsePointRecovery = true,
-            requirePositiveMargin = system.usesStrictMargin && system.core.activeStrictCount > 0,
+            requirePositiveMargin = system.usesStrictMargin && system.activeStrictCount > 0,
             stop = lpStop,
             onQueryComplete = { primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics) },
             onZeroMarginCandidate = { res ->
@@ -1642,7 +1638,7 @@ class ExactLiraSearchComponent internal constructor(
                 }
             }
         } else if (candidate == null) {
-            system.core.captureFloatCandidate(result.float, lpStop)
+            system.captureFloatCandidate(result.float, lpStop)
         }
         if (operationStop()) return ComponentResult.Indeterminate
         captureCompleteWitness(candidate)
@@ -1813,7 +1809,7 @@ class ExactLiraSearchComponent internal constructor(
         if (floatRes == null || !floatRes.optimal) return null
         val coordinates = model.numRealVars + model.numIntVars
         if (floatRes.primal.size < coordinates) return null
-        if (system.usesStrictMargin && system.core.activeStrictCount > 0) {
+        if (system.usesStrictMargin && system.activeStrictCount > 0) {
             val marginCol = system.marginColumnIndex
             if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= FLOAT_HINT_MIN_STRICT_MARGIN) {
                 return null
@@ -1929,7 +1925,7 @@ class ExactLiraSearchComponent internal constructor(
                     NamedPrivateDisequality(disjunctOwner, address, LinearOp.GE),
                 )
             } else {
-                system.core.disequalitySplitAtom(comparison.ordered, comparison.bound, comparison.hasReals, context)
+                system.disequalitySplitAtom(comparison.ordered, comparison.bound, comparison.hasReals, context)
             }
             if (split == null) {
                 observeCompleteStage("DISEQUALITY_REGISTER_DECLINED")
@@ -1942,18 +1938,18 @@ class ExactLiraSearchComponent internal constructor(
                 second = if (isPrivate) split.negative else split.positive,
                 mixedPointCompletion = mixedPointCompletion,
                 exact = candidate,
-                numerical = system.core.currentFloatCandidate,
-                core = system.core,
+                numerical = system.currentFloatCandidate,
+                core = system,
             ) {
                 outcome = ComponentCheck.Indeterminate
             }
         }
         observeCompleteStage("SOURCE_BRANCHERS_DONE")
         if (candidate == null) {
-            if (system.core.hasFloatCandidate) {
+            if (system.hasFloatCandidate) {
                 val rows = agreementSourceRows(context)
                 if (rows != null) {
-                    when (val recovered = system.core.recoverFromFloatCandidate(
+                    when (val recovered = system.recoverFromFloatCandidate(
                         rows = rows,
                         context = context,
                         stop = lpStop,
@@ -1971,7 +1967,7 @@ class ExactLiraSearchComponent internal constructor(
                         MixedRecoveryOutcome.Unavailable -> Unit
                     }
                 } else {
-                    system.core.clearFloatCandidate()
+                    system.clearFloatCandidate()
                     observeCompleteStage("RECOVERY_ROWS_UNAVAILABLE")
                 }
                 if (!operationStop()) captureCompleteWitness(candidate)
@@ -1984,7 +1980,7 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Indeterminate
             return null
         }
-        val gmiTrial = when (val prepared = system.core.prepareCompleteGmi(
+        val gmiTrial = when (val prepared = system.prepareCompleteGmi(
             context, requireNotNull(candidate), lpStop, ::observeCompleteStage,
         )) {
             is SmtGmiFeasibility.Trial -> prepared
@@ -2010,7 +2006,7 @@ class ExactLiraSearchComponent internal constructor(
         if (reduced !is ExactLiraReduction.Bounded) {
             if (!operationStop() && context.executionControls.canCommitDecision()) {
                 if (completeWithGmiTrial(gmiTrial, context)) return null
-                system.core.sourceIntegerSplit(
+                system.sourceIntegerSplit(
                     requireNotNull(candidate), context, finiteIntVars, ::observeCompleteStage,
                 )?.let { return it }
             }
@@ -2019,7 +2015,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         node = node.copy(retainedReduction = reduced)
         nodesByLevel.put(context.decisionLevel, node)
-        when (val step = system.core.solveReducedLattice(
+        when (val step = system.solveReducedLattice(
             reduced = reduced,
             node = node,
             candidate = candidate,
@@ -2061,9 +2057,9 @@ class ExactLiraSearchComponent internal constructor(
             outcome = ComponentCheck.Indeterminate
             return true
         }
-        if (system.core.shouldRunGmiTrial()) {
+        if (system.shouldRunGmiTrial()) {
             trial.solve()?.let(::acceptGmiDecision)
-            system.core.recordGmiTrialProductive(productive = outcome != null)
+            system.recordGmiTrialProductive(productive = outcome != null)
         } else {
             observeCompleteStage("GMI_TRIAL_BACKOFF")
         }
@@ -2102,7 +2098,7 @@ class ExactLiraSearchComponent internal constructor(
         if (operationStop() || unassignedBooleans > 0 || nextDisequality(context) != null || !context.consumeCheck()) {
             return null
         }
-        system.core.sourceIntegerSplit(point, context, finiteIntVars, ::observeCompleteStage)?.let { return it }
+        system.sourceIntegerSplit(point, context, finiteIntVars, ::observeCompleteStage)?.let { return it }
         val value = point[model.numRealVars + variable]
         val preferred = value.toLongExactOrNull() ?: return null
         val lower = context.intLowerBound(variable) ?: return null
@@ -2268,8 +2264,8 @@ class ExactLiraSearchComponent internal constructor(
         outcome = null
         candidate = null
         if (systemDelegate.isInitialized()) {
-            system.core.retractStrictLevels(decisionLevel)
-            system.core.clearFloatCandidate()
+            system.retractStrictLevels(decisionLevel)
+            system.clearFloatCandidate()
         }
         pointHints.clearActive()
         dirty = true
@@ -2296,6 +2292,13 @@ private fun IntArray.toCompleteValues(): BooleanArray = BooleanArray(size) { var
         LIRA_TRUE -> true
         FALSE -> false
         else -> error("exact LIRA witness requested before Boolean assignment was complete")
+    }
+}
+
+internal fun LinearRow.booleanVariables(): Set<Int> = buildSet {
+    if (activator != LinearRow.ALWAYS) add(activator)
+    for (k in 0 until this@booleanVariables.size) {
+        if (Term.isBool(ref(k))) add(Lit.variable(Term.lit(ref(k))))
     }
 }
 

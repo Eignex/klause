@@ -94,6 +94,8 @@ internal class FlatLearnedClauseStore(
     private val permanentClauses = IntArrayList()
     private val permanentWitness = IntArrayList()
     private var permanentCursor = 0
+    private var permanentLitOffset = 2
+    private var permanentUnassigned = -1
     private val permanentRewindLevel = IntArrayList()
     private val permanentRewindCursor = IntArrayList()
 
@@ -196,13 +198,10 @@ internal class FlatLearnedClauseStore(
     val scratchBytes: Long get() = 64L
 
     fun isRetired(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_RETIRED) != 0
-    fun isFreed(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_FREED) != 0
     fun isPermanent(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PERMANENT) != 0
     fun isAttached(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_ATTACHED) != 0
     fun isPendingAttach(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_ATTACH) != 0
     fun isPendingRecheck(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_RECHECK) != 0
-    fun isAsserted(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_ASSERTED) != 0
-    fun isConsumed(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_CONSUMED) != 0
 
     fun setPendingAttach(id: Int) {
         val page = pageOf(id)
@@ -391,6 +390,7 @@ internal class FlatLearnedClauseStore(
         }
         permanentRewindLevel.truncateTo(top + 1)
         permanentRewindCursor.truncateTo(top + 1)
+        resetPermanentLitScan()
     }
 
     fun isProtected(id: Int): Boolean {
@@ -474,6 +474,7 @@ internal class FlatLearnedClauseStore(
         permanentClauses.clear()
         permanentWitness.clear()
         permanentCursor = 0
+        resetPermanentLitScan()
         permanentRewindLevel.clear()
         permanentRewindCursor.clear()
         freeClauseIds.clear()
@@ -816,6 +817,7 @@ internal class FlatLearnedClauseStore(
             },
             onSwapWatches = { clause, source ->
                 if (watchOrder.clause == clause) watchOrder.reset()
+                resetPermanentLitScanIfCursor(clause)
                 val watchPos = pageOf(clause).watchPos
                 val base = slotOf(clause) shl 1
                 if (watchPos[base] == source) {
@@ -826,6 +828,7 @@ internal class FlatLearnedClauseStore(
             },
             onWatchReplaced = { clause, addedPos ->
                 if (watchOrder.clause == clause) watchOrder.reset()
+                resetPermanentLitScanIfCursor(clause)
                 pageOf(clause).watchPos[(slotOf(clause) shl 1) + 1] = addedPos
             },
             onWatchMoved = { entry, from, to ->
@@ -864,13 +867,11 @@ internal class FlatLearnedClauseStore(
     private fun noteUsed(id: Int) {
         val page = pageOf(id)
         val slot = slotOf(id)
+        // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
+        val tier = page.tier[slot]
+        if (tier == TIER_CORE) return
         page.usedEpoch[slot] = useEpoch
-        val lbd = page.lbd[slot]
-        if ((page.flags[slot].toInt() and FLAG_PERMANENT) == 0 && page.length[slot] > 1 &&
-            lbd > glueLbd && page.tier[slot] != TIER_MID_USED
-        ) {
-            moveBucket(id, TIER_MID_USED, lbd)
-        }
+        if (tier != TIER_MID_USED) moveBucket(id, TIER_MID_USED, page.lbd[slot])
     }
 
     private fun imply(id: Int, literal: Int, host: ClauseWatchHost): ComponentResult {
@@ -924,15 +925,33 @@ internal class FlatLearnedClauseStore(
                 scan = settlePermanent(scan, fastWitness, host)
                 continue
             }
-            val end = start + page.length[slot]
+            val length = page.length[slot]
+            val end = start + length
             var witness = -1
+            var resuming = scan == permanentCursor && permanentLitOffset > 2
+            if (resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == false) {
+                resetPermanentLitScan()
+                resuming = false
+            }
             var unassigned = when {
-                host.truth(literalPool[physical(start)]) == null -> literalPool[physical(start)]
-                host.truth(literalPool[physical(start + 1)]) == null -> literalPool[physical(start + 1)]
+                resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == true -> {
+                    witness = permanentUnassigned
+                    -1
+                }
+                resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == null -> permanentUnassigned
+                !resuming && host.truth(literalPool[physical(start)]) == null -> literalPool[physical(start)]
+                !resuming && host.truth(literalPool[physical(start + 1)]) == null -> literalPool[physical(start + 1)]
                 else -> -1
             }
-            for (pos in start + 2 until end) {
-                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
+            val startOffset = if (resuming && permanentLitOffset < length) permanentLitOffset else 2
+            if (witness < 0) for (pos in start + startOffset until end) {
+                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) {
+                    if (scan == permanentCursor) {
+                        permanentLitOffset = pos - start
+                        permanentUnassigned = unassigned
+                    }
+                    return PERMANENT_SCAN_CANCELLED
+                }
                 meter?.charge(1L)
                 val lit = literalPool[physical(pos)]
                 when (host.truth(lit)) {
@@ -948,7 +967,11 @@ internal class FlatLearnedClauseStore(
                 scan = settlePermanent(scan, witness, host)
                 continue
             }
-            if (unassigned >= 0) return unassigned
+            if (unassigned >= 0) {
+                if (scan == permanentCursor) resetPermanentLitScan()
+                return unassigned
+            }
+            if (scan == permanentCursor) resetPermanentLitScan()
             scan++
         }
         return PERMANENT_SCAN_NONE
@@ -984,6 +1007,7 @@ internal class FlatLearnedClauseStore(
         }
         permanentClauses.truncateTo(last)
         permanentWitness.truncateTo(last)
+        if (scan == permanentCursor) resetPermanentLitScan()
     }
 
     private fun advancePermanentCursor(scan: Int, witnessLevel: Int) {
@@ -994,6 +1018,18 @@ internal class FlatLearnedClauseStore(
             permanentRewindCursor.add(permanentCursor)
         }
         permanentCursor++
+        resetPermanentLitScan()
+    }
+
+    private fun resetPermanentLitScanIfCursor(clause: Int) {
+        if (permanentCursor < permanentClauses.size && permanentClauses[permanentCursor] == clause) {
+            resetPermanentLitScan()
+        }
+    }
+
+    private fun resetPermanentLitScan() {
+        permanentLitOffset = 2
+        permanentUnassigned = -1
     }
 
     fun shouldReclaim(): Boolean = reclaimActive ||

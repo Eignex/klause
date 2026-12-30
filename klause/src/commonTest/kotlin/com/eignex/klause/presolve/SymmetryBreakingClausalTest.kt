@@ -229,6 +229,35 @@ class SymmetryBreakingClausalTest {
     }
 
     @Test
+    fun `vertex transitive pigeonhole clauses should emit clausal symmetry breaks without exhausting stage 2 budget`() {
+        val pigeons = 7
+        val holes = 6
+        val clauses = buildList {
+            for (p in 0 until pigeons) add(Clause(IntArray(holes) { h -> pos(p * holes + h) }))
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) add(clause(neg(p1 * holes + h), neg(p2 * holes + h)))
+                }
+            }
+        }
+        val problem = boolProblem(pigeons * holes, *clauses.toTypedArray()).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(600_000L)
+
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            isFinite = true,
+            control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.interrupted)
+        assertTrue(result.changed)
+        assertTrue(result.postedClausalSymmetry)
+        assertTrue(matrix.numBoolVars > problem.numBoolVars)
+    }
+
+    @Test
     fun `nonclausal Boolean models should still post SymmetryHandling`() {
         val problem = boolProblem(
             6,

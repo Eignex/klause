@@ -551,7 +551,7 @@ internal class BasePbRows(
                     putLong(marker, LAZY_PAYLOAD + 2, excess)
                     marker
                 }
-                check(state.pinBool(v, Lit.isPositive(lit), reason))
+                state.pinFreshBool(v, Lit.isPositive(lit), reason)
             }
             next++
         }

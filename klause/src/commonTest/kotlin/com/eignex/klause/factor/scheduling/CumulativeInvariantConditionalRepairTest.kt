@@ -60,11 +60,8 @@ class CumulativeInvariantConditionalRepairTest {
         val values = choiceSwapValues(first = 0L)
         for (protection in listOf(
             "first choice pin",
-            "second choice owner",
-            "first channel owner",
             "second indicator pin",
             "first duration pin",
-            "second duration owner",
             "destination domain",
         )) {
             for (reduced in listOf(false, true)) {
@@ -83,9 +80,6 @@ class CumulativeInvariantConditionalRepairTest {
                     else -> Assumptions.None
                 }
                 val state = conditionalState(source, choiceSwapNetwork(source), reduced, 8..11, assumptions)
-                if (protection.endsWith("owner")) {
-                    state.moveSink.setOwners(IntArray(16) { if (it == variable) 16 else -1 })
-                }
                 state.assignChoiceSwap(first = 0L)
 
                 state.factors[12].proposeRepairMoves(state, 12, state.moveSink)
@@ -242,12 +236,9 @@ class CumulativeInvariantConditionalRepairTest {
     fun `conditional duration repairs should preserve pinned and owned coordinates`() {
         for (protection in listOf(
             "choice pin",
-            "choice owner",
             "channel pin",
-            "channel owner",
             "indicator pin",
             "duration pin",
-            "duration owner",
         )) {
             val factors = durationChoiceFactors()
             val assumptions = when (protection) {
@@ -260,13 +251,6 @@ class CumulativeInvariantConditionalRepairTest {
             val problem = Problem(1, 7, durationChoiceDomains(), factors)
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(factors, 7)).network(7, 1)
-            val owned = when (protection) {
-                "choice owner" -> 0
-                "channel owner" -> 1
-                "duration owner" -> 3
-                else -> -1
-            }
-            if (owned >= 0) state.moveSink.setOwners(IntArray(7) { if (it == owned) 7 else -1 })
             state.assignDurationChoice()
 
             state.factors[3].proposeRepairMoves(state, 3, state.moveSink)

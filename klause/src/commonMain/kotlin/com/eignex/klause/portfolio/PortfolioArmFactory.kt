@@ -24,6 +24,8 @@ internal class PortfolioWorkerDescriptor(
     val firstWitnessOnly: Boolean = false,
     val startAfterIncumbent: Boolean = false,
     val improvementOnly: Boolean = false,
+    val standbyForLp: Boolean = false,
+    val deferParallelMaterialization: Boolean = false,
     val restartingSearch: Boolean = false,
     val atomicOptimizationOpening: Boolean = false,
     val controlsObjectiveCutoff: Boolean = false,
@@ -34,7 +36,6 @@ internal class PortfolioWorkerDescriptor(
     val scorer: ObjectiveScorer? = null,
     val evidenceModel: ModelIdentity? = null,
     val executionAssumptions: Assumptions = Assumptions.None,
-    val mayHaveBooleanProofRecipe: Boolean = false,
 )
 
 internal class PortfolioArmFactory(

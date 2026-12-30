@@ -84,15 +84,13 @@ class ScheduleRelocationsTest {
     }
 
     @Test
-    fun `compaction should preserve pinned and owned coordinates`() {
-        for (protection in listOf("pinned start", "pinned choice", "owned choice")) {
+    fun `compaction should preserve pinned coordinates`() {
+        for (protection in listOf("pinned start", "pinned choice")) {
             val assumptions = when (protection) {
                 "pinned start" -> Assumptions.None.withInt(START, 6)
-                "pinned choice" -> Assumptions.None.withInt(CHOICE, 0)
-                else -> Assumptions.None
+                else -> Assumptions.None.withInt(CHOICE, 0)
             }
             val state = machineState(assumptions)
-            if (protection == "owned choice") state.moveSink.setOwners(IntArray(8) { if (it == CHOICE) 9 else -1 })
             state.assignMachines(choice = 0, start = 6)
 
             repeat(8) { state.factors[MACHINE_ZERO].proposeStructuredMoves(state, MACHINE_ZERO, state.moveSink) }

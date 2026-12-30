@@ -34,12 +34,12 @@ import com.eignex.klause.lp.engine.exactBits
 import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.engine.lowerBoundAsDouble
 import com.eignex.klause.lp.engine.lpConditioning
-import com.eignex.klause.lp.engine.newComponentTableauCutSolver
 import com.eignex.klause.lp.engine.newPersistentLpSolver
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.engine.observeLpClaim
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceWork
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -119,13 +119,6 @@ internal fun LpEngine.dualSimplex(
     iterationLimit: Int = 0,
 ): TableauCutSolver {
     requireOpen()
-    if (params.lpPlan.componentOwnership) return newComponentTableauCutSolver(
-        model, cancellation, iterationLimit, workLimit, trackDegeneracy = true, solveContext.tunedEngineFactory,
-        pricingOptions,
-        numericalDeductions = numericalDeductions,
-        feasibilityTolerance = solveContext.feasibilityTolerance,
-        tuning = solveContext.tuning,
-    )
     return newTableauCutSolver(
         model,
         cancellation,
@@ -338,7 +331,7 @@ private fun LpEngine.solveSelectedCuts(
 }
 
 private fun LpHintSink.recordPoint(engine: LpEngine, relaxation: LpRelaxation, result: FloatLpResult) {
-    if (result.blocks > 1 && !engine.params.lpPlan.componentOwnership) {
+    if (result.blocks > 1) {
         val permitted = engine.componentGuidanceEvidence.permitsPoint(
             engine.hasComponentHintIncumbent(), result.optimal,
         ) { points, refutations, use ->
@@ -493,9 +486,7 @@ internal fun LpEngine.sparseSafePrune(
         if (ray != null) {
             if (localRay != null) {
                 sink.observeDeduction("FARKAS_COMPONENT")
-                if (!params.lpPlan.componentOwnership) {
-                    componentGuidanceEvidence.recordRefutation(hasComponentHintIncumbent())
-                }
+                componentGuidanceEvidence.recordRefutation(hasComponentHintIncumbent())
             }
             observeCutRayUse(relaxation, ray)
             recordPruneBound(Double.POSITIVE_INFINITY)

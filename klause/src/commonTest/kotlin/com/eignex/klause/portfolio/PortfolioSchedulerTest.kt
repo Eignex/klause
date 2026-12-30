@@ -2,7 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SearchAdvance
-import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.stats.SolveStats
 import kotlin.test.Test
 import kotlin.test.assertEquals

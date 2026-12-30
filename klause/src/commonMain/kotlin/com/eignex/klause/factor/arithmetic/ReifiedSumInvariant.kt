@@ -1,34 +1,37 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
+import com.eignex.klause.factor.bool.internals.rangeDistance
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.bool.internals.updateBreakMake
 import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntLongMap
 
-// `auxBoolVar ↔ holds(Σ weights(i)·literals(i))` with the weighted sum as the payload. `exclude` names a variable
-// whose flips leave the sum alone.
-internal abstract class ReifiedSumInvariant(
-    protected val auxBoolVar: Int,
+// `auxBoolVar ↔ (lower ≤ Σ weights(i)·literals(i) ≤ upper)` with the weighted sum as the payload. The extreme
+// `Long` values leave a side open.
+internal class ReifiedSumInvariant(
+    private val auxBoolVar: Int,
     private val weights: LongConstList,
-    protected val literals: IntArray,
-    protected val boolVars: IntArray,
-    exclude: Int = -1,
+    private val literals: IntArray,
+    private val lower: Long,
+    private val upper: Long,
+    private val boolVars: IntArray,
 ) : Invariant {
 
-    protected val signedByVar: IntLongMap = buildSignedWeightByVar(weights, literals, exclude)
+    private val signedByVar: IntLongMap = buildSignedWeightByVar(weights, literals)
 
     override val maintainsBreakMakeIncrementally: Boolean get() = true
 
-    protected abstract fun holds(sum: Long): Boolean
+    private fun holds(sum: Long): Boolean = sum in lower..upper
 
-    // How far `sum` lies from holding, 0 when it holds.
-    protected abstract fun distance(sum: Long): Long
+    private fun distance(sum: Long): Long = rangeDistance(sum, lower, upper)
 
     private fun degree(sum: Long, aux: Boolean, softCap: Int): Int =
         reifiedDegree(aux, holds(sum)) { compressViolation(distance(sum), softCap) }
@@ -53,6 +56,26 @@ internal abstract class ReifiedSumInvariant(
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         state.longPayload[factorId] += signedFlipDelta(state, signedByVar, boolVar, current = false)
+    }
+
+    // A flip that brings the sum no further from where the auxiliary variable wants it stands alone. Any other
+    // flip needs the auxiliary variable to change sides with it.
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        val wantHolds = state.assignment.boolValue(auxBoolVar)
+        val sum = state.longPayload[factorId]
+        if (wantHolds == holds(sum)) return
+        sink.addBoolFlip(auxBoolVar)
+        val current = distance(sum)
+        forEachRepairIndex(state, literals.size) { i ->
+            val v = Lit.variable(literals[i])
+            if (v == auxBoolVar) return@forEachRepairIndex
+            val moved = distance(sum + signedFlipDelta(state, signedByVar, v, current = true))
+            if (if (wantHolds) moved <= current else moved >= current) {
+                sink.addBoolFlip(v)
+            } else {
+                sink.addBoolPair(auxBoolVar, v)
+            }
+        }
     }
 
     override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {

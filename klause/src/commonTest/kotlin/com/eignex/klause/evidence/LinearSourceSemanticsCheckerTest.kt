@@ -3,7 +3,9 @@ package com.eignex.klause.evidence
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -128,5 +130,15 @@ class LinearSourceSemanticsCheckerTest {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
 
         assertIs<SourceEvidenceCheck.Rejected>(checker.witness(sample, scope, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `an unbacked irrational point should report unavailable`() {
+        val unbacked = AlgebraicReal(
+            RationalPolynomial.of(-2, 0, 1), 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)),
+        )
+        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), algebraicReals = listOf(unbacked))
+
+        assertIs<SourceEvidenceCheck.Unavailable>(checker.witness(sample, scope, ExecutionControl.Never))
     }
 }

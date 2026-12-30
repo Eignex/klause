@@ -98,13 +98,12 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
             if (conflict != null || state.runCancelled) return conflict
         }
         val trail = state.boolPinOrder
-        val values = state.boolValues
+        val assignments = state.assignments
         val numBools = state.problem.numBoolVars
         while (bcpHead < trail.size) {
             val v = trail[bcpHead++]
-            if (v >= numBools) continue
-            val assigned = values[v] ?: continue
-            val falseLit = Lit.make(v, !assigned)
+            if (v >= numBools || !assignments.assignedAt(v)) continue
+            val falseLit = Lit.make(v, !assignments.valueAt(v))
             val conflict = propagateFalse(falseLit, cancellation, floor)
             if (conflict != null || state.runCancelled) return conflict
         }
@@ -168,10 +167,11 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val fid = entry.factorId
         val level = state.levelToDecisionVar.size
         val stores = state.booleanReasons.storesAntecedents
+        val assignments = state.assignments
         return advancePrefix(slot, entry, prop.weights, slack, cancellation, floor) { term, weight ->
             val lit = lits[term]
             val v = Lit.variable(lit)
-            if (state.boolValues[v] == null) {
+            if (!assignments.assignedAt(v)) {
                 state.noteLearnedAssertion(fid)
                 state.noteLearnedUse(fid)
                 state.currentFactor = if (level == 0) -1 else fid
@@ -183,7 +183,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
                     putLong(marker, LAZY_PAYLOAD + 1, excess)
                     marker
                 }
-                check(state.pinBool(v, Lit.isPositive(lit), reason))
+                state.pinFreshBool(v, Lit.isPositive(lit), reason)
             }
         }
     }

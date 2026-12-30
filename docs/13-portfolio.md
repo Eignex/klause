@@ -60,15 +60,18 @@ first solution ends the run. For clausal optimization, the core worker goes firs
 half of the single-core schedule alongside conflict-driven search, Boolean local search, and
 neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
 goes first and normally keeps half the schedule. Before the first solution the scheduler
-allows one turn for startup and waits until at least one relaxation completes. If the LP
-worker then spends at least a turn per completed relaxation without cuts, fixings, pruning
-or reward, a complete worker without LP takes that reservation. The LP worker still gets
-regular turns and regains its share as soon as it helps.
+allows startup probe work and lends that reservation to a complete worker without LP if
+an opening relaxation stalls past its probe allowance, or if completed relaxations spend
+at least a turn per solve without fixings, pruning, peer-used cuts or bounds, or reward.
+The LP worker still gets regular turns and regains its share as soon as it helps; on
+pure integer models, sustained zero-reward, zero-prune turns alongside a complete peer
+eventually retire the LP worker and free its share.
 For other optimization models,
 conflict-driven and LP-bounded complete workers go before local search so easy optima settle
 without waiting on heuristic walks and the relaxation can publish a root point and dual bound
-early; neighborhood search joins once an incumbent exists. On a single core, workers are built
-lazily when they first take a turn. The opening worker starts alone: its one-time preparation does
+early; neighborhood search joins once an incumbent exists. Workers are built
+lazily when a lane first claims them, so heuristic hints and unused standby workers do not
+delay complete search on either one core or several. On a single core, the opening worker starts alone: its one-time preparation does
 not count against its initial window, and it stays on the core through a short fast-start grace
 window that extends while it makes rapid progress. If the problem is still open afterwards, the
 remaining cold workers wake one at a time, interleaved with turns among the already-warm workers,
@@ -84,11 +87,17 @@ finishes a branch can take another without starting a second copy of the root.
 
 ## Dividing the effort
 
-When there is a core for every worker, everybody simply runs. Except for pure continuous
+When there is a core for every worker, homogeneous teams run straight through on dedicated
+cores, while mixed teams with LP bounding or heuristic workers still take turns so
+unproductive LP lanes can retire (and a standby complete worker can backfill the freed
+lane) and stalled heuristic lanes can retire rather than contending with surviving proof
+search. Except for pure continuous
 models, the default team has at least six workers, and two more than the core count beyond
 four cores. They take short turns, and each worker pauses at the end of its turn with its
 state intact. Turns start small so everyone gets an early chance, then grow to let searches
-go deeper. Each turn ends when it runs out of time or work. When a timed run includes local
+go deeper. Each turn ends when it runs out of time or work; in timed runs, complete-search
+resumption turns scale their work allowance from their measured pace to fill their time
+slice so fast proof workers do not fragment into tiny work-capped segments. When a timed run includes local
 search or neighborhood search, a stalled heuristic turn gets at most the time the
 least-served live peer has had in total, with room for a short probe, while a
 productive turn can use a fraction of the remaining allowance proportional to its
@@ -110,12 +119,13 @@ Choosing who goes next is a bandit problem: spend turns on what has worked, but 
 checking whether something else has started to work better. Klause uses Thompson sampling
 in two steps. It first draws a family and then a worker within it, so a family does not
 gain influence by having more members (before a first solution exists, complete-search
-workers within their family are picked by least work instead).
+workers within their family are picked by least elapsed effort — elapsed time in timed
+runs, work in reproducible runs — instead).
 
 The reward measures progress per unit of work. When a timed run includes local
-search or neighborhood search, the pool compares progress per second instead. A
-local-search or neighborhood-search turn carries an observation weight equal to
-the fraction of its full timed turn it spent.
+search or neighborhood search, the pool compares progress per second instead, and every
+arm's turn carries an observation weight equal to the fraction of its full timed turn it
+spent.
 Each arm contributes at most one observation per turn so an uninterruptible overshoot
 cannot erase peer evidence. Reproducible runs keep both rates and turns in work units.
 Workers also earn credit when others use their learned clauses, cuts or bounds. Old
@@ -142,9 +152,12 @@ rewards second:
 - When complete proof workers are available and local or neighborhood search runs several
   consecutive turns without improving the best solution (or, before a first solution with a
   single active heuristic walk, without lowering constraint violation), their combined share
-  tapers geometrically toward a small floor so complete search receives the bulk of
-  remaining optimality and refutation time. Any new improvement or lower violation resets
-  the taper immediately.
+  — including stalled companion arms — tapers geometrically toward a small floor so
+  complete search receives the bulk of remaining optimality and refutation time. Only
+  heuristic progress (an improvement or lower violation from local or neighborhood search)
+  resets the taper, so steady complete-search improvements do not restore stalled
+  heuristics; conversely, a strongly reserved complete proof worker earning zero
+  post-incumbent reward does not taper neighborhood search further.
 - Whatever remains is assigned by reward.
 
 A heuristic worker that makes no headway for several turns may be restarted from a fresh
@@ -243,7 +256,8 @@ asked for, or when the budget is gone.
 
 Workers may fail or step aside individually. If one cannot represent the model, hits an
 error, or its linear relaxation produces no bound progress or pruning alongside another
-complete worker, it retires and the others carry on. Where the portfolio checks solutions itself — for
+complete worker, it retires and the others carry on — promoting a standby complete worker
+into the retired LP slot when one is waiting. Where the portfolio checks solutions itself — for
 arithmetic theories, weighted MaxSAT and caller-scored objectives — or when any worker
 fails an evidence or soundness check, that worker is quarantined and its later claims are
 ignored. For ordinary finite models it relies on the worker's own propagation and checks.

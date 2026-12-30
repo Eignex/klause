@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.intdomain.intDomainFromRuns
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
@@ -143,7 +144,7 @@ internal object Compiler {
             return newAuxVar(value, value).also { constVars.put(value, it) }
         }
 
-        internal val automata = GroupCache<SparseAutomaton>()
+        internal val automata = GroupCache<Automaton>()
         internal val mddResults = GroupCache<MddResult>()
 
         // Rows share the parsed tuple arrays read-only; an identical high-arity table per row can exhaust the heap.

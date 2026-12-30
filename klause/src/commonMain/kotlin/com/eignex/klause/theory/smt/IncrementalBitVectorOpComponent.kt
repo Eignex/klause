@@ -12,6 +12,7 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -395,24 +396,32 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun commitPendingBlast(context: SearchContext): BlastOutcome {
         val pending = pendingBlast ?: return BlastOutcome.BLASTED
+        if (pending.rollingBack) return rollbackPendingBlast(context, pending)
         while (pending.allocatedCount < pending.tempGateCount) {
             val variable = context.allocateBoolean()
             if (variable == null) {
                 if (context.cancelled()) return BlastOutcome.CANCELLED
                 // Atom registry exhausted without cancellation: fix already-allocated gates to false
                 // so they cannot become unconstrained decision variables.
-                for (i in 0 until pending.allocatedCount) {
-                    pendingClauses.add(intArrayOf(pending.mappedLits[i] xor 1))
-                }
-                pendingBlast = null
-                return BlastOutcome.SKIPPED
+                pending.rollingBack = true
+                return rollbackPendingBlast(context, pending)
             }
             val realLit = variable shl 1
             onBoolAllocated(realLit)
             pending.mappedLits[pending.allocatedCount++] = realLit
         }
+        return remapPendingClauses(context, pending)
+    }
+
+    private fun remapPendingClauses(context: SearchContext, pending: PendingBlast): BlastOutcome {
         val mapped = pending.mappedLits
-        for (clause in pending.rawClauses) {
+        val clauses = pending.rawClauses
+        val cancellation = context.executionControls.cancellation
+        val stride = PollStride()
+        while (pending.nextClauseIndex < clauses.size) {
+            val clause = clauses[pending.nextClauseIndex]
+            val work = clause.size.toLong() + 1L
+            if (stride.due(work) && context.cancelled()) return BlastOutcome.CANCELLED
             for (i in clause.indices) {
                 val lit = clause[i]
                 if (lit < 0) {
@@ -420,13 +429,27 @@ internal class IncrementalBitVectorOpComponent(
                     clause[i] = mapped[idx] or (lit and 1)
                 }
             }
+            cancellation.charge(work)
             pendingClauses.add(clause)
+            pending.nextClauseIndex++
+            totalBlastedClauses++
         }
         pending.entry.blasted = true
         pending.pairedEntry?.blasted = true
-        totalBlastedClauses += pending.rawClauses.size.toLong()
         pendingBlast = null
         return BlastOutcome.BLASTED
+    }
+
+    private fun rollbackPendingBlast(context: SearchContext, pending: PendingBlast): BlastOutcome {
+        val cancellation = context.executionControls.cancellation
+        val stride = PollStride()
+        while (pending.rollbackIndex < pending.allocatedCount) {
+            if (stride.due(1L) && context.cancelled()) return BlastOutcome.CANCELLED
+            pendingClauses.add(intArrayOf(pending.mappedLits[pending.rollbackIndex++] xor 1))
+            cancellation.charge(1L)
+        }
+        pendingBlast = null
+        return BlastOutcome.SKIPPED
     }
 
     private fun earnedBlastClauseBudget(): Long {
@@ -568,6 +591,9 @@ internal class IncrementalBitVectorOpComponent(
         val rawClauses: ArrayList<IntArray>,
         val mappedLits: IntArray,
         var allocatedCount: Int = 0,
+        var nextClauseIndex: Int = 0,
+        var rollingBack: Boolean = false,
+        var rollbackIndex: Int = 0,
     )
 
     private class BlastAbort : RuntimeException()

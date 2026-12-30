@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -104,6 +105,39 @@ private fun Problem.bakeSelected(
     )
 }
 
+@Suppress("LongParameterList")
+internal fun Problem.bakedWithTrustedRoot(
+    domains: Array<IntDomain>,
+    deductions: PropagationResult,
+    complete: Boolean,
+    refuted: Boolean = deductions is PropagationResult.Unsat,
+    alreadyFolded: Boolean = true,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    selection: PreparedFactorProjections? = null,
+): BakedProblem = BakedProblem(
+    settings = this.settings,
+    semantics = this.semantics,
+    numBoolVars = numBoolVars,
+    numIntVars = numIntVars,
+    intDomains = domains,
+    factors = factors,
+    cancellation = cancellation,
+    alreadyFolded = alreadyFolded,
+    impliedFactorMask = impliedFactorMask,
+    hasSymmetryBreaking = hasSymmetryBreaking,
+    numRealVars = numRealVars,
+    realLower = realLower,
+    realUpper = realUpper,
+    modelBounds = intBounds,
+    rootDomainRefutation = refuted,
+    trustedRootDeductions = deductions,
+    trustedRootBakeComplete = complete,
+    projectionProviders = selection?.providers,
+    projectionSelection = selection?.let { it::projectedOnSameFactors },
+    skipFactorValidation = true,
+    booleanLayout = sourceLayout,
+)
+
 private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {
     if (!isClausal() || factors.any { (it as Clause).literals.size < 2 }) return null
     // Without a unit to seed the trail, no literal can wake a watch at this root.
@@ -139,12 +173,33 @@ fun Problem.propagate(
     val layout = sourceLayout
     val pins = layout?.let { NumberedBooleanScope(it, assumptions).compact } ?: assumptions
     val result = runRootPropagation(this, pins, cancellation, skipExpensiveBake) ?: PropagationResult.Implied.EMPTY
-    if (layout == null || result !is PropagationResult.Implied) return result
-    val active = result.boolKeys.indexOfFirst { it >= layout.active }.let { if (it < 0) result.numBools else it }
-    return PropagationResult.Implied(
-        IntArray(active) { layout.sourceId(result.boolKeys[it]) }, result.boolValues.copyOf(active),
-        result.intKeys, result.intValues, result.deductions,
-    )
+    if (layout == null) return result
+    return when (result) {
+        is PropagationResult.Implied -> {
+            val active = result.boolKeys.indexOfFirst { it >= layout.active }
+                .let { if (it < 0) result.numBools else it }
+            PropagationResult.Implied(
+                IntArray(active) { layout.sourceId(result.boolKeys[it]) },
+                result.boolValues.copyOf(active),
+                result.intKeys,
+                result.intValues,
+                result.deductions,
+            )
+        }
+        is PropagationResult.Unsat -> {
+            val bools = result.conflictBools
+            if (bools.isEmpty()) {
+                result
+            } else {
+                var active = 0
+                for (col in bools) if (col in 0 until layout.active) active++
+                val mapped = IntArray(active)
+                var next = 0
+                for (col in bools) if (col in 0 until layout.active) mapped[next++] = layout.sourceId(col)
+                result.copy(conflictBools = mapped)
+            }
+        }
+    }
 }
 
 @Suppress("ThrowsCount") // Each preparation stage must finish before the replacement root is published.

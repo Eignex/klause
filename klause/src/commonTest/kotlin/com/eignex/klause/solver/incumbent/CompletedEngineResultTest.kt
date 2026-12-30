@@ -2,32 +2,24 @@ package com.eignex.klause.solver.incumbent
 
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceObjective
 import com.eignex.klause.evidence.SourceResultEvidence
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.SourceResultCapture
-import com.eignex.klause.solver.evidence.sourceProofContext
-import com.eignex.klause.solver.evidence.sourceResultCapture
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -118,56 +110,5 @@ class CompletedEngineResultTest {
                 CompletedEngineResult.Minimize(binding, result),
             ),
         )
-    }
-
-    @Test
-    fun `captured ray should snapshot its direction`() {
-        val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(Double.POSITIVE_INFINITY))
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
-        val scoped = SourceScope(
-            SourceRevision("ray-source", "klause-ir-exact-v1"),
-            objective = SourceObjective("negative-x", ObjectiveSense.MINIMIZE),
-        )
-        val context = assertNotNull(source.sourceProofContext(scoped, objective))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), listOf(BigFraction.ZERO))
-        val direction = mutableListOf(BigFraction.ONE)
-        val result = SourceResultCapture(context).minimize(
-            MinimizeResult.Unbounded(point, 0.0, direction),
-            objective,
-            "fixture-engine",
-        )
-        val completion = CompletedEngineResult.Minimize(scoped, result)
-        direction[0] = BigFraction.MINUS_ONE
-        val coordinate = SourceCoordinate(SourceCoordinate.Kind.Real, 0)
-
-        val checked = assertNotNull(completion.evidence)
-            .verify(SourceClaim.Ray(point, mapOf(coordinate to BigFraction.ONE)), context)
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
-    }
-
-    @Test
-    fun `explicit source capture should be checkable on a runtime completion`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(1, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val plan = source.prepareExecutionPlan(objective)
-        val capture = assertNotNull(
-            plan.sourceResultCapture(
-                SourceRevision("runtime-original", "klause-ir-exact-v1"),
-                objectiveIdentity = "x",
-            ),
-        )
-        val model = ModelIdentity.of(source, objective)
-        val binding = EngineInvocation(plan, model, objective, scope = capture.context.scope)
-        val point = Sample(booleanArrayOf(), longArrayOf(1))
-        val proof = SourceDerivation.Optimum(SourceDerivation.SourceWitness, SourceDerivation.Premise("int/0/lower"))
-        val result = capture.minimize(MinimizeResult.Optimal(point, 1.0), objective, "fixture-engine", proof)
-        val completion = CompletedEngineResult.Minimize(binding, result)
-
-        val checked = assertNotNull(completion.evidence)
-            .verify(SourceClaim.Optimal(point, SourceValue.Rational(BigFraction.ONE)), capture.context)
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
-        assertNotNull(EvidenceCertificate.completed(model, EvidenceKind.Bound, completion))
     }
 }

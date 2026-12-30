@@ -3,8 +3,8 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
@@ -13,6 +13,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.reasonOf
@@ -86,7 +87,11 @@ class MddTest {
         assertEquals(0L, result.assignment.intValue(0))
         assertEquals(10L, result.assignment.intValue(1))
 
-        val decoded = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
+        val decoded = intProblem(
+            FactorCodecs.builtin.decodeFromJsonElement(FactorCodecs.builtin.encodeToJsonElement(diagram)),
+            IntDomain(0, 0),
+            IntDomain(0, 30),
+        )
         val roundTripped =
             assertIs<SolveResult.Sat>(BacktrackSolver.source(decoded).solveSample(BacktrackParams(randomSeed = 0L)))
         assertEquals(0L, roundTripped.assignment.intValue(0))
@@ -250,6 +255,15 @@ class MddTest {
         assertEquals(2, out.transitions.size / out.recordStride)
 
         assertEquals(FactorReduction.Unchanged, diagram.structuralReduce(domains, ExecutionControl { true }))
+    }
+
+    @Test
+    fun `relabelling an ordered diagram by its value symmetry should keep its key`() {
+        val diagram = Automaton(1, longArrayOf(0, 1, 0, 0, 2, 0), 0, intArrayOf(0)).toMdd(intArrayOf(0, 1))
+
+        val relabelled = diagram.remapValues { 3L - it }
+
+        assertEquals(diagram.structuralKey(), relabelled?.structuralKey())
     }
 
     @Test

@@ -11,6 +11,8 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
@@ -37,12 +39,7 @@ internal class ResumableScoredMinimize(
     private val problem = solver.problem
 
     init {
-        val source = problem.semantics.effective
-        val envelopeGap = problem.semantics.usesFeasibilityEnvelope && source.optimalityTolerance?.isExact == false
-        require(params0.optimalityGap == null || (source.optimalityTolerance?.isExact != true &&
-            (source.feasibilityTolerance?.isExact != true || envelopeGap))) {
-            "an exact source closes its objective bound exactly"
-        }
+        params0.requireClosableGap(problem)
     }
 
     private val lifetimeToken = params0.cancellation.lifetimeCancellation()

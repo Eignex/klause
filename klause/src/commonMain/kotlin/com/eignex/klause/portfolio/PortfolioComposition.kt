@@ -250,6 +250,7 @@ internal class PortfolioArmPlan(
     val firstSolutionCount: Int,
     val roles: List<ArmRole?>,
     val seats: List<String>,
+    val standbyArms: List<WorkerConfig> = emptyList(),
 )
 
 // A mixed pool is a roster seated by role; a single-engine pool is the prefix of that engine's rank.
@@ -271,7 +272,43 @@ internal object PortfolioComposition {
             scenario.lsPool == null && scenario.btPool == null
         val activeLimit = maxOf(PortfolioScenario.DEFAULT_ARMS, scenario.cores + 1)
         val first = if (deferred) minOf(seated.size, activeLimit) else seated.size
-        return PortfolioArmPlan(seated.map { it.config }, first, seated.map { it.role }, seated.map { it.report })
+        val standby = lpStandbyArms(scenario, facts, seated)
+        return PortfolioArmPlan(
+            seated.map { it.config },
+            first,
+            seated.map { it.role },
+            seated.map { it.report },
+            standby,
+        )
+    }
+
+    private fun lpStandbyArms(
+        scenario: PortfolioScenario,
+        facts: ProblemFacts,
+        seated: List<SeatedArm>,
+    ): List<WorkerConfig> {
+        val eligible = scenario.engine == EngineMix.MIXED && scenario.btPool == null &&
+            scenario.arms >= scenario.cores && facts.profile.problemClass != ProblemClass.Continuous &&
+            seated.any { it.role == ArmRole.LpBounding } &&
+            seated.any { it.config is BacktrackWorkerConfig && it.role != ArmRole.LpBounding } &&
+            seated.none { (it.config as? BacktrackWorkerConfig)?.arm == BacktrackArm.ConflictDriven } &&
+            BacktrackArm.ConflictDriven in BacktrackCatalog.rankedArms(scenario.kind, facts)
+        if (!eligible) return emptyList()
+        val edit = curatedEdit(scenario, facts)
+        val raw = BacktrackWorkerConfig(
+            BacktrackCatalog.recipe(BacktrackArm.ConflictDriven)
+                .editing(edit)
+                .capLp(scenario.lpCeiling)
+                .spending(scenario.nodeBudget),
+        )
+        val decided = raw.deciding(scenario.numericalLp, scenario.toleranceCheck)
+        val gap = scenario.optimalityGap
+        val finalConfig = if (gap != null && decided is BacktrackWorkerConfig) {
+            decided.withOptimalityGap(gap)
+        } else {
+            decided
+        }
+        return listOf(finalConfig)
     }
 
     private fun seated(scenario: PortfolioScenario, facts: ProblemFacts): List<SeatedArm> {

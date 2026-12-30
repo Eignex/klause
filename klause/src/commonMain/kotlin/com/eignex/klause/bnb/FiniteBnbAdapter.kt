@@ -73,6 +73,7 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.hasCompleteLpCompletion
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpHeuristicSchedule
 import com.eignex.klause.lp.primal.LpPrimalScope
 import com.eignex.klause.lp.primal.LpPrimalTuning
@@ -549,16 +550,24 @@ internal class FiniteBnbAdapter(
         return when (term) {
             LpFloatTermination.INFEASIBLE_CANDIDATE -> {
                 if (numericalMode) {
-                    if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                        driver.solver.floatFarkasCertificate(stop)?.let { cert ->
+                    val cert = if (workingModel != null && canLearnFromNode(node) && !stop()) {
+                        driver.solver.floatFarkasCertificate(stop)
+                    } else null
+                    val refuted = cert != null || (!stop() && driver.solver.floatRayRefutes(stop))
+                    if (refuted) {
+                        if (cert != null && workingModel != null) {
                             val curRel = rebindRelaxation(workingModel)
                             LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
                                 recordLpConflictClause(raw, node)
                             }
                         }
+                        sink.lp.observeInfeasiblePrune()
+                        BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
+                    } else if (stop()) {
+                        cancelledNodeLp(iters)
+                    } else {
+                        node.fallbackNodeLp(iters, floatRes?.primal)
                     }
-                    sink.lp.observeInfeasiblePrune()
-                    BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
                 } else {
                     val certified = certifyInfeasibleExact(workingModel, stop)
                     if (certified != null) {
@@ -604,6 +613,8 @@ internal class FiniteBnbAdapter(
             }
         }
     }
+
+    private fun floatRayRefutes(stop: ExecutionControl): Boolean = driver.solver.floatRayRefutes(stop)
 
     private fun certifyInfeasibleExact(workingModel: LpModel?, stop: ExecutionControl): CertifiedLpResult? {
         if (workingModel == null || stop()) return null
@@ -1266,20 +1277,11 @@ internal class FiniteBnbAdapter(
             val roundsBefore = rootCutRoundsRun
             val cutsBefore = rootCutsAddedCount
             val cutStop = stop.shorten(tuning.rootCutSliceFraction)
-            val syntheticRoot = BnbNode(
-                id = 0L,
-                parent = null,
-                depth = 0,
-                boundChanges = emptyList(),
-                localRows = emptyList(),
-                dualBound = rootLp.certifiedBound,
-                exactDualBound = rootLp.exactBound,
-                warmBasis = rootLp.basis,
-                branchColumn = -1,
-                branchUpper = false,
-                branchFraction = Double.NaN,
-                parentLpObjective = rootLp.objective,
-                estimate = rootLp.certifiedBound,
+            val syntheticRoot = BnbNode.root(
+                bound = rootLp.certifiedBound,
+                exactBound = rootLp.exactBound,
+                basis = rootLp.basis,
+                lpObjective = rootLp.objective,
             )
             val cutResult = if (resumeInitialCuts) {
                 resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)
@@ -1354,7 +1356,12 @@ internal class FiniteBnbAdapter(
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (outcome.termination) {
             LpFloatTermination.INFEASIBLE_CANDIDATE -> {
-                if (numericalMode || certifyInfeasibleExact(workingModel, stop) != null) {
+                val refuted = if (numericalMode) {
+                    !stop() && driver.solver.floatRayRefutes(stop)
+                } else {
+                    certifyInfeasibleExact(workingModel, stop) != null
+                }
+                if (refuted) {
                     sink.lp.observeInfeasiblePrune()
                     globalUnsat = true
                 }
@@ -1433,6 +1440,7 @@ internal class FiniteBnbAdapter(
             if (!downInf && !upInf && lpIterCap > 0) {
                 val lpProbe = driver.probeColumnFloat(
                     col, fl, rootLp.basis, lpIterCap, stop, workLimit = probeSideWorkLimit,
+                    refutes = ::floatRayRefutes,
                 )
                 if (lpProbe != null) {
                     if (lpProbe.down.infeasible) downInf = true
@@ -1832,6 +1840,7 @@ internal class FiniteBnbAdapter(
     ): BnbProbeResult? {
         val raw = driver.probeColumnFloat(
             column, floorValue, result.basis, iterationLimit, stop, workLimit = probeSideWorkLimit,
+            refutes = if (numericalMode) ::floatRayRefutes else null,
         ) ?: return null
         if (objectiveConstant == 0.0) return raw
         return BnbProbeResult(
@@ -2613,7 +2622,6 @@ internal class FiniteBnbAdapter(
                     diffn = plan.diffn,
                     cumulativeTimeIndexed = plan.cumulativeTimeIndexed,
                     nValueHull = plan.nValue,
-                    regularHull = plan.regular,
                     mddHull = plan.mdd,
                     gccCountHull = plan.gccCount,
                     circuitArcs = plan.circuit,

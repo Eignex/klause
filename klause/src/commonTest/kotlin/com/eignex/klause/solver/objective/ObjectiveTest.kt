@@ -1,11 +1,17 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 class ObjectiveTest {
@@ -104,5 +110,27 @@ class ObjectiveTest {
         val sample = Sample(booleanArrayOf(true, true, true), LongArray(0))
 
         assertEquals(Long.MAX_VALUE - 1L, objective.evaluateLong(sample))
+    }
+
+    @Test
+    fun `negated should negate representable discrete coefficients and constant`() {
+        val negated = LinearObjective(
+            boolWeights = longArrayOf(Long.MIN_VALUE + 1L),
+            intCoefficients = longArrayOf(Long.MIN_VALUE + 1L),
+            constant = Long.MIN_VALUE + 1L,
+        ).negated()
+
+        assertEquals(Long.MAX_VALUE, negated.boolWeights[0])
+        assertEquals(Long.MAX_VALUE, negated.intCoefficients[0])
+        assertEquals(Long.MAX_VALUE, negated.constant)
+    }
+
+    @Test
+    fun `minimizing a negated boolean objective should return the maximum assignment`() {
+        val objective = LinearObjective(boolWeights = longArrayOf(Long.MIN_VALUE + 1L))
+        val result = BacktrackSolver(boolProblem(1).bake()).minimize(objective.negated())
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertFalse(optimal.sample.boolValue(0))
     }
 }

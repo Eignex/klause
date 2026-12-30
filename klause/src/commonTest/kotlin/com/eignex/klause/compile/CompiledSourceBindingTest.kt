@@ -3,11 +3,7 @@ package com.eignex.klause.compile
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.evidence.SourceObjective
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.ir.FloatSemantics
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -23,15 +19,11 @@ import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.times
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.evidence.quadraticSourceResultCapture
-import com.eignex.klause.solver.evidence.sourceCondition
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.pipeline.linear.toSample
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.skema.SchemaDef
@@ -72,24 +64,6 @@ class CompiledSourceBindingTest {
             assertEquals(QuadraticVariable.Real(assertNotNull(compiled.sourceRealId(schema.x.value))),
                 compiled.sourceObjective(helper).terms.single().first)
         }
-    }
-
-    @Test
-    fun `a captured helper objective should retain its producing source evidence scope`() {
-        val x = FloatHandle("x", 2.0, 4.0)
-        val compiled = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(2.0, 4.0))).compile()
-        val helper = compiled.maximize(x).copy(constant = 7)
-        val objective = compiled.sourceObjective(helper)
-        val strategy = BacktrackSolver.source(compiled)
-        val scope = SourceScope(SourceRevision("compiled-helper", "klause-ir-exact-v1"),
-            Assumptions.None.sourceCondition(), SourceObjective("cost", ObjectiveSense.MINIMIZE))
-        val capture = assertNotNull(strategy.source.quadraticSourceResultCapture(scope, objective))
-        val result = strategy.optimize(helper).result
-
-        val retained = capture.quadratic(result, "compiled-helper")
-
-        assertIs<QuadraticOptimizationResult.Optimal>(retained)
-        assertEquals(scope, assertNotNull(retained.evidence).scope)
     }
 
     @Test

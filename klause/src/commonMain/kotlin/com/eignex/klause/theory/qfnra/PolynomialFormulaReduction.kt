@@ -6,10 +6,8 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal class PreparedPolynomialRoot(
@@ -236,18 +234,24 @@ internal class PolynomialFormulaReduction private constructor(
                         }
                         break
                     }
-                    val indexed = IndexedFormulaElimination(current.atoms, equations, realCount, arithmetic)
+                    val atomCount = current.atoms.size
+                    val table = PolynomialEliminationTable(
+                        current.atoms.map { it.polynomial } + equations, realCount, arithmetic,
+                        isCounted = { it < atomCount },
+                        isEquation = { it >= atomCount },
+                        mayBecome = { slot, constant -> slot < atomCount || constant.isZero },
+                    )
                     val batch = ArrayList<Pair<Int, Polynomial>>()
                     var limitHit = false
                     while (true) {
-                        val graph = indexed.nextSection() ?: break
-                        val outcome = try {
-                            applyIndexedSection(indexed, graph.variable, graph.replacement)
+                        val graph = table.nextSection() ?: break
+                        val consistent = try {
+                            awaitResult(table.prepareSubstitution(graph))
                         } catch (_: PolynomialResourceLimit) {
                             limitHit = true
                             break
                         }
-                        if (outcome == SectionOutcome.INCONSISTENT) {
+                        if (!consistent) {
                             inconsistent = true
                             break
                         }
@@ -263,7 +267,11 @@ internal class PolynomialFormulaReduction private constructor(
                         }
                         break
                     }
-                    commit(indexed.buildAtoms(current.atoms), batch)
+                    val rewritten = current.atoms.mapIndexed { slot, atom ->
+                        arithmetic.step()
+                        PolynomialAtom(table[slot], atom.relation)
+                    }
+                    commit(rewritten, batch)
                     yield(PolynomialFormulaReduction(current, fibres, false, booleanDefinitions, false))
                     if (limitHit) break
                 }
@@ -274,155 +282,6 @@ internal class PolynomialFormulaReduction private constructor(
             yield(PolynomialFormulaReduction(current, fibres, inconsistent, booleanDefinitions, true))
         }.iterator()
     }
-}
-
-private enum class SectionOutcome { APPLIED, INCONSISTENT }
-
-private class IndexedFormulaElimination(
-    atoms: List<PolynomialAtom>,
-    initialEquations: List<Polynomial>,
-    realCount: Int,
-    private val arithmetic: PolynomialArithmetic,
-) {
-    private val atomPolys = Array(atoms.size) {
-        arithmetic.step()
-        atoms[it].polynomial
-    }
-    private val atomByVar = Array(realCount) { IntArrayList() }
-    private val eqPolys = Array<Polynomial?>(initialEquations.size) {
-        arithmetic.step()
-        initialEquations[it]
-    }
-    private val eqByVar = Array(realCount) { IntArrayList() }
-    private val pivots = PolynomialPivotIndex(initialEquations.size, realCount, arithmetic)
-    private val stagedAtoms = GenerationMarks(atoms.size)
-    private val stagedEquations = GenerationMarks(initialEquations.size)
-
-    init {
-        for (slot in atomPolys.indices) {
-            for (variable in atomPolys[slot].variables) {
-                arithmetic.step()
-                pivots.changeOccurrences(variable, 1)
-                atomByVar[variable].add(slot)
-            }
-        }
-        for (slot in eqPolys.indices) {
-            val polynomial = eqPolys[slot] ?: continue
-            for (variable in polynomial.variables) {
-                arithmetic.step()
-                eqByVar[variable].add(slot)
-            }
-            pivots.put(slot, polynomial)
-        }
-    }
-
-    fun nextSection(): PolynomialEquationalProjection? = pivots.nextSection()
-
-    fun beginSection() {
-        stagedAtoms.clear()
-        stagedEquations.clear()
-    }
-
-    fun affectedAtoms(variable: Int): IntArrayList = atomByVar[variable]
-
-    fun affectedEquations(variable: Int): IntArrayList = eqByVar[variable]
-
-    // The polynomial of an atom or equation after substituting `variable`, or null when the slot needs no change.
-    fun stage(
-        equation: Boolean,
-        slot: Int,
-        variable: Int,
-        replacement: Polynomial,
-        cache: HashMap<Polynomial, Polynomial>,
-    ): Polynomial? {
-        arithmetic.step()
-        if (!(if (equation) stagedEquations else stagedAtoms).add(slot)) return null
-        val oldPoly = (if (equation) eqPolys[slot] else atomPolys[slot]) ?: return null
-        if (variable !in oldPoly.variables) return null
-        return cache[oldPoly] ?: arithmetic.substitute(oldPoly, variable, replacement).also {
-            cache[oldPoly] = it
-        }
-    }
-
-    fun commitSection(
-        variable: Int,
-        atomSlots: IntArrayList,
-        atomNext: ArrayList<Polynomial>,
-        eqSlots: IntArrayList,
-        eqNext: ArrayList<Polynomial>,
-    ) {
-        // Commit staged updates only after every substitution succeeds within representation limits.
-        for (i in 0 until atomSlots.size) {
-            val slot = atomSlots[i]
-            val oldPoly = atomPolys[slot]
-            val newPoly = atomNext[i]
-            for (oldVar in oldPoly.variables) {
-                arithmetic.step()
-                pivots.changeOccurrences(oldVar, -1)
-            }
-            atomPolys[slot] = newPoly
-            for (newVar in newPoly.variables) {
-                arithmetic.step()
-                pivots.changeOccurrences(newVar, 1)
-                if (newVar !in oldPoly.variables) atomByVar[newVar].add(slot)
-            }
-        }
-        atomByVar[variable].truncateTo(0)
-        for (i in 0 until eqSlots.size) {
-            val slot = eqSlots[i]
-            val oldPoly = checkNotNull(eqPolys[slot])
-            val newPoly = eqNext[i]
-            if (newPoly.isZero) {
-                eqPolys[slot] = null
-                pivots.remove(slot)
-                continue
-            }
-            eqPolys[slot] = newPoly
-            for (newVar in newPoly.variables) {
-                arithmetic.step()
-                if (newVar !in oldPoly.variables) eqByVar[newVar].add(slot)
-            }
-            pivots.put(slot, newPoly)
-        }
-        eqByVar[variable].truncateTo(0)
-    }
-
-    fun buildAtoms(original: List<PolynomialAtom>): List<PolynomialAtom> = List(original.size) { slot ->
-        arithmetic.step()
-        PolynomialAtom(atomPolys[slot], original[slot].relation)
-    }
-}
-
-private suspend fun SequenceScope<PolynomialFormulaReduction?>.applyIndexedSection(
-    indexed: IndexedFormulaElimination,
-    variable: Int,
-    replacement: Polynomial,
-): SectionOutcome {
-    indexed.beginSection()
-    val cache = HashMap<Polynomial, Polynomial>()
-    val affectedAtoms = indexed.affectedAtoms(variable)
-    val atomSlots = IntArrayList(affectedAtoms.size)
-    val atomNext = ArrayList<Polynomial>(affectedAtoms.size)
-    for (i in 0 until affectedAtoms.size) {
-        val slot = affectedAtoms[i]
-        val newPoly = indexed.stage(equation = false, slot, variable, replacement, cache) ?: continue
-        atomSlots.add(slot)
-        atomNext.add(newPoly)
-        yield(null)
-    }
-    val affectedEqs = indexed.affectedEquations(variable)
-    val eqSlots = IntArrayList(affectedEqs.size)
-    val eqNext = ArrayList<Polynomial>(affectedEqs.size)
-    for (i in 0 until affectedEqs.size) {
-        val slot = affectedEqs[i]
-        val newPoly = indexed.stage(equation = true, slot, variable, replacement, cache) ?: continue
-        if (!newPoly.isZero && newPoly.variables.isEmpty()) return SectionOutcome.INCONSISTENT
-        eqSlots.add(slot)
-        eqNext.add(newPoly)
-        yield(null)
-    }
-    indexed.commitSection(variable, atomSlots, atomNext, eqSlots, eqNext)
-    return SectionOutcome.APPLIED
 }
 
 private class FormulaFibre(val variable: Int, val replacement: Polynomial, val previous: FormulaFibre?) {

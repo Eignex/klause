@@ -190,10 +190,16 @@ internal class LinearizedSystem(
     }
 
     private fun accumulateTranspose(vector: DoubleArray, frozen: BooleanArray?, out: DoubleArray) {
+        if (frozen == null) addTranspose(vector, out) { true }
+        else addTranspose(vector, out) { !frozen[it] }
+    }
+
+    private inline fun addTranspose(vector: DoubleArray, out: DoubleArray, include: (Int) -> Boolean) {
         for (row in vector.indices) {
+            val value = vector[row]
             for (k in starts[row] until starts[row + 1]) {
                 val col = columns[k]
-                if (frozen == null || !frozen[col]) out[col] += slopes[k] * vector[row]
+                if (include(col)) out[col] += slopes[k] * value
             }
         }
     }

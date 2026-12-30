@@ -4,13 +4,14 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
@@ -232,9 +233,9 @@ class PropagationPreparationTest {
 
     @Test
     fun `a staged root should refute bounds that leave only a hole in the stated set`() {
-        val problem = ProblemJson.default.decodeFromString(
-            """{"ints":[{"lower":1,"upper":1,"values":[[0,0],[2,2]]}]}""",
-        )
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
+        val domains = SourceIntDomains.ofDomains(arrayOf(IntDomain(0, 2).excludeValue(1)), modelBounds = bounds)
+        val problem = Problem(0, 1, domains, emptyArray())
         val preparation = PropagationPreparation(problem, ExecutionControl.Never, 0, false)
 
         val session = (1..1000).firstNotNullOfOrNull { preparation.advance() }

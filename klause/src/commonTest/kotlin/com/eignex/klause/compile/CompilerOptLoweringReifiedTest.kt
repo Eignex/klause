@@ -445,4 +445,61 @@ class CompilerOptLoweringReifiedTest {
             Reified(auxBoolVar = 1, body = gaussian)
         }
     }
+
+    @Test
+    fun `reified all different over four variables should preserve exact counts without duplicate solutions`() {
+        val compiled = ReifiedAllDiff(4).compile()
+        val xs = (0 until 4).map { compiled.intVarIdByName.getValue("x$it") }
+        val b = compiled.boolVarIdByName.getValue("b")
+        val solver = BacktrackSolver(compiled.problem.bake())
+
+        val solutions = solver.enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        val projected = solutions.map { sample -> xs.map(sample::intValue) to sample.boolValue(b) }
+        val count = solver.exactCount().last()
+
+        assertEquals(256, solutions.size)
+        assertEquals(256, projected.toSet().size)
+        assertTrue(count.exact)
+        assertEquals(256L, count.estimate)
+    }
+
+    @Test
+    fun `reified optional all different over four variables should preserve exact counts`() {
+        val schema = object : VariableSchema() {
+            init {
+                add("x0", IntSpec(0, 1))
+                for (i in 1 until 4) add("x$i", IntSpec(0, 0))
+                for (i in 0 until 4) add("p$i", BoolSpec)
+                add("b", BoolSpec)
+                add(
+                    "c",
+                    NamedConstraint(
+                        Iff(
+                            BoolRef("b"),
+                            AllDifferentOpt(
+                                (0 until 4).map { IntRef("x$it") },
+                                (0 until 4).map { BoolRef("p$it") },
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+        val compiled = schema.compile()
+        val xs = (0 until 4).map { compiled.intVarIdByName.getValue("x$it") }
+        val ps = (0 until 4).map { compiled.boolVarIdByName.getValue("p$it") }
+        val b = compiled.boolVarIdByName.getValue("b")
+        val solver = BacktrackSolver(compiled.problem.bake())
+
+        val solutions = solver.enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        val projected = solutions.map { sample ->
+            Triple(xs.map(sample::intValue), ps.map(sample::boolValue), sample.boolValue(b))
+        }
+        val count = solver.exactCount().last()
+
+        assertEquals(32, solutions.size)
+        assertEquals(32, projected.toSet().size)
+        assertTrue(count.exact)
+        assertEquals(32L, count.estimate)
+    }
 }

@@ -98,7 +98,7 @@ internal class SurvivorsDomain(
 
     internal fun hasSameSurvivors(other: SurvivorsDomain): Boolean = survivors.contentEquals(other.survivors)
 
-    override fun forEachRun(action: RunConsumer) {
+    override fun forEachRunWhile(action: RunPredicate): Boolean {
         var lo = survivors[0]
         var hi = lo
         for (i in 1 until survivors.size) {
@@ -106,12 +106,12 @@ internal class SurvivorsDomain(
             if (v == hi + 1L) {
                 hi = v
             } else {
-                action.accept(lo, hi)
+                if (!action.accept(lo, hi)) return false
                 lo = v
                 hi = v
             }
         }
-        action.accept(lo, hi)
+        return action.accept(lo, hi)
     }
 
     override fun forEach(action: IntConsumer) {

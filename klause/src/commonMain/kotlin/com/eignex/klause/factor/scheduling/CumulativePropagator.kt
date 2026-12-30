@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
+import com.eignex.klause.propagation.PropagationMark
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.deductionReason
@@ -94,20 +95,13 @@ internal class CumulativePropagator(
         private var capacityDomain: IntDomain? = null
         private var subsets = false
         private var settled = false
-        private var initialPropagations = 0L
-        private var initialTrail = 0
-        private var initialDirty = 0
+        private val started = PropagationMark()
         var requiredWidth = -1L
         private var commonStart = Long.MIN_VALUE
         private var commonEnd = Long.MAX_VALUE
         private var paused = false
         private var steps: Iterator<Boolean?>? = null
-        private var trail = 0
-        private var propagations = 0L
-        private var level = 0
-        private var logging = false
-        private var dirtyInts = 0
-        private var dirtyBools = 0
+        private val mark = PropagationMark()
 
         // A pass that moved a bound cannot certify either the new inputs or the old ones
         // restored by undo. Only a quiet pass can spare work on the next wake.
@@ -119,9 +113,7 @@ internal class CumulativePropagator(
             if (changed) requiredWidth = -1L
             commonStart = Long.MIN_VALUE
             commonEnd = Long.MAX_VALUE
-            initialPropagations = state.propagations
-            initialTrail = state.undo.size
-            initialDirty = state.dirtyInts.size
+            started.set(state)
             settled = false
             capacityDomain = cap
             subsets = state.cumulativeUnarySubsets
@@ -167,14 +159,8 @@ internal class CumulativePropagator(
         fun fitsCommonWindow(): Boolean = requiredWidth >= 0L && commonEnd >= Long.MIN_VALUE + requiredWidth &&
             commonStart <= commonEnd - requiredWidth
 
-        private fun stale(state: PropagationState): Boolean =
-            state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
-                state.undoLogging != logging ||
-                subsets != state.cumulativeUnarySubsets ||
-                (!state.undoLogging && (state.dirtyInts.size != dirtyInts || state.dirtyBools.size != dirtyBools))
-
         fun advance(state: PropagationState, factorId: Int): Boolean {
-            if (paused && stale(state)) restore()
+            if (paused && (!mark.holds(state) || subsets != state.cumulativeUnarySubsets)) restore()
             // At a result yield the iterator is ready for a fresh wake. Only an invalidated pause
             // discards the continuation, leaving the allocated scratch available for the next scan.
             val loop = steps ?: iterator<Boolean?> {
@@ -183,18 +169,12 @@ internal class CumulativePropagator(
             val result = loop.next()
             if (result != null) {
                 paused = false
-                settled = result && state.propagations == initialPropagations && state.undo.size == initialTrail &&
-                    state.dirtyInts.size == initialDirty
+                settled = result && started.holds(state)
                 return result
             }
             if (!paused && state.undoLogging) state.logReversible(this)
             paused = true
-            trail = state.undo.size
-            propagations = state.propagations
-            level = state.currentLevel
-            logging = state.undoLogging
-            dirtyInts = state.dirtyInts.size
-            dirtyBools = state.dirtyBools.size
+            mark.set(state)
             throw FinitePropagationInterrupted()
         }
 

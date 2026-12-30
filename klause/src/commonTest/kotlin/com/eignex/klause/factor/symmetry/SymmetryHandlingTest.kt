@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.global.LexLess
@@ -19,9 +20,11 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -64,6 +67,47 @@ class SymmetryHandlingTest {
             .map { it.ints.toList() }.toSet()
 
         assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L), listOf(1L, 1L)), representatives)
+    }
+
+    @Test
+    fun `remapping an implicit lex order should preserve the original coordinate order`() {
+        val mapping = VarRemap(intArrayOf(), intArrayOf(1, 0))
+        val symmetry = SymmetryHandling(listOf(intArrayOf(1, 0) to intArrayOf()))
+        val problem = Problem(
+            0,
+            2,
+            Array(2) { IntDomain(1, 2) },
+            listOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0).remap(mapping),
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.NE, 0).remap(mapping),
+                symmetry.remap(mapping),
+            ),
+        )
+
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertEquals(2L, sat.assignment.intValue(0))
+        assertEquals(1L, sat.assignment.intValue(1))
+    }
+
+    @Test
+    fun `merging a moved coordinate into a fixed coordinate should drop the affected generator`() {
+        val mapping = VarRemap(intArrayOf(0, 1, 0), intArrayOf())
+        val symmetry = SymmetryHandling(listOf(intArrayOf() to intArrayOf(0, 2, 1)), intArrayOf(0, 1, 2))
+        val problem = Problem(
+            3,
+            0,
+            emptyArray(),
+            listOf(
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(0, true))),
+                Clause(intArrayOf(Lit.make(1, false))),
+                symmetry.remap(mapping),
+            ),
+        )
+
+        val sat = assertIs<SolveResult.Sat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertTrue(sat.assignment.boolValue(0))
+        assertFalse(sat.assignment.boolValue(1))
     }
 
     @Test

@@ -4,7 +4,9 @@ import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.ReifiedInvariant
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
+import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
+import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.circuit.CircuitInvariant
 import com.eignex.klause.factor.circuit.SubcircuitInvariant
@@ -21,6 +23,7 @@ import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LongConsts
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -106,8 +109,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ConflictTable -> ConflictTableInvariant(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularInvariant(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
-
     is ObjectiveBoundFactor ->
         if (realVars.isEmpty() && (domains == null || !objectiveSumIsWide(boolWeights, intVars, intCoeffs, domains))) {
             ObjectiveBoundInvariant(boolVars, boolWeights, intVars, intCoeffs, bound)
@@ -140,25 +141,18 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
 
-    is ReifiedCardinality -> ReifiedCardinalityInvariant(
-        auxBoolVar, distinctLiterals, literalWeights, min, max, boolVars,
-    )
+    is ReifiedCardinality ->
+        ReifiedSumInvariant(auxBoolVar, literalWeights, distinctLiterals, min.toLong(), max.toLong(), boolVars)
 
     is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        ReifiedPseudoBooleanInvariant(auxBoolVar, weights, literals, op, bound, boolVars)
+        ReifiedSumInvariant(auxBoolVar, LongConsts(weights), literals, op.lower(bound), op.upper(bound), boolVars)
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op, auxBoolVar)
     }
 
-    is Regular -> RegularInvariant(seq, numStates, alphabetSize, transitions, q0, accepting)
-
     is Sort -> SortInvariant(xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentInvariant(xs, indexOffset)
-
     is Table -> tableInvariantProjection()
-
-    is ValuePrecede -> ValuePrecedeInvariant(s, t, xs)
 
     is ValuePrecedeChain -> ValuePrecedeChainInvariant(values, xs, covered)
 
@@ -167,27 +161,20 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     else -> error("no scoring projection for ${this::class.simpleName}")
 }
 
-private fun Cumulative.cumulativeInvariantProjection(): Invariant {
-    val cumulative = CumulativeInvariant(
-        starts,
-        durations,
-        resources,
-        capacity,
-        presents,
-        durationVars,
-        resourceVars,
-        capacityVar,
-        n,
-        ::startPosOf,
-        ::durPosOf,
-        ::resPosOf,
-    )
-    return if (unary) {
-        DisjunctiveInvariant(presents, cumulative)
-    } else {
-        cumulative
-    }
-}
+private fun Cumulative.cumulativeInvariantProjection(): Invariant = CumulativeInvariant(
+    starts,
+    durations,
+    resources,
+    capacity,
+    presents,
+    durationVars,
+    resourceVars,
+    capacityVar,
+    n,
+    ::startPosOf,
+    ::durPosOf,
+    ::resPosOf,
+)
 
 internal fun Table.tableInvariantProjection(cache: TableGroupCache = TableGroupCache(arity, tuples, hi)): Invariant {
     val (single, multi) = tableColumnMaps(xs, arity)

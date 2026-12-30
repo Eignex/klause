@@ -78,6 +78,8 @@ class FactorExecutionCapabilitiesTest {
         val objective = continuous.copy(propagationCheck = AssignmentCheckCapability.UNSUPPORTED)
         val redundant = filtering.copy(scoring = ScoringCapability.INERT,
             assignmentCheck = AssignmentCheckCapability.REDUNDANT)
+        val gaussianParity = filtering.copy(scoring = ScoringCapability.INERT,
+            assignmentCheck = AssignmentCheckCapability.UNSUPPORTED)
         val wide = List(3) { WideAffineInt(mapOf(it to BIG_ONE), BIG_ZERO) }
         val real = ArrayMinMax.real(2, intArrayOf(0, 1), max = true)
         val factors = listOf(
@@ -88,10 +90,6 @@ class FactorExecutionCapabilitiesTest {
             Element(0, 1, longArrayOf(2, 3), true) to domainLp,
             Mdd(intArrayOf(0), intArrayOf(1, 1), intArrayOf(0, 3), longArrayOf(0, 0, 0), 0, intArrayOf(0), 3) to
                 domainLp,
-            Regular(intArrayOf(0), 2, 2, longArrayOf(1, 2, 2, 1), 1, intArrayOf(2)) to domainLp,
-            SparseRegular(
-                intArrayOf(0), 2, intArrayOf(1, 1), longArrayOf(10, 20), intArrayOf(1, 2), 1, intArrayOf(2),
-            ) to domain,
             AllDifferent(intArrayOf(0, 1)) to domainLp,
             AllDifferentTuples(listOf(intArrayOf(0, 1), intArrayOf(2, 3))) to filtering,
             BinPacking(intArrayOf(0, 1), longArrayOf(2, 3), 4) to filtering,
@@ -106,8 +104,6 @@ class FactorExecutionCapabilitiesTest {
             Reified(2, NValue(0, intArrayOf(1, 2))) to filtering,
             Reified(2, Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)) to filtering,
             Inverse(intArrayOf(0, 1), intArrayOf(2, 3)) to domain,
-            SymmetricAllDifferent(intArrayOf(0, 1)) to domainLp,
-            ValuePrecede(0, 1, intArrayOf(0, 1)) to domain,
             ValuePrecedeChain(longArrayOf(0, 1, 2), intArrayOf(0, 1, 2)) to domain,
             ArrayMinMax(0, intArrayOf(1, 2), true) to boundsLp,
             ArrayMinMax(0, intArrayOf(1, 2), false) to boundsLp,
@@ -157,7 +153,7 @@ class FactorExecutionCapabilitiesTest {
                 longArrayOf(1),
                 MutableObjectiveBound(0),
             ) to objective,
-            GaussianXor(listOf(Xor(literals, 1))) to redundant,
+            GaussianXor(listOf(Xor(literals, 1))) to gaussianParity,
             SymmetryHandling(listOf(intArrayOf(1, 0) to intArrayOf(1, 0))) to redundant,
             Abs(0, 1) to domainLp,
             Abs(wide[0], wide[1]) to boundsLp,

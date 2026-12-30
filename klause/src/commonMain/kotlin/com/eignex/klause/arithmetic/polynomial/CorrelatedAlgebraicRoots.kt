@@ -110,6 +110,7 @@ internal class CorrelatedAlgebraicRoots(private val algebraic: AlgebraicArithmet
                             candidate.rootIndex,
                             candidate.interval,
                             lift = AlgebraicLift(specialization.base, reduced),
+                            arithmeticFactory = PolynomialAlgebraicFactory,
                         )
                     } else candidate
                     checked.add(lifted)

@@ -4,12 +4,12 @@ import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
@@ -86,12 +86,12 @@ class CpToLpRelaxationHullTest {
         openIntHi = openIntHi,
     )
 
-    private fun regularProblem(openIntHi: BooleanArray? = null) = Problem(
+    private fun automatonProblem(openIntHi: BooleanArray? = null) = Problem(
         numBoolVars = 0,
         numIntVars = 3,
         intDomains = Array(3) { IntDomain(1, 2) },
         factors = arrayOf<Factor>(
-            Regular(intArrayOf(0, 1, 2), 2, 2, longArrayOf(1, 2, 2, 1), q0 = 1, accepting = intArrayOf(1)),
+            Automaton.ofTable(2, 2, longArrayOf(1, 2, 2, 1), 1, intArrayOf(1)).toMdd(intArrayOf(0, 1, 2)),
         ),
         openIntHi = openIntHi,
     )
@@ -138,11 +138,11 @@ class CpToLpRelaxationHullTest {
             CpToLpRelaxation(p, o, gccCountHull = on)
         },
         HullCase(
-            "regular",
-            { regularProblem(it) },
+            "automaton",
+            { automatonProblem(it) },
             booleanArrayOf(false, true, false),
             LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
-        ) { p, o, on -> CpToLpRelaxation(p, o, regularHull = on) },
+        ) { p, o, on -> CpToLpRelaxation(p, o, mddHull = on) },
         HullCase(
             "mdd",
             { mddProblem(it) },
@@ -284,9 +284,9 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
-    fun `regular flow hull should give the exact optimum on an even-count DFA`() {
-        val p = regularProblem()
-        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), regularHull = true)
+    fun `automaton flow hull should give the exact optimum on an even-count DFA`() {
+        val p = automatonProblem()
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), mddHull = true)
             .build(PropagationSession(p))
         val sol = solveLp(r.model)
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
@@ -294,16 +294,16 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
-    fun `regular flow hull should admit alphabet symbols from a wide domain`() {
+    fun `automaton flow hull should admit alphabet symbols from a wide domain`() {
         val problem = intProblem(
-            Regular(intArrayOf(0), 1, 2, longArrayOf(1, 1), q0 = 1, accepting = intArrayOf(1)),
+            Automaton.ofTable(1, 2, longArrayOf(1, 1), 1, intArrayOf(1)).toMdd(intArrayOf(0)),
             IntDomain(-1000000000000L, 1000000000000L),
         )
 
         val relaxation = CpToLpRelaxation(
             problem,
             LinearObjective(intCoefficients = longArrayOf(1)),
-            regularHull = true,
+            mddHull = true,
         ).build(PropagationSession(problem))
 
         assertEquals(3, relaxation.model.n)
@@ -311,7 +311,7 @@ class CpToLpRelaxationHullTest {
     }
 
     @Test
-    fun `regular flow hull should scale storage with reachable states rather than total DFA states`() {
+    fun `automaton flow hull should scale storage with reachable states rather than total DFA states`() {
         val numStates = 2_000_000
         val len = 150
         val transitions = LongArray(numStates).apply { this[0] = 1L }
@@ -320,14 +320,14 @@ class CpToLpRelaxationHullTest {
             numIntVars = len,
             intDomains = Array(len) { IntDomain(0L, 2L) },
             factors = arrayOf<Factor>(
-                Regular(IntArray(len) { it }, numStates, 1, transitions, q0 = 1, accepting = intArrayOf(1)),
+                Automaton.ofTable(numStates, 1, transitions, 1, intArrayOf(1)).toMdd(IntArray(len) { it }),
             ),
         )
 
         val relaxation = CpToLpRelaxation(
             problem,
             LinearObjective(intCoefficients = LongArray(len) { 1L }),
-            regularHull = true,
+            mddHull = true,
         ).build(PropagationSession(problem))
         val sol = solveLp(relaxation.model)
 

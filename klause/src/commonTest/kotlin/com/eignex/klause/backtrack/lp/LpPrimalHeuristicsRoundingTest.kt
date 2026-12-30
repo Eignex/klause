@@ -15,13 +15,10 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.TableauCutSolver
-import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
@@ -38,45 +35,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpPrimalHeuristicsRoundingTest {
-    @Test
-    fun `completed declined directions wait for a fresh handoff without repeating propagation`() {
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) },
-            (0 until 8).map { mask ->
-                val coefficients = IntArray(3) { v -> if (mask and (1 shl v) == 0) 1 else -1 }
-                Linear(coefficients, IntArray(3) { it }, LinearOp.GE,
-                    1 - coefficients.count { it < 0 })
-            })
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val root = PropagationSession(problem)
-        assertTrue(!root.isUnsatAtRoot)
-        val relaxation = CpToLpRelaxation(problem, objective).build(root)
-        val guidance = RootRoundingWarmStart(objective, relaxation,
-            primal = DoubleArray(relaxation.model.n) { 0.4 })
-        val factory = RecordingLpEngineFactory()
-        probingEngine(problem, objective, "completed-rounding-directions", LpSolveContext(factory),
-            componentProbePlan).use { engine ->
-            engine.rootRoundingWarmStart = guidance
-            var changes = 0
-            var paid = 0L
-            val slice = ExecutionControl {
-                if (engine.primalPropagationWork > paid) {
-                    paid = engine.primalPropagationWork
-                    changes++
-                }
-                changes >= 3
-            }
-            assertNull(engine.lpRoundingProbe(objective, slice))
-            assertTrue(engine.rootRoundingInterrupted)
-            val completedWork = engine.primalPropagationWork
-
-            assertNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-
-            assertEquals(completedWork, engine.primalPropagationWork)
-            assertNull(engine.rootRoundingWarmStart)
-            assertTrue(factory.calls.isEmpty())
-        }
-    }
-
     private fun assertAdmissionRetriesCompletedPins(problem: Problem, objective: LinearObjective, backend: String) {
         val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
         val primal = DoubleArray(relaxation.model.n)
@@ -101,33 +59,6 @@ class LpPrimalHeuristicsRoundingTest {
             assertEquals(listOf(0L, 1L), assertNotNull(sample).ints.toList())
             assertEquals(paid, engine.primalPropagationWork)
             assertTrue(factory.calls.isEmpty())
-        }
-    }
-
-    @Test
-    fun `interrupted directed integer rounding resumes its direction and completed pins`() {
-        for (upward in listOf(true, false)) {
-            val rounding = DirectedRounding(upward)
-            var expired = false
-            val slice = ExecutionControl {
-                val pins = rounding.guidance.pinning
-                if (pins != null && pins.decisionLevel >= 2 && pins.intDomain(0).min == 1L) expired = true
-                expired
-            }
-            rounding.engine("resumed-directed-rounding").use { engine ->
-                assertNull(engine.lpRoundingProbe(rounding.objective, slice))
-                val prefix = assertNotNull(rounding.guidance.pinning)
-                assertTrue(expired)
-                assertEquals(IntDomain(1, 1), prefix.intDomain(0))
-                val paid = engine.primalPropagationWork
-
-                val sample = engine.lpRoundingProbe(rounding.objective, ExecutionControl.Never)
-
-                assertEquals(rounding.expected, assertNotNull(sample).ints.toList())
-                assertEquals(prefix.work, engine.primalPropagationWork)
-                assertTrue(engine.primalPropagationWork > paid)
-                assertTrue(rounding.factory.calls.isEmpty())
-            }
         }
     }
 
@@ -217,52 +148,6 @@ class LpPrimalHeuristicsRoundingTest {
     }
 
     @Test
-    fun `masked rounding guidance respects source domains and unknown columns`() {
-        val problem = coveredPair()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val known = BooleanArray(relaxation.model.n)
-        known[relaxation.intColOf[0]] = true
-
-        for ((target, expected) in listOf(-1.0 to listOf(0L, 1L), 1.0 to listOf(1L, 0L))) {
-            val guide = DoubleArray(relaxation.model.n) { 1.0 }
-            guide[relaxation.intColOf[0]] = target
-            val sample = probingEngine(problem, objective, "masked-rounding-guidance").use { engine ->
-                engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
-                    primal = guide, knownColumns = known)
-
-                engine.lpRoundingProbe(objective, ExecutionControl.Never)
-            }
-
-            assertEquals(expected, assertNotNull(sample).ints.toList())
-        }
-    }
-
-    @Test
-    fun `unknown binary rounding columns try the other value after a conflicting zero pin`() {
-        val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 0),
-        ))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 0, 1))
-        val session = PropagationSession(problem)
-        val relaxation = CpToLpRelaxation(problem, objective).build(session)
-        val known = BooleanArray(relaxation.model.n)
-        known[relaxation.intColOf[2]] = true
-        val guide = DoubleArray(relaxation.model.n) { 1.0 }
-        guide[relaxation.intColOf[2]] = 0.0
-        assertEquals(IntDomain(0, 1), session.intDomain(0))
-
-        val sample = probingEngine(problem, objective, "unknown-binary-rounding").use { engine ->
-            engine.rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation,
-                primal = guide, knownColumns = known)
-            engine.lpRoundingProbe(objective, ExecutionControl.Never)
-        }
-
-        assertEquals(listOf(1L, 0L, 0L), assertNotNull(sample).ints.toList())
-    }
-
-    @Test
     fun `an optimal rounding point survives interruption while its solver closes`() {
         val problem = coveredPair()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
@@ -278,7 +163,7 @@ class LpPrimalHeuristicsRoundingTest {
             }
         }
         val token = ExecutionControl { stopped }
-        probingEngine(problem, objective, "closed-rounding-point", LpSolveContext(factory), componentProbePlan,
+        probingEngine(problem, objective, "closed-rounding-point", LpSolveContext(factory), probePlan,
             allowance = { if (stopped) 0L else 100_000L }).use { engine ->
             assertNull(engine.lpRoundingProbe(objective, token))
             assertTrue(engine.rootRoundingInterrupted)
@@ -323,79 +208,6 @@ class LpPrimalHeuristicsRoundingTest {
     }
 
     @Test
-    fun `rounding reads returned child coordinates after the query invocation expires`() {
-        for ((clearView, cancelChild) in listOf(
-            false to false, false to true, true to false, true to true,
-        )) {
-            val problem = Problem(0, 7, Array(7) { IntDomain(0, 1) }, listOf(
-                Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.GE, 1),
-                Linear(intArrayOf(1, 1), intArrayOf(5, 6), LinearOp.GE, 1),
-            )).bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1, 2, 1, 2))
-            var expired = false
-            var childCalls = 0
-            val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
-                val delegate = request.production()
-                object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        if (cancelChild && childCalls == 2) expired = true
-                        return delegate.resolveBounds(LpFloatAllowance(allowance?.work ?: 0L, 1)).also {
-                            if (++childCalls == 3) expired = true
-                        }
-                    }
-                }
-            })
-            probingEngine(problem, objective, "deferred-child-guidance", LpSolveContext(factory),
-                uncutProbePlan).use { engine ->
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                val token = ExecutionControl { expired }
-                val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList(), token)
-                val queries = factory.floatAllowances.size
-                val constructions = factory.calls.size
-                assertTrue(expired)
-                assertTrue(bound.isNaN())
-                assertTrue(queries > 0)
-
-                if (clearView) engine.cpAdapter.retract(0)
-
-                val sample = assertNotNull(engine.lpRoundingProbe(objective, ExecutionControl.Never))
-
-                assertEquals(queries, factory.floatAllowances.size)
-                assertEquals(constructions, factory.calls.size)
-                assertTrue(sample.ints.all { it in 0L..1L } &&
-                    listOf(0 to 1, 1 to 2, 0 to 2, 3 to 4, 5 to 6).all { (left, right) ->
-                        sample.ints[left] + sample.ints[right] >= 1L
-                    })
-            }
-        }
-    }
-
-    @Test
-    fun `rounding reuses prepared components after a cancelled root query`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2, 1, 2))
-        val factory = RecordingLpEngineFactory()
-
-        probingEngine(problem, objective, "prepared-component-rounding", LpSolveContext(factory),
-            uncutProbePlan).use { engine ->
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList(), ExecutionControl { true })
-            val constructed = factory.calls.size
-
-            val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
-
-            assertEquals(listOf(1L, 0L, 1L, 0L), assertNotNull(sample).ints.toList())
-            assertEquals(constructed, factory.calls.size)
-        }
-    }
-
-    @Test
     fun `prepared component rounding respects a changed objective`() {
         val problem = coveredPair().bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
@@ -408,53 +220,6 @@ class LpPrimalHeuristicsRoundingTest {
         }
 
         assertEquals(listOf(0L, 1L), assertNotNull(sample).ints.toList())
-    }
-
-    @Test
-    fun `resumed rounding owns its guidance independently of the live solver`() {
-        for (stopDuringPinning in listOf(false, true)) {
-            val problem = coveredPair().bake()
-            val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-            var ownerPoint: DoubleArray? = null
-            var stopped = false
-            var activeEngine: LpEngine? = null
-            val token = ExecutionControl {
-                if (stopDuringPinning && (activeEngine?.rootRoundingWarmStart?.pinning?.decisionLevel ?: 0) > 0) {
-                    stopped = true
-                }
-                stopped
-            }
-            val factory = RecordingLpEngineFactory(persistentEngineFactory { request ->
-                val delegate = request.production()
-                object : PersistentLpSolver by delegate {
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
-                        delegate.resolveBounds(allowance)?.also { ownerPoint = it.primal }
-                }
-            })
-            probingEngine(problem, objective, "owned-rounding-guidance", LpSolveContext(factory),
-                uncutProbePlan).use { engine ->
-                activeEngine = engine
-                assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-                assertNull(engine.lpRoundingProbe(objective, token, accept = {
-                    stopped = true
-                    null
-                }))
-                val prefix = engine.rootRoundingWarmStart?.pinning
-                if (stopDuringPinning) {
-                    assertTrue(assertNotNull(prefix).decisionLevel > 0)
-                }
-                val queries = factory.floatAllowances.size
-                val constructions = factory.calls.size
-                assertNotNull(ownerPoint).fill(1.0)
-
-                val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
-
-                assertEquals(listOf(1L, 0L), assertNotNull(sample).ints.toList())
-                assertEquals(queries, factory.floatAllowances.size)
-                assertEquals(constructions, factory.calls.size)
-                if (stopDuringPinning) assertEquals(assertNotNull(prefix).work, engine.primalPropagationWork)
-            }
-        }
     }
 
     @Test
@@ -740,45 +505,4 @@ class LpPrimalHeuristicsRoundingTest {
         realLower = DoubleArray(reals),
         realUpper = DoubleArray(reals) { 1.0 },
     )
-
-    // The nearest integer to the first column's LP value has no completion; the one on the other side does.
-    private class DirectedRounding(upward: Boolean) {
-        private val problem = directedCover(upward)
-        val objective = LinearObjective(intCoefficients = LongArray(4))
-        val guidance: RootRoundingWarmStart
-        val factory = RecordingLpEngineFactory()
-        val expected = listOf(1L) + List(3) { if (upward) 1L else 0L }
-
-        init {
-            val root = PropagationSession(problem)
-            val relaxation = CpToLpRelaxation(problem, objective).build(root)
-            val primal = DoubleArray(relaxation.model.n)
-            for (v in 0 until 4) {
-                primal[relaxation.intColOf[v]] = if (v == 0) {
-                    if (upward) 0.25 else 1.75
-                } else if (upward) 0.4 else 0.6
-            }
-            guidance = RootRoundingWarmStart(objective, relaxation, primal = primal)
-            assertEquals(IntDomain(0, if (upward) 1L else 2L), root.intDomain(0))
-        }
-
-        fun engine(backend: String) = probingEngine(problem, objective, backend, LpSolveContext(factory),
-            componentProbePlan).also { it.rootRoundingWarmStart = guidance }
-    }
-
-    private companion object {
-        // The value 0 of the first column, or 2 when not `upward`, has no completion: it turns the rows into one
-        // clause per sign pattern of the other columns. Root propagation does not see that.
-        fun directedCover(upward: Boolean): Problem {
-            val sign = if (upward) 1 else -1
-            return Problem(0, 4, Array(4) { v -> IntDomain(0, if (v == 0 && !upward) 2L else 1L) },
-                (0 until 8).map { mask ->
-                    val coefficients = IntArray(4) { v ->
-                        if (v == 0) sign else if (mask and (1 shl (v - 1)) == 0) 1 else -1
-                    }
-                    Linear(coefficients, IntArray(4) { it }, LinearOp.GE,
-                        sign - coefficients.drop(1).count { it < 0 })
-                })
-        }
-    }
 }

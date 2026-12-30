@@ -15,6 +15,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.mirrored
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.columns
 import com.eignex.klause.lowering.constRelationHolds
@@ -90,10 +91,8 @@ import com.eignex.klause.factor.global.Increasing as IncreasingFactor
 import com.eignex.klause.factor.global.Inverse as InverseFactor
 import com.eignex.klause.factor.global.NValue as NValueFactor
 import com.eignex.klause.factor.global.Sort as SortFactor
-import com.eignex.klause.factor.global.SymmetricAllDifferent as SymmetricAllDifferentFactor
 import com.eignex.klause.factor.scheduling.Cumulative as CumulativeFactor
 import com.eignex.klause.factor.scheduling.Diffn as DiffnFactor
-import com.eignex.klause.factor.table.Regular as RegularFactor
 
 internal fun Lowering.assertExpr(expr: BoolExpr) {
     when (expr) {
@@ -432,7 +431,7 @@ private fun bareColumns(lifted: List<IntExpr>, context: String, role: String): I
 
 internal fun Lowering.assertSymmetricAllDifferent(expr: SymmetricAllDifferent) {
     val ids = IntArray(expr.terms.size) { varIdOfLifted(expr.terms[it]) }
-    factors += SymmetricAllDifferentFactor(ids, indexOffset = expr.indexOffset)
+    factors += InverseFactor(ids, ids, fOffset = expr.indexOffset, gOffset = expr.indexOffset)
 }
 
 internal fun Lowering.assertInverse(expr: InverseChannel) {
@@ -572,14 +571,14 @@ internal fun Lowering.assertDiffn(expr: DiffnExpr) {
 }
 
 internal fun Lowering.assertRegular(expr: RegularExpr) {
-    factors += RegularFactor(
-        seq = liftToColumns(expr.seq, "regular", term = "sequence"),
+    val automaton = Automaton.ofTable(
         numStates = expr.numStates,
         alphabetSize = expr.alphabetSize,
-        transitions = expr.transitions.map { it.toLong() }.toLongArray(),
-        q0 = expr.q0,
+        table = LongArray(expr.transitions.size) { expr.transitions[it].toLong() },
+        initial = expr.q0,
         accepting = expr.accepting.toIntArray(),
     )
+    factors += automaton.toMdd(liftToColumns(expr.seq, "regular", term = "sequence"))
 }
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {

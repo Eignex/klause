@@ -56,7 +56,7 @@ internal object SolveCore {
         // Presolve runs once, before any worker is built, so every worker shares the transformed problem.
         // The pipeline drops solution-set-altering passes for a pure-LS engine unless `--presolve` is explicit.
         val policy = executionPolicy(context, options.presolve != null)
-        val config = options.presolve?.let { PresolveConfig.parse(it) } ?: context.config.presolveConfig()
+        val config = options.presolve?.let { PresolveConfig.parse(it) } ?: PresolveConfig.DEFAULT
         val reproducible = context.reproducible
         val cores = options.parallel ?: 1
         if (reproducible && cores != 1) usageError("reproducible mode requires one core")

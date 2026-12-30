@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -255,5 +256,174 @@ class DifferencePropagationComponentTest {
 
         assertIs<ComponentResult.Consistent>(result)
         assertContentEquals(intArrayOf(Lit.negate(guard)), implied.toIntArray())
+    }
+
+    @Test
+    fun `one-way order-preserving tight edges between components preserve the checked disequality prefix`() {
+        fun measureEdgeWork(unrelatedDisequalities: Int): Long {
+            val edgeCount = 32
+            val edges = List(edgeCount) { i ->
+                RealDifferenceEdge(i + 3, i + 2, BigFraction.ZERO, guard = Lit.make(i, true))
+            }
+            val disequalities = List(unrelatedDisequalities) { i ->
+                RealDifferenceDisequality(0, 1, BigFraction.ofLong(i + 1L))
+            }
+            val fragment = RealDifferenceFragment(edges, disequalities)
+            val graph = assertNotNull(DifferencePropagation.prepare(fragment, edgeCount, ExecutionControl.Never))
+            val session = startedSession(edgeCount)
+            val trail = IntArrayList()
+            val values = IntArray(edgeCount) { LIRA_UNASSIGNED }
+            val levels = IntArray(edgeCount) { it + 1 }
+            assertIs<ComponentResult.Consistent>(
+                graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+            )
+            var work = 0L
+            val metered = ExecutionControl(accounting = WorkMeter { work += it })
+            for (variable in 0 until edgeCount) {
+                trail.add(variable)
+                values[variable] = LIRA_TRUE
+                assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, metered, null))
+            }
+            return work
+        }
+
+        assertEquals(measureEdgeWork(unrelatedDisequalities = 1), measureEdgeWork(unrelatedDisequalities = 256))
+    }
+
+    @Test
+    fun `closing a cycle after an order-preserving tight edge refutes disequality and enables guard implication`() {
+        val forwardGuard = Lit.make(0, true)
+        val openGuard = Lit.make(1, true)
+        val closeGuard = Lit.make(2, true)
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(3, 2, BigFraction.ZERO, guard = forwardGuard),
+                RealDifferenceEdge(2, 3, BigFraction.MINUS_ONE, guard = openGuard),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO, guard = closeGuard),
+            ),
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                RealDifferenceDisequality(2, 3, BigFraction.ZERO),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 3, ExecutionControl.Never))
+        val session = startedSession(3)
+        val trail = IntArrayList()
+        val values = IntArray(3) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1, 1, 2)
+        val implied = IntArrayList()
+        val imply: (Int, SearchExplanation) -> ComponentResult = { lit, _ ->
+            implied.add(lit)
+            ComponentResult.Consistent
+        }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, imply),
+        )
+        assertEquals(0, implied.size)
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(forwardGuard)))
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, imply),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(openGuard)), implied.toIntArray())
+
+        trail.add(2)
+        values[2] = LIRA_TRUE
+        val conflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        assertContentEquals(
+            intArrayOf(Lit.negate(forwardGuard), Lit.negate(closeGuard)),
+            assertNotNull(conflict.explanation).literals.sortedArray(),
+        )
+    }
+
+    @Test
+    fun `short grants finish active disequality conflict path search across wide sink fanout`() {
+        val sinkCount = 1024
+        val diseqGuard = Lit.make(0, true)
+        val edges = buildList(sinkCount + 2) {
+            add(RealDifferenceEdge(0, 1, BigFraction.ZERO))
+            add(RealDifferenceEdge(1, 0, BigFraction.ZERO))
+            for (i in 0 until sinkCount) {
+                add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO))
+            }
+        }
+        val fragment = RealDifferenceFragment(
+            edges,
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                RealDifferenceDisequality(0, 1, BigFraction.ZERO, guard = diseqGuard),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = IntArray(1) { 1 }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        trail.add(0)
+        values[0] = LIRA_TRUE
+
+        var result: ComponentResult = ComponentResult.Indeterminate
+        var calls = 0
+        while (result is ComponentResult.Indeterminate && calls < 64) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
+            calls++
+            result = graph.propagate(trail, values, levels, session, grant, null)
+        }
+
+        val conflict = assertIs<ComponentResult.Conflict>(result)
+        assertTrue(calls > 1)
+        assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
+    }
+
+    @Test
+    fun `short grants finish active disequality conflict when both endpoints have wide sink fanouts`() {
+        val sinkCount = 512
+        val diseqGuard = Lit.make(0, true)
+        val edges = buildList(sinkCount * 2 + 2) {
+            add(RealDifferenceEdge(0, 1, BigFraction.ZERO))
+            add(RealDifferenceEdge(1, 0, BigFraction.ZERO))
+            for (i in 0 until sinkCount) {
+                add(RealDifferenceEdge(1, i + 2, BigFraction.ZERO))
+                add(RealDifferenceEdge(0, sinkCount + i + 2, BigFraction.ZERO))
+            }
+        }
+        val fragment = RealDifferenceFragment(
+            edges,
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                RealDifferenceDisequality(0, 1, BigFraction.ZERO, guard = diseqGuard),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = IntArray(1) { 1 }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        trail.add(0)
+        values[0] = LIRA_TRUE
+
+        var result: ComponentResult = ComponentResult.Indeterminate
+        var calls = 0
+        while (result is ComponentResult.Indeterminate && calls < 64) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 256L }, WorkMeter { work += it })
+            calls++
+            result = graph.propagate(trail, values, levels, session, grant, null)
+        }
+
+        val conflict = assertIs<ComponentResult.Conflict>(result)
+        assertTrue(calls > 1)
+        assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
     }
 }

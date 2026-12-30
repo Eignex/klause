@@ -13,11 +13,13 @@ internal class SliceLimits(
     val growth: Double,
     val probeMillis: Long = baseMillis,
     val probeWork: Long = baseWork,
+    val explicitMaxWork: Boolean = maxWork != DEFAULT_MAX_SLICE_WORK,
 )
 
 internal class SliceLadder(private val roster: SchedulingRoster, settings: SchedulerSettings) {
     private val limits = settings.slices
     private val workScheduled = settings.workScheduled
+    private val nodeBudget = settings.nodeBudget
     private val nanosPerWork = DoubleArray(roster.workers.size) { Double.POSITIVE_INFINITY }
     private val elapsedNanos = LongArray(roster.workers.size)
     private val lastReward = DoubleArray(roster.workers.size)
@@ -48,10 +50,12 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         val worker = roster.workers[arm]
         if (worker.auxiliaryProof) return
         elapsedNanos[arm] = saturatedAdd(elapsedNanos[arm], progress.nanos)
+        if (!progress.preparing && progress.work > 0L) {
+            nanosPerWork[arm] = progress.nanos.toDouble() / progress.work
+        }
         if (!worker.family.observable) return
         lastReward[arm] = progress.ordinaryReward
         if (worker.family != ArmFamily.LocalSearch || progress.work <= 0L) return
-        if (!progress.preparing) nanosPerWork[arm] = progress.nanos.toDouble() / progress.work
         if (roster[arm].hasResumableHandle && violation != null) {
             observeViolation(arm, violation, progress.preparing)
         }
@@ -128,15 +132,46 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         return minOf(millis, maxOf(limits.probeMillis, targetMillis))
     }
 
-    fun workAllowance(base: Boolean, continuingCore: Boolean, funded: Boolean): Long = when {
-        continuingCore -> {
-            val twiceBase = saturatedAdd(limits.baseWork, limits.baseWork)
-            val continuationWork = minOf(limits.maxWork, saturatedAdd(twiceBase, twiceBase))
-            maxOf(work, continuationWork)
+    fun workAllowance(
+        arm: Int,
+        base: Boolean,
+        continuingCore: Boolean,
+        funded: Boolean,
+        timeMillis: Long,
+    ): Long {
+        val ordinary = when {
+            continuingCore -> {
+                val twiceBase = saturatedAdd(limits.baseWork, limits.baseWork)
+                val continuationWork = minOf(limits.maxWork, saturatedAdd(twiceBase, twiceBase))
+                maxOf(work, continuationWork)
+            }
+            base -> limits.baseWork
+            funded -> resumptionWork
+            else -> work
         }
-        base -> limits.baseWork
-        funded -> resumptionWork
-        else -> work
+        val worker = roster.workers[arm]
+        val rate = nanosPerWork[arm]
+        val canScale = !workScheduled && !base && !continuingCore && limits.growth > 1.0 &&
+            worker.family == ArmFamily.Backtrack && !worker.auxiliaryProof &&
+            rate.isFinite() && rate > 0.0
+        if (!canScale) return ordinary
+        // Scale timed backtrack resumption work to cover the offered time slice so fast complete arms do not
+        // fragment into short work-capped segments while respecting explicit caller caps and any node budget.
+        val targetNanos = timeMillis.milliseconds.inWholeNanoseconds.toDouble()
+        val projected = ceil(targetNanos / rate)
+        val upper = if (limits.explicitMaxWork) limits.maxWork else MAX_TIMED_BACKTRACK_WORK
+        val scaled = if (projected >= upper.toDouble()) {
+            upper
+        } else {
+            projected.toLong().coerceAtLeast(ordinary)
+        }
+        val budget = nodeBudget
+        return if (budget == null) {
+            scaled
+        } else {
+            val budgetCap = maxOf(ordinary, (budget.decisionsLeft() * SEGMENT_REMAINING_SHARE).toLong())
+            minOf(scaled, budgetCap)
+        }
     }
 
     // Advance once per parallel round (stride completed ordinary segments) so multi-lane runs grow slices at

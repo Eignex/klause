@@ -4,7 +4,11 @@ import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.ReifiedPropagator
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
+import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
+import com.eignex.klause.factor.bool.internals.PB_NO_UPPER
+import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
+import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.circuit.CircuitPropagator
 import com.eignex.klause.factor.circuit.SubcircuitPropagator
@@ -42,7 +46,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, intVars)
 
-    is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
+    is Cardinality -> CardinalityPropagator(literals, min, max)
 
     is Circuit -> if (subcircuit) SubcircuitPropagator(succ, n) else CircuitPropagator(succ, n)
 
@@ -98,8 +102,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ConflictTable -> ConflictTablePropagator(xs, tuples, arity, numTuples, hi)
 
-    is SparseRegular -> SparseRegularPropagator(seq, numStates, srcStates, symbols, dstStates, q0, accepting)
-
     is DivMod -> if (isWide) WideDivModPropagator(this) else DivModPropagator(this)
 
     is Product -> ProductPropagator(a, b, result, intVars)
@@ -112,7 +114,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         when {
             words == null -> ExactPseudoBooleanPropagator(constants, literals, op)
             preparation != null -> IndexedPseudoBooleanPropagator
-            else -> PseudoBooleanPropagator(words.coefficients, literals, op, words.bound)
+            else -> PseudoBooleanPropagator(
+                words.coefficients, literals, op.lower(words.bound), op.upper(words.bound),
+            )
         }
     }
 
@@ -120,30 +124,30 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is RootedTree -> RootedTreePropagator(this)
 
-    is ReifiedCardinality -> ReifiedCardinalityPropagator(
-        auxBoolVar, distinctLiterals, literalWeights, literalCount, min, max, boolVars, intVars,
+    is ReifiedCardinality -> ReifiedSumPropagator(
+        auxBoolVar,
+        literalWeights,
+        distinctLiterals,
+        lower = if (min == 0) PB_NO_LOWER else min.toLong(),
+        upper = if (max == literalCount) PB_NO_UPPER else max.toLong(),
     )
 
     is ReifiedPseudoBoolean -> {
         val words = integerConstants?.takeIf(::permitsLongPseudoBoolean)
         if (words != null) {
-            ReifiedPseudoBooleanPropagator(auxBoolVar, words.coefficients, literals, op, words.bound)
+            ReifiedSumPropagator(
+                auxBoolVar, words.coefficients, literals, op.lower(words.bound), op.upper(words.bound),
+            )
         } else {
             ExactPseudoBooleanPropagator(constants, literals, op, auxBoolVar)
         }
     }
 
-    is Regular -> RegularPropagator(seq, numStates, alphabetSize, transitions, q0, accepting)
-
     is Sort -> SortPropagator(intVars, xs, ys)
-
-    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(intVars, xs, indexOffset)
 
     is SymmetryHandling -> symmetryPropagator()
 
     is Table -> TablePropagator(xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
-
-    is ValuePrecede -> ValuePrecedePropagator(s, t, xs)
 
     is ValuePrecedeChain -> ValuePrecedeChainPropagator(values, xs, covered)
 

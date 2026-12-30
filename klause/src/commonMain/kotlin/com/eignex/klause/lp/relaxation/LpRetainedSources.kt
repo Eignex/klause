@@ -597,6 +597,15 @@ internal class LpRetainedSources(
                 }
                 column.bounds(0L, if (present) column.presentUpper else 0L)
             }
+            column.real >= 0 -> {
+                val pinned = domains.pinnedRealValue(column.real)
+                val exact = if (pinned.isFinite()) BigFraction.ofDouble(pinned) else null
+                if (exact != null) {
+                    val shifted = (if (column.sign < 0) exact.negated() else exact) - column.source.origin.value
+                    val side = ExactLpSide(ExactLpNumber.of(shifted))
+                    ExactLpBounds(side, side)
+                } else column.source.bounds
+            }
             else -> column.source.bounds
         }
     }

@@ -1,7 +1,5 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
@@ -23,10 +21,12 @@ import com.eignex.klause.bnb.SpatialLinearRow
 import com.eignex.klause.bnb.SpatialOpNode
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque
@@ -430,7 +430,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     val provenance = ready.provenance
     val adapter = openRefuter(graph, work, bnbTuning, lpEngineTuning) ?: return null
     return adapter.use {
-        val root = exactRootNode()
+        val root = BnbNode.root()
         when (val synced = it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible ->
                 provenance.conflictAtoms(it.lastConflictColumn, atoms, arithmetic)
@@ -686,7 +686,7 @@ internal class ExactPolynomialTighteningCursor(
             return@sequence
         }
         adapter = opened
-        val root = exactRootNode()
+        val root = BnbNode.root()
         stopAtRoot(opened, root, arithmetic, work)?.let { stopped ->
             yield(if (!stopped.infeasible) stopped else PolynomialLpBounds(
                 infeasible = true,
@@ -781,21 +781,5 @@ internal class ExactPolynomialTighteningCursor(
         cursor = null
     }
 }
-
-private fun exactRootNode(): BnbNode = BnbNode(
-    id = 0L,
-    parent = null,
-    depth = 0,
-    boundChanges = emptyList(),
-    localRows = emptyList(),
-    dualBound = Double.NEGATIVE_INFINITY,
-    exactDualBound = null,
-    warmBasis = null,
-    branchColumn = -1,
-    branchUpper = false,
-    branchFraction = Double.NaN,
-    parentLpObjective = Double.NEGATIVE_INFINITY,
-    estimate = Double.NEGATIVE_INFINITY,
-)
 
 private fun BigFraction.fitsExactSpatialLp(): Boolean = maxBitLength() <= MAX_EXACT_SPATIAL_LP_BITS

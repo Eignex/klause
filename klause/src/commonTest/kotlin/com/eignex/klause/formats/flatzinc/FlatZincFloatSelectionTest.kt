@@ -3,8 +3,8 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
+import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
@@ -53,8 +53,10 @@ class FlatZincFloatSelectionTest {
             "var 0.0..1.0: x; var float: r; constraint float_max(x, 1.5, r); solve satisfy;",
             exactFloats = true,
         ).problem
-        val json = ProblemJson.default
-        val restored = json.decodeFromString(json.encodeToString(source))
+        val codecs = FactorCodecs.builtin
+        val restored = source.withFactors(
+            Array(source.factors.size) { codecs.decodeFromJsonElement(codecs.encodeToJsonElement(source.factors[it])) },
+        )
 
         val result = BacktrackSolver.source(restored).solve(BacktrackParams(randomSeed = 0L))
 

@@ -11,7 +11,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
@@ -147,7 +146,7 @@ internal object StructuralReduction {
                     }
                     continue
                 }
-                if (target is BinPacking || target is ConflictTable || target is SparseRegular) {
+                if (target is BinPacking || target is ConflictTable) {
                     when (CompactFactorExpansion.expandOnMatrix(matrix, slot, target, scan)) {
                         ExpansionOutcome.EXPANDED -> {
                             changed = true

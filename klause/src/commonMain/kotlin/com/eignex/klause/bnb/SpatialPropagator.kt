@@ -3,15 +3,15 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.ExactRowActivity
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.OperandBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
+import com.eignex.klause.ir.NonlinearOperator
+import com.eignex.klause.ir.isTranscendental
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toOutwardLowerDouble
@@ -246,6 +246,7 @@ internal object SpatialPropagator {
         private var infHiCount = 0
         private var termLo = DoubleArray(0)
         private var termHi = DoubleArray(0)
+        private var coefficients = emptyArray<RealBox>()
         private var effLower = 0.0
         private var effUpper = 0.0
 
@@ -317,6 +318,7 @@ internal object SpatialPropagator {
             if (termLo.size < m) {
                 termLo = DoubleArray(m)
                 termHi = DoubleArray(m)
+                coefficients = Array(m) { RealBox.ZERO }
             }
             totalLo = 0.0
             totalHi = 0.0
@@ -324,15 +326,17 @@ internal object SpatialPropagator {
             infHiCount = 0
             var maxMag = 0.0
             var magFinite = true
+            val trackMagnitude = row.readsSlack && row.rowRelTol > 0.0
             for (k in 0 until m) {
                 val coeffBox = row.coeffBox(k)
+                coefficients[k] = coeffBox
                 if (coeffBox.isZero) continue
                 val term = coeffBox.timesOutward(boxes[row.columns[k]])
                 termLo[k] = term.lower
                 termHi[k] = term.upper
                 if (term.lower.isFinite()) totalLo = outwardAddLower(totalLo, term.lower) else infLoCount++
                 if (term.upper.isFinite()) totalHi = outwardAddUpper(totalHi, term.upper) else infHiCount++
-                if (row.readsSlack && row.rowRelTol > 0.0 && magFinite) {
+                if (trackMagnitude && magFinite) {
                     if (term.lower.isFinite() && term.upper.isFinite()) {
                         maxMag = outwardAddUpper(maxMag, maxOf(abs(term.lower), abs(term.upper)))
                     } else {
@@ -351,7 +355,7 @@ internal object SpatialPropagator {
 
         @Suppress("CyclomaticComplexMethod", "ReturnCount")
         override fun tightenTerm(row: SpatialLinearRow, k: Int): Boolean {
-            val coeffBox = row.coeffBox(k)
+            val coeffBox = coefficients[k]
             if (coeffBox.isZero) return true
             val restLo = when {
                 infLoCount == 0 -> outwardAddLower(totalLo, -termLo[k])
@@ -377,7 +381,7 @@ internal object SpatialPropagator {
                 implied.lower.isFinite() && next.lower == implied.lower
             val strictHi = single && ((rising && row.strictUpper) || (falling && row.strictLower)) &&
                 implied.upper.isFinite() && next.upper == implied.upper
-            if ((next.isPoint && (strictLo || strictHi)) || !moveTo(col, next, NONE)) return false
+            if (((strictLo || strictHi) && next.isPoint) || !moveTo(col, next, NONE)) return false
             if (strictLo && next.lower <= boxes[col].lower) sharpen(strictLower, col)
             if (strictHi && next.upper >= boxes[col].upper) sharpen(strictUpper, col)
             return true

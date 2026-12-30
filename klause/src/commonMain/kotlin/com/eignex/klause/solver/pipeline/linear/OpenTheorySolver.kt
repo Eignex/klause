@@ -2,8 +2,10 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.lp
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
@@ -43,7 +45,6 @@ import com.eignex.klause.solver.search.SearchStopCause
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -199,7 +200,7 @@ internal class OpenTheoryEngine(
             return OpenTheoryStart.Decided(unknown(false, budgetExhausted = true, stats = stats, state = state))
         }
         val route = routed.route
-        stats.backend = if (route == ProblemPipeline.FINITE_CP) "finite-cp" else route.backendName()
+        stats.backend = route.backendName()
         // Close the open sides before the theory sees them. A proved bound narrows the box the theory
         // searches; a refutation here is over the genuinely open ranges, so it refutes the unbounded model
         // rather than an invented box, and is reportable as unsat.

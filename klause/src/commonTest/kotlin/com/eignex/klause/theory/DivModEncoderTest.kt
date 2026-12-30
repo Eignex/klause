@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -29,6 +30,8 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -240,5 +243,39 @@ class DivModEncoderTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `wide truncating division should enforce truncating semantics in linear and polynomial encodings`() {
+        val wide = DivMod(
+            WideAffineInt(emptyMap(), bigIntOf(-7)),
+            bigIntOf(3),
+            WideAffineInt(mapOf(0 to BIG_ONE), BIG_ZERO),
+            WideAffineInt(mapOf(1 to BIG_ONE), BIG_ZERO),
+            DivisionConvention.TRUNCATING,
+        )
+        val linearSource = Problem(0, 2, arrayOf(IntDomain(-5, 5), IntDomain(-3, 3)), arrayOf<Factor>(wide))
+        val linearSample = OpenExactNeighborhood(
+            linearSource,
+            TheoryParams(),
+            preparedSource = linearSource.prepareExecutionPlan(),
+        ).use { assertIs<NeighborhoodResult.Witness>(it.checkAt()).sample }
+        assertEquals(bigIntOf(-2), linearSample.exactIntValue(0))
+        assertEquals(bigIntOf(-1), linearSample.exactIntValue(1))
+
+        val polySource = realProblem(
+            wide,
+            Product.mixed(0, 0, 1),
+            intDomains = arrayOf(IntDomain(-5, 5), IntDomain(-3, 3)),
+            realLower = doubleArrayOf(1.0, -5.0),
+            realUpper = doubleArrayOf(1.0, 5.0),
+        )
+        val polyResult = OpenTheoryPipeline.execute(
+            polySource.prepareExecutionPlan().polynomialRequest(),
+            engine = FiniteEngine.BACKTRACK,
+        ).result
+        val sat = assertIs<OpenTheoryResult.Sat>(polyResult)
+        assertEquals("-2", sat.assignment.intValue(0))
+        assertEquals("-1", sat.assignment.intValue(1))
     }
 }

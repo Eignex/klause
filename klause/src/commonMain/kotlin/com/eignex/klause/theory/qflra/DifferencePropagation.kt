@@ -332,8 +332,10 @@ internal class DifferencePropagation private constructor(
         return when (val result = engine.activateEdge(edge, level, stop)) {
             DifferenceActivation.Consistent.AlreadyActive,
             DifferenceActivation.Consistent.Implied -> null
-            DifferenceActivation.Consistent.Slack -> {
-                // A slack edge can shorten a path for a guard but cannot force an equality.
+            DifferenceActivation.Consistent.Slack,
+            DifferenceActivation.Consistent.OrderedTight -> {
+                // Neither a slack edge nor an order-preserving tight edge can create a zero-reduced
+                // cycle or force a new equality, though either can shorten a path for guard sweeps.
                 if (edge !in entailedEdges) changed = true
                 null
             }
@@ -369,18 +371,27 @@ internal class DifferencePropagation private constructor(
         }
     }
 
+    private fun disequalityConsistent(index: Int): Boolean {
+        val dIdx = activeDiseq[index]
+        val s = diseqSource[dIdx]
+        val t = diseqTarget[dIdx]
+        return !engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)
+    }
+
     @Suppress("ReturnCount")
     private fun checkActiveDisequalities(stop: DifferenceGuardStop): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
         while (checkedDiseq < activeDiseq.size) {
+            checkedDiseq = stop.advanceUnmetered(checkedDiseq, activeDiseq.size, ::disequalityConsistent)
+            if (checkedDiseq == activeDiseq.size) break
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-            val dIdx = activeDiseq[checkedDiseq]
-            val s = diseqSource[dIdx]
-            val t = diseqTarget[dIdx]
-            if (!engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)) {
+            if (disequalityConsistent(checkedDiseq)) {
                 checkedDiseq++
                 continue
             }
+            val dIdx = activeDiseq[checkedDiseq]
+            val s = diseqSource[dIdx]
+            val t = diseqTarget[dIdx]
             val pathBack = engine.zeroReducedPath(t, s, stop) ?: return ComponentResult.Indeterminate
             val pathForward = engine.zeroReducedPath(s, t, stop) ?: return ComponentResult.Indeterminate
             val explanation = disequalityConflict(disequalityAt(dIdx).guard, pathBack, pathForward, stop)

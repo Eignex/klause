@@ -9,6 +9,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.factor.scheduling.schedulingViews
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -21,6 +22,7 @@ import com.eignex.klause.lp.ExactRelaxationBuilder
 import com.eignex.klause.lp.HullFlags
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.LpAuxiliaryColumn
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
@@ -47,7 +49,6 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -77,7 +78,7 @@ import kotlin.time.TimeSource
 //    with a nonzero objective coefficient gets a column even if no constraint mentions it, so the
 //    LP objective is the complete relaxed objective and its optimum is a valid bound.
 //
-// The column-heavy hulls (Element, Table, NValue, Regular, Mdd, GCC counts, Circuit arcs, the
+// The column-heavy hulls (Element, Table, NValue, Mdd, GCC counts, Circuit arcs, the
 // scheduling rows, McCormick products, Boolean RLT) are each gated by a constructor flag.
 //
 // What is skipped:
@@ -105,8 +106,6 @@ internal class CpToLpRelaxation(
     private val cumulativeTimeIndexed: Boolean = false,
     // One-hot per-value "used" indicators, O(Σ|domain|) columns.
     private val nValueHull: Boolean = false,
-    // Layer-expanded DFA flow hull, the exact hull of the accepting strings; O(len·states·alphabet) columns.
-    private val regularHull: Boolean = false,
     // Layered flow hull of the accepting paths, so a cost-MDD's cost variable gets an exact lower bound.
     private val mddHull: Boolean = false,
     // One-hot selector model for each count-variable `GlobalCardinality`, an exact count bound;
@@ -499,7 +498,6 @@ internal class CpToLpRelaxation(
             element = elementHull,
             table = tableHull,
             nValue = nValueHull,
-            regular = regularHull,
             mdd = mddHull,
             gccCount = gccCountHull,
             arrayMinMax = linMaxTightFace,

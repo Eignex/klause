@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.flatzinc.linearObjective
@@ -35,7 +34,6 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -137,39 +135,6 @@ class FiniteExecutionTest {
         }
     }
 
-    @Test
-    fun `Boolean proof controls should reach actual source portfolio probing`() {
-        for ((enabled, options) in listOf(
-            true to ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail")),
-            true to ExecutionOptions(ExecutionOption.arms(2),
-                ExecutionOption.backtrackArmsByLabel(listOf("first-fail"))),
-            false to ExecutionOptions.parse(listOf("arms=2", "bt-arm=clausal-balanced")),
-            false to ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "boolean-proof-tasks=false")),
-            true to ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail", "boolean-proof-tasks=true")),
-            true to ExecutionOptions(ExecutionOption.arms(2),
-                ExecutionOption.backtrackArmsByLabel(listOf("first-fail")), ExecutionOption.booleanProofTasks(true)),
-        )) {
-            val observations = booleanProof(eitherColumn(), options, NodeBudget(8))
-
-            assertEquals(if (enabled) 1 else 0, observations.size)
-            if (enabled) {
-                assertNull(observations.single().decline)
-                assertEquals(1, observations.single().probeSegments)
-                assertEquals(0, observations.single().tasks)
-                assertTrue(observations.single().workerWork >= observations.single().probeWork)
-            }
-        }
-    }
-
-    // Solves a satisfiable problem on the backtrack engine and returns what the Boolean proof tasks observed.
-    private fun booleanProof(problem: Problem, options: ExecutionOptions, nodeBudget: NodeBudget? = null) =
-        plainRequest(problem, null, FiniteEngine.BACKTRACK, options, nodeBudget).complete()
-            .also { assertEquals(FiniteSolveVerdict.SAT, it.verdict) }.stats.portfolio.booleanProof
-
-    private fun eitherColumn() = Problem.of(2, 0, emptyArray(), arrayOf(
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-    ))
-
     private fun clausalParityBase(): List<Clause> = (0 until 128).flatMap { row ->
         listOf(1, 2, 4, 7).map { mask ->
             Clause(IntArray(3) { Lit.make(row + 2 * (row / 16) + it, mask and (1 shl it) == 0) })
@@ -225,62 +190,6 @@ class FiniteExecutionTest {
             assertTrue(completed.stats.portfolio.arms.all { it.faults == 0L && it.failures == 0L })
         }
     }
-
-    @Test
-    fun `unsupported source models should keep ordinary solving and report only explicit task declines`() {
-        for (explicit in listOf(false, true)) {
-            val problem = Problem.of(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-            val options = ExecutionOptions.parse(listOf("arms=2", "bt-arm=first-fail") +
-                if (explicit) listOf("boolean-proof-tasks=true") else emptyList())
-
-            val observations = booleanProof(problem, options)
-
-            assertEquals(if (explicit) 1 else 0, observations.size)
-            if (explicit) {
-                assertEquals("model-ineligible", observations.single().decline)
-                assertEquals(0, observations.single().tasks)
-                assertEquals(0, observations.single().probeSegments)
-            }
-        }
-    }
-
-    @Test
-    fun `Boolean proof controls should reject optimization`() {
-        val optimizeRequest = requestsWithoutProofTasks("boolean-proof-tasks=true").single()
-
-        assertFailsWith<PipelineConfigException> {
-            FinitePipeline.solve(optimizeRequest, FiniteSolveCallbacks({}, {}))
-        }
-    }
-
-    @Test
-    fun `Boolean proof controls should accept parallel satisfaction`() {
-        val parallelRequest = SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-            FiniteSolveShape(eitherColumn(), optimize = false, maximize = false, linearObjective = null),
-            FiniteEngine.BACKTRACK,
-            presolveConfig = PresolveConfig.NONE,
-            cores = 2,
-            executionOptions = ExecutionOptions.parse(
-                listOf("arms=2", "bt-arm=first-fail", "boolean-proof-tasks=true"),
-            ),
-        )
-
-        val completed = parallelRequest.complete()
-
-        assertEquals(FiniteSolveVerdict.SAT, completed.verdict)
-    }
-
-    // Optimization cannot run Boolean proof tasks.
-    private fun requestsWithoutProofTasks(vararg settings: String) =
-        listOf(true to 1).map { (optimize, cores) ->
-            val problem = Problem.of(2, 0, emptyArray(), emptyArray())
-            val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L)).takeIf { optimize }
-            SourceExecutionPolicy(lpCeiling = LpConfig.OFF).finiteRequest(
-                FiniteSolveShape(problem, optimize, false, objective), FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.NONE, cores = cores,
-                executionOptions = ExecutionOptions.parse(settings.toList()),
-            )
-        }
 
     @Test
     fun `a mixed request with only heuristic arms should retain its resolved admission`() {

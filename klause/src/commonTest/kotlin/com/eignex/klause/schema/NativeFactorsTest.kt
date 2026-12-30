@@ -13,11 +13,9 @@ import com.eignex.klause.factor.codec.sampleWide
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.json.JsonSchema
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.model.BoolExpr
@@ -64,11 +62,10 @@ class NativeFactorsTest {
 
         val parsed = JsonSchema.parse(SchemaJson.encodeToString(serializer, schema))
         val problem = parsed.compile().problem
-        val written = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
 
         assertEquals(schema, parsed)
-        assertEquals(samples.map { it::class }, written.factors.map { it::class })
-        assertEquals(samples.map { it.structuralKey() }, written.factors.map { it.structuralKey() })
+        assertEquals(samples.map { it::class }, problem.factors.map { it::class })
+        assertEquals(samples.map { it.structuralKey() }, problem.factors.map { it.structuralKey() })
     }
 
     @Test
@@ -78,7 +75,7 @@ class NativeFactorsTest {
         val (b, c) = bools
         val (r, s, t) = reals
         val cases: List<Pair<BoolExpr, KClass<out Factor>>> = listOf(
-            valuePrecede(1, 2, listOf(x, y, z)) to ValuePrecede::class,
+            valuePrecede(1, 2, listOf(x, y, z)) to ValuePrecedeChain::class,
             valuePrecedeChain(listOf(1, 2, 3), listOf(x, y, z), covered = true) to ValuePrecedeChain::class,
             allDifferentTuples(listOf(listOf(x, y), listOf(z, w))) to AllDifferentTuples::class,
             allDifferentExcept(listOf(x, y, z), setOf(0L)) to AllDifferent::class,
@@ -108,7 +105,7 @@ class NativeFactorsTest {
 
     @Test
     fun `a bound name should map the factor local ids to the compiled columns`() {
-        val factor = compiledFactors(valuePrecede(1, 2, listOf(ints[4], ints[2]))).single() as ValuePrecede
+        val factor = compiledFactors(valuePrecede(1, 2, listOf(ints[4], ints[2]))).single() as ValuePrecedeChain
 
         assertEquals(listOf(4, 2), factor.xs.toList())
     }

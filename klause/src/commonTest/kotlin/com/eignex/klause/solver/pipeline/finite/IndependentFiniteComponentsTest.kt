@@ -3,7 +3,9 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -583,4 +585,49 @@ class IndependentFiniteComponentsTest {
     private fun hardFirstSortedBlockObjective(): LinearObjective = LinearObjective(
         intCoefficients = LongArray(43) { index -> if (index < 21) 1L else (index - 20).toLong() },
     )
+
+    @Test
+    fun `splitting independent blocks with interchangeable variables should preserve satisfiability`() {
+        val symmetricFirst = Problem.of(
+            0,
+            7,
+            arrayOf(
+                IntDomain(1, 4), IntDomain(1, 4), IntDomain(1, 4), IntDomain(1, 4),
+                IntDomain(2, 5), IntDomain(3, 7), IntDomain(11, 20),
+            ),
+            arrayOf(
+                AllDifferent(intArrayOf(1, 0, 3, 2)),
+                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.EQ, 10),
+                Product(4, 5, 6),
+            ),
+        )
+        val independentFirst = Problem.of(
+            0,
+            7,
+            arrayOf(
+                IntDomain(2, 5), IntDomain(3, 7), IntDomain(11, 20),
+                IntDomain(1, 4), IntDomain(1, 4), IntDomain(1, 4), IntDomain(1, 4),
+            ),
+            arrayOf(
+                Product(0, 1, 2),
+                AllDifferent(intArrayOf(4, 3, 6, 5)),
+                Linear(intArrayOf(1, 1, 1, 1), intArrayOf(3, 4, 5, 6), LinearOp.EQ, 10),
+            ),
+        )
+        val policy = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1)
+        for ((problem, offset) in listOf(symmetricFirst to 0, independentFirst to 3)) {
+            val outcome = policy.finiteRequest(
+                FiniteSolveShape(problem, false, false, null),
+                FiniteEngine.BACKTRACK,
+                presolveConfig = PresolveConfig.DEFAULT,
+                randomSeed = 0L,
+            ).complete()
+
+            assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)
+            val witness = assertNotNull(outcome.bestSample)
+            val values = (offset until offset + 4).map { witness.intValue(it) }
+            assertEquals(4, values.toSet().size)
+            assertEquals(10L, values.sum())
+        }
+    }
 }

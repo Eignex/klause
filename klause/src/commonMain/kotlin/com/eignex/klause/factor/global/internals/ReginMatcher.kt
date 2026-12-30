@@ -22,7 +22,7 @@ internal fun interface ReginDeletionMirror {
 }
 
 // Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of
-// `Inverse`). Returns null after pruning, or the Hall-violator variable ids on infeasibility.
+// `Inverse`). Returns null after pruning, or the conflict descriptor on infeasibility.
 //
 // Régin, "A filtering algorithm for constraints of difference in CSPs", AAAI 1994,
 // https://mlanthology.org/aaai/1994/regin1994aaai-filtering
@@ -40,7 +40,7 @@ internal fun reginFilter(
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
     mirror: ReginDeletionMirror? = null,
-): IntArray? {
+): AllDifferentConflict? {
     val n = filteredVars.size
     if (n < 2) return null
 
@@ -55,7 +55,7 @@ internal fun reginFilter(
     }
 
     if (cache.fixpointHolds(state, filteredVars)) return null
-    return reginIncremental(state, filteredVars, cache, premises, mirror)
+    return reginIncremental(state, filteredVars, cache, premises, mirror)?.let(AllDifferentConflict::Hall)
 }
 
 internal interface ReginValueIndex {
@@ -217,9 +217,9 @@ internal class ReginCache(
         return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
     }
 
-    // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
+    // The conflict of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
-    var conflictVars: IntArray? = null
+    var conflict: AllDifferentConflict? = null
 }
 
 // A paused row and its matching belong to this exact vector of immutable domains.
@@ -334,37 +334,6 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     // Each variable's domain at its last fire, the delta base; current ⊆ domRef holds forward.
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
-
-// Reusable DFS stacks and O(1)-reset visit stamps for `reginTryAugment`.
-internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
-    // At most numVars + 1 frames sit on the stack simultaneously (start plus at most one frame per variable).
-    val varStack = IntArray(numVars + 1)
-    val iterStack = IntArray(numVars + 1)
-    val visitedStamp = IntArray(numVals)
-    private var stamp = 0
-
-    fun nextStamp(): Int {
-        var next = stamp + 1
-        if (next == Int.MAX_VALUE) {
-            visitedStamp.fill(0)
-            next = 1
-        }
-        stamp = next
-        return next
-    }
-}
-
-// All-different needs every variable matched. On failure it recovers a Hall violator from a free variable.
-@Suppress("LongParameterList")
-internal fun reginHopcroftKarp(
-    n: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    distScratch: IntArray,
-    queueScratch: IntArray,
-    state: PropagationState? = null,
-): Boolean = reginMaximumMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, state) == n
 
 // Completes a partial seed in place and returns its maximum cardinality. The final BFS leaves finite
 // distances exactly on variables reachable from free variables by alternating paths, Int.MAX_VALUE elsewhere.
@@ -508,56 +477,6 @@ internal inline fun forEachMatchedArc(
             if (vid == own) arc(n + vid, i) else arc(i, n + vid)
         }
     }
-}
-
-// Alternating-path DFS from a free variable, on explicit stacks so long chains stay stack-safe. On success the path is
-// flipped into the matching: each stacked variable takes the value its cursor last read.
-@Suppress("LongParameterList")
-internal fun reginTryAugment(
-    start: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    scratch: ReginAugmentScratch,
-    stamp: Int,
-    state: PropagationState? = null,
-): Boolean {
-    val varStack = scratch.varStack
-    val iterStack = scratch.iterStack
-    val visited = scratch.visitedStamp
-    var depth = 0
-    varStack[0] = start
-    iterStack[0] = 0
-    while (depth >= 0) {
-        val u = varStack[depth]
-        val vids = valuesPerVar[u]
-        var holder = -1
-        var descended = false
-        while (!descended && iterStack[depth] < vids.size) {
-            state?.checkFiniteWork()
-            val vid = vids[iterStack[depth]++]
-            if (visited[vid] == stamp) continue
-            visited[vid] = stamp
-            holder = matchVal[vid]
-            if (holder == -1) {
-                for (d in depth downTo 0) {
-                    val chosen = valuesPerVar[varStack[d]][iterStack[d] - 1]
-                    matchVar[varStack[d]] = chosen
-                    matchVal[chosen] = varStack[d]
-                }
-                return true
-            }
-            descended = true
-        }
-        if (descended) {
-            depth++
-            varStack[depth] = holder
-            iterStack[depth] = 0
-        } else {
-            depth--
-        }
-    }
-    return false
 }
 
 internal class ReginTarjanScratch(capacity: Int) {

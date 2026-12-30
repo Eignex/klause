@@ -1,22 +1,29 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.citedAtoms
+import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import kotlin.test.Test
@@ -24,6 +31,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class AllDifferentPropagatorTest {
@@ -408,5 +417,98 @@ class AllDifferentPropagatorTest {
         ).toAssumptions()
 
         assertIs<PropagationResult.Implied>(scopedSession.seed(seed))
+    }
+
+    @Test
+    fun `bounds filtering gap skipping conflict should preserve the true optimum across narrow and wide domains`() {
+        val cases = listOf(
+            "bounds-annotation" to Pair("0..9", " :: bounds"),
+            "wide-fallback" to Pair("0..1099511627776", ""),
+        )
+        for ((label, spec) in cases) {
+            val (wDomain, annotation) = spec
+            val src = """
+                predicate fzn_all_different_int(array [int] of var int: x);
+                var bool: b;
+                var bool: c;
+                var 1..2: y :: output_var;
+                var 4..5: z :: output_var;
+                var {1,5}: x :: output_var;
+                var $wDomain: w :: output_var;
+                var 0..1: o :: output_var;
+                constraint bool2int(c,o);
+                constraint int_lin_le_imp([1],[w],7,c);
+                constraint int_lin_le_imp([1],[y],1,b);
+                constraint int_lin_le_imp([-1],[z],-5,b);
+                constraint fzn_all_different_int([y,z,x,w])$annotation;
+                solve :: bool_search([c,b],input_order,indomain_max,complete) maximize o;
+            """.trimIndent()
+            val program = parseFlatZinc(src)
+            val objective = assertNotNull(program.linearObjective(), label)
+            val params = assertNotNull(program.searchHints, label)
+                .toBacktrackParams(program.problem.numBoolVars, program.problem.numIntVars)
+                .copy(randomSeed = 0L)
+
+            val result = assertIs<MinimizeResult.Optimal>(
+                BacktrackSolver(program.problem.bake()).minimize(objective, params),
+                label,
+            )
+
+            assertEquals(1L, result.assignment.intValue(program.intVarsByName.getValue("o")), label)
+            val values = listOf("y", "z", "x", "w").map {
+                result.assignment.intValue(program.intVarsByName.getValue(it))
+            }
+            assertEquals(4, values.toSet().size, label)
+            assertTrue(values[3] <= 7L, label)
+        }
+    }
+
+    @Test
+    fun `optional alldifferent wide fallback should return a sound conflict on gap skipping tightening`() {
+        val sparse = IntDomain(1, 5).excludeValue(2).excludeValue(3).excludeValue(4)
+        val presents = IntArray(5) { Lit.make(it, true) }
+        val problem = Problem(
+            numBoolVars = 5,
+            numIntVars = 5,
+            intDomains = arrayOf(
+                IntDomain(1, 2),
+                IntDomain(4, 5),
+                sparse,
+                IntDomain(0L, 1_099_511_627_776L),
+                IntDomain(0, 9),
+            ),
+            factors = arrayOf(AllDifferent(intArrayOf(0, 1, 2, 3, 4), presents = presents)),
+        )
+        val state = recordingState(problem, level = 1)
+        for (i in 0 until 4) check(state.pinBool(i, true))
+        check(state.tightenIntMax(0, 1) && state.tightenIntMin(1, 5) && state.tightenIntMax(3, 7))
+        state.currentFactor = 0
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+        val reason = assertNotNull(state.factorAt(0).conflictReason(state, 0))
+
+        val intLiterals = reason.filter { Lit.variable(it) >= 5 }.toIntArray()
+        assertEquals(
+            setOf(Triple(1, AtomKind.GE, 5L), Triple(2, AtomKind.GE, 5L)),
+            state.citedAtoms(intLiterals).toSet(),
+        )
+        val citedBools = reason.filter { Lit.variable(it) < 5 }.toSet()
+        assertEquals((0 until 4).map { Lit.make(it, false) }.toSet(), citedBools)
+    }
+
+    @Test
+    fun `root hall conflict with an unrelated wide domain should preserve a null conflict reason`() {
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2, 3), boundsConsistent = true),
+            IntDomain(1, 2),
+            IntDomain(1, 2),
+            IntDomain(1, 2),
+            IntDomain(0L, 1_099_511_627_776L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+        assertNull(state.factorAt(0).conflictReason(state, 0))
     }
 }

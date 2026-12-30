@@ -16,7 +16,7 @@ import com.eignex.util.collections.IntArrayList
 // Theory propagation of open difference guards whose edge would close a negative cycle (or whose
 // disequality is refuted by entailed equality), following Cotton and Maler, "Fast and Flexible
 // Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
-@Suppress("ReturnCount", "LongParameterList")
+@Suppress("ReturnCount", "LongParameterList", "TooManyFunctions")
 internal class DifferenceGuards private constructor(
     private val base: DifferenceSystem<*>,
     private val engine: DifferenceEngine,
@@ -27,20 +27,42 @@ internal class DifferenceGuards private constructor(
     private val bucketGuard: IntArray,
     private val guardedDisequalities: IntArray,
 ) {
-    private val openEdges = IntArrayList()
+    private enum class BucketPhase { Idle, Scanning, Searching, Implying }
+
     private val violatedEdges = IntArrayList()
     private val scratch = DifferencePathScratch(base.numNodes)
     private val premises = GuardPremises()
     private var cursor = 0
     private var sweptSinceChange = 0
-    private var diseqSwept = false
-    private var reset = true
+    private var bucketPhase = BucketPhase.Idle
+    private var bucketVisit = 0
+    private var bucketHasOpen = false
+    private var violatedPos = 0
+    private var diseqCursor = 0
+    private var sweepingDisequalities = false
+    private var sweepRevision = engine.potentialRevision
 
     fun retract() {
-        reset = true
         sweptSinceChange = 0
-        diseqSwept = false
+        diseqCursor = 0
+        sweepingDisequalities = false
+        clearBucket()
+        sweepRevision = engine.potentialRevision
+    }
+
+    private fun clearBucket() {
+        bucketPhase = BucketPhase.Idle
+        bucketVisit = 0
+        bucketHasOpen = false
+        violatedEdges.clear()
+        violatedPos = 0
         scratch.completion = DifferencePathCompletion.Declined
+    }
+
+    private fun finishBucket() {
+        if (bucketPhase != BucketPhase.Idle) clearBucket()
+        cursor = if (cursor + 1 < base.numNodes) cursor + 1 else 0
+        sweptSinceChange++
     }
 
     fun propagate(
@@ -51,24 +73,12 @@ internal class DifferenceGuards private constructor(
         onImpliedEdge: ((Int, Int) -> Unit)? = null,
         onImpliedDiseq: ((Int, Int) -> Unit)? = null,
     ): ComponentResult {
+        if (changed || engine.potentialRevision != sweepRevision) {
+            retract()
+        }
         val stop = DifferenceGuardStop(context, owner)
-        if (stop.forcePoll()) {
-            reset = true
-            scratch.completion = DifferencePathCompletion.Declined
-            return ComponentResult.Indeterminate
-        }
-        if (changed || reset) {
-            sweptSinceChange = 0
-            diseqSwept = false
-            reset = false
-        }
-        scratch.completion = DifferencePathCompletion.Declined
-        val result = sweep(context, stop, imply, onImpliedEdge, onImpliedDiseq)
-        if (result is ComponentResult.Indeterminate) {
-            reset = true
-            scratch.completion = DifferencePathCompletion.Declined
-        }
-        return result
+        if (stop.forcePoll()) return ComponentResult.Indeterminate
+        return sweep(context, stop, imply, onImpliedEdge, onImpliedDiseq)
     }
 
     private fun sweep(
@@ -78,65 +88,123 @@ internal class DifferenceGuards private constructor(
         onImpliedEdge: ((Int, Int) -> Unit)?,
         onImpliedDiseq: ((Int, Int) -> Unit)?,
     ): ComponentResult {
+        if (sweepingDisequalities) {
+            val diseqResult = sweepDisequalities(context, stop, imply, onImpliedDiseq)
+            if (diseqResult != null) return diseqResult
+            return if (stop.forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        }
         var heads = 0
         val numNodes = base.numNodes
         while (sweptSinceChange < numNodes && heads < DIFFERENCE_GUARD_HEAD_SWEEP_BUDGET) {
             if (stop()) return ComponentResult.Indeterminate
             val origin = cursor
-            cursor = if (cursor + 1 < numNodes) cursor + 1 else 0
-            sweptSinceChange++
-            val first = bucketStart[origin]
-            val end = bucketStart[origin + 1]
-            if (first == end) continue
-            openEdges.clear()
-            for (visit in first until end) {
-                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-                if (context.boolValue(Lit.variable(bucketGuard[visit])) == null) {
-                    openEdges.add(bucketEdge[visit])
-                }
-            }
-            if (openEdges.isEmpty()) continue
-            heads++
-            val completion = engine.shortestPathsForOpenBucket(origin, openEdges, violatedEdges, scratch, stop)
-            if (violatedEdges.isEmpty()) {
-                if (completion == DifferencePathCompletion.Abandoned || stop()) return ComponentResult.Indeterminate
+            if (bucketPhase == BucketPhase.Idle && bucketStart[origin] == bucketStart[origin + 1]) {
+                finishBucket()
                 continue
             }
-            if (stop.forcePoll()) return ComponentResult.Indeterminate
-            when (completion) {
-                DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
-                DifferencePathCompletion.Declined -> continue
-                DifferencePathCompletion.Completed -> Unit
-            }
-            for (i in 0 until violatedEdges.size) {
-                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-                val edge = violatedEdges[i]
-                val guard = base.edges[edge].guard
-                val src = engine.source[edge]
-                if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) continue
-                stop.charge(3)
-                if (!engine.mayCloseNegativeCycle(origin, edge, scratch, stop)) continue
-                if (stop.forcePoll()) return ComponentResult.Indeterminate
-                val path = scratch.pathTo(src, engine.source, stop)
-                    ?: if (stop()) return ComponentResult.Indeterminate else continue
-                val reason = edgeReason(edge, path, context, stop)
-                    ?: if (stop()) return ComponentResult.Indeterminate else continue
-                if (stop.forcePoll()) return ComponentResult.Indeterminate
-                val negGuard = Lit.negate(guard)
-                val outcome = imply(negGuard, reason)
-                if (outcome !is ComponentResult.Consistent) {
-                    scratch.completion = DifferencePathCompletion.Declined
-                    return outcome
-                }
-                onImpliedEdge?.invoke(edge, negGuard)
-            }
+            val outcome = sweepBucket(origin, context, stop, imply, onImpliedEdge)
+            if (outcome != null) return outcome
+            val countedHead = bucketHasOpen
+            finishBucket()
+            if (countedHead) heads++
         }
-        scratch.completion = DifferencePathCompletion.Declined
-        if (guardedDisequalities.isNotEmpty() && !diseqSwept) {
+        if (diseqCursor < guardedDisequalities.size) {
+            sweepingDisequalities = true
             val diseqResult = sweepDisequalities(context, stop, imply, onImpliedDiseq)
             if (diseqResult != null) return diseqResult
         }
         return if (stop.forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
+    }
+
+    private fun sweepBucket(
+        origin: Int,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedEdge: ((Int, Int) -> Unit)?,
+    ): ComponentResult? {
+        if (bucketPhase == BucketPhase.Idle) {
+            bucketPhase = BucketPhase.Scanning
+            bucketVisit = bucketStart[origin]
+            bucketHasOpen = false
+            violatedEdges.clear()
+            violatedPos = 0
+            engine.prepareOpenBucket(origin, scratch)
+        }
+        if (bucketPhase == BucketPhase.Scanning) {
+            val end = bucketStart[origin + 1]
+            while (bucketVisit < end) {
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+                val visit = bucketVisit
+                if (context.boolValue(Lit.variable(bucketGuard[visit])) == null) {
+                    bucketHasOpen = true
+                    val edge = bucketEdge[visit]
+                    if (engine.recordOpenBucketEdge(edge, scratch, stop)) {
+                        violatedEdges.add(edge)
+                    }
+                }
+                bucketVisit = visit + 1
+            }
+            if (!bucketHasOpen || violatedEdges.isEmpty()) return null
+            bucketPhase = BucketPhase.Searching
+        }
+        if (bucketPhase == BucketPhase.Searching) {
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
+            when (engine.resumeOpenBucketPaths(scratch, stop)) {
+                DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
+                DifferencePathCompletion.Declined -> return null
+                DifferencePathCompletion.Completed -> {
+                    bucketPhase = BucketPhase.Implying
+                    violatedPos = 0
+                }
+            }
+        }
+        return implyViolated(origin, context, stop, imply, onImpliedEdge)
+    }
+
+    private fun implyViolated(
+        origin: Int,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedEdge: ((Int, Int) -> Unit)?,
+    ): ComponentResult? {
+        while (violatedPos < violatedEdges.size) {
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+            val outcome = checkViolatedEdge(origin, violatedEdges[violatedPos], context, stop, imply, onImpliedEdge)
+            if (outcome != null) {
+                if (outcome is ComponentResult.Conflict) retract()
+                return outcome
+            }
+            violatedPos++
+        }
+        return null
+    }
+
+    private fun checkViolatedEdge(
+        origin: Int,
+        edge: Int,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedEdge: ((Int, Int) -> Unit)?,
+    ): ComponentResult? {
+        val guard = base.edges[edge].guard
+        val src = engine.source[edge]
+        if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) return null
+        stop.charge(3)
+        if (!engine.mayCloseNegativeCycle(origin, edge, scratch, stop)) return null
+        if (stop.forcePoll()) return ComponentResult.Indeterminate
+        val path = scratch.pathTo(src, engine.source, stop)
+            ?: return if (stop()) ComponentResult.Indeterminate else null
+        val reason = edgeReason(edge, path, context, stop)
+            ?: return if (stop()) ComponentResult.Indeterminate else null
+        if (stop.forcePoll()) return ComponentResult.Indeterminate
+        val negGuard = Lit.negate(guard)
+        val outcome = imply(negGuard, reason)
+        if (outcome !is ComponentResult.Consistent) return outcome
+        onImpliedEdge?.invoke(edge, negGuard)
+        return null
     }
 
     private fun sweepDisequalities(
@@ -146,31 +214,42 @@ internal class DifferenceGuards private constructor(
         onImpliedDiseq: ((Int, Int) -> Unit)?,
     ): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
-        for (idx in guardedDisequalities) {
+        while (diseqCursor < guardedDisequalities.size) {
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-            val disequality = base.disequalities[idx]
-            val guard = disequality.guard
-            if (context.boolValue(Lit.variable(guard)) != null) continue
-            val s = diseqSource[idx]
-            val t = diseqTarget[idx]
-            if (!engine.sameZeroReducedScc(s, t)) continue
-            if (!engine.matchesDisequalityBound(s, t, idx)) continue
-            val pathBack = engine.zeroReducedPath(t, s, stop)
-                ?: if (stop()) return ComponentResult.Indeterminate else continue
-            val pathForward = engine.zeroReducedPath(s, t, stop)
-                ?: if (stop()) return ComponentResult.Indeterminate else continue
-            val reason = disequalityReason(guard, pathBack, pathForward, context, stop)
-                ?: if (stop()) return ComponentResult.Indeterminate else continue
-            if (stop.forcePoll()) return ComponentResult.Indeterminate
-            val negGuard = Lit.negate(guard)
-            val outcome = imply(negGuard, reason)
-            if (outcome !is ComponentResult.Consistent) {
-                scratch.completion = DifferencePathCompletion.Declined
+            val outcome = checkDisequality(guardedDisequalities[diseqCursor], context, stop, imply, onImpliedDiseq)
+            if (outcome != null) {
+                if (outcome is ComponentResult.Conflict) retract()
                 return outcome
             }
-            onImpliedDiseq?.invoke(idx, negGuard)
+            diseqCursor++
         }
-        diseqSwept = true
+        sweepingDisequalities = false
+        return null
+    }
+
+    private fun checkDisequality(
+        idx: Int,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedDiseq: ((Int, Int) -> Unit)?,
+    ): ComponentResult? {
+        val guard = base.disequalities[idx].guard
+        if (context.boolValue(Lit.variable(guard)) != null) return null
+        val s = diseqSource[idx]
+        val t = diseqTarget[idx]
+        if (!engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, idx)) return null
+        val pathBack = engine.zeroReducedPath(t, s, stop)
+            ?: return if (stop()) ComponentResult.Indeterminate else null
+        val pathForward = engine.zeroReducedPath(s, t, stop)
+            ?: return if (stop()) ComponentResult.Indeterminate else null
+        val reason = disequalityReason(guard, pathBack, pathForward, context, stop)
+            ?: return if (stop()) ComponentResult.Indeterminate else null
+        if (stop.forcePoll()) return ComponentResult.Indeterminate
+        val negGuard = Lit.negate(guard)
+        val outcome = imply(negGuard, reason)
+        if (outcome !is ComponentResult.Consistent) return outcome
+        onImpliedDiseq?.invoke(idx, negGuard)
         return null
     }
 

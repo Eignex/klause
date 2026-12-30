@@ -1,6 +1,5 @@
 package com.eignex.klause.stats
 
-import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
 
@@ -132,15 +131,6 @@ data class LpContinuationStats(
         mergeCounts(declines, other.declines), elapsedNs + other.elapsedNs,
     )
 }
-
-internal fun ExactContinuationMetrics.toStats() = LpContinuationStats(
-    calls = 1, eligible = if (eligible) 1 else 0, successes = if (success) 1 else 0,
-    builds = builds.toLong(), imports = imports.toLong(), pivots = pivots.toLong(), repairs = repairs.toLong(),
-    restarts = restarts.toLong(), resumes = if (resumed) 1 else 0, invalidations = if (invalidated) 1 else 0,
-    checks = checks.toLong(), work = workByPhase.mapKeys { it.key.name },
-    allocation = allocationByPhase.mapKeys { it.key.name },
-    declines = decline?.let { mapOf("${phase.name}_${it.name}" to 1L) } ?: emptyMap(), elapsedNs = elapsedNs,
-)
 
 internal enum class LpRoute { NODE, STANDALONE, COMPONENT, ROOT }
 

@@ -9,7 +9,6 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -18,6 +17,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.RelaxationProjectionProvider
 import com.eignex.klause.lp.bounding.LpConfig
@@ -68,8 +68,12 @@ import kotlin.test.assertTrue
 class FinitePipelineTest {
     @Test
     fun `finite preparation should exclude stated values outside the model bounds`() {
-        val source = ProblemJson.default.decodeFromString(
-            """{"ints":[{"lower":1,"upper":1,"values":[[0,1]]}]}""",
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
+        val source = Problem(
+            0,
+            1,
+            SourceIntDomains.ofDomains(arrayOf(IntDomain(0, 1)), modelBounds = bounds),
+            emptyArray(),
         )
 
         val prepared = FinitePipeline.prepare(FinitePipelineRequest(

@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.transcendental
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.util.ArithmeticExecution
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BIG_ONE

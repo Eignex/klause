@@ -328,20 +328,27 @@ internal fun buildExactIntervalRow(
         ) {
             "source side scale must divide the interval coefficients and its bound"
         }
-        require(low != high || lowDivisor == highDivisor) {
+        require(low != high || loStrict || hiStrict || lowDivisor == highDivisor) {
             "an equality must use the same scale on both sides"
         }
     }
 
     val hasReal = norm.realVars.isNotEmpty()
     if (!excluded && !hasReal) {
+        // Each side's coefficients and bound are multiples of its source divisor, so closing a strict integer
+        // inequality steps by that divisor and preserves divisibility for authored tolerance rows and reloading.
         if (low != null && loStrict) {
-            low += BIG_ONE
+            low += lowDivisor
             loStrict = false
         }
         if (high != null && hiStrict) {
-            high -= BIG_ONE
+            high -= highDivisor
             hiStrict = false
+        }
+        if (low != null && high != null && low == high && lowDivisor != highDivisor) {
+            val shared = if (lowDivisor <= highDivisor) lowDivisor else highDivisor
+            lowDivisor = shared
+            highDivisor = shared
         }
     }
 

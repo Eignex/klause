@@ -3,6 +3,8 @@ package com.eignex.klause.formats.mps
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -80,5 +82,35 @@ class MpsCompilerSolveTest {
         )
         assertIs<SolveResult.Unsat>(BacktrackSolver(model.toProblem().problem.bake()).solve(
             BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `an indicator on a non binary integer column should solve when its guarded row has no finite side`() {
+        val text = """
+            NAME          indinf
+            ROWS
+             N  OBJ
+             L  C1
+            COLUMNS
+                M0        'MARKER'                 'INTORG'
+                Y         OBJ       1
+                X         C1        1
+                M1        'MARKER'                 'INTEND'
+            RHS
+                RHS1      C1        1e30
+            BOUNDS
+             UI BND       Y         5
+             UI BND       X         5
+            INDICATORS
+             IF C1        Y         1
+            ENDATA
+        """.trimIndent()
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        for (overrides in listOf(SemanticOverrides(), exact)) {
+            val compiled = Mps.parse(text, overrides).toProblem(semanticOverrides = overrides)
+            assertIs<SolveResult.Sat>(
+                BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+            )
+        }
     }
 }

@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
@@ -15,6 +14,7 @@ import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.awaitResult

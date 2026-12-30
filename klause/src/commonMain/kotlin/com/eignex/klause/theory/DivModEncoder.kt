@@ -1,18 +1,23 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.lowering.wideDivModRows
 
 internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = when {
     factor.isWide -> when (target) {
         EncodingTarget.LINEAR -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-            for (row in wideDivModRows(view as DivMod)) encoding.linear(checkNotNull(row.linearForm))
+            view as DivMod
+            if (view.convention == DivisionConvention.EUCLIDEAN) {
+                for (row in wideDivModRows(view)) encoding.linear(checkNotNull(row.linearForm))
+            } else {
+                encoding.linearFormula(wideDivModLinearFormula(view))
+            }
             null
         }
         EncodingTarget.POLYNOMIAL -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-            encoding.polynomial(PolynomialRealFormula.And(wideDivModRows(view as DivMod).map(encoding::polynomialRow)))
+            encoding.polynomial(wideDivModPolynomialFormula(view as DivMod) { encoding.integer(SourceIntId(it)) })
             null
         }
         else -> Encoder(EncoderSupport.UNSUPPORTED)

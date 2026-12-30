@@ -29,8 +29,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -39,8 +37,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.ir.Factor
@@ -182,7 +178,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     ),
     "increasing" to Increasing(intArrayOf(0, 1, 2), true),
     "sort" to Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
-    "valuePrecede" to ValuePrecede(Long.MIN_VALUE, Long.MAX_VALUE, intArrayOf(0, 1, 2)),
     "valuePrecedeChain" to ValuePrecedeChain(
         longArrayOf(Long.MIN_VALUE, 0L, Long.MAX_VALUE),
         intArrayOf(0, 1, 2),
@@ -190,7 +185,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     ),
     "lexLess" to LexLess(intArrayOf(0, 1), intArrayOf(2, 3), false),
     "inverse" to Inverse(intArrayOf(0, 1), intArrayOf(2, 3), 1, 0),
-    "symmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(0, 1, 2, 3), 1),
     "circuit" to Circuit(intArrayOf(0, 1, 2), subcircuit = true),
     "binPacking" to BinPacking(intArrayOf(0, 1), longArrayOf(2, 3), 4),
     "rootedTree" to RootedTree(
@@ -212,9 +206,8 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     "element" to Element.real(0, 1, doubleArrayOf(-0.5, 1e-300), 0),
     "table" to Table(intArrayOf(0, 1), longArrayOf(1, 2, 3, 4), longArrayOf(1, 5, 3, 4)),
     "conflictTable" to ConflictTable(intArrayOf(0, 1), longArrayOf(1, 2, 3, 4), longArrayOf(1, 5, 3, 4)),
-    "regular" to Regular(intArrayOf(0, 1), 2, 2, longArrayOf(1, 2, 2, 0), 1, intArrayOf(2)),
-    "sparseRegular" to SparseRegular(
-        intArrayOf(0, 1), 2, intArrayOf(1, 1, 2), longArrayOf(10, 20, 10), intArrayOf(1, 2, 2), 1, intArrayOf(2),
+    "mdd" to Mdd(
+        intArrayOf(0, 1), intArrayOf(2, 2, 2), intArrayOf(0, 6), longArrayOf(0, 10, 0, 0, 20, 1), 0, intArrayOf(1), 3,
     ),
     "mdd" to Mdd(intArrayOf(0), intArrayOf(1, 1), intArrayOf(0, 1), longArrayOf(0, 5, 0), 0, intArrayOf(0), 3),
     "symmetryHandling" to SymmetryHandling(listOf(intArrayOf(1, 0, 2, 3, 4, 5) to intArrayOf(0, 1, 2, 3, 4, 5))),

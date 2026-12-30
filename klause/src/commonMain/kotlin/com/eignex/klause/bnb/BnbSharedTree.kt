@@ -20,14 +20,6 @@ internal sealed interface BnbClaimResult {
     data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
 }
 
-internal data class ParallelBnbResult(
-    val terminal: BnbTerminal,
-    val stats: BnbStats,
-    val workerStats: List<BnbStats>,
-    val globalDualBound: Double,
-    val globalExactDualBound: BigFraction?,
-)
-
 // Structural LP column-layout identity for sharing one `BnbSharedTree` safely across parallel workers.
 // Two adapters may steal nodes from the same tree only when every column index refers to the same variable,
 // polarity, and arithmetic mode.
@@ -243,23 +235,7 @@ internal class BnbSharedTree(
         }
         if (!rootInitialized) {
             rootInitialized = true
-            val root = BnbNode(
-                id = tree.allocateId(),
-                parent = null,
-                depth = 0,
-                boundChanges = emptyList(),
-                localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY,
-                exactDualBound = null,
-                warmBasis = null,
-                branchColumn = -1,
-                branchUpper = false,
-                branchFraction = Double.NaN,
-                parentLpObjective = Double.NEGATIVE_INFINITY,
-                estimate = Double.NEGATIVE_INFINITY,
-                adapterState = null,
-                ownerSlotId = slot.id,
-            )
+            val root = BnbNode.root(id = tree.allocateId(), ownerSlotId = slot.id)
             activateSlot(slot, root)
             return@guarded BnbClaimResult.Node(root, stolen = false, fromPlunge = false)
         }

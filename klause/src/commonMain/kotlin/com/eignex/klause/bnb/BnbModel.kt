@@ -141,6 +141,33 @@ internal class BnbNode(
         result.reverse()
         return result
     }
+
+    companion object {
+        // The node every path starts from. A search that has solved the root LP states what it found.
+        fun root(
+            id: Long = 0L,
+            ownerSlotId: Int = -1,
+            bound: Double = Double.NEGATIVE_INFINITY,
+            exactBound: BigFraction? = null,
+            basis: Basis? = null,
+            lpObjective: Double = Double.NEGATIVE_INFINITY,
+        ): BnbNode = BnbNode(
+            id = id,
+            parent = null,
+            depth = 0,
+            boundChanges = emptyList(),
+            localRows = emptyList(),
+            dualBound = bound,
+            exactDualBound = exactBound,
+            warmBasis = basis,
+            branchColumn = -1,
+            branchUpper = false,
+            branchFraction = Double.NaN,
+            parentLpObjective = lpObjective,
+            estimate = bound,
+            ownerSlotId = ownerSlotId,
+        )
+    }
 }
 
 // Populates `pendingSteps` with the nodes strictly below the lowest common ancestor of `currentPath`
@@ -356,12 +383,10 @@ internal data class BnbConfig(
     val maxProbeCandidates: Int = 8,
     val probeLookahead: Int = 3,
     // Tree exploration limits: exceeding plungeLimit ends a plunge and returns to best-bound selection unless
-    // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes; a
-    // positive restartNodeInterval ends the current plunge after that many processed nodes.
+    // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes.
     val plungeLimit: Int = 16,
     val preIncumbentPlungeLimit: Int = plungeLimit,
     val preserveInitialPlunge: Boolean = false,
-    val restartNodeInterval: Long = 0L,
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,

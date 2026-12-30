@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.reifiedIntCompare
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.DefinitionHint
@@ -19,7 +18,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
@@ -201,7 +199,7 @@ private fun mixedReifiedCase(): LocalSearchStateCase {
             min = 1,
             max = 2,
         ),
-        reifiedIntCompare(auxBoolVar = 5, intVar = 0, op = IntCmpOp.GE, 0),
+        Linear.reified(Lit.make(5, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 0),
         Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, false))),
     )
     return LocalSearchStateCase(

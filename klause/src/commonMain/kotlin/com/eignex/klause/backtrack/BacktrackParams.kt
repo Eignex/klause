@@ -19,6 +19,7 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.cut.CutExchange
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
@@ -78,7 +79,7 @@ data class BacktrackParams(
     val recentWindow: Int = 0,
     /**
      * Luby restart base: when non-null, the search restarts from level 0 after
-     * `lubyN(restartIdx) * lubyRestartBase` decisions. Saved phases and the branch-and-bound bound survive
+     * `luby(restartIdx) * lubyRestartBase` decisions. Saved phases and the branch-and-bound bound survive
      * the restart. Must be positive; `null` (default) disables Luby restarts
      * (M. Luby, A. Sinclair, D. Zuckerman, "Optimal speedup of Las Vegas algorithms", Inf. Process. Lett. 47(4), 1993,
      * https://doi.org/10.1016/0020-0190(93)90029-9).
@@ -92,7 +93,7 @@ data class BacktrackParams(
     val adaptiveRestart: Boolean = false,
     /**
      * The exponential-moving-average variant of [adaptiveRestart]: a fast LBD average against a slow one, with
-     * the same trail-size blocking. See [EmaRestart]. Takes precedence over [adaptiveRestart] and
+     * the same trail-size blocking. Takes precedence over [adaptiveRestart] and
      * [lubyRestartBase]. Disabled by default.
      */
     val emaRestart: Boolean = false,
@@ -404,3 +405,12 @@ internal fun BacktrackParams.exchangesOnlyConditionedClauses(): Boolean = compon
     globalVarLowerSupplier == null && globalVarUpperSupplier == null && toleranceCheck == null &&
     cutExchange == null && (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
     improvedSolutionSink == null && pooledIncumbents == null
+
+internal fun BacktrackParams.requireClosableGap(problem: BakedProblem) {
+    val source = problem.semantics.effective
+    val envelopeGap = problem.semantics.usesFeasibilityEnvelope && source.optimalityTolerance?.isExact == false
+    require(optimalityGap == null || (source.optimalityTolerance?.isExact != true &&
+        (source.feasibilityTolerance?.isExact != true || envelopeGap))) {
+        "an exact source closes its objective bound exactly"
+    }
+}

@@ -62,9 +62,6 @@ enum class LpTechnique(val id: String, val timing: LpTiming) {
     /** NValue one-hot value-hull columns. */
     NVALUE("nvalue", LpTiming.EXHAUSTIVE),
 
-    /** Regular layer-expanded DFA flow-hull columns. */
-    REGULAR("regular", LpTiming.EXHAUSTIVE),
-
     /** Mdd layered flow-hull columns. */
     MDD("mdd", LpTiming.EXHAUSTIVE),
 

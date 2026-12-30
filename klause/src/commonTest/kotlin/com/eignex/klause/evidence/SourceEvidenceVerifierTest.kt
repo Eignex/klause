@@ -1,9 +1,13 @@
 package com.eignex.klause.evidence
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -461,45 +465,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `clause discharge should not hide a numeric neighborhood restriction`() {
-        val context = SourceProofContext(
-            scope,
-            setOf(bool, x),
-            mapOf(
-                "false" to premise(-1L, guards = mapOf(0 to false)),
-            ),
-        )
-        val conditional = scope.copy(
-            condition = SourceCondition(
-                bools = mapOf(0 to false),
-                lower = mapOf(x to BigFraction.ONE),
-            ),
-        )
-        val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("false"))
-
-        assertIs<SourceEvidenceCheck.Rejected>(
-            context.check(SourceClaim.Clause(mapOf(0 to true)), SourceDerivation.Discharge(refutation)),
-        )
-    }
-
-    @Test
-    fun `an imported forged source clause should be rejected`() {
-        val context = SourceProofContext(
-            scope,
-            setOf(bool),
-            mapOf(
-                "true" to premise(1L, guards = mapOf(0 to true)),
-            ),
-        )
-        val conditional = scope.copy(condition = SourceCondition(bools = mapOf(0 to true)))
-        val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("true"))
-        val clause = SourceClaim.Clause(mapOf(0 to false))
-        val imported = SourceEvidence(scope, clause, SourceDerivation.Discharge(refutation))
-
-        assertIs<SourceEvidenceCheck.Rejected>(context.check(clause, SourceDerivation.Import(imported)))
-    }
-
-    @Test
     fun `an absent affine objective should not be interpreted as a constant objective`() {
         val context = SourceProofContext(scope, setOf(x), emptyMap())
 
@@ -538,27 +503,6 @@ class SourceEvidenceVerifierTest {
     }
 
     @Test
-    fun `discharging a wide Boolean clause should verify without quadratic map copies`() {
-        val count = 10_000
-        val coordinates = (0 until count).map { SourceCoordinate(SourceCoordinate.Kind.Boolean, it) }.toSet()
-        val literals = (0 until count).associateWith { true }
-        val negated = (0 until count).associateWith { false }
-        val source = SourceProofContext(
-            scope,
-            coordinates,
-            mapOf("conflict" to SourcePremise(inequality(-1L), negated)),
-        )
-        val conditional = scope.copy(condition = SourceCondition(bools = negated))
-        val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
-        val evidence = SourceEvidence(scope, SourceClaim.Clause(literals), SourceDerivation.Discharge(refutation))
-
-        assertEquals(
-            SourceEvidenceCheck.Checked,
-            SourceEvidenceVerifier(source).verify(evidence, workBudget(100_000L)),
-        )
-    }
-
-    @Test
     fun `establishing an integer guard with many Boolean pins and guarded premises should avoid repeated map copies`() {
         val count = 10_000
         val bools = (0 until count).associateWith { true }
@@ -586,6 +530,34 @@ class SourceEvidenceVerifierTest {
         assertEquals(
             SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(source).verify(evidence, workBudget(100_000L)),
+        )
+    }
+
+    @Test
+    fun `an algebraic bound backed by its factory should verify against a linear derivation`() {
+        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val lowerTwo = inequality(-2L, x to -1L)
+        val source = SourceProofContext(
+            scope,
+            setOf(x),
+            mapOf("lower" to SourcePremise(lowerTwo)),
+            mapOf(x to BigFraction.ONE),
+        )
+
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            source.check(SourceClaim.Bound(SourceValue.Algebraic(root)), SourceDerivation.Premise("lower")),
+        )
+    }
+
+    @Test
+    fun `an unbacked irrational bound should report unavailable`() {
+        val unbacked = AlgebraicReal(
+            RationalPolynomial.of(-2, 0, 1), 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)),
+        )
+
+        assertIs<SourceEvidenceCheck.Unavailable>(
+            context.check(SourceClaim.Bound(SourceValue.Algebraic(unbacked)), SourceDerivation.Premise("lower")),
         )
     }
 }

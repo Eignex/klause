@@ -18,8 +18,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
@@ -27,7 +25,6 @@ import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -87,7 +84,6 @@ class FactorRemapTest {
             "Sort" to Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
             "LexLess" to LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true),
             "Inverse" to Inverse(intArrayOf(0, 1), intArrayOf(2, 3), fOffset = 0, gOffset = 0),
-            "SymmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(0, 1, 2)),
             "NValue" to NValue(0, intArrayOf(1, 2, 3)),
             "Circuit" to Circuit(intArrayOf(1, 2, 0)),
             "Subcircuit" to Circuit(intArrayOf(0, 1, 2), subcircuit = true),
@@ -119,7 +115,6 @@ class FactorRemapTest {
             ),
             "GlobalCardinality(counts)" to
                 GlobalCardinality(intArrayOf(0, 1, 2), longArrayOf(0, 1), countVars = intArrayOf(3, 4)),
-            "Regular" to Regular(intArrayOf(0, 1), 2, 2, longArrayOf(1, 2, 2, 1), 1, intArrayOf(2)),
             "GaussianXor" to GaussianXor(
                 listOf(Xor(intArrayOf(pos(0), pos(1)), 1), Xor(intArrayOf(pos(1), pos(2)), 0)),
             ),
@@ -218,20 +213,19 @@ class FactorRemapTest {
         "Binary Clause" to Clause(intArrayOf(pos(4), neg(1))),
         "Xor" to Xor(intArrayOf(pos(3), neg(5), pos(0)), 1),
         "PseudoBoolean" to PseudoBoolean(longArrayOf(2, 1, 3), intArrayOf(pos(4), neg(2), pos(7)), PbOp.LE, 2),
-        "Regular" to Regular(
+        "Mdd(shared layer)" to Mdd(
             intArrayOf(6, 2),
-            numStates = 2,
-            alphabetSize = 2,
-            transitions = longArrayOf(1, 2, 2, 1),
-            q0 = 1,
-            accepting = intArrayOf(1),
+            intArrayOf(2, 2, 2),
+            intArrayOf(0, 12),
+            longArrayOf(0, 1, 0, 0, 2, 1, 1, 1, 1, 1, 2, 0),
+            0,
+            intArrayOf(0),
+            3,
         ),
         "Table" to Table(intArrayOf(3, 7), longArrayOf(0, 0, 1, 4, 2, 2)),
         "Circuit" to Circuit(intArrayOf(3, 1, 5)),
         "Subcircuit" to Circuit(intArrayOf(4, 2, 6), subcircuit = true),
         "LexLess" to LexLess(intArrayOf(1, 3), intArrayOf(5, 0), strict = true),
-        "SymmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(2, 4, 6), indexOffset = 0),
-        "ValuePrecede" to ValuePrecede(2L, 5L, intArrayOf(1, 3, 0)),
         "ValuePrecedeChain" to ValuePrecedeChain(longArrayOf(2L, 5L, 7L), intArrayOf(1, 3, 0), covered = true),
         "ReifiedCardinality" to ReifiedCardinality(0, intArrayOf(pos(4), neg(1), pos(6)), 1, 2),
         "ReifiedPseudoBoolean" to

@@ -114,7 +114,6 @@ class RepairChainsTest {
         val degrees = state.factorDegree.copyOf()
         val touched = state.tabu.lastTouched.copyOf()
         val counts = state.tabu.touchCount.copyOf()
-        val conf = state.intConfChange.copyOf()
         val step = state.step
         val cost = state.cost
         val proposals = MoveSink()
@@ -130,7 +129,6 @@ class RepairChainsTest {
         assertContentEquals(degrees, state.factorDegree)
         assertContentEquals(touched, state.tabu.lastTouched)
         assertContentEquals(counts, state.tabu.touchCount)
-        assertContentEquals(conf, state.intConfChange)
     }
 
     private fun chainProblem(): Problem = intProblem(

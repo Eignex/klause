@@ -4,33 +4,16 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.latched
 import com.eignex.klause.util.stoppedAfter
 
-/** Engine-reported completion, separate from independently checked original-source derivations. */
-data class SourceEngineAttestation(
-    /** Producing engine or source adapter. */
-    val producer: String,
-    /** Mathematical claim reported by that engine. */
-    val claim: SourceClaim,
-) {
-    init {
-        require(producer.isNotBlank())
-    }
-}
-
 /** Optional immutable evidence retained by a completed solver result. */
 class SourceResultEvidence(
     /** Original revision, assumptions, declared semantics and objective scope. */
     val scope: SourceScope,
     derivations: List<SourceEvidence>,
-    attestations: List<SourceEngineAttestation> = emptyList(),
 ) {
     private val capturedDerivations = derivations.toList()
-    private val capturedAttestations = attestations.toList()
 
     /** Captured checkable claims; unavailable capture is represented explicitly in its derivation. */
     val derivations: List<SourceEvidence> get() = capturedDerivations.toList()
-
-    /** Reported engine completions, which confer no independent derivation coverage. */
-    val attestations: List<SourceEngineAttestation> get() = capturedAttestations.toList()
 
     /** Check the actual requested result claim rather than trusting a producer's completion label. */
     fun verify(

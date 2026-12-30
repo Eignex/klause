@@ -1,7 +1,6 @@
 package com.eignex.klause.meta.alns
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.Optimizer
 import com.eignex.klause.engine.RepairSearch
 import com.eignex.klause.engine.ResumableOptimizer
@@ -14,6 +13,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random

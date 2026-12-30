@@ -3,10 +3,8 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class ExactBasisSolveTest {
     @Test
@@ -34,9 +32,9 @@ class ExactBasisSolveTest {
         val model = singleRealRowLp(doubleArrayOf(1.0), Relation.LE, 1.0, strict = true) { addRealVar(0.0, 1.0) }
         val basis = Basis(intArrayOf(0), arrayOf(VarStatus.BASIC, VarStatus.AT_LOWER))
 
-        assertFalse(exactPointFeasible(model, doubleArrayOf(1.0)))
+        assertNull(exactPointWitness(model, doubleArrayOf(1.0)))
         assertNull(verifyExactBasis(model, basis).witness)
-        assertTrue(exactPointFeasible(model, doubleArrayOf(0.5)))
+        assertNotNull(exactPointWitness(model, doubleArrayOf(0.5)))
     }
 
     @Test
@@ -45,7 +43,7 @@ class ExactBasisSolveTest {
         val basis = Basis(intArrayOf(), arrayOf(VarStatus.AT_UPPER))
 
         assertNotNull(verifyExactBasis(model, basis).witness)
-        assertTrue(exactPointFeasible(model, doubleArrayOf(0.5)))
+        assertNotNull(exactPointWitness(model, doubleArrayOf(0.5)))
     }
 
     @Test
@@ -61,7 +59,7 @@ class ExactBasisSolveTest {
 
         for (basis in declarations) assertNull(verifyExactBasis(model, basis).witness)
         for (point in listOf(doubleArrayOf(), doubleArrayOf(Double.NaN), doubleArrayOf(Double.POSITIVE_INFINITY))) {
-            assertFalse(exactPointFeasible(model, point))
+            assertNull(exactPointWitness(model, point))
         }
     }
 

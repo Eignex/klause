@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.neighborhood
 
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -30,6 +29,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
