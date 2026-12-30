@@ -8,9 +8,9 @@ import com.eignex.klause.solver.search.SearchRestartPolicy
 // clause-growth trigger so low-conflict runs (such as lazy bit-vector leaf checks emitting clauses
 // or sparse CDCL conflicts across thousands of decisions) still restart to propagate new lemmas at
 // root and reclaim retired learned clauses, without replaying an unchanged conflict-free prefix or
-// interrupting conflict-heavy runs once EMA is active on the current run.
+// interrupting conflict-heavy runs once EMA has warmed up.
 internal class SmtSearchRestart(
-    decisionBase: Long = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
+    private val decisionBase: Long = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
     private val clauseGrowthLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
     private val ema: EmaSearchRestart = EmaSearchRestart(),
     private val clauseCount: ClauseCount,
@@ -23,6 +23,9 @@ internal class SmtSearchRestart(
     private val decisionSchedule = LubySearchRestart(decisionBase)
     private var clausesAtRunStart = 0
     private var conflictsThisRun = 0L
+    private var completedRunDecisions = 0L
+    private var lastDecisionsThisRun = 0L
+    private var decisionsAtLastConflict = 0L
     private var decisionTriggered = false
 
     override fun beginRun() {
@@ -30,15 +33,19 @@ internal class SmtSearchRestart(
         decisionSchedule.beginRun()
         clausesAtRunStart = clauseCount()
         conflictsThisRun = 0L
+        lastDecisionsThisRun = 0L
+        decisionsAtLastConflict = 0L
         decisionTriggered = false
     }
 
     override fun recordConflict(lbd: Int, trailSize: Int) {
         conflictsThisRun++
+        decisionsAtLastConflict = lastDecisionsThisRun
         ema.recordConflict(lbd, trailSize)
     }
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean {
+        lastDecisionsThisRun = decisionsThisRun
         if (ema.shouldRestart(decisionsThisRun)) {
             decisionTriggered = false
             return true
@@ -53,11 +60,11 @@ internal class SmtSearchRestart(
             decisionTriggered = false
             return false
         }
-        // Defer to EMA once it is active on this run so Luby decision restarts do not override
-        // low-LBD streaks or trail blocking. Runs still below EMA's per-run conflict warmup (and
-        // zero-conflict runs that exposed new lemmas) stay on Luby so sparse conflicts do not
-        // trap the search between restarts.
-        if (conflictsThisRun > 0L && ema.activeThisRun) {
+        // Defer conflict-bearing runs to EMA when it is active on this run, or when EMA has warmed
+        // up on a solve whose conflict rate reaches per-run EMA warmup within one Luby base window
+        // and conflicts have not stalled for a full base window. Low-conflict runs and
+        // zero-conflict lemma runs stay on the Luby decision schedule.
+        if (conflictsThisRun > 0L && shouldDeferToEma(decisionsThisRun)) {
             decisionTriggered = false
             return false
         }
@@ -66,9 +73,21 @@ internal class SmtSearchRestart(
         return byDecisions
     }
 
+    private fun shouldDeferToEma(decisionsThisRun: Long): Boolean {
+        if (ema.activeThisRun) return true
+        if (!ema.warmedUp) return false
+        if (decisionsThisRun - decisionsAtLastConflict >= decisionBase) return false
+        val totalDecisions = completedRunDecisions + decisionsThisRun
+        return totalDecisions.toDouble() * ema.warmupConflicts <=
+            ema.conflictCount.toDouble() * decisionBase.toDouble()
+    }
+
     override fun onRestart() {
+        completedRunDecisions += lastDecisionsThisRun
         ema.onRestart()
         conflictsThisRun = 0L
+        lastDecisionsThisRun = 0L
+        decisionsAtLastConflict = 0L
         if (decisionTriggered) {
             decisionSchedule.onRestart()
             decisionTriggered = false

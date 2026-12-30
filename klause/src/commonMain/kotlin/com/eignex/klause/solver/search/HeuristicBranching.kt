@@ -189,7 +189,7 @@ internal class EmaSearchRestart(
     private val slowAlpha: Double = EMA_RESTART_SLOW_ALPHA,
     private val restartMargin: Double = EMA_RESTART_MARGIN,
     private val blockingFactor: Double = EMA_RESTART_BLOCKING_FACTOR,
-    private val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
+    internal val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
 ) : SearchRestartPolicy {
     init {
         require(fastAlpha in 0.0..1.0 && fastAlpha > 0.0) { "fastAlpha must be in (0, 1], got $fastAlpha" }
@@ -210,9 +210,17 @@ internal class EmaSearchRestart(
     private var conflictsSinceRestart = 0L
     private var restartRequested = false
 
+    // Solve-wide conflict count seen by this policy.
+    internal val conflictCount: Long
+        get() = totalConflicts
+
+    // True once solve-wide conflicts have reached [warmupConflicts].
+    internal val warmedUp: Boolean
+        get() = totalConflicts >= warmupConflicts
+
     // True once both the solve and the current run have enough conflicts for EMA to evaluate restarts.
     internal val activeThisRun: Boolean
-        get() = totalConflicts >= warmupConflicts && conflictsSinceRestart >= warmupConflicts
+        get() = warmedUp && conflictsSinceRestart >= warmupConflicts
 
     override fun beginRun() {
         restartRequested = false
