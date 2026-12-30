@@ -481,6 +481,7 @@ private fun vectorWork(model: LpModel): Long = model.m.toLong() + 3L * model.num
 private fun costScanWork(model: LpModel): Long = 2L * model.numVars
 
 private fun objectiveCostExponent(model: LpModel, columnExponents: IntArray?): Int {
+    var minScaledCost = Double.POSITIVE_INFINITY
     var maxScaledCost = 0.0
     for (j in 0 until model.numVars) {
         val raw = model.costD(j)
@@ -489,11 +490,24 @@ private fun objectiveCostExponent(model: LpModel, columnExponents: IntArray?): I
         val scaled = checkedScale(raw, colExp)
         if (scaled.isNaN()) return 0
         val mag = abs(scaled)
+        if (mag < minScaledCost) minScaledCost = mag
         if (mag > maxScaledCost) maxScaledCost = mag
     }
     if (maxScaledCost == 0.0) return 0
-    if (maxScaledCost in LP_COST_SCALING_MIN_MAGNITUDE..LP_COST_SCALING_MAX_MAGNITUDE) return 0
-    val exponent = -roundedBinaryLog(maxScaledCost)
+    val exponent = when {
+        maxScaledCost > LP_COST_SCALING_MAX_MAGNITUDE -> {
+            val down = -roundedBinaryLog(minScaledCost)
+            if (down >= 0) return 0
+            val newMin = checkedScale(minScaledCost, down)
+            val newMax = checkedScale(maxScaledCost, down)
+            if (newMin.isNaN() || newMax.isNaN() ||
+                newMin < LP_COST_SCALING_DOWN_MIN_MAGNITUDE || newMax > LP_COST_SCALING_MAX_MAGNITUDE
+            ) return 0
+            down
+        }
+        maxScaledCost < LP_COST_SCALING_MIN_MAGNITUDE -> -roundedBinaryLog(maxScaledCost)
+        else -> return 0
+    }
     if (exponent == 0) return 0
     for (j in 0 until model.numVars) {
         val raw = model.costD(j)
