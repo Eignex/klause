@@ -15,16 +15,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 class WeightedClauseObjectiveTest {
-    private fun emptyProblem(numBoolVars: Int): Problem = Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = emptyArray(),
-    )
-
     @Test
     fun `source cost evaluation should reject out of range soft literals`() {
-        val problem = emptyProblem(numBoolVars = 1)
+        val problem = Problem(numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
         val invalidClauses = listOf(
             intArrayOf(Lit.make(1, true)),
             intArrayOf(Lit.make(0, true), Lit.make(1, true)),
@@ -46,7 +39,7 @@ class WeightedClauseObjectiveTest {
 
     @Test
     fun `source cost evaluation should reject negative penalties`() {
-        val problem = emptyProblem(numBoolVars = 1)
+        val problem = Problem(numBoolVars = 1, numIntVars = 0, intDomains = emptyArray(), factors = emptyArray())
         val clauses = arrayOf(intArrayOf(Lit.make(0, true)))
         val invalid = WeightedClauseSource(problem, 1, clauses, longArrayOf(-1L), fixedCost = 0L)
 
