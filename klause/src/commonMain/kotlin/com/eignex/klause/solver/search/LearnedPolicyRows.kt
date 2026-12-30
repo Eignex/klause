@@ -20,8 +20,6 @@ internal object LearnedRowStage {
     const val USED = 32
     const val MISMATCHED_LEVEL_PIN = 64
     const val RECHECK_QUEUED = 128
-    const val ATTACHED = 256
-    const val FREED = 512
 }
 
 internal const val OWN_ORIGIN = -1
