@@ -58,11 +58,10 @@ internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_B
 // Native base watch positions: promote up to 256K base clauses into a flat byte array; wider models stay paged.
 internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 262_144
 
-// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision;
-// each learned-payload page starts its literal slab at least at this floor, doubling on overflow and compacting
-// on trim when live literals drop below 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
+// Learned row storage: initial policy array grows dynamically; each learned-payload page starts its literal slab at
+// least at this floor, doubling on overflow and compacting on trim when live literals drop below
+// 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
-internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
