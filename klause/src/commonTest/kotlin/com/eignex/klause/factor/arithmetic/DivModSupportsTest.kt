@@ -360,7 +360,7 @@ class DivModSupportsTest {
     }
 
     @Test
-    fun `lazy division explanations should drive sound conflict learning in search`() {
+    fun `lazy division explanations should prove an unsatisfiable model in search`() {
         val unsat = Problem(
             0,
             4,
@@ -379,7 +379,10 @@ class DivModSupportsTest {
             BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(500L)),
         )
         assertIs<SolveResult.Unsat>(unsatResult)
+    }
 
+    @Test
+    fun `lazy division explanations should preserve a valid witness in search`() {
         val sat = Problem(
             0,
             5,

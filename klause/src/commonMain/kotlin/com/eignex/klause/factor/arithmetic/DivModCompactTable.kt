@@ -885,6 +885,7 @@ internal class DivModCompactTable(
         val v0 = variables[0]
         val d0 = state.intDomains[v0]
         if (minA <= d0.min && maxA >= d0.max) return true
+        if (state.work >= state.workLimit) throw FinitePropagationInterrupted()
         val reason = ensureReason(state)
         return (minA <= d0.min || state.tightenIntMin(v0, minA, reason)) &&
             (maxA >= d0.max || state.tightenIntMax(v0, maxA, reason))
