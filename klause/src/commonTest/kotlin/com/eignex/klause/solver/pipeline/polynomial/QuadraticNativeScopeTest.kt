@@ -158,4 +158,28 @@ class QuadraticNativeScopeTest {
         assertFalse(scope.stopped)
         assertEquals(PolynomialTheoryResource.MatrixCells, heuristic.resource)
     }
+
+    @Test
+    fun `work scheduled tokens preserve scheduling flag and hide emergency deadline`() {
+        val clock = TestTimeSource()
+        val scope = QuadraticNativeScope(PolynomialTheoryParams(
+            timeout = ExecutionControl.until(clock.markNow() + 1.seconds),
+            cancellation = ExecutionControl.workScheduled(),
+        ), concurrent = false)
+        val worker = scope.worker(0)
+
+        assertTrue(scope.numerical.workScheduled)
+        assertTrue(scope.polynomial.workScheduled)
+        assertTrue(worker.numerical.workScheduled)
+        assertTrue(worker.polynomial.workScheduled)
+        assertNull(scope.numerical.deadline())
+        assertNull(scope.polynomial.deadline())
+        assertFalse(scope.numerical())
+
+        clock += 1.seconds
+
+        assertTrue(scope.numerical())
+        assertTrue(scope.polynomial())
+        assertTrue(worker.numerical())
+    }
 }

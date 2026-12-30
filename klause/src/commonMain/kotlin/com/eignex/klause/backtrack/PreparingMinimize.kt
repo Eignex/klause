@@ -40,8 +40,10 @@ internal class PreparingMinimize(
     private var terminal: MinimizeResult? = null
     private var closed = false
     private var retainedWork = 0L
+    private var retainedComponentWork = 0L
     private var retainedPropagationNanos = 0L
     private val propagationWork: Long get() = preparation?.work ?: retainedWork
+    private val componentWork: Long get() = installing?.componentWork() ?: retainedComponentWork
     private val propagationNanos: Long get() = preparation?.propagationNanos ?: retainedPropagationNanos
     private val sink = SolveStatsSink(backend = "backtrack").also {
         it.start()
@@ -51,7 +53,7 @@ internal class PreparingMinimize(
         it.search.propagationNanos = { propagationNanos }
         it.search.rootPropagationNanos = { propagationNanos }
     }
-    private val budget = SliceBudget({ 0L }, { 0L }, { propagationWork })
+    private val budget = SliceBudget({ 0L }, { 0L }, { propagationWork }, theoryWork = { componentWork })
 
     override val canReseed: Boolean get() = !preparationPending && search?.canReseed != false
     override val canContinuePreparation: Boolean get() = search?.canContinuePreparation == true
@@ -99,6 +101,7 @@ internal class PreparingMinimize(
                     prepared.inheritPreparationBudget(budget)
                     val preparedWork = work
                     search = prepared
+                    retainedComponentWork = prepared.componentWork()
                     installing = null
                     retainedWork = preparing.work
                     retainedPropagationNanos = preparing.propagationNanos
@@ -159,6 +162,7 @@ internal class PreparingMinimize(
         } finally {
             sink.stop()
             retainedWork = propagationWork
+            retainedComponentWork = componentWork
             retainedPropagationNanos = propagationNanos
             preparation = null
             installing = null

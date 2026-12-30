@@ -1,9 +1,15 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -86,5 +92,97 @@ class LocalSearchRunTest {
         assertTrue(control.inspectionBudgetExhausted)
         assertTrue(control.cancellation())
         assertEquals(1L, control.auxiliaryWork)
+    }
+
+    @Test
+    fun `work scheduled walk stops scoring when inspection charges reach child node allowance`() {
+        val parent = NodeBudget(100)
+        val child = parent.trackedChild(10)
+        val control = LocalSearchRunControl(ExecutionControl.workScheduled(), child)
+        control.finishPreparation()
+        control.offer(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 100L, 100L), child.movesLeft())
+
+        control.charge(9L * 4_000L)
+        assertFalse(control.cancellation())
+        assertFalse(control.shouldPause(0L))
+
+        control.charge(4_000L)
+        assertTrue(control.cancellation())
+        assertTrue(control.shouldPause(0L))
+
+        control.settleWork()
+        assertTrue(child.exhausted())
+        assertFalse(parent.exhausted())
+        assertEquals(child.spent, parent.spent)
+
+        control.allowCompletion()
+        assertFalse(control.shouldPause(0L))
+    }
+
+    @Test
+    fun `work scheduled walk stops when unsettled moves and inspections jointly reach node allowance`() {
+        val parent = NodeBudget(100)
+        val child = parent.trackedChild(10)
+        val control = LocalSearchRunControl(ExecutionControl.workScheduled(), child)
+        control.finishPreparation()
+        control.offer(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 100L, 100L), child.movesLeft())
+
+        assertFalse(control.shouldPause(4L))
+        control.charge(4L * 4_000L)
+        assertFalse(control.cancellation())
+
+        control.charge(4_000L)
+        assertTrue(control.cancellation())
+        assertTrue(control.shouldPause(4L))
+    }
+
+    @Test
+    fun `work scheduled resumable minimize respects child node allowance without draining parent`() {
+        val n = 24
+        val clauses = (0 until n - 1).map { i ->
+            Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true)))
+        }.toTypedArray<Factor>()
+        val problem = Problem(n, 0, emptyArray(), clauses)
+        val objective = LinearObjective(boolWeights = LongArray(n) { if (it % 2 == 0) 1L else -1L })
+        val parent = NodeBudget(200)
+        val child = parent.trackedChild(20)
+        val solver = LocalSearchSolver(problem.bake())
+        val params = LocalSearchParams(
+            maxFlips = 10_000L,
+            nodeBudget = child,
+            randomSeed = 7L,
+            cancellation = ExecutionControl.workScheduled(),
+        )
+        var outcome: MinimizeResult? = null
+        solver.resumable(objective, params).use { walk ->
+            while (outcome == null) {
+                outcome = walk.runSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 200L) {}
+            }
+        }
+
+        assertTrue(child.exhausted())
+        assertFalse(parent.exhausted())
+        assertEquals(child.spent, parent.spent)
+    }
+
+    @Test
+    fun `start completion witness is published even when its work exhausts the node budget`() {
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val engine = completionTestEngine { candidate, _ ->
+            Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 2L)
+        }
+        val params = LocalSearchParams(
+            maxFlips = 10L,
+            nodeBudget = NodeBudget(2L),
+            randomSeed = 1L,
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(2L), doubleArrayOf(0.0)),
+        )
+
+        val result = engine.improvements(objective, params).last()
+
+        val found = assertIs<MinimizeResult.BestFound>(result)
+        assertEquals(2L, found.sample.intValue(0))
+        assertEquals(0.5, found.sample.approximateRealValue(0))
+        assertEquals(0.5, found.objective)
     }
 }

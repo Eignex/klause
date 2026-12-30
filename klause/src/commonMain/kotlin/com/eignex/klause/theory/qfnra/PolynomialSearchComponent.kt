@@ -7,6 +7,7 @@ import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.search.MeteredSearchComponent
 import com.eignex.klause.solver.search.PreparingSearchComponent
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchComponent
@@ -27,9 +28,11 @@ internal class PolynomialSearchComponent(
     // Values of real columns to search under. A conflict does not name them.
     fixed: Map<Int, BigFraction> = emptyMap(),
     private val capture: ((QfNraAssignment, SearchContext) -> Sample)? = null,
-) : SearchComponent, PreparingSearchComponent, FiniteFactorEnforcer {
+) : SearchComponent, PreparingSearchComponent, MeteredSearchComponent, FiniteFactorEnforcer {
     private val integerColumns = integerColumns.toMap()
+    private val initialWork: Long = invocation.stats.workSpent
     val witnessKey = SearchModelKey(QfNraAssignment::class)
+    override val nativeWork: Long get() = (invocation.stats.workSpent - initialWork).coerceAtLeast(0L)
     private val bounds = PolynomialSearchBounds(service.boolCount, invocation, this.integerColumns, fixed)
     private var signature: PolynomialSignature? = null
     private var outcome: QfNraResult? = null
@@ -65,11 +68,13 @@ internal class PolynomialSearchComponent(
             yield(ComponentResult.Indeterminate)
             return@sequence
         }
+        val beforeTighten = invocation.stats.workSpent
         val tightening = bounds.tighten(context, authorized = true)
         if (tightening != ComponentResult.Consistent) {
             yield(tightening)
             return@sequence
         }
+        if (invocation.stats.workSpent > beforeTighten) yield(null)
         val current = bounds.signature(context)
         val pending = invocation.prepareCheck(bounds.condition(current), ExecutionControl { context.cancelled() },
             collectConflictCore = context.decisionLevel > 0)

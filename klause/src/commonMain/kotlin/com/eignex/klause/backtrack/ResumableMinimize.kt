@@ -208,6 +208,7 @@ internal class ResumableMinimize(
         (if (::finite.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
             (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
     }
+    internal fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
     private val slice = SliceBudget(
         {
             sink.search.searchWork + (clausePrimal?.work ?: 0L) +
@@ -217,6 +218,7 @@ internal class ResumableMinimize(
         propagationWork,
         preparationBudget,
         ownsWorkDebt = ownsWorkDebt,
+        theoryWork = { componentWork() },
     )
 
     private fun sliceCancelled(): Boolean = solveCancelled() || (pausable && sliceExpired())
@@ -803,8 +805,11 @@ internal class ResumableMinimize(
     private fun nonPrimalWork(): Long {
         val search = sink.search.searchWork + (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
         return saturatedAdd(
-            saturatedAdd(search, lpWork / LP_WORK_PER_NODE),
-            propagationWork() / PROPAGATION_WORK_PER_NODE,
+            saturatedAdd(
+                saturatedAdd(search, lpWork / LP_WORK_PER_NODE),
+                propagationWork() / PROPAGATION_WORK_PER_NODE,
+            ),
+            componentWork() / THEORY_WORK_PER_NODE,
         )
     }
 

@@ -207,6 +207,7 @@ internal class CpSatisfactionTraversal(
     val isBaseRootUnsat: Boolean
         get() = finite.baseRootOutcome?.refutes == true || cp.session.isUnsatAtRoot
     private var closed = false
+    private var retainedComponentWork = 0L
 
     init {
         try {
@@ -288,6 +289,8 @@ internal class CpSatisfactionTraversal(
     val initializationCancelled: Boolean get() = cp.session.fixpointCancelled || rootInitializationInterrupted
 
     fun propagationWork(): Long = cp.session.work
+
+    fun componentWork(): Long = if (closed) retainedComponentWork else finite.componentWork()
 
     fun splitLiteral(): Int? {
         check(rebindable && !closed)
@@ -680,6 +683,7 @@ internal class CpSatisfactionTraversal(
 
     private inline fun closeWith(closeResources: () -> Unit) {
         if (closed) return
+        retainedComponentWork = finite.componentWork()
         closed = true
         seedConflict = null
         initialization = null

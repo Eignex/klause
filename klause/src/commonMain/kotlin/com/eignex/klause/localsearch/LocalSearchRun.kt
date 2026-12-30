@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.instructionAllowance
+import com.eignex.klause.solver.resources.pricedInstructions
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
@@ -17,6 +18,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -24,6 +26,7 @@ internal fun interface LocalSearchCheckpoint : WorkMeter {
     fun shouldPause(moves: Long): Boolean
 
     override fun charge(units: Long) = Unit
+    fun settleMoves(moves: Long) = Unit
     fun settleWork() = Unit
     fun finishPreparation() = Unit
 
@@ -41,6 +44,8 @@ internal class LocalSearchRunControl(
     var preparing = true
         private set
     private var settled = 0L
+    private var settledMoves = 0L
+    private var completing = false
     var token: ExecutionControl = ExecutionControl.Never
         private set
     var instructions: Long = 0L
@@ -112,9 +117,21 @@ internal class LocalSearchRunControl(
     val work: Long get() = slice.spent()
     override val auxiliaryWork: Long get() = pricedInspections / PROPAGATION_WORK_PER_NODE
     override val inspectionBudgetExhausted: Boolean get() = slice.remainingNodes() == 0L
+    private val budgetWorkExhausted: Boolean
+        get() {
+            if (completing) return false
+            val left = budget?.decisionsLeft() ?: return false
+            val unsettledMoves = pricedInstructions((instructions - settledMoves).coerceAtLeast(0L))
+            val unsettledAux = (auxiliaryWork - settled).coerceAtLeast(0L)
+            return saturatedAdd(unsettledMoves, unsettledAux) >= left
+        }
 
     override fun charge(units: Long) {
         if (units > 0L) scoringVisits += minOf(units, Long.MAX_VALUE - scoringVisits)
+    }
+
+    override fun settleMoves(moves: Long) {
+        if (moves > settledMoves) settledMoves = moves
     }
 
     // Preparation can suspend before the walk has a progress recorder, or be abandoned at that pause.
@@ -132,11 +149,12 @@ internal class LocalSearchRunControl(
     override fun shouldPause(moves: Long): Boolean {
         pricedInstructions += (moves - instructions).coerceAtLeast(0L) / instructionsPerWork
         instructions = moves
-        return moves >= limit || inspectionBudgetExhausted
+        return moves >= limit || inspectionBudgetExhausted || (token.workScheduled && budgetWorkExhausted)
     }
 
     // Returns the instructions offered.
     fun offer(allowance: SliceAllowance, available: Long): Long {
+        completing = false
         val global = allowance.global
         val millis = allowance.millis
         val offered = allowance.instructions ?: instructionAllowance(allowance.nodes)
@@ -150,12 +168,12 @@ internal class LocalSearchRunControl(
         val timed = if (millis == Long.MAX_VALUE) base else {
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
         }
-        val scheduled = global.workScheduled && millis == Long.MAX_VALUE
-        val setupLimit = if (global.workScheduled) budget?.decisionsLeft() else null
-        token = (if (available > 0L && (slice.workBounded || setupLimit != null)) {
+        val workScheduled = base.workScheduled
+        val scheduled = workScheduled && millis == Long.MAX_VALUE
+        token = (if (available > 0L && (slice.workBounded || (workScheduled && budget != null))) {
             timed or ExecutionControl {
                 ((preparing || scheduled) && inspectionBudgetExhausted) ||
-                    (preparing && setupLimit != null && auxiliaryWork - settled >= setupLimit)
+                    (workScheduled && budgetWorkExhausted)
             }
         } else timed).bindStopControl()
         limit = instructions + minOf(offered, available, Long.MAX_VALUE - instructions)
@@ -167,6 +185,7 @@ internal class LocalSearchRunControl(
     }
 
     fun allowCompletion() {
+        completing = true
         limit = Long.MAX_VALUE
         slice.noteOverspend()
         slice.begin(Long.MAX_VALUE, -1L)

@@ -80,9 +80,8 @@ internal class PolynomialStrategyAdapters(
         slot: PortfolioWorkerSlot,
         controls: PolynomialStrategyParams,
         binding: EngineInvocation,
-        onWork: ((Long) -> Unit)? = null,
     ) = NonlinearRealWorkerAdapter.Polynomial(
-        model, scope.worker(slot, onWork), controls, binding, scope.workerCancellation(slot),
+        model, scope.worker(slot), controls, binding, scope.workerCancellation(slot),
         tuning,
     )
 
@@ -90,8 +89,8 @@ internal class PolynomialStrategyAdapters(
     // their places.
     fun sourceFactories(first: Int, binding: EngineInvocation): List<PortfolioArmFactory> =
         sourceArmFactories(sourceArms, first, binding, ::sourceArmParams) { slot, limits ->
-            polynomialPointCompletion(limits.cancellation) { onWork ->
-                adapter(slot, workerParams(slot), binding, onWork)
+            polynomialPointCompletion(limits.cancellation) {
+                adapter(slot, workerParams(slot), binding)
             }
         }
 

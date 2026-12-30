@@ -1,9 +1,14 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -14,10 +19,13 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PolynomialSearchComponentTest {
     @Test
@@ -251,6 +259,34 @@ class PolynomialSearchComponentTest {
             val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
 
             assertEquals(listOf(Lit.make(0, false)), assertNotNull(conflict.explanation).literals.toList())
+        }
+    }
+
+    @Test
+    fun `resumable backtrack slice pauses during polynomial prepareInitialization and charges theory work`() {
+        val source = SmtLibPolynomial.parse("""
+            (declare-const x Real) (declare-const y Real) (declare-const z Real)
+            (assert (= (+ (* x x) (* y y) (* z z)) 1))
+            (assert (= (+ (* x y) (* y z) (* z x)) 2))
+        """.trimIndent())
+        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
+        val solver = BacktrackSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
+        service.invocation().use { invocation ->
+            val params = BacktrackParams(
+                cancellation = ExecutionControl.workScheduled(),
+                componentFactory = { listOf(PolynomialSearchComponent(service, invocation)) },
+            )
+            solver.resumableSolve(params).use { handle ->
+                val first = handle.runSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 1L)
+                assertNull(first)
+                assertTrue(handle.work > 0L, "expected polynomial theory work to be charged to the backtrack slice")
+
+                var verdict: SolveResult? = null
+                while (verdict == null) {
+                    verdict = handle.runSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 1_000L)
+                }
+                assertIs<SolveResult.Unsat>(verdict)
+            }
         }
     }
 }
