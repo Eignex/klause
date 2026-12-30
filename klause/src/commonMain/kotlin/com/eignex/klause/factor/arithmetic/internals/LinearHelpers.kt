@@ -498,11 +498,15 @@ internal const val SETTLE_TRUE = 1
 internal const val SETTLE_FALSE = 2
 internal const val SETTLE_NEEDS_ALL_BOUNDS = 3
 
+internal interface CompactBoundsReason {
+    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray?
+}
+
 // Two full passes of at most this many terms stay within one poll batch without touching finiteWork.
 private const val HALF_PREPARATION_BATCH = PROPAGATION_PREPARATION_BATCH_SIZE / 2
 
 @Suppress("LongParameterList")
-internal class CompactScan(
+private class CompactScan(
     val interruptible: Boolean,
     private var scanned: Int = 0,
     var sumLo: Long = 0L,
@@ -516,7 +520,7 @@ internal class CompactScan(
     // The queue polls between fires. Polling across short fires can abort a trial that must
     // restart from its first row on every slice. A long fire polls in preparation-sized batches.
     private var untilPoll: Int = PROPAGATION_PREPARATION_BATCH_SIZE,
-) {
+) : CompactBoundsReason {
     val maxTermWidth: Long get() = widest.toLong()
     val termWidthOverflow: Boolean get() = maxTermWidth < 0L
     var next = 0
@@ -603,7 +607,7 @@ internal class CompactScan(
         return true
     }
 
-    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
+    override fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
         if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
         val pending = reason ?: ExclusionReason(

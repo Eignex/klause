@@ -1,6 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.arithmetic.internals.CompactScan
+import com.eignex.klause.factor.arithmetic.internals.CompactBoundsReason
 import com.eignex.klause.factor.arithmetic.internals.PAIR_DISJOINT_PAYLOAD_SIZE
 import com.eignex.klause.factor.arithmetic.internals.PAIR_HOLE_PAYLOAD_SIZE
 import com.eignex.klause.factor.arithmetic.internals.PairEquality
@@ -283,7 +283,7 @@ internal abstract class IndicatedLinearPropagator(
         hasRange: Boolean,
         sumLo: Long,
         sumHi: Long,
-        scan: CompactScan?,
+        scan: CompactBoundsReason?,
     ): Int {
         if (hasRange) {
             val settled = settleRange(state, factorId, compact, sumLo, sumHi, scan)
@@ -305,7 +305,7 @@ internal abstract class IndicatedLinearPropagator(
         compact: LongArray,
         lo: Long,
         hi: Long,
-        scan: CompactScan?,
+        scan: CompactBoundsReason?,
     ): Int {
         val holds = rowTruth(lo.compareTo(compactBound), hi.compareTo(compactBound)) ?: return SETTLE_UNDECIDED
         if (!equivalent && holds) return SETTLE_UNDECIDED
