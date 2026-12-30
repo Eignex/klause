@@ -356,9 +356,14 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+        if (decision is SearchDecision.Bool) return assertBoolean(decision.literal, context)
         this.context = context
-        if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        return applyBoolLiteral(decision.literal, context)
+        return ComponentResult.Consistent
+    }
+
+    internal fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
+        this.context = context
+        return applyBoolLiteral(literal, context)
     }
 
     override fun retract(decisionLevel: Int) {

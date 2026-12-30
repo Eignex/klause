@@ -21,6 +21,7 @@ import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult
+import com.eignex.klause.solver.search.BooleanWatch
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
@@ -315,7 +316,12 @@ class SmtTermSession internal constructor(
             learnedDb = SearchLearnedDbParams(maxClauses = learnedClauseLimit),
             atoms = atoms,
         )
-        val watches = search.indexBooleanWatches(cc, pseudoBoolean, lira, datatypes)
+        val watches = search.indexBooleanWatches(
+            BooleanWatch(cc, cc::assertBoolean),
+            BooleanWatch(pseudoBoolean, pseudoBoolean::assertBoolean),
+            BooleanWatch(lira, lira::assertBoolean),
+            BooleanWatch(datatypes, datatypes::assertBoolean),
+        )
         cc.watchedBooleans = watches
         pseudoBoolean.watchedBooleans = watches
         lira.watchedBooleans = watches

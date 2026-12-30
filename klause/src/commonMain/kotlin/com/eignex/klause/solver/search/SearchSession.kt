@@ -7,6 +7,12 @@ import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
+internal fun interface BooleanAssertion {
+    fun deliver(literal: Int, context: SearchContext): ComponentResult
+}
+
+internal class BooleanWatch(val component: SearchComponent, val assertion: BooleanAssertion)
+
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
  * component adapter; theories never observe finite domains. Components with residual state split
@@ -72,14 +78,18 @@ class SearchSession(
         }
     }
 
-    private var watchedBooleans: DynamicBits? = null
+    private class BooleanWatchIndex(val recipients: Array<out BooleanWatch>) {
+        val variables = DynamicBits()
+    }
+
+    private var booleanWatchIndex: BooleanWatchIndex? = null
 
     // Only a fixed installation where every recipient registers its watches can skip delivery.
-    internal fun indexBooleanWatches(vararg recipients: SearchComponent): DynamicBits {
+    internal fun indexBooleanWatches(vararg recipients: BooleanWatch): DynamicBits {
         check(assertionRecipients.size == recipients.size)
-        check(recipients.indices.all { recipients[it] === assertionRecipients[it] })
-        check(!initializationStarted && watchedBooleans == null)
-        return DynamicBits().also { watchedBooleans = it }
+        check(recipients.indices.all { recipients[it].component === assertionRecipients[it] })
+        check(!initializationStarted && booleanWatchIndex == null)
+        return BooleanWatchIndex(recipients).also { booleanWatchIndex = it }.variables
     }
 
     private val singleComponent = this.components.singleOrNull()
@@ -672,11 +682,12 @@ class SearchSession(
 
     private fun deliverPendingAssertions(): ComponentResult {
         val queue = trail.pendingAssertions
-        val watches = watchedBooleans
+        val index = booleanWatchIndex
         while (queue.isNotEmpty()) {
             var pos = queue.headPosition
             val result = if (pos >= 0) {
-                if (watches != null) {
+                if (index != null) {
+                    val watches = index.variables
                     // A watch can be registered after the assignment was queued.
                     val end = queue.headEnd
                     while (pos < end) {
@@ -689,8 +700,14 @@ class SearchSession(
                         continue
                     }
                     queue.advanceHeadPosition(pos)
+                    val literal = trail.boolTrail[pos]
+                    deliverToRecipients(queue.headSource) { _, i ->
+                        index.recipients[i].assertion.deliver(literal, this)
+                    }
+                } else {
+                    val decision = SearchDecision.Bool(trail.boolTrail[pos])
+                    deliverToRecipients(queue.headSource) { component, _ -> component.assert(decision, this) }
                 }
-                deliverToRecipients(SearchDecision.Bool(trail.boolTrail[pos]), queue.headSource)
             } else {
                 deliverExplicitDecision(queue.headDecision, queue.headSource)
             }
@@ -713,17 +730,20 @@ class SearchSession(
         } else {
             decision
         }
-        return deliverToRecipients(asserted, source)
+        return deliverToRecipients(source) { component, _ -> component.assert(asserted, this) }
     }
 
-    private fun deliverToRecipients(asserted: SearchDecision, source: SearchComponent?): ComponentResult {
+    private inline fun deliverToRecipients(
+        source: SearchComponent?,
+        deliver: (SearchComponent, Int) -> ComponentResult,
+    ): ComponentResult {
         val queue = trail.pendingAssertions
         val recipients = assertionRecipients
         while (queue.headNextComponent < recipients.size) {
             val component = recipients[queue.headNextComponent]
             if (component !== source) {
                 activeComponent = component
-                val result = component.assert(asserted, this)
+                val result = deliver(component, queue.headNextComponent)
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) {
                     if (result is ComponentResult.Conflict) queue.removeFirst()

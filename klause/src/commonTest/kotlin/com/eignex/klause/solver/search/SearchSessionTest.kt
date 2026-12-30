@@ -19,7 +19,9 @@ class SearchSessionTest {
             if (received.size == 1) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         val session = SearchSession(listOf(peer))
-        val watches = session.indexBooleanWatches(peer)
+        val watches = session.indexBooleanWatches(
+            BooleanWatch(peer) { literal, context -> peer.assert(SearchDecision.Bool(literal), context) },
+        )
         assertIs<ComponentResult.Consistent>(session.initialize())
         session.publish(0)
         session.publish(131)

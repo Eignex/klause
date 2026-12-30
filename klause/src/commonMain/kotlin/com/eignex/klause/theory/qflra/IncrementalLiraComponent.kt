@@ -365,22 +365,26 @@ class IncrementalLiraComponent : SearchComponent,
         return true
     }
 
-    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+    internal fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
         this.context = context
-        if (decision is SearchDecision.Bool) {
-            if (!hasLinearStructure || guardedByBoolVar.size == 0) return ComponentResult.Consistent
-            val bucket = guardedByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
-            val linear = core
-            if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
-            clearLeafConflict()
-            differences.assign(decision.literal, context.decisionLevel)
-            for (i in bucket.indices) {
-                bucket[i].enforcedBy(decision.literal)?.let {
-                    linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
-                }
+        if (!hasLinearStructure || guardedByBoolVar.size == 0) return ComponentResult.Consistent
+        val bucket = guardedByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
+        val linear = core
+        if (linear.closed || linear.declined || context.cancelled()) return ComponentResult.Indeterminate
+        clearLeafConflict()
+        differences.assign(literal, context.decisionLevel)
+        val decision = SearchDecision.Bool(literal)
+        for (i in bucket.indices) {
+            bucket[i].enforcedBy(literal)?.let {
+                linear.enqueueAssertion(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
             }
-            return ComponentResult.Consistent
         }
+        return ComponentResult.Consistent
+    }
+
+    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+        if (decision is SearchDecision.Bool) return assertBoolean(decision.literal, context)
+        this.context = context
         if (!hasLinearStructure) return ComponentResult.Consistent
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         clearLeafConflict()

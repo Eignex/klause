@@ -451,11 +451,17 @@ class DatatypeTheoryComponent(
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+        if (decision is SearchDecision.Bool) return assertBoolean(decision.literal, context)
         this.context = context
-        if (decision !is SearchDecision.Bool || testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
-        val bucket = testerWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
+        return ComponentResult.Consistent
+    }
+
+    internal fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
+        this.context = context
+        if (testerWatchesByBoolVar.size == 0) return ComponentResult.Consistent
+        val bucket = testerWatchesByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
         if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
-        val conflict = onTesterLiteralBucket(bucket, decision.literal, context.decisionLevel)
+        val conflict = onTesterLiteralBucket(bucket, literal, context.decisionLevel)
         if (conflict != null) return ComponentResult.Conflict(conflict)
         return ComponentResult.Consistent
     }
