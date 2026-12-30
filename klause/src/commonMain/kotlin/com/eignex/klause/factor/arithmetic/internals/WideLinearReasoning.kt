@@ -330,7 +330,7 @@ private class WideScan(
     // A disequality needs both bounds of each pinned term. A side needs only the endpoint used in its sum.
     private fun reason(state: PropagationState, i: Int, useLo: Boolean?): IntArray? {
         val aux = auxLit
-        if (state.currentLevel == 0 && aux == null && premises == null) return null
+        if (state.currentLevel == 0 && aux == null && premises == null && (i >= 0 || !state.undoLogging)) return null
         val out = pendingReason ?: ReasonLiterals().also {
             if (aux != null) it.add(aux)
             if (useLo != null) it.addAll(premises)

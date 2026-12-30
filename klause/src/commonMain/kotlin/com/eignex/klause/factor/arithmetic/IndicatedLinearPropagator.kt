@@ -187,7 +187,7 @@ internal abstract class IndicatedLinearPropagator(
             if (!equivalent || current == indicator) return current == indicator
             return state.pinBool(indicatorVar, indicator, null)
         }
-        return state.pinBool(indicatorVar, indicator, if (state.currentLevel == 0) null else reason())
+        return state.pinBool(indicatorVar, indicator, reason())
     }
 
     private fun settleByTarget(state: PropagationState): Boolean? =
@@ -259,10 +259,11 @@ internal abstract class IndicatedLinearPropagator(
         return settle(state, holds) {
             compactSide(lo, hi, holds)?.let { useLo ->
                 val slack = compactSlack(lo, hi, useLo, holds)
-                if (state.undoLogging && factorId >= 0) {
-                    linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
-                } else {
-                    collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
+                when {
+                    state.undoLogging && factorId >= 0 ->
+                        linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
+                    state.currentLevel == 0 -> null
+                    else -> collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
                 }
             } ?: allBoundsReason()
         }

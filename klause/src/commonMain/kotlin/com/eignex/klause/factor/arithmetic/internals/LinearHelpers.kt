@@ -596,7 +596,7 @@ private class CompactScan(val interruptible: Boolean) {
     }
 
     fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
-        if (state.currentLevel == 0) return null
+        if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
         val pending = reason ?: ExclusionReason(
             index = -1, forbidden = 0L, extraLit = 0, includeExtraLit = false,
