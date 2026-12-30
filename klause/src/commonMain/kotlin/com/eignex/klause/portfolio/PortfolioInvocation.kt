@@ -123,6 +123,7 @@ internal class PortfolioInvocation(
         (0 until maxOf(factories.size, controls.parallelism)).filter {
             factories[it % factories.size].family == ArmFamily.Backtrack
         }.toSet(),
+        PortfolioExecution(controls.executionScope),
     )
     private val workers = ArrayList<PortfolioWorker>()
     private val portfolio: Portfolio = try {
@@ -169,7 +170,7 @@ internal class PortfolioInvocation(
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.nodeBudget = controls.nodeBudget
-            it.executionScope = controls.executionScope
+            it.execution = resources.execution
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly

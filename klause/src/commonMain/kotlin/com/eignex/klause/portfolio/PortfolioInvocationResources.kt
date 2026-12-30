@@ -5,6 +5,27 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.runAll
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
+
+// Resumable handles can outlive a turn. Publish its scope only while the lanes are joined to it.
+internal class PortfolioExecution(private val parent: ExecutionScope? = null) {
+    var active: ExecutionScope? = null
+        private set
+
+    fun run(lanes: Int, action: (Int) -> Unit) {
+        fun dispatch(scope: ExecutionScope) {
+            check(active == null)
+            active = scope
+            try {
+                scope.forkJoin(lanes, action)
+            } finally {
+                active = null
+            }
+        }
+        if (parent == null) executionScope(lanes, ::dispatch) else dispatch(parent)
+    }
+}
 
 internal class PortfolioWorkerSlot(
     val index: Int,
@@ -13,7 +34,9 @@ internal class PortfolioWorkerSlot(
     val nodeBudget: NodeBudget?,
     private val count: Int,
     completeSlots: Set<Int>,
+    private val execution: PortfolioExecution? = null,
 ) : AutoCloseable {
+    val executionScope: ExecutionScope get() = checkNotNull(execution?.active)
     private val complete = completeSlots.toSet()
     val seed: Long get() = baseSeed + index
     private var closed = false
@@ -49,13 +72,14 @@ internal class PortfolioInvocationResources(
     cancellation: ExecutionControl,
     nodeBudget: NodeBudget?,
     completeSlots: Set<Int> = emptySet(),
+    val execution: PortfolioExecution = PortfolioExecution(),
 ) : AutoCloseable {
     init {
         require(count > 0 && parallelism > 0)
     }
     val lanes: Int = minOf(count, parallelism)
     private val workerSlots: List<PortfolioWorkerSlot> = List(count) { index ->
-        PortfolioWorkerSlot(index, seed, cancellation, nodeBudget, count, completeSlots)
+        PortfolioWorkerSlot(index, seed, cancellation, nodeBudget, count, completeSlots, execution)
     }
 
     val slots: List<PortfolioWorkerSlot> get() = workerSlots.toList()
