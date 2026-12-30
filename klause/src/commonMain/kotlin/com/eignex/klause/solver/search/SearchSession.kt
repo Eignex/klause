@@ -6,6 +6,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 
 /**
  * Shared trailed coordination for finite-domain and theory components. Finite CP participates through a
@@ -254,6 +255,10 @@ class SearchSession(
         if (inLeafCheck) leafStateChanged = true
     }
 
+    // A restart can select the same lemma literal at a different depth. Only its Boolean choices
+    // are immutable across queries. Theory bindings must be read on each visit.
+    private val lemmaChoices = MutableIntObjectMap<BooleanAlternatives>()
+
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
         val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
@@ -266,7 +271,7 @@ class SearchSession(
         return if (positive != null && negative != null) {
             listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
         } else {
-            BooleanAlternatives(literal)
+            lemmaChoices.getOrPut(literal) { BooleanAlternatives(literal) }
         }
     }
 
@@ -1171,6 +1176,7 @@ class SearchSession(
     internal fun releaseLearning() {
         clauseExchange?.onClose()
         learning.release()
+        lemmaChoices.clear()
         trail.releaseLearning()
         conflictAnalyzer.release()
     }
