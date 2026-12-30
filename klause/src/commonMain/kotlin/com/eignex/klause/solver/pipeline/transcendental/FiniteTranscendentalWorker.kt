@@ -28,7 +28,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
 import com.eignex.klause.theory.transcendental.TranscendentalComparisonPrecision

@@ -196,6 +196,55 @@ class CumulativePropagatorTest {
     }
 
     @Test
+    fun `a tall task conflict reason should stay sound when height and capacity are variables`() {
+        val varCases = listOf(
+            Triple("root-height-above-cap", IntDomain(2, 5), IntDomain(1, 4)),
+            Triple("root-cap-below-height", IntDomain(0, 5), IntDomain(1, 4)),
+            Triple("interior-split", IntDomain(0, 5), IntDomain(1, 6)),
+        )
+        for ((label, heightDom, capDom) in varCases) {
+            val problem = intProblem(
+                Cumulative(
+                    starts = intArrayOf(0),
+                    durations = longArrayOf(1),
+                    resources = longArrayOf(5),
+                    capacity = capDom.max,
+                    resourceVars = intArrayOf(1),
+                    capacityVar = 2,
+                ),
+                IntDomain(0, 10), heightDom, capDom,
+            )
+            assertEquals(
+                Outcome.CONFLICT,
+                PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
+                    val narrowed = state.setInt(1, 5) && state.setInt(2, 1)
+                    state.currentLevel = 2
+                    narrowed
+                },
+                label,
+            )
+        }
+        val fixedHeight = intProblem(
+            Cumulative(
+                starts = intArrayOf(0),
+                durations = longArrayOf(1),
+                resources = longArrayOf(5),
+                capacity = 6,
+                capacityVar = 1,
+            ),
+            IntDomain(0, 10), IntDomain(1, 6),
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(fixedHeight, "fixed-height-var-cap") { state ->
+                val narrowed = state.setInt(1, 1)
+                state.currentLevel = 2
+                narrowed
+            },
+        )
+    }
+
+    @Test
     fun `a height bound should cite only the compulsory parts stacked on its peak`() {
         val problem = intProblem(
             Cumulative(

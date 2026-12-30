@@ -12,8 +12,18 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -498,5 +508,38 @@ class FlatZincGlobalConstraintsTest {
         assertEquals(0L, sat.assignment.intValue(program.intVarsByName.getValue("a")))
         assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("b")))
         assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("c")))
+    }
+
+    @Test
+    fun `cumulative minimization with variable heights and capacity should reach the true optimum`() {
+        val program = parseFlatZinc(
+            """
+            var 0..13: v0;
+            var 0..13: v1;
+            var 0..13: v2;
+            var 0..6: v3;
+            var 0..6: v4;
+            var 0..6: v5;
+            var 1..6: v6;
+            var -200..200: z :: output_var;
+            constraint int_lin_le([2, 2, 3],[v4,v5,v6],6);
+            constraint int_lin_eq([-3, -2, 1, -3, -1],[v3,v4,v5,v6,z],0);
+            constraint fzn_cumulative([v0,v1,v2],[2, 2, 2],[v3,v4,v5],v6);
+            solve minimize z;
+            """.trimIndent(),
+        )
+        val objective = assertNotNull(program.linearObjective())
+        val invocation = prepareSource(
+            program.sourceAttachment(),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+            objective,
+        )
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+        val sample = assertNotNull(completed.bestSample)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        assertEquals(-12L, sample.intValue(program.intVarsByName.getValue("z")))
     }
 }

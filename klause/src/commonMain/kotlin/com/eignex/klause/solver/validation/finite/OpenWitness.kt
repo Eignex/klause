@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.validation
+package com.eignex.klause.solver.validation.finite
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -9,6 +9,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
+import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong

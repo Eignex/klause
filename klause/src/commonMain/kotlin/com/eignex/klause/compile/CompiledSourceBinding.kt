@@ -14,7 +14,7 @@ import com.eignex.klause.solver.objective.affineObjectiveOrNull
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.objective.toQuadraticObjectiveSpec
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.util.ExecutionControl
 
 internal class CompiledSourceBinding(

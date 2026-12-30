@@ -40,7 +40,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.stats.OpenTheoryWorkStats
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SearchStats

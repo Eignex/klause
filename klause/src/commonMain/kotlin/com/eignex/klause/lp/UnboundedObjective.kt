@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -8,6 +9,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.objective.LinearObjective

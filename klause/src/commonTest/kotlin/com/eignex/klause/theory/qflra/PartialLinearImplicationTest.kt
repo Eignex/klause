@@ -1,8 +1,8 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession

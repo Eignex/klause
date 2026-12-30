@@ -1,13 +1,14 @@
 package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactWitness
+import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -30,8 +31,8 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
-import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.inequalityLpModel
+import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
 import com.eignex.klause.simplex.exact.ExactRationalInequality
