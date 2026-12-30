@@ -1,12 +1,12 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.CardinalityPropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.factor.bool.CardinalityPropagator
+import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray

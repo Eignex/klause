@@ -20,7 +20,7 @@ import com.eignex.klause.ir.VarRemap
  *    subcircuit; pointing to an excluded node, or a sub-cycle among included nodes, is a violation.
  *
  * Each `succ(i)` must hold a value in `[0, n)`. Local-search cost is graded by distance from a single
- * cycle. Propagation dispatches on [subcircuit] to [CircuitPropagator] or [SubcircuitPropagator].
+ * cycle. Propagation dispatches on [subcircuit] between full-circuit and subcircuit propagation.
  */
 class Circuit(
     /** Successor variable id per node; the assignment must form one (sub)circuit over `succ`. */

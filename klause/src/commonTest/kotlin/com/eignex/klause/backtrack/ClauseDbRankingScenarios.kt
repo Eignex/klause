@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -10,6 +9,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.IntegerConflictRow
 import com.eignex.klause.propagation.NoPropagator
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
 import com.eignex.klause.propagation.factorAt
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse

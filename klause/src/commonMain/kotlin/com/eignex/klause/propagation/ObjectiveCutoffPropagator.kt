@@ -1,16 +1,16 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.internals.collectLinearDirAntecedents
-import com.eignex.klause.factor.arithmetic.internals.collectLinearLiftedAntecedents
-import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
-import com.eignex.klause.factor.arithmetic.internals.explainLinearBound
-import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
-import com.eignex.klause.factor.arithmetic.internals.linearSumRange
-import com.eignex.klause.factor.arithmetic.internals.propagateLinearInterval
-import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
+import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearDirAntecedents
+import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearLiftedAntecedents
+import com.eignex.klause.propagation.factor.arithmetic.internals.collectLinearTightenAntecedents
+import com.eignex.klause.propagation.factor.arithmetic.internals.explainLinearBound
+import com.eignex.klause.propagation.factor.arithmetic.internals.linearLazyReason
+import com.eignex.klause.propagation.factor.arithmetic.internals.linearSumRange
+import com.eignex.klause.propagation.factor.arithmetic.internals.propagateLinearInterval
+import com.eignex.klause.propagation.factor.arithmetic.internals.wideSideReason
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList

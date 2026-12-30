@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.factor.arithmetic.forEachRepairIndex
-import com.eignex.klause.factor.bool.internals.litTrueInLsState
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -129,4 +128,10 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
             }
         }
     }
+}
+
+private fun litTrueInLsState(state: LocalSearchState, literals: IntArray, idx: Int): Boolean {
+    if (idx < 0) return false
+    val lit = literals[idx]
+    return Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))
 }

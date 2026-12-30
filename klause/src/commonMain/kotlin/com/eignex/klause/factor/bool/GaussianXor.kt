@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.propagation.Propagator
 
 /**
  * A *system* of parity (XOR) constraints propagated jointly by Gauss-Jordan elimination over
@@ -15,7 +14,7 @@ import com.eignex.klause.propagation.Propagator
  * https://doi.org/10.1007/978-3-642-02777-2_24). Each constraint is `XOR(vars) == rhs`.
  *
  * Unlike a single [Xor], elimination combines equations, so it detects an inconsistency or forces a
- * variable as soon as the linear system implies it. Each [Propagator.propagate] explains a conflict or
+ * variable as soon as the linear system implies it. Each propagation step explains a conflict or
  * pin by the odd-occurrence assigned support of the derived row.
  *
  * Propagation-only: its local-search projection is inert, and local search checks any row that lacks a

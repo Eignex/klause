@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.LinearCoeffIndex
-import com.eignex.klause.factor.arithmetic.internals.initLinearSum
 import com.eignex.klause.factor.bool.internals.linearDegree
 import com.eignex.klause.factor.bool.internals.reifiedDegree
 import com.eignex.klause.factor.bool.internals.snapLinearTarget
@@ -416,4 +415,10 @@ internal class LinearInvariant(
             Linear.Reification.EQUIVALENT -> swapActivatorScore(state, isActive(state) != newHolds)
         }
     }
+}
+
+private fun initLinearSum(state: LocalSearchState, factorId: Int, coeffs: LongArray, vars: IntArray) {
+    var sum = 0L
+    for (i in vars.indices) sum += coeffs[i] * state.assignment.intValue(vars[i])
+    state.longPayload[factorId] = sum
 }

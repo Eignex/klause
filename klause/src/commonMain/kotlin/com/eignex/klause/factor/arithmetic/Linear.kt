@@ -28,7 +28,6 @@ import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
 import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.propagation.NoPropagator
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
@@ -47,7 +46,7 @@ class Linear private constructor(
     val vars: IntArray,
     /**
      * Real variable terms in ascending order. A row with any real term or binary64 storage is
-     * LP-only: its propagator is [NoPropagator], and the LP relaxation and search leaf enforce it.
+     * LP-only: it carries no finite-domain propagator, and the LP relaxation and search leaf enforce it.
      */
     val realVars: IntArray,
     internal val storage: LinearStorage,
@@ -208,7 +207,7 @@ class Linear private constructor(
 
     /**
      * Over-64-bit integer form: coefficients and/or bound beyond the [Long] range, carried exactly as
-     * [BigInt]. The row propagates via [LinearPropagator] and emits outer-rounded LP rows when representable.
+     * [BigInt]. The row propagates directly and emits outer-rounded LP rows when representable.
      */
     constructor(vars: IntArray, wideCoeffs: Array<BigInt>, op: LinearOp, wideBound: BigInt) : this(
         coalesceWideTerms(vars, wideCoeffs).let {
