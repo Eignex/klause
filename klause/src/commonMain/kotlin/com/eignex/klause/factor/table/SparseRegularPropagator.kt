@@ -165,15 +165,15 @@ internal class SparseRegularPropagator(
         var curBwd = scratch.first
         var nextBwd = scratch.second
         var curBwdMark = 1
-        var acceptingReachable = 0
+        var acceptingReachable = false
         for (idx in fwdOffsets[n] until fwdOffsets[n + 1]) {
             val q = fwdStates[idx]
             if (csr.isAccepting[q]) {
                 curBwd[q] = curBwdMark
-                acceptingReachable++
+                acceptingReachable = true
             }
         }
-        if (acceptingReachable == 0) return false
+        if (!acceptingReachable) return false
 
         var ant: IntArray? = null
         var prepared = false
@@ -186,7 +186,6 @@ internal class SparseRegularPropagator(
             val prevMark = curBwdMark
             val nextMark = ++curBwdMark
             supported.clear()
-            var nextAlive = 0
             for (idx in fwdOffsets[i] until fwdOffsets[i + 1]) {
                 state.checkFiniteWork()
                 val q = fwdStates[idx]
@@ -197,16 +196,13 @@ internal class SparseRegularPropagator(
                     val sym = csr.outSym[e]
                     if (sym > hi) break
                     if (curBwd[csr.outDst[e]] == prevMark && sym in dom) {
-                        if (nextBwd[q] != nextMark) {
-                            nextBwd[q] = nextMark
-                            nextAlive++
-                        }
+                        nextBwd[q] = nextMark
                         supported.add(sym)
                     }
                     e++
                 }
             }
-            if (nextAlive == 0 || supported.isEmpty()) return false
+            if (supported.isEmpty()) return false
             // Every support was checked against this live domain. Full coverage needs neither
             // a survivor snapshot nor a reason. Capture premises before the first actual edit.
             if (supported.size != dom.spanOrNull()?.size) {
