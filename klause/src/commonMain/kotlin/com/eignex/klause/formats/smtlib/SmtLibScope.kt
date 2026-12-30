@@ -26,6 +26,7 @@ internal class SmtLibScope(
         val sortParameterIdentity: Int,
         val hasPartialLog: Boolean,
         val hasRealFunction: Boolean,
+        val hasBitVector: Boolean,
         val logicTheories: SmtLogicTheories,
     )
     private sealed interface UndoEntry {
@@ -80,6 +81,8 @@ internal class SmtLibScope(
         private set
     var hasRealFunction: Boolean = false
         private set
+    var hasBitVector: Boolean = false
+        private set
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
 
@@ -119,6 +122,7 @@ internal class SmtLibScope(
             sortParameterIdentity,
             hasPartialLog,
             hasRealFunction,
+            hasBitVector,
             logicTheories,
         )
     }
@@ -150,6 +154,7 @@ internal class SmtLibScope(
         sortParameterIdentity = mark.sortParameterIdentity
         hasPartialLog = mark.hasPartialLog
         hasRealFunction = mark.hasRealFunction
+        hasBitVector = mark.hasBitVector
         logicTheories = mark.logicTheories
     }
 
@@ -162,6 +167,7 @@ internal class SmtLibScope(
         sort.checkpointStructure(cancellation)
         if (datatype == null && operator == "log") hasPartialLog = true
         if (!hasRealFunction && operator in smtRealFunctionOperators) hasRealFunction = true
+        if (sort is SmtSort.BitVector) hasBitVector = true
         if (!retainTerms) {
             cancellation.polynomialSourceCheckpoint(1)
             nodeSorts.add(sort)
@@ -479,6 +485,7 @@ internal class SmtLibScope(
                             ?: throw PolynomialSourceRepresentationDeclined(
                                 "bitvector width exceeds representable size",
                             )
+                        hasBitVector = true
                         values.addLast(SmtSort.BitVector(width))
                     } else if (combine) {
                         val args = List(node.items.size - 1) { values.removeLast() }.reversed()

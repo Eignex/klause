@@ -56,7 +56,7 @@ internal fun exportSmtBitVectors(
     semantics: EffectiveSourceSemantics,
 ): SmtLibProblem? {
     val holdsTheories = holdsSmtDeclarations(script.commands) || holdsSmtArrays(script.commands, cancellation)
-    if (!holdsTheories && !holdsSmtWords(script.commands, cancellation)) return null
+    if (!holdsTheories && script.original?.hasBitVector != true) return null
     val commands = withAssumptionsAsserted(script.commands)
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
@@ -195,23 +195,6 @@ private fun isSmtControl(command: SExpr): Boolean =
 private fun holdsSmtArrays(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
     commands.filterNot(::isSmtControl).forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { node ->
         if (node is SExpr.SList && node.headText?.let(::smtSymbol) == "Array") return true
-    }
-    return false
-}
-
-private fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl): Boolean {
-    val pending = ArrayDeque(commands.filterNot(::isSmtControl))
-    while (pending.isNotEmpty()) {
-        cancellation.polynomialSourceCheckpoint(1)
-        when (val node = pending.removeLast()) {
-            is SExpr.Atom -> if (node.text.startsWith("#b") || node.text.startsWith("#x")) return true
-            is SExpr.SList -> if (node.headText == "_") {
-                val name = (node.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol).orEmpty()
-                if (name == "BitVec" || name.startsWith("bv") || name == "int_to_bv" || name == "int2bv") return true
-            } else {
-                pending.addAll(node.items)
-            }
-        }
     }
     return false
 }

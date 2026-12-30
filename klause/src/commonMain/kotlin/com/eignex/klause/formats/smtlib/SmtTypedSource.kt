@@ -29,6 +29,7 @@ internal class SmtTypedSource(
     val datatypes: SmtDatatypes? = null,
     val hasPartialLog: Boolean = false,
     val hasRealFunction: Boolean = false,
+    val hasBitVector: Boolean = false,
 )
 
 internal data class SmtReduction(
@@ -71,6 +72,7 @@ internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionCont
         scope.datatypes.takeIf { it.names.isNotEmpty() }?.snapshot(ExecutionControl.Never),
         hasPartialLog = scope.hasPartialLog,
         hasRealFunction = scope.hasRealFunction,
+        hasBitVector = scope.hasBitVector,
     )
     val bindings = declarations.map {
         cancellation.polynomialSourceCheckpoint(1)

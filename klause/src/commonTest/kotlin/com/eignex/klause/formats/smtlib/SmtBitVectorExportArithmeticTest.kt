@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class SmtBitVectorExportArithmeticTest {
     @Test
@@ -50,6 +51,24 @@ class SmtBitVectorExportArithmeticTest {
         )
 
         assertEquals(SmtValue.Integer("19"), parsed.modelValues().getValue("n"))
+    }
+
+    @Test
+    fun `a script introducing bitvectors only by int_to_bv or int2bv should prepare and solve`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val satScript = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
+            val unsatScript = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) " +
+                "(assert (= x 2)) (check-sat)"
+
+            val exported = export(satScript)
+            assertEquals(1L, assertIs<SmtValue.Integer>(exported.modelValues().getValue("x")).value.toLong().mod(256L))
+            val admitted = admitSmt(satScript)
+            assertEquals(1L, assertIs<SmtValue.Integer>(admitted.modelValues().getValue("x")).value.toLong().mod(256L))
+            assertIs<OpenTheoryResult.Unsat>(admitSmt(unsatScript).solveSource())
+            assertEquals(listOf("sat"), nativeReplies(satScript))
+            assertEquals(listOf("unsat"), nativeReplies(unsatScript))
+        }
+        assertNull(exportOrNull("(declare-const x Int) (assert (= x 1)) (check-sat)"))
     }
 
     @Test
