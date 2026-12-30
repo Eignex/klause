@@ -9,6 +9,7 @@ import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
+import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -91,9 +92,7 @@ internal fun LpEngine.lpRoundingProbe(
             if (rootRoundingBaseline.isFinite()) {
                 rootRoundingBaseline
             } else {
-                val domain = linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.toDouble()
-                val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
-                listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
+                linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.toDouble() ?: Double.NaN
             }
         } else {
             Double.NaN
