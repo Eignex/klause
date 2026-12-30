@@ -38,3 +38,17 @@ internal const val POLYNOMIAL_TINY_INT_MAX_FACTORS: Int = 4
 // Maximum total component count for which direct-resolved blocks emit individual outcome entries in telemetry;
 // above this cap, direct-resolved blocks emit one batch outcome string to avoid bloating stats on large models.
 internal const val POLYNOMIAL_MAX_INDIVIDUAL_OUTCOMES: Int = 64
+
+// Bounded FIFO capacity of recently refuted discrete assignments or conflict cores cached per symbolic
+// local-search run so repeated candidates skip redundant exact-theory calls; exceeding it evicts the oldest
+// entry while keeping memory bounded.
+internal const val SYMBOLIC_LS_REFUTED_CACHE_CAPACITY: Int = 256
+
+// Maximum bit width allowed when evaluating a pure-discrete polynomial conjunct during local-search refutation
+// attribution; exceeding it skips exact evaluation for that conjunct so high-degree powers cannot stall feedback.
+internal const val POLYNOMIAL_GUIDE_REFUTATION_EVAL_MAX_BITS: Int = 1024
+
+// Maximum arithmetic steps spent evaluating pure-discrete conjuncts to attribute one symbolic local-search
+// refutation to guide factors; when exceeded, attribution stops and returns the factors found so far (or empty,
+// triggering zero-feedback backoff).
+internal const val POLYNOMIAL_GUIDE_REFUTATION_EVAL_BUDGET: Long = 4096L

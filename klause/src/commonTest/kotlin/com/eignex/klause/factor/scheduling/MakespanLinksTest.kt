@@ -1,4 +1,4 @@
-package com.eignex.klause.lp.relaxation
+package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear

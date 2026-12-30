@@ -47,7 +47,11 @@ internal class DualSimplexPhase(
     )
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
-    private var smallFeasibilityPivot = false
+    private var smallPivotSeen = false
+    private var smallPivotCapacity = 0.0
+    private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
+    var dualFeasibilityUncertain: Boolean = false
+        private set
     var infeasibleRow: Int = -1
         private set
     var publishStoppedBound: Boolean = false
@@ -85,6 +89,7 @@ internal class DualSimplexPhase(
         infeasibleRow = -1
         publishStoppedBound = false
         betaCurrent = false
+        dualFeasibilityUncertain = false
         termination = null
         var useCached = cachedValues
         var valueUpdates = 0
@@ -342,9 +347,37 @@ internal class DualSimplexPhase(
                     continue
                 }
                 // A coefficient can be unsafe to pivot on yet still repair the violation.
-                if (smallFeasibilityPivot) return DualPhaseResult.NUMERICAL_FAILURE
+                if (smallPivotSeen && smallPivotCanRepair(model, numerical, elig, worst)) {
+                    return DualPhaseResult.NUMERICAL_FAILURE
+                }
                 infeasibleRow = r
                 return DualPhaseResult.INFEASIBLE
+            }
+
+            val dualStep = maxOf(0.0, ratioBuf[q])
+            if (smallPivotSeen && !feasibilityOnly) {
+                if (dualStep > smallPivotDualStepCeiling) {
+                    if (valueUpdates > 0 || reducedPricing.carried) {
+                        reducedPricing.clear()
+                        progress.dualIterations--
+                        continue
+                    }
+                    if (artificialBounds.active) {
+                        if (artificialBounds.seats() > 0) {
+                            if (artificialBounds.releaseDegenerate(
+                                    model, numerical, costPerturbation, operations, tolerance,
+                                ) > 0
+                            ) continue
+                            return DualPhaseResult.PRIMAL_HANDOFF
+                        }
+                        artificialBounds.drop(model, finiteLower, finiteUpper)
+                        reducedPricing.clear()
+                        progress.dualIterations--
+                        continue
+                    }
+                    return DualPhaseResult.NUMERICAL_FAILURE
+                }
+                dualFeasibilityUncertain = true
             }
 
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
@@ -391,7 +424,6 @@ internal class DualSimplexPhase(
                     devexPivotsSinceReset = 0
                 }
             }
-            val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 dualStep, tolerance)
             if (dualStep <= tolerance || choice.ministep) {
@@ -634,7 +666,9 @@ internal class DualSimplexPhase(
         fixedColumns: BooleanArray?,
     ): Boolean = profiled(SimplexProfilePhase.PRICING) {
         eligibleColumns.clear()
-        smallFeasibilityPivot = false
+        smallPivotSeen = false
+        smallPivotCapacity = 0.0
+        smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
         if (touchedCount < 0) {
             val numVars = model.numVars
             for (j in 0 until numVars) {
@@ -676,16 +710,14 @@ internal class DualSimplexPhase(
         val a = pivotRowEntries[j]
         if (a == 0.0) return true
         if (!a.isFinite()) return false
-        val magnitude = abs(a)
-        if (!feasibilityOnly && magnitude < tolerance) return true
         val atLower = side == VarStatus.AT_LOWER
         val free = side == VarStatus.FREE
         // Moving away from the same side as the leaving violation requires a negative pivot.
         val needsNegative = atLower == belowLower
         if (!free && (a < 0.0) != needsNegative) return true
+        val magnitude = abs(a)
         if (magnitude < tolerance) {
-            smallFeasibilityPivot = true
-            return true
+            return recordSmallPivot(j, model, numerical, magnitude, atLower, free, feasibilityOnly)
         }
         progressTrace?.let { it.pricedColumns++ }
         val reduced = if (feasibilityOnly) 0.0 else reducedPricing.price(numerical, j)
@@ -701,6 +733,66 @@ internal class DualSimplexPhase(
         enteringRatios[j] = ratio
         eligibleColumns.add(j)
         return true
+    }
+
+    // Tracks a repairing-direction column skipped because `|a| < tolerance`: its bound span may still
+    // cover the leaving violation, and a larger dual step on another entering column can violate its
+    // reduced cost.
+    @Suppress("LongParameterList")
+    private fun recordSmallPivot(
+        j: Int,
+        model: LpModel,
+        numerical: LpScalingView,
+        magnitude: Double,
+        atLower: Boolean,
+        free: Boolean,
+        feasibilityOnly: Boolean,
+    ): Boolean {
+        smallPivotSeen = true
+        val range = artificialBounds.boundRange(model, numerical, j)
+        if (free || range >= Double.MAX_VALUE) {
+            smallPivotCapacity = Double.POSITIVE_INFINITY
+        } else {
+            smallPivotCapacity += magnitude * range
+        }
+        var valid = true
+        if (!feasibilityOnly) {
+            progressTrace?.let { it.pricedColumns++ }
+            val reduced = reducedPricing.price(numerical, j)
+            val oriented = when {
+                atLower -> reduced
+                free -> -abs(reduced)
+                else -> -reduced
+            }
+            if (!oriented.isFinite() || (reducedPricing.carried && oriented < -tolerance)) {
+                valid = false
+            } else {
+                val ceiling = if (oriented < -tolerance) -1.0 else (oriented + tolerance) / magnitude
+                if (ceiling < smallPivotDualStepCeiling) smallPivotDualStepCeiling = ceiling
+            }
+        }
+        return valid
+    }
+
+    private fun smallPivotCanRepair(
+        model: LpModel,
+        numerical: LpScalingView,
+        elig: IntArrayList,
+        worst: Double,
+    ): Boolean {
+        var total = smallPivotCapacity
+        var i = 0
+        while (total.isFinite() && i < elig.size) {
+            val col = elig[i++]
+            val range = artificialBounds.boundRange(model, numerical, col)
+            total = if (range >= Double.MAX_VALUE) {
+                Double.POSITIVE_INFINITY
+            } else {
+                total + abs(pivotRowEntries[col]) * range
+            }
+        }
+        val margin = maxOf(recoveryViolationLimit, worst * tolerance)
+        return !total.isFinite() || total >= worst - margin
     }
 
     /*

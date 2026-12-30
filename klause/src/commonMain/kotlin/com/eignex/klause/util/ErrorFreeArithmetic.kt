@@ -39,6 +39,52 @@ internal fun isExactSum(a: Double, b: Double, sum: Double): Boolean = sum == a +
 internal fun isExactProduct(a: Double, b: Double, product: Double): Boolean =
     product == a * b && productTail(a, b, product) == 0.0
 
+// Whether `a * b == c * d` in exact real arithmetic for finite binary64 operands.
+// Normalizes each magnitude into `[1, 2)` by power-of-two scaling so Dekker's TwoProduct never overflows or underflows.
+internal fun exactProductEquals(a: Double, b: Double, c: Double, d: Double): Boolean = when {
+    !a.isFinite() || !b.isFinite() || !c.isFinite() || !d.isFinite() -> false
+    a == 0.0 || b == 0.0 || c == 0.0 || d == 0.0 -> (a == 0.0 || b == 0.0) && (c == 0.0 || d == 0.0)
+    ((a < 0.0) != (b < 0.0)) != ((c < 0.0) != (d < 0.0)) -> false
+    else -> exactPositiveProductEquals(abs(a), abs(b), abs(c), abs(d))
+}
+
+private fun exactPositiveProductEquals(a: Double, b: Double, c: Double, d: Double): Boolean {
+    val delta = (exactBinaryExponent(a) + exactBinaryExponent(b)) -
+        (exactBinaryExponent(c) + exactBinaryExponent(d))
+    if (delta < -1 || delta > 1) return false
+    val sigA = exactBinarySignificand(a)
+    val sigB = exactBinarySignificand(b)
+    val sigC = exactBinarySignificand(c)
+    val sigD = exactBinarySignificand(d)
+    val lhsA = if (delta == 1) 2.0 * sigA else sigA
+    val rhsC = if (delta == -1) 2.0 * sigC else sigC
+    val p1 = lhsA * sigB
+    val p2 = rhsC * sigD
+    return p1 == p2 && productTail(lhsA, sigB, p1) == productTail(rhsC, sigD, p2)
+}
+
+private const val EXACT_SUBNORMAL_LIFT_EXPONENT = 54
+private const val EXACT_SUBNORMAL_LIFT = 18014398509481984.0
+private const val UNIT_EXPONENT_BITS = EXPONENT_BIAS.toLong() shl SIGNIFICAND_BITS
+
+private fun exactBinaryExponent(positive: Double): Int {
+    val bits = positive.toRawBits()
+    val exponent = (bits ushr SIGNIFICAND_BITS).toInt() - EXPONENT_BIAS
+    if (exponent != -EXPONENT_BIAS) return exponent
+    val liftedBits = (positive * EXACT_SUBNORMAL_LIFT).toRawBits()
+    return (liftedBits ushr SIGNIFICAND_BITS).toInt() - EXPONENT_BIAS - EXACT_SUBNORMAL_LIFT_EXPONENT
+}
+
+private fun exactBinarySignificand(positive: Double): Double {
+    val bits = positive.toRawBits()
+    val normalizedBits = if ((bits ushr SIGNIFICAND_BITS).toInt() == 0) {
+        (positive * EXACT_SUBNORMAL_LIFT).toRawBits()
+    } else {
+        bits
+    }
+    return Double.fromBits((normalizedBits and SIGNIFICAND_MASK) or UNIT_EXPONENT_BITS)
+}
+
 // Bounds on `a + b` and `a * b` that round only when binary64 cannot hold the result. An infinite result stays
 // infinite in the direction of rounding and falls back to the largest finite magnitude against it.
 internal fun sumDown(a: Double, b: Double): Double {

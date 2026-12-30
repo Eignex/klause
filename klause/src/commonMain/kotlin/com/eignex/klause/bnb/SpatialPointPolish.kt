@@ -2,7 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.LinearizedSystem
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.POLISH_SETTLED
 import com.eignex.klause.arithmetic.nonlinear.PointPolish
 import com.eignex.klause.arithmetic.nonlinear.PointPolishLimits
@@ -10,6 +9,7 @@ import com.eignex.klause.arithmetic.nonlinear.PolishedModel
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.differenceQuotient
 import com.eignex.klause.arithmetic.nonlinear.differenceWidth
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.toInwardLowerDouble
 import com.eignex.klause.util.toInwardUpperDouble

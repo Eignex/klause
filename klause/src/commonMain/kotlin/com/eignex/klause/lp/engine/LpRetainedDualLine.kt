@@ -118,7 +118,9 @@ internal class LpRetainedDualLine(
                 val multipliers = DoubleArray(duals.size) { row ->
                     point.sourceDual(row, duals[row] + step * pivotalRow[row])
                 }
-                return Proposal(multipliers, gain)
+                val sourceGain = point.sourceObjective(gain)
+                if (!sourceGain.isFinite()) return null
+                return Proposal(multipliers, sourceGain)
             }
             remaining -= span
             previousRatio = nextRatio

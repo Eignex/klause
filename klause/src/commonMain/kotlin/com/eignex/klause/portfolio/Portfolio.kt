@@ -153,6 +153,7 @@ class Portfolio(
             field = value
         }
     internal var runTimeSource: TimeSource.WithComparableMarks = TimeSource.Monotonic
+    internal var explicitMaxSliceWork: Boolean = maxSliceWork != DEFAULT_MAX_SLICE_WORK
     internal var reproducible: Boolean = false
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
@@ -1195,6 +1196,7 @@ class Portfolio(
                     sliceGrowth,
                     probeMillis = minOf(baseSliceMillis, probeSliceMillis),
                     probeWork = minOf(baseSliceWork, probeSliceWork),
+                    explicitMaxWork = explicitMaxSliceWork || maxSliceWork != DEFAULT_MAX_SLICE_WORK,
                 ),
                 runTimeSource, lanes, workScheduled, diagnostics, profile, phaseRetention, minShares,
                 preIncumbentShares = preIncumbentShares,
@@ -1670,6 +1672,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     firstWitnessOnly = firstWitnessOnly,
     startAfterIncumbent = startAfterIncumbent,
     improvementOnly = improvementOnly,
+    standbyForLp = standbyForLp,
     restartingSearch = restartingSearch,
     permitsSourceProofs = permitsSourceProofs,
     acceptsInstructionBudget = acceptsInstructionBudget,

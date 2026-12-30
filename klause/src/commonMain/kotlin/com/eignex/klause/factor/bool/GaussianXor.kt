@@ -18,8 +18,8 @@ import com.eignex.klause.propagation.Propagator
  * variable as soon as the linear system implies it. Each [Propagator.propagate] explains a conflict or
  * pin by the odd-occurrence assigned support of the derived row.
  *
- * Propagation-only: its local-search projection is inert, since the per-row [Xor] factors posted
- * alongside it carry the same parity with local-search support.
+ * Propagation-only: its local-search projection is inert, and local search checks any row that lacks a
+ * separately enforced [Xor] peer before accepting a candidate.
  */
 class GaussianXor internal constructor(
     /** The individual parity constraints forming this Gaussian system. */

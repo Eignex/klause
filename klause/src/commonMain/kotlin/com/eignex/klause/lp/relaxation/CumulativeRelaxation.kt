@@ -2,6 +2,11 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.scheduling.MakespanLinks
+import com.eignex.klause.factor.scheduling.declaredCapacityOf
+import com.eignex.klause.factor.scheduling.energeticRhs
+import com.eignex.klause.factor.scheduling.minimumResourcesOf
+import com.eignex.klause.factor.scheduling.prepareMakespanLinks
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpRowPremises
 import com.eignex.klause.lp.rootDomainOf
@@ -10,7 +15,6 @@ import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.constructionIntArray
 import com.eignex.klause.util.constructionLongArray
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -254,57 +258,4 @@ internal class CumulativeRelaxation(
             0L
         }
     }
-}
-
-// max over t1 of cap·t1 + Σ rᵢ·clamp(ectᵢ − t1, 0, durᵢ). The maximand is piecewise-linear in t1 with
-// + → − slope changes only at the earliest starts, so the maximum over t1 ≤ max ectᵢ is at some estᵢ or
-// at max ectᵢ. The sweep keeps the energy partition incrementally in O(n log n); overflow throws.
-internal fun energeticRhs(cap: Long, est: LongArray, dur: LongArray, res: LongArray): Long {
-    val n = est.size
-    val ect = LongArray(n) { addExact(est[it], dur[it]) }
-    // A = {est ≥ t1}: full energy rᵢ·durᵢ. B = {est < t1 < ect}: rᵢ·(ectᵢ − t1). C = {ect ≤ t1}: 0.
-    var fullEnergy = 0L // Σ_A rᵢ·durᵢ
-    var bSumREct = 0L // Σ_B rᵢ·ectᵢ
-    var bSumR = 0L // Σ_B rᵢ
-    for (k in 0 until n) fullEnergy = addExact(fullEnergy, mulExact(res[k], dur[k]))
-
-    val estOrder = argsortBy(n) { left, right -> est[left].compareTo(est[right]) }
-    val ectOrder = argsortBy(n) { left, right -> ect[left].compareTo(ect[right]) }
-    var ei = 0 // next est event (task entering B)
-    var ci = 0 // next ect event (task leaving B for C)
-    var maxEct = Long.MIN_VALUE
-    for (k in 0 until n) if (ect[k] > maxEct) maxEct = ect[k]
-
-    // Candidate left edges: the distinct earliest-starts, then the right endpoint max ectᵢ.
-    var best = Long.MIN_VALUE
-    var idx = 0
-    while (idx <= n) {
-        val t1 = if (idx < n) est[estOrder[idx]] else maxEct
-        if (idx < n && idx > 0 && est[estOrder[idx]] == est[estOrder[idx - 1]]) {
-            idx++
-            continue // dedupe equal earliest-starts
-        }
-        // Advance events strictly below / at t1: est_k < t1 enters B; ect_k ≤ t1 leaves to C.
-        while (ei < n && est[estOrder[ei]] < t1) {
-            val k = estOrder[ei]
-            fullEnergy = subExact(fullEnergy, mulExact(res[k], dur[k]))
-            bSumREct = addExact(bSumREct, mulExact(res[k], ect[k]))
-            bSumR = addExact(bSumR, res[k])
-            ei++
-        }
-        while (ci < n && ect[ectOrder[ci]] <= t1) {
-            val k = ectOrder[ci]
-            if (est[k] < t1) { // only tasks that had entered B leave to C
-                bSumREct = subExact(bSumREct, mulExact(res[k], ect[k]))
-                bSumR = subExact(bSumR, res[k])
-            }
-            ci++
-        }
-        // energy(t1) = Σ_A rᵢ·durᵢ + Σ_B rᵢ·ectᵢ − t1·Σ_B rᵢ.
-        val energy = addExact(fullEnergy, subExact(bSumREct, mulExact(t1, bSumR)))
-        val f = addExact(mulExact(cap, t1), energy)
-        if (f > best) best = f
-        idx++
-    }
-    return best
 }

@@ -1,7 +1,6 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
@@ -17,6 +16,7 @@ import com.eignex.klause.arithmetic.quadratic.QP_MAX_DENSE_COMPONENT_DIM
 import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
 import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
 import com.eignex.klause.arithmetic.quadratic.symmetricEigen
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.toOutwardLowerDouble

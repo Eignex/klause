@@ -357,7 +357,11 @@ internal object AffineSingletons {
             if (!isAlias) {
                 if (state.anyOtherLinearAtAbsorbCap(di, x)) continue
                 if (capWide && (state.degreeOf(x) - 1).toLong() * termVars.size > tuning.affineWideFillIn) continue
-                if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan)) continue
+                if (state.foldOverflowsLong(di, x, termVars, termCoeffs, constTerm, scan) ||
+                    !state.foldPreservesTolerance(di, x, termVars, termCoeffs, scan)
+                ) {
+                    continue
+                }
             }
             val singlePartnerSubstitutable = !isAlias && termVars.size == 1 &&
                 termCoeffs[0] in INT_RANGE && constTerm in INT_RANGE &&

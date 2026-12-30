@@ -1,18 +1,25 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.GaussianXor
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class UnscoredCandidateCheckTest {
     private fun propagationOnlyProduct(): Problem {
@@ -56,5 +63,43 @@ class UnscoredCandidateCheckTest {
         val decided = check.decide(10, 1, 10)
 
         assertIs<Completion.Witness>(decided)
+    }
+
+    @Test
+    fun `contradictory GaussianXor and Xor must not return Sat from local search`() {
+        val lits = intArrayOf(Lit.make(0, true), Lit.make(1, true))
+        val problem = boolProblem(2, GaussianXor(listOf(Xor(lits, 1))), Xor(lits, 0))
+        val params = LocalSearchParams(
+            initialAssignment = Sample(booleanArrayOf(false, false), longArrayOf()),
+            randomSeed = 0L,
+            maxFlips = 1L,
+        )
+
+        val result = LocalSearchSolver(problem.bake()).solve(params)
+
+        assertIs<SolveResult.Unknown>(result)
+    }
+
+    @Test
+    fun `GaussianXor without enforcing peers should check every uncovered row`() {
+        val rowA = Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), 1)
+        val rowB = Xor(intArrayOf(Lit.make(1, true), Lit.make(2, true)), 1)
+        val partial = boolProblem(3, GaussianXor(listOf(rowA, rowB)), rowA)
+        val check = UnscoredCandidateCheck(partial.bake())
+
+        assertTrue(check.required)
+        val invalid = Sample(booleanArrayOf(true, false, false), longArrayOf())
+        val valid = Sample(booleanArrayOf(true, false, true), longArrayOf())
+        assertIs<Completion.Refuted>(check.check(invalid, Assumptions.None, ExecutionControl.Never))
+        assertIs<Completion.Witness>(check.check(valid, Assumptions.None, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `GaussianXor with equivalent enforcing Xor peers should require no unscored check`() {
+        val row = Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true)), 1)
+        val equivalentPeer = Xor(intArrayOf(Lit.make(1, false), Lit.make(0, true)), 0)
+        val problem = boolProblem(2, GaussianXor(listOf(row)), equivalentPeer)
+
+        assertFalse(UnscoredCandidateCheck(problem.bake()).required)
     }
 }

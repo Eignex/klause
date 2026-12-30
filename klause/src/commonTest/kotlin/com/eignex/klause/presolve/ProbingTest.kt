@@ -726,4 +726,25 @@ class ProbingTest {
             feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(matrix))),
         )
     }
+
+    @Test
+    fun `finite probing should report infeasible when two probes force disjoint integer bounds`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1)),
+            Linear.reified(pos(4), intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            clause(pos(0), pos(2)),
+            clause(pos(0), neg(2), pos(4)),
+            clause(neg(0), pos(2)),
+            clause(neg(0), neg(2), pos(4)),
+            clause(pos(1), pos(3)),
+            clause(pos(1), neg(3), neg(4)),
+            clause(neg(1), pos(3)),
+            clause(neg(1), neg(3), neg(4)),
+            numBoolVars = 5,
+        )
+
+        val result = Presolver.run(problem.bake(), PresolveConfig.parse("off,+probe").withEffort(maxRounds = 1))
+
+        assertTrue(result.infeasible)
+    }
 }

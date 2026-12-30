@@ -404,6 +404,34 @@ class LpScalingTest {
         }
     }
 
+    @Test
+    fun `widely ranged objective costs decline cost scaling so small reduced costs remain visible`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, null, cost = 1e15)
+        val y = builder.addRealVar(0.0, null, cost = 1.0)
+        val z = builder.addRealVar(0.0, null, cost = 2.0)
+        builder.addRealRow(intArrayOf(x, y, z), doubleArrayOf(1.0, 1.0, 1.0), Relation.EQ, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        val view = LpScalingView.create(model, LpScalingOptions(numericalMode = true))
+
+        assertEquals(0, view.costExponent)
+        val warm = Basis(
+            intArrayOf(z),
+            arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.FIXED),
+        )
+        val solved = assertNotNull(
+            RevisedSimplex(
+                model,
+                scalingOptions = LpScalingOptions(numericalMode = true),
+                numericalMode = true,
+            ).use { it.solve(warm) },
+        )
+        assertTrue(solved.optimal)
+        assertEquals(1.0, solved.primal[y], 1e-6)
+        assertEquals(1.0, solved.objective, 1e-6)
+    }
+
     private fun mixedScaleModel(): LpModel =
         singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
             addRealVar(5.0, 15.0, cost = 3.0)

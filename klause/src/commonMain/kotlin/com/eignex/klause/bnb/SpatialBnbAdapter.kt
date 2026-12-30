@@ -3,14 +3,14 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.ExactLinearCut
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.NumericalLinearCut
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.isTranscendental
 import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ModelCutSeparator

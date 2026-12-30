@@ -25,19 +25,34 @@ internal class PortfolioScheduler(
     private val publish: (PortfolioProgress) -> Unit = {},
 ) {
     private val workers = roster.workers
-    private val coverage = CoveragePolicy(roster, settings)
+    private val standbyPromoted = BooleanArray(workers.size)
+    private fun isStandbyInactive(arm: Int): Boolean = workers[arm].standbyForLp && !standbyPromoted[arm]
+    private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive)
     private val continuations = ContinuationPolicy(roster, settings)
     private val trials = AuxiliaryTrialPolicy(workers.size, settings)
     private val rewards = RewardSettlement(roster, bandit, settings)
     private val ladder = SliceLadder(roster, settings)
+    private val hasRetirableLp = workers.indices.any { arm ->
+        workers[arm].backtrackArm?.role == ArmRole.LpBounding && workers.indices.any { other ->
+            other != arm && workers[other].family == ArmFamily.Backtrack &&
+                !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
+                !workers[other].standbyForLp && workers[other].permitsSourceProofs &&
+                workers[other].backtrackArm?.role != ArmRole.LpBounding
+        }
+    }
+    private val hasTaperableIncomplete = workers.any { it.family.observable } && workers.any {
+        it.family == ArmFamily.Backtrack && !it.auxiliaryProof && !it.improvementOnly && !it.leads &&
+            !it.standbyForLp && it.permitsSourceProofs
+    }
     private val dedicated = settings.diagnostics == null && settings.lanes == workers.size &&
-        workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof }
+        workers.none { it.startAfterIncumbent || it.improvementOnly || it.auxiliaryProof || it.standbyForLp } &&
+        (settings.lanes == 1 || (!hasRetirableLp && !hasTaperableIncomplete))
     private val earlyCoreTrials = workers.indices.filter { workers[it].earlyCoreTrial }
     private val firstWitnessArms = workers.indices.filter { workers[it].firstWitnessOnly }
     private val probed = BooleanArray(workers.size)
     private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
     private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
-    private val lpRetirement = LpRetirementPolicy(roster, settings, dedicated)
+    private val lpRetirement = LpRetirementPolicy(roster, settings, dedicated, ::isStandbyInactive)
     private val fastStart = SingleCoreFastStart(roster, settings, dedicated)
     private var segmentIndex = 0L
     private var feasibilityComplete = false
@@ -57,6 +72,7 @@ internal class PortfolioScheduler(
     fun startImprovementPhase() {
         rewards.startImprovementPhase()
         ladder.resetRewards()
+        coverage.startImprovementPhase()
     }
 
     fun recordAcceptedImprovement(claim: PortfolioClaim) = continuations.recordAcceptedImprovement(claim)
@@ -80,8 +96,21 @@ internal class PortfolioScheduler(
         !(feasibilityComplete && workers[arm].firstWitnessOnly) && !(improving && trials.awaiting(arm))
 
     fun retirements(): List<ArmRetirement> {
-        if (!feasibilityComplete || firstWitnessArms.isEmpty()) return emptyList()
-        return firstWitnessArms.filter(roster::free).map { ArmRetirement(it, "first-witness") }
+        val result = ArrayList<ArmRetirement>()
+        if (feasibilityComplete && firstWitnessArms.isNotEmpty()) {
+            firstWitnessArms.filter(roster::free).mapTo(result) { ArmRetirement(it, "first-witness") }
+        }
+        val hasActiveNonStandby = workers.indices.any { !roster.retired(it) && !workers[it].standbyForLp }
+        if (!hasActiveNonStandby) {
+            workers.indices.filter { isStandbyInactive(it) && roster.free(it) }
+                .mapTo(result) { ArmRetirement(it, "standby-unused") }
+        }
+        return result
+    }
+
+    private fun promoteStandbyForLp() {
+        val standby = workers.indices.firstOrNull { isStandbyInactive(it) && !roster.retired(it) } ?: return
+        standbyPromoted[standby] = true
     }
 
     fun claim(lane: Int, turnCap: TurnCap? = null, available: ((Int) -> Boolean)? = null): PortfolioClaim? {
@@ -115,7 +144,7 @@ internal class PortfolioScheduler(
             ?: revisit
             ?: priorityPick(pool)
         val reserve = if (priority == null) continuations.reserve(pool, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(pool, coverage::workOf, ladder)
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(pool, coverage::elapsedOf, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
@@ -134,7 +163,7 @@ internal class PortfolioScheduler(
         val funded = coverage.fundedCore()
         if (funded != null && funded !in eligible) {
             eligible.filter { coverage.isCoreCoverageWorker(it) && roster.free(it) }
-                .minByOrNull(coverage::workOf)?.let { return it }
+                .minByOrNull(coverage::elapsedOf)?.let { return it }
         }
         eligible.firstOrNull { workers[it].auxiliaryProof && roster.free(it) }?.let { return it }
         if (improving) eligible.firstOrNull { trials.pending(it) && roster.free(it) }?.let { return it }
@@ -156,9 +185,9 @@ internal class PortfolioScheduler(
         val fundedCoverage = coverage.fundedCore() != null && coverage.isCoreCoverageWorker(arm)
         val base = probing || revisiting || workers[arm].auxiliaryProof || fundedCoverage
         val continuingCore = workers[arm].auxiliaryProof && roster[arm].coreContinuationGrants > 0L
-        val ordinary = ladder.workAllowance(base, continuingCore, reserve?.funded == true)
-        val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
         val time = ladder.timeAllowance(arm, base, continuingCore)
+        val ordinary = ladder.workAllowance(arm, base, continuingCore, reserve?.funded == true, time)
+        val allowance = settings.diagnostics?.let { minOf(ordinary, it.workLimit - chargedWork) } ?: ordinary
         val auxiliary = improving && trials.awaiting(arm)
         val baseTime = if (auxiliary) trials.capMillis(arm, roster[arm].preparationPending, time) else time
         val baseWork = if (auxiliary) trials.capWork(arm, allowance) else allowance
@@ -232,7 +261,7 @@ internal class PortfolioScheduler(
         val progress = rewards.settle(claim, work, paidWork, failed)
         publish(progress)
         val reward = rewards.rewardFor(progress)
-        coverage.observeLp(arm, stats?.lp, reward)
+        coverage.observeSegment(arm, stats?.lp, stats?.ls?.incumbentViolation, reward)
         val trial = trials.settle(claim, progress, charge)
         val ordinary = trial == TrialSettlement.Ordinary && !workers[arm].auxiliaryProof
         if (ordinary) rewards.update(claim, progress, paidWork, reward, initializationCancelled)
@@ -241,19 +270,30 @@ internal class PortfolioScheduler(
         }
         rewards.settleIdle(claim, progress, phase) { idle ->
             publish(idle)
+            coverage.observeIdleCredit(idle.arm, idle.credit, idle.ordinaryReward)
             lpRetirement.observeIdleCredit(idle)
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
+        val eligibleAfter = coverage.eligibleArms(improving, feasibilityComplete)
         if (ordinary && !claim.probing && !claim.preparationRevisit && !claim.turnCapped && !turnInterrupted) {
-            val activeArms = coverage.eligibleArms(improving, feasibilityComplete).count {
+            val activeArms = eligibleAfter.count {
                 !roster.retired(it) && !workers[it].auxiliaryProof
             }
             ladder.advance(minOf(settings.lanes, activeArms).coerceAtLeast(1))
         }
-        val retirement = trial.trialExit?.let { ArmRetirement(arm, it) }
-            ?: lpRetirement.settle(
-                claim, stats, progress, newSearch, work, charge, failed, initializationCancelled, turnInterrupted,
+        val lpExit = lpRetirement.settle(
+            claim, stats, progress, newSearch, work, charge, failed, initializationCancelled, turnInterrupted,
+        )
+        if (lpExit != null) promoteStandbyForLp()
+        val incompleteExit = if (lpExit == null && coverage.shouldRetireDedicatedIncomplete(
+                arm, claim, eligibleAfter, failed, initializationCancelled, turnInterrupted,
             )
+        ) {
+            ArmRetirement(arm, "incomplete-stalled")
+        } else {
+            null
+        }
+        val retirement = trial.trialExit?.let { ArmRetirement(arm, it) } ?: lpExit ?: incompleteExit
         if (fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
                 turnInterrupted, retiredNow = retirement != null)
         ) {
@@ -297,6 +337,7 @@ private class LpRetirementPolicy(
     private val roster: SchedulingRoster,
     private val settings: SchedulerSettings,
     private val dedicated: Boolean,
+    private val isStandbyInactive: (Int) -> Boolean,
 ) {
     private val workers = roster.workers
     private val declinedSegments = IntArray(workers.size)
@@ -304,7 +345,6 @@ private class LpRetirementPolicy(
     private val prevPruned = DoubleArray(workers.size)
     private val prevFixed = DoubleArray(workers.size)
     private val prevBackjumps = DoubleArray(workers.size)
-    private val prevPivots = DoubleArray(workers.size)
     private val prevRootBound = DoubleArray(workers.size) { Double.NaN }
     private val cspFirstSolveGranted = BooleanArray(workers.size)
     private val idleSharedUse = BooleanArray(workers.size)
@@ -344,7 +384,6 @@ private class LpRetirementPolicy(
         prevPruned[arm] = 0.0
         prevFixed[arm] = 0.0
         prevBackjumps[arm] = 0.0
-        prevPivots[arm] = 0.0
         prevRootBound[arm] = Double.NaN
         cspFirstSolveGranted[arm] = false
         idleSharedUse[arm] = false
@@ -389,15 +428,20 @@ private class LpRetirementPolicy(
         initializationCancelled: Boolean,
         turnInterrupted: Boolean,
     ): ArmRetirement? {
-        val productive = recordLpProgress(arm, claim, stats, progress)
+        val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
+        val productive = recordLpProgress(arm, claim, stats, progress) ||
+            (reserved && progress.ordinaryReward > 0.0)
         if (productive) {
             unproductiveSegments[arm] = 0
             return null
         }
-        if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) return null
+        if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) {
+            return null
+        }
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_UNPRODUCTIVE_SEGMENTS) {
+        val threshold = if (reserved) LP_RESERVED_UNPRODUCTIVE_SEGMENTS else LP_UNPRODUCTIVE_SEGMENTS
+        return if (!claim.initialProbe && unproductiveSegments[arm] >= threshold) {
             ArmRetirement(arm, "lp-unproductive")
         } else {
             null
@@ -417,7 +461,6 @@ private class LpRetirementPolicy(
         val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum + bnbPruned
         val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
         val backjumps = lp.backjumps.sum
-        val totalPivots = lp.pivots.sum + lp.rootPivots.sum + lp.componentPivots.sum + lp.standalonePivots.sum
         val rootBound = lp.rootBound
         val prevBound = prevRootBound[arm]
         val rootBoundSet = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
@@ -428,19 +471,19 @@ private class LpRetirementPolicy(
         val firstPivotingSolve = !cspFirstSolveGranted[arm] && !prevBound.isFinite() && !rootBound.isFinite() &&
             firstSolveCompleted && lp.pivots.sum > 0.0
         if (firstPivotingSolve) cspFirstSolveGranted[arm] = true
-        val lpPivoted = totalPivots > prevPivots[arm]
         val sharedUse = idleSharedUse[arm] ||
             Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
         idleSharedUse[arm] = false
-        val floorProgress = Signal.Floor.name in progress.credit &&
-            (observedBnb[arm] || lpPivoted || rootBoundSet)
+        // In non-B&B CP-LP arms, CP propagation can raise Signal.Floor without any LP bound or pruning; only
+        // native B&B treats Signal.Floor itself as LP progress (CP-LP progress is checked via rootBoundImproved,
+        // pruned, fixed, backjumps, and sharedUse).
+        val floorProgress = Signal.Floor.name in progress.credit && observedBnb[arm]
         val productive = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
             rootBoundImproved || firstPivotingSolve || floorProgress || sharedUse ||
             claim.improved || claim.acceptedIncumbents > 0L || claim.closedProof
         prevPruned[arm] = maxOf(prevPruned[arm], pruned)
         prevFixed[arm] = maxOf(prevFixed[arm], fixed)
         prevBackjumps[arm] = maxOf(prevBackjumps[arm], backjumps)
-        prevPivots[arm] = maxOf(prevPivots[arm], totalPivots)
         if (rootBoundSet) prevRootBound[arm] = rootBound
         return productive
     }
@@ -469,7 +512,6 @@ private class LpRetirementPolicy(
         initializationCancelled: Boolean,
         turnInterrupted: Boolean,
     ): Boolean = !dedicated &&
-        settings.minShares.getOrElse(arm) { 0.0 } == 0.0 &&
         settings.profile?.realColumns != true &&
         !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
         !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
@@ -484,7 +526,7 @@ private class LpRetirementPolicy(
     }
 
     private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
-        other != arm && !roster.retired(other) &&
+        other != arm && !roster.retired(other) && !isStandbyInactive(other) &&
             workers[other].family == ArmFamily.Backtrack &&
             !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
             workers[other].permitsSourceProofs &&

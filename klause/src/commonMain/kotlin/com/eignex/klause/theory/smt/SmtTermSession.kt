@@ -23,7 +23,6 @@ import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.EmaSearchRestart
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
 import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -37,6 +36,7 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchLearnedConflict
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.solver.search.SearchRealValue
+import com.eignex.klause.solver.search.SearchRestartPolicy
 import com.eignex.klause.solver.search.SearchRunObserver
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
@@ -93,6 +93,7 @@ import kotlin.random.Random
  *   the search needs it.
  * @param datatypeLayout Lays out the datatype sorts that the terms of a recording session reach.
  * @param learnedClauseLimit Retained non-permanent learned-clause cap applied at restart boundaries.
+ * @param lowConflictClauseGrowth Clause-count growth within one run that triggers a low-conflict restart.
  */
 class SmtTermSession internal constructor(
     private val cancellation: ExecutionControl,
@@ -100,6 +101,7 @@ class SmtTermSession internal constructor(
     private val eagerWordClauses: Long = SmtTuning.EAGER_BV_CLAUSE_BUDGET,
     datatypeLayout: ((SmtTermSort.Datatype) -> SmtDatatypeLayout)? = null,
     private val learnedClauseLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
+    private val lowConflictClauseGrowth: Int = SmtTuning.LOW_CONFLICT_RESTART_CLAUSE_GROWTH,
 ) : AutoCloseable {
     /** Open a session with the standard search configuration. */
     constructor(cancellation: ExecutionControl = ExecutionControl.Never) : this(cancellation, recorder = null)
@@ -1916,7 +1918,7 @@ class SmtTermSession internal constructor(
             query = search.openAssumptionQuery(
                 assumptions = activeLiterals(),
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = createRestartPolicy()),
                 booleanBranching = branching,
                 observer = observer,
                 decisionBudget = decisionBudget,
@@ -2177,7 +2179,7 @@ class SmtTermSession internal constructor(
             val verdict = search.solveWithAssumptions(
                 assumptions = probe,
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = createRestartPolicy()),
                 booleanBranching = branching,
                 observer = branching,
                 decisionBudget = decisionBudget,
@@ -2194,6 +2196,12 @@ class SmtTermSession internal constructor(
         }
         return IntArray(current.size) { current[it] }
     }
+
+    private fun createRestartPolicy(): SearchRestartPolicy = SmtSearchRestart(
+        decisionBase = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
+        clauseGrowthLimit = lowConflictClauseGrowth,
+        clauseCount = { search.learnedClauseCount },
+    )
 
     private fun throwIfInterrupted() {
         if (combinedControl()) throw CancellationException("SMT session interrupted")

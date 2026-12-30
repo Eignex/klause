@@ -16,6 +16,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.setIntMaxAsDecision
 import com.eignex.klause.propagation.setIntMinAsDecision
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.bigIntOf
@@ -276,6 +277,111 @@ class LinearPropagatorTest {
 
         val cited = state.citedAtoms(state.intMaxAntecedents[1])
         assertEquals(listOf(Triple(0, AtomKind.GE, 3L)), cited)
+    }
+
+    @Test
+    fun `linear reason lifting should retain premises when the root bound gap overflows Long`() {
+        class Case(
+            val problem: Problem,
+            val decide: (PropagationState) -> Unit,
+            val deducedMax: Boolean,
+            val expectedBound: Long,
+            val expectedPremises: List<Triple<Int, AtomKind, Long>>,
+        )
+        val cases = listOf(
+            Case(
+                problem = intProblem(
+                    Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 10),
+                    IntDomain(Long.MIN_VALUE, 10), IntDomain(0, 10), IntDomain(0, 10),
+                ),
+                decide = { s ->
+                    check(s.setIntMinAsDecision(2, 2))
+                    check(s.factorAt(0).propagate(s, 0))
+                    check(s.setIntMinAsDecision(0, 4))
+                },
+                deducedMax = true,
+                expectedBound = 2L,
+                expectedPremises = listOf(Triple(0, AtomKind.GE, 3L), Triple(2, AtomKind.GE, 2L)),
+            ),
+            Case(
+                problem = intProblem(
+                    Linear(intArrayOf(1, 2, 1), intArrayOf(0, 1, 2), LinearOp.GE, -10),
+                    IntDomain(-10, Long.MAX_VALUE), IntDomain(-10, 0), IntDomain(-10, 0),
+                ),
+                decide = { s ->
+                    check(s.setIntMaxAsDecision(2, -2))
+                    check(s.factorAt(0).propagate(s, 0))
+                    check(s.setIntMaxAsDecision(0, -4))
+                },
+                deducedMax = false,
+                expectedBound = -2L,
+                expectedPremises = listOf(Triple(0, AtomKind.LE, -3L), Triple(2, AtomKind.LE, -2L)),
+            ),
+            Case(
+                problem = intProblem(
+                    Linear(intArrayOf(-1, 2, 1), intArrayOf(0, 1, 2), LinearOp.LE, 10),
+                    IntDomain(-10, Long.MAX_VALUE), IntDomain(0, 10), IntDomain(0, 10),
+                ),
+                decide = { s ->
+                    check(s.setIntMinAsDecision(2, 2))
+                    check(s.factorAt(0).propagate(s, 0))
+                    check(s.setIntMaxAsDecision(0, -4))
+                },
+                deducedMax = true,
+                expectedBound = 2L,
+                expectedPremises = listOf(Triple(0, AtomKind.LE, -3L), Triple(2, AtomKind.GE, 2L)),
+            ),
+        )
+        for (case in cases) {
+            val state = recordingState(case.problem)
+            state.currentFactor = 0
+            case.decide(state)
+
+            check(state.factorAt(0).propagate(state, 0))
+
+            val actual = if (case.deducedMax) state.intDomains[1].max else state.intDomains[1].min
+            val rawReason = if (case.deducedMax) state.intMaxAntecedents[1] else state.intMinAntecedents[1]
+            assertEquals(case.expectedBound, actual)
+            assertEquals(case.expectedPremises, state.citedAtoms(rawReason))
+        }
+    }
+
+    @Test
+    fun `linear conflict lifting should retain premises when the root bound gap overflows Long`() {
+        val cases = listOf(
+            Triple(
+                intProblem(
+                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
+                    IntDomain(Long.MIN_VALUE, 10), IntDomain(0, 10),
+                ),
+                Pair<(PropagationState) -> Boolean, (PropagationState) -> Boolean>(
+                    { it.setIntMinAsDecision(1, 2) },
+                    { it.setIntMinAsDecision(0, 5) },
+                ),
+                listOf(Triple(0, AtomKind.GE, 4L), Triple(1, AtomKind.GE, 2L)),
+            ),
+            Triple(
+                intProblem(
+                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, -5),
+                    IntDomain(-10, Long.MAX_VALUE), IntDomain(-10, 0),
+                ),
+                Pair<(PropagationState) -> Boolean, (PropagationState) -> Boolean>(
+                    { it.setIntMaxAsDecision(1, -2) },
+                    { it.setIntMaxAsDecision(0, -5) },
+                ),
+                listOf(Triple(0, AtomKind.LE, -4L), Triple(1, AtomKind.LE, -2L)),
+            ),
+        )
+        for ((problem, decisions, expected) in cases) {
+            val state = recordingState(problem)
+            state.currentFactor = 0
+            check(decisions.first(state))
+            check(decisions.second(state))
+
+            assertFalse(state.factorAt(0).propagate(state, 0))
+
+            assertEquals(expected, state.citedAtoms(state.factorAt(0).conflictReason(state, 0)))
+        }
     }
 }
 

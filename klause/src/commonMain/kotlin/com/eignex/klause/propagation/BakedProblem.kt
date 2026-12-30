@@ -55,6 +55,7 @@ class BakedProblem internal constructor(
     // A materialized root can carry the result of declaration intersection with its domains.
     rootDomainRefutation: Boolean? = null,
     trustedRootDeductions: PropagationResult? = null,
+    trustedRootBakeComplete: Boolean = trustedRootDeductions != null,
     // Also backs the source declarations, so a narrowing the fold proves lands in one place. The fold rewrites
     // what every reader of this projection sees, so it needs an array of its own. Only a caller handing over
     // already-folded domains keeps the array's identity, which lets a per-firing presolve view share the
@@ -94,6 +95,7 @@ class BakedProblem internal constructor(
         if (sourceLayout == null) this else overSameColumns(
             this, rootIntDomainsInPlace, factors,
             trustedRootDeductions = rootDeductions,
+            trustedRootBakeComplete = rootBakeComplete,
             projectionSelection = factorProjections?.let { it::projectedOnSameFactors },
         )
     }
@@ -113,11 +115,15 @@ class BakedProblem internal constructor(
 
     private var rootDeductionsSettled: Boolean = false
 
-    internal val rootDeductions: PropagationResult = when {
-        rootDomainsRefuted -> PropagationResult.Unsat()
-        trustedRootDeductions != null -> trustedRootDeductions
-        else -> rootBake(this, seedDeductions, cancellation)
+    private val rootBakeResult: RootBakeOutcome = when {
+        rootDomainsRefuted -> RootBakeOutcome(PropagationResult.Unsat(), complete = true)
+        trustedRootDeductions != null -> RootBakeOutcome(trustedRootDeductions, complete = trustedRootBakeComplete)
+        else -> rootBakeOutcome(this, seedDeductions, cancellation)
     }
+
+    internal val rootDeductions: PropagationResult get() = rootBakeResult.result
+
+    internal val rootBakeComplete: Boolean get() = rootBakeResult.complete
 
     internal val settledRootDeductions: PropagationResult?
         get() = if (rootDeductionsSettled) rootDeductions else null
@@ -167,6 +173,7 @@ class BakedProblem internal constructor(
             return overSameColumns(
                 base, base.rootIntDomainsInPlace, base.factors + bound,
                 trustedRootDeductions = base.rootDeductions,
+                trustedRootBakeComplete = base.rootBakeComplete,
                 impliedFactorMask = base.impliedFactorMask?.let { it + false },
                 modelBounds = base.intBounds,
                 projectionSelection = selection?.let { captured -> { view -> captured.appended(view) } },
@@ -178,6 +185,7 @@ class BakedProblem internal constructor(
                 base, base.rootIntDomainsInPlace, factors,
                 // Source deductions remain valid after strengthening. The traversal owns the augmented fixpoint.
                 trustedRootDeductions = base.rootDeductions,
+                trustedRootBakeComplete = base.rootBakeComplete,
                 numBoolVars = booleans,
                 projectionSelection = base.factorProjections?.let { captured ->
                     { view -> captured.withAppendedFactors(view) }
@@ -196,6 +204,7 @@ class BakedProblem internal constructor(
             return fromPresolvedRoot(
                 base, domains, base.factors.asList(), root.merge(pins), base.cancellation,
                 impliedFactorMask = base.impliedFactorMask,
+                rootBakeComplete = base.rootBakeComplete,
             )
         }
 
@@ -211,9 +220,11 @@ class BakedProblem internal constructor(
             realUpper: DoubleArray = base.realUpper,
             numBoolVars: Int = base.numBoolVars,
             impliedFactorMask: BooleanArray? = null,
+            rootBakeComplete: Boolean = false,
         ): BakedProblem = overSameColumns(
             base, domains, factors.toTypedArray(),
             trustedRootDeductions = deductions,
+            trustedRootBakeComplete = rootBakeComplete,
             numBoolVars = numBoolVars,
             impliedFactorMask = impliedFactorMask,
             realLower = realLower,
@@ -233,6 +244,7 @@ class BakedProblem internal constructor(
             factors: Array<Factor>,
             seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
             trustedRootDeductions: PropagationResult? = null,
+            trustedRootBakeComplete: Boolean = trustedRootDeductions != null,
             alreadyFolded: Boolean = trustedRootDeductions != null,
             rootDomainRefutation: Boolean? = if (trustedRootDeductions == null) null else base.rootDomainsRefuted,
             numBoolVars: Int = base.numBoolVars,
@@ -267,6 +279,7 @@ class BakedProblem internal constructor(
             semantics = base.semantics,
             rootDomainRefutation = rootDomainRefutation,
             trustedRootDeductions = trustedRootDeductions,
+            trustedRootBakeComplete = trustedRootBakeComplete,
             skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
         )
     }

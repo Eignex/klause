@@ -12,7 +12,6 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.exactBoundsInfeasible
-import com.eignex.klause.lp.fbbtTightenOpenIntBounds
 import com.eignex.klause.lp.longOrNull
 import com.eignex.klause.lp.openLpInfeasible
 import com.eignex.klause.lp.relaxation.forProblem
@@ -389,51 +388,4 @@ private fun Problem.withBounds(bounds: Array<OpenIntBounds>): Problem? {
     val rebounded = declaredIntDomains.rebounded(IntBounds.fromModelBounds(lower, upper, openLo, openHi))
         ?: return null
     return withDeclaredIntDomains(rebounded)
-}
-
-// A strict objective row may close the last missing sides. Only unconditional rows may prove a
-// bound, even though the finite search will also enforce clauses and guarded rows. A failed
-// attempt, including a crossed interval, leaves the original theory round to decide the cutoff.
-internal fun Problem.finiteCutoffBox(stop: ExecutionControl, tuning: LpTuning): Problem? {
-    if (numRealVars != 0 || semantics.effective.feasibilityTolerance?.isExact == false || stop()) return null
-    val cutoff = factors.lastOrNull() as? Linear ?: return null
-    if (cutoff.plainIntegerConstants == null) return null
-    return stop.presolveBudget().observePreparation(
-        PresolvePreparationStage.OPEN_BOUND_TIGHTENING, PresolveLane.SOURCE, this, stop,
-        output = { it ?: this }, preserveControl = true,
-    ) { token, _ ->
-        val rows = ArrayList<Linear>()
-        rows.add(cutoff)
-        for (i in 0 until factors.lastIndex) {
-            token.charge(1L)
-            if (token()) return@observePreparation null
-            when (val factor = factors[i]) {
-                is Clause -> Unit
-                is Linear -> {
-                    if (!factor.isIntegerOnly || !factor.isSingleComparison || factor.integerConstants == null) {
-                        return@observePreparation null
-                    }
-                    if (factor.isUnconditional) rows.add(factor)
-                }
-                else -> return@observePreparation null
-            }
-        }
-        token.charge(numIntVars.toLong())
-        if (token()) return@observePreparation null
-        val initial = Array(numIntVars) { v ->
-            OpenIntBounds(
-                if (intBounds.hasLower(v)) intBounds.lower(v) else null,
-                if (intBounds.hasUpper(v)) intBounds.upper(v) else null,
-            )
-        }
-        val result = fbbtTightenOpenIntBounds(initial, rows, token, maxPasses = tuning.fbbtMaxPasses)
-        if (result.refuted || token()) return@observePreparation null
-        // Avoid switching into a range that finite preparation would first send back for LP tightening.
-        for (bound in result.bounds) {
-            val lo = bound.lo ?: return@observePreparation null
-            val hi = bound.hi ?: return@observePreparation null
-            if (hi - lo !in 0L..settings.largeSpanThreshold) return@observePreparation null
-        }
-        withBounds(result.bounds)
-    }
 }

@@ -17,6 +17,7 @@ internal class SchedulingArm(
     val firstWitnessOnly: Boolean = false,
     val startAfterIncumbent: Boolean = false,
     val improvementOnly: Boolean = false,
+    val standbyForLp: Boolean = false,
     restartingSearch: Boolean = false,
     val permitsSourceProofs: Boolean = true,
     val acceptsInstructionBudget: Boolean = false,
@@ -67,7 +68,7 @@ internal class SchedulerSettings(
     val reserveByNodeBudget: Boolean = false,
     val initialProbeWeights: IntArray = intArrayOf(),
     val incumbentProbeArms: Set<Int> = emptySet(),
-    nodeBudget: NodeBudget? = null,
+    val nodeBudget: NodeBudget? = null,
 ) {
     val continuationBudget = nodeBudget.takeIf { lanes == 1 && diagnostics == null }
 }

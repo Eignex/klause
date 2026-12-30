@@ -1,7 +1,10 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.bool.GaussianXor
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -15,6 +18,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 
 internal class UnscoredCandidateCheck(
     problem: Problem,
@@ -22,10 +26,29 @@ internal class UnscoredCandidateCheck(
     enforcingPeers: Set<Int> = emptySet(),
 ) {
     private val factorIds = if (selection?.uniformExactScoring == true) emptyIntArray() else {
-        problem.factors.indices.filter {
-            it !in enforcingPeers &&
-                ((selection?.capabilities(it) ?: problem.factors[it].executionCapabilities()).assignmentCheck ==
-                    AssignmentCheckCapability.UNSUPPORTED || selection?.requiresOriginalScoringCheck(it) == true)
+        val enforcedParityRows: Set<ParityRowKey> by lazy(LazyThreadSafetyMode.NONE) {
+            val rows = HashSet<ParityRowKey>()
+            for (id in problem.factors.indices) {
+                val peer = problem.factors[id] as? Xor ?: continue
+                val capabilities = selection?.capabilities(id) ?: peer.executionCapabilities()
+                if (id in enforcingPeers || capabilities.assignmentCheck == AssignmentCheckCapability.EXACT) {
+                    rows.add(parityRowKey(peer))
+                }
+            }
+            rows
+        }
+        problem.factors.indices.filter { id ->
+            if (id in enforcingPeers) return@filter false
+            val factor = problem.factors[id]
+            val capabilities = selection?.capabilities(id) ?: factor.executionCapabilities()
+            if (factor is GaussianXor && capabilities.assignmentCheck != AssignmentCheckCapability.EXACT) {
+                return@filter factor.constraints.any { row ->
+                    val key = parityRowKey(row)
+                    !(key.vars.isEmpty() && key.parity == 0) && key !in enforcedParityRows
+                }
+            }
+            capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED ||
+                selection?.requiresOriginalScoringCheck(id) == true
         }.toIntArray()
     }
     private val unchecked = if (factorIds.isEmpty()) null else
@@ -74,4 +97,34 @@ internal class UnscoredCandidateCheck(
             is Verification.Indeterminate -> Completion.Undecided()
         }
     }
+}
+
+private class ParityRowKey(val vars: IntArray, val parity: Int) {
+    override fun equals(other: Any?): Boolean = other is ParityRowKey &&
+        parity == other.parity && vars.contentEquals(other.vars)
+
+    override fun hashCode(): Int = 31 * vars.contentHashCode() + parity
+}
+
+// Canonical odd-multiplicity variable set and folded parity, so equivalent Xor rows match regardless of literal
+// order, duplicate cancellations, or negation signs.
+private fun parityRowKey(row: Xor): ParityRowKey {
+    var parity = row.targetParity
+    val raw = IntArray(row.literals.size)
+    for (i in row.literals.indices) {
+        val lit = row.literals[i]
+        if (!Lit.isPositive(lit)) parity = parity xor 1
+        raw[i] = Lit.variable(lit)
+    }
+    raw.sort()
+    val odd = IntArrayList(raw.size)
+    var i = 0
+    while (i < raw.size) {
+        val v = raw[i]
+        var count = 1
+        while (i + count < raw.size && raw[i + count] == v) count++
+        if (count and 1 == 1) odd.add(v)
+        i += count
+    }
+    return ParityRowKey(odd.toIntArray(), parity)
 }

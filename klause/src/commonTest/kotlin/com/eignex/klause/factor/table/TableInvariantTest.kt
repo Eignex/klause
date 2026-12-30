@@ -9,12 +9,16 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -22,6 +26,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -384,5 +389,70 @@ class TableInvariantTest {
 
         assertNull(interrupted)
         assertEquals(0, state.moveSink.size)
+    }
+
+    @Test
+    fun `stepped table initialization should yield bounded work before completing a large table`() {
+        val size = 128
+        val xs = IntArray(size) { it }
+        val lower = LongArray(size * size) { if (it / size == it % size) 1L else 0L }
+        val upper = LongArray(size * size) { 2L }
+        for (interval in listOf(true, false)) {
+            val table = Table(xs, lower, if (interval) upper else null)
+            val problem = intProblem(table, *Array(size) { IntDomain(0, 2) })
+            val model = LocalSearchModel.open(problem)
+            val expected = LocalSearchState(model, Random(0))
+            expected.assignAndRecompute(*LongArray(size))
+            val state = LocalSearchState(model, Random(0))
+            for (v in 0 until size) state.assignment.setInt(v, 0L)
+            var stepWork = 0L
+            val meter = WorkMeter { stepWork += it }
+            val cursor = state.initializeFactorSteps(0, 1, meter).iterator()
+
+            assertTrue(cursor.hasNext())
+            cursor.next()
+            val firstWork = stepWork
+            assertTrue(firstWork in 1L until (size * size).toLong())
+            assertTrue(cursor.hasNext())
+            var steps = 1
+            var maxStepWork = firstWork
+            while (cursor.hasNext()) {
+                stepWork = 0L
+                cursor.next()
+                steps++
+                if (stepWork > maxStepWork) maxStepWork = stepWork
+            }
+
+            assertTrue(steps > 1)
+            assertTrue(maxStepWork < (size * size).toLong())
+            assertEquals(expected.cost, state.cost)
+            assertEquals(expected.factorDegree[0], state.factorDegree[0])
+            assertEquals(expected.netDelta(Move.IntSet(0, 1)), state.netDelta(Move.IntSet(0, 1)))
+        }
+    }
+
+    @Test
+    fun `sliced local search should pause mid table initialization on cancellation and resume cleanly`() {
+        val size = 96
+        val xs = IntArray(size) { it }
+        val lower = LongArray(size * size) { if (it / size == it % size) 1L else 0L }
+        val upper = LongArray(size * size) { 2L }
+        val problem = intProblem(Table(xs, lower, upper), *Array(size) { IntDomain(0, 2) })
+        val engine = LocalSearchEngine(LocalSearchModel.open(problem), greedyRepairOnRestart = false)
+        val params = LocalSearchParams(
+            maxFlips = 1L,
+            randomSeed = 0L,
+            initialAssignment = Sample(booleanArrayOf(), LongArray(size) { 2L }),
+        )
+        engine.resumableSolve(params).use { handle ->
+            repeat(2) {
+                assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
+                assertTrue(handle.preparationPending)
+            }
+
+            val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
+
+            assertIs<SolveResult.Sat>(result)
+        }
     }
 }

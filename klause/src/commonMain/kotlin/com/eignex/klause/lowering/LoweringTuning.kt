@@ -16,3 +16,16 @@ internal const val INT_BIT_SLICE_COPY_POLL_CADENCE: Int = 64
 // as `UNKNOWN` instead of exhausting the heap.
 internal const val RECORDED_CLAUSE_LIMIT: Int = 1_048_576
 internal const val RECORDED_CLAUSE_LITERAL_LIMIT: Int = RECORDED_CLAUSE_LIMIT * 4
+
+// Maximum denominator LCM multiplier allowed when clearing rational objective weights directly onto
+// `LinearObjectiveSpec`'s `Long` discrete coefficients. Covers clean decimal fractions up to six
+// decimal places and small rational LCMs while rejecting binary64 dyadic artifacts (denominators
+// ~2^40..2^55) that would scale the working LP objective into ~10^17 where binary64 ULP exceeds
+// simplex dual tolerances. Exceeding this cap routes unrepresentable terms to one auxiliary real
+// column and defining equality row per constraint component at `objectiveScale = 1`.
+internal const val MAX_DIRECT_OBJECTIVE_SCALE: Long = 1_000_000L
+
+// Exponent ceiling when scaling a per-component auxiliary objective column by a power of two (`2^k`).
+// Keeps `2^k` well inside normal binary64 (`2^512`) and avoids wide `BigInt` shifts on pathological
+// exact rational inputs; exceeding it clamps the auxiliary column scale at `2^512`.
+internal const val AUX_OBJECTIVE_MAX_SCALE_EXP: Int = 512

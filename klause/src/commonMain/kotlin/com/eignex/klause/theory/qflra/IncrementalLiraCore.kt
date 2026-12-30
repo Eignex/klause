@@ -6,6 +6,7 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactOrderedTerms
+import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.LpTuning
@@ -114,6 +115,10 @@ internal data class ActiveDisequality(
     val level: Int,
 )
 
+internal data class PremisedSmtComparison(val comparison: ExactComparison, val premise: SearchAtomPremise)
+
+internal data class DerivedDisequalitySide(val direction: LinearOp, val premise: SearchAtomPremise)
+
 internal data class EqualityKey(val ordered: ExactOrderedTerms, val rhs: BigFraction)
 
 internal sealed interface RelaxationSolveOutcome {
@@ -156,6 +161,10 @@ internal sealed interface PointVerificationResult {
 // strict-margin / symbolic-strict bound assertion, batched LP flushing, Farkas conflict explanations,
 // active disequality derivation and splitting, retained-point rechecks, trail retraction,
 // tableau GMI cuts, mixed-point completion, and double-bounded lattice reduction.
+//
+// Each normalized multi-column term gets one slack column, so every asserted atom is a bound on a single column;
+// Dutertre and de Moura, "A Fast Linear-Arithmetic Solver for DPLL(T)", CAV 2006,
+// https://doi.org/10.1007/11817963_11.
 internal class IncrementalLiraCore(
     val lp: LpPropagator,
     private val modelKey: Any = Any(),
@@ -396,6 +405,22 @@ internal class IncrementalLiraCore(
         }
         installedStructuralCount = declaredBounds.size
         return true
+    }
+
+    // Adds to [terms] what a source row needs a slack for: its own term and, with a margin column, the one that each
+    // strict side of [strictSides] bounds.
+    fun preInternRow(form: ExactRowForm, strictSides: List<LinearOp>, terms: MutableSet<ExactOrderedTerms>) {
+        val ordered = form.ordered
+        if (ordered.isEmpty()) return
+        fun include(term: NormalizedSmtTerm) {
+            if (term.ordered.size != 1) terms.add(term.ordered)
+        }
+        include(preInternTerm(ordered))
+        for (side in strictSides) {
+            val reversed = side == LinearOp.GE
+            val oriented = if (reversed) ordered.negated() else ordered
+            preInternStrictMarginTerm(oriented, ordered, reversed)?.let(::include)
+        }
     }
 
     // Pre-intern and normalize a term against declared fixed columns for static initial rows.

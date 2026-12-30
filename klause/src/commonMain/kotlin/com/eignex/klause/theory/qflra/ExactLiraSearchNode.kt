@@ -45,7 +45,9 @@ internal class PreparedSourceRow(
     val form: ExactRowForm,
     val booleans: IntArray,
     val disjunction: Boolean,
-)
+) {
+    val unconditional: Boolean get() = !disjunction && row.activator == LinearRow.ALWAYS && !form.hasBooleanTerms
+}
 
 internal class IndexGuardedDisjunction(
     val factor: Int,

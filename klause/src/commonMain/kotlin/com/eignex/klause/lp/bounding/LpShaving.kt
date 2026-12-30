@@ -27,6 +27,7 @@ import com.eignex.klause.util.sumDown
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -149,7 +150,16 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
         probes++
         val others = othersThan(i)
         val a = LongArray(problem.numIntVars)
-        for (k in f.vars.indices) a[f.vars[k]] += coeffs[k]
+        var coeffOverflow = false
+        for (k in f.vars.indices) {
+            val sum = addExactOrNull(a[f.vars[k]], coeffs[k])
+            if (sum == null) {
+                coeffOverflow = true
+                break
+            }
+            a[f.vars[k]] = sum
+        }
+        if (coeffOverflow) continue
         val hiRedundant = hi != null && (safeMax(others, a, token)?.isAtMost(hi) ?: false)
         // A plain row goes whole or stays, so its lower side is not probed once the upper one binds.
         if (plain && hi != null && !hiRedundant) continue
@@ -170,9 +180,6 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
     }
     return RedundantReduction(removed, replacements, removedCount)
 }
-
-internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> =
-    redundantConstraintReductions(token).droppedIndices.toIntArray().also(IntArray::sort).toList()
 
 // Two-term unit differences `±(x − y)` whose safe min/max bracket holds exactly one integer `c`, returned as
 // `= c` rows for affine elimination. Candidates are existing unit-difference rows, avoiding an O(n²) pair
@@ -237,7 +244,7 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
 }
 
 private fun LpEngine.safeMax(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? =
-    safeMin(prob, LongArray(coeffs.size) { -coeffs[it] }, token)?.let { -it }
+    negateCoefficientsOrNull(coeffs)?.let { safeMin(prob, it, token) }?.let { -it }
 
 private inline fun builtOrNull(build: () -> LpRelaxation): LpRelaxation? = try {
     build()
@@ -257,7 +264,17 @@ private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): 
 }
 
 private fun LpEngine.safeMaxNoBake(coeffs: LongArray, token: ExecutionControl): Double? =
-    safeMinNoBake(LongArray(coeffs.size) { -coeffs[it] }, token)?.let { -it }
+    negateCoefficientsOrNull(coeffs)?.let { safeMinNoBake(it, token) }?.let { -it }
+
+private fun negateCoefficientsOrNull(coeffs: LongArray): LongArray? {
+    val negated = LongArray(coeffs.size)
+    for (i in coeffs.indices) {
+        val c = coeffs[i]
+        if (c == Long.MIN_VALUE) return null
+        negated[i] = -c
+    }
+    return negated
+}
 
 // Optimisation-based bound tightening from the declared domains: one LP solve per bound, independent of
 // the domain span, where the root bake would grind a wide domain down one step per round.

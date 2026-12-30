@@ -8,6 +8,7 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.CompanionRole
+import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
@@ -143,6 +144,8 @@ internal fun FinitePipeline.portfolioExecutor(
             cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
+            explicitMaxSliceWork = tuning.portfolio.explicitMaxSliceWork ||
+                scenario.maxSliceWork != DEFAULT_MAX_SLICE_WORK,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
             reseedStaleThreshold = scenario.reseedStaleThreshold,
             booleanProofTasks = booleanProofTasks,
@@ -247,7 +250,8 @@ private fun soloShare(size: Int, arm: Int, share: Double): DoubleArray =
 internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray {
     if (workers.none { it.auxiliaryProof }) return DoubleArray(0)
     val complete = workers.indices.filter {
-        workers[it].family == ArmFamily.Backtrack && !workers[it].auxiliaryProof && !workers[it].improvementOnly
+        workers[it].family == ArmFamily.Backtrack && !workers[it].auxiliaryProof &&
+            !workers[it].improvementOnly && !workers[it].standbyForLp
     }
     if (complete.isEmpty()) return DoubleArray(0)
     val families = workers.map { it.family }.distinct().size

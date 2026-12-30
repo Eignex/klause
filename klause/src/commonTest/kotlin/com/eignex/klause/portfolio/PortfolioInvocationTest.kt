@@ -343,4 +343,40 @@ class PortfolioInvocationTest {
         assertIs<SolveResult.Unsat>(result)
         assertEquals(listOf(0, 1), materialized)
     }
+
+    @Test
+    fun `parallel invocation should only defer descriptors that opt into parallel materialization`() {
+        val materialized = mutableListOf<Int>()
+        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
+        fun factory(armId: Int, deferParallel: Boolean) = PortfolioArmFactory(
+            plan,
+            armId,
+            ArmFamily.Backtrack,
+            binding = { SourceWorkerBinding(runtime, sharingInvocation = runtime) },
+            descriptor = PortfolioWorkerDescriptor(
+                label = "arm-$armId",
+                armId = armId,
+                family = ArmFamily.Backtrack,
+                withInstructions = false,
+                deferParallelMaterialization = deferParallel,
+                evidenceModel = runtime.model,
+            ),
+        ) {
+            materialized += armId
+            PortfolioWorker.ofSolve("arm-$armId", armId) { _, _ -> SolveResult.Unsat() }
+        }
+        val invocation = PortfolioInvocation(
+            plan,
+            listOf(factory(0, deferParallel = false), factory(1, deferParallel = true)),
+            PortfolioInvocationControls(parallelism = 2),
+            boundEvidence,
+        )
+
+        try {
+            assertEquals(listOf(0), materialized)
+        } finally {
+            invocation.close()
+        }
+    }
 }

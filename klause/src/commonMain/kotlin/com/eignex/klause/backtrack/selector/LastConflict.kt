@@ -17,10 +17,36 @@ import kotlin.random.Random
  * priority clears when that variable commits or on restart.
  */
 class LastConflict(internal val base: VariableSelector) : VariableSelector {
-    private val baseLiterals: IntConflictLiteralSelector? = base.asIntConflictLiteralSelector()
+    private var pending: VarRef? = null
 
-    internal val supportsIntConflictLiterals: Boolean
-        get() = baseLiterals?.supportsIntConflictLiterals == true
+    internal val intLiterals: IntConflictLiteralSelector = object : WrappedIntLiterals(base) {
+        override fun pickBranch(
+            session: PropagationSession,
+            rng: Random,
+            allowIntLiterals: Boolean,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): IntBranchChoice? {
+            val candidate = openPending(session)
+                ?: return super.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+            if (allowIntLiterals && candidate is VarRef.IntVar &&
+                pickOpenIntLiteralForVar(session, candidate.varId, out, openPredicate)
+            ) {
+                return out
+            }
+            return out.setVariable(candidate)
+        }
+
+        override fun onConflictWithLiterals(
+            varRef: VarRef?,
+            conflict: BranchingConflict,
+            unsat: PropagationResult.Unsat?,
+            intLiterals: IntConflictLiteralBuffer?,
+        ) {
+            if (varRef != null) pending = varRef
+            super.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+        }
+    }
 
     internal fun needsConflictFactors(): Boolean = base.needsConflictFactors()
 
@@ -30,50 +56,13 @@ class LastConflict(internal val base: VariableSelector) : VariableSelector {
 
     internal fun configKey(): Any = listOf("LastConflict", base.configKey())
 
-    private var pending: VarRef? = null
+    override fun pick(session: PropagationSession, rng: Random): VarRef? =
+        openPending(session) ?: base.pick(session, rng)
 
-    internal fun onSessionAttached(session: PropagationSession) {
-        baseLiterals?.onSessionAttached(session)
+    private fun openPending(session: PropagationSession): VarRef? {
+        pending?.let { if (!session.isOpen(it)) pending = null }
+        return pending
     }
-
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        val candidate = pending
-        if (candidate != null) {
-            if (session.isOpen(candidate)) return candidate
-            pending = null
-        }
-        return base.pick(session, rng)
-    }
-
-    internal fun pickBranch(
-        session: PropagationSession,
-        rng: Random,
-        allowIntLiterals: Boolean,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): IntBranchChoice? {
-        val candidate = pending
-        if (candidate != null) {
-            if (session.isOpen(candidate)) {
-                if (allowIntLiterals && candidate is VarRef.IntVar &&
-                    baseLiterals?.pickOpenIntLiteralForVar(session, candidate.varId, out, openPredicate) == true
-                ) {
-                    return out
-                }
-                return out.setVariable(candidate)
-            }
-            pending = null
-        }
-        return baseLiterals?.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
-            ?: base.pick(session, rng)?.let(out::setVariable)
-    }
-
-    internal fun pickOpenIntLiteralForVar(
-        session: PropagationSession,
-        varId: Int,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): Boolean = baseLiterals?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) ?: false
 
     override fun onConflict(varRef: VarRef) {
         pending = varRef
@@ -88,25 +77,6 @@ class LastConflict(internal val base: VariableSelector) : VariableSelector {
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
         pending = varRef
         base.onConflict(varRef, unsat)
-    }
-
-    internal fun onConflictWithLiterals(
-        varRef: VarRef?,
-        conflict: BranchingConflict,
-        unsat: PropagationResult.Unsat?,
-        intLiterals: IntConflictLiteralBuffer?,
-    ) {
-        if (varRef != null) pending = varRef
-        val litBase = baseLiterals
-        when {
-            litBase != null -> litBase.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-            varRef != null && unsat != null -> base.onConflict(varRef, unsat)
-            else -> base.onConflict(varRef, conflict)
-        }
-    }
-
-    internal fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
-        baseLiterals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
     }
 
     override fun onCommit(varRef: VarRef) {

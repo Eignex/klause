@@ -5,6 +5,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.pollStop
+import com.eignex.util.numbers.saturatedAdd
 import kotlin.random.Random
 
 internal fun LocalSearchEngine.streamImpl(
@@ -46,6 +47,8 @@ internal fun LocalSearchEngine.streamImpl(
         val continuousStart = fixedDiscreteContinuous(state)
         val singleFixedPoint = continuousStart && problem.factors.none { it.variables.reals.isNotEmpty() }
         var checkContinuousStart = continuousStart
+        var refutationDelay = 0L
+        var nextCompletionMove = 0L
 
         var partialWeights = false
         fun reportProgress() {
@@ -102,6 +105,13 @@ internal fun LocalSearchEngine.streamImpl(
                 if ((state.cost == 0L || continuousCandidate != null) && state.intValuesInDomain()) {
                     if (completion != null && continuousCandidate == null) state.refreshRealRows()
                     if (state.cost != 0L && continuousCandidate == null) continue
+                    if (continuousCandidate == null && moves < nextCompletionMove) {
+                        if (unboundedEmpty || singleFixedPoint) break
+                        countedRestart(useAnchor = false)
+                        if (checkpoint?.shouldPause(moves) == true) pause()
+                        continue
+                    }
+                    val beforeMoves = moves
                     val decided = decide(
                         this@streamImpl,
                         state,
@@ -112,8 +122,8 @@ internal fun LocalSearchEngine.streamImpl(
                         moves,
                         ::reportProgress,
                     ) { work ->
-                        moves += work
-                        flipsSinceYield += work
+                        moves = saturatedAdd(moves, work)
+                        flipsSinceYield = saturatedAdd(flipsSinceYield, work)
                     }
                     if (decided !is Completion.Witness) {
                         if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
@@ -123,12 +133,26 @@ internal fun LocalSearchEngine.streamImpl(
                             continue
                         }
                         if (unboundedEmpty || singleFixedPoint) break
+                        if (decided is Completion.Refuted) {
+                            if (decided.factors.isEmpty()) {
+                                val work = (moves - beforeMoves).coerceAtLeast(1L)
+                                refutationDelay = if (refutationDelay == 0L) work
+                                else maxOf(work, saturatedAdd(refutationDelay, refutationDelay))
+                                nextCompletionMove = saturatedAdd(moves, refutationDelay)
+                            } else {
+                                refutationDelay = 0L
+                                nextCompletionMove = 0L
+                            }
+                            if (bestCost == 0L) bestCost = Long.MAX_VALUE
+                        }
                         if (state.cost == 0L) {
-                            countedRestart()
+                            countedRestart(useAnchor = false)
                             if (checkpoint?.shouldPause(moves) == true) pause()
                             continue
                         }
                     } else {
+                        refutationDelay = 0L
+                        nextCompletionMove = 0L
                         val solution = decided.sample
                         if (!everFeasible) {
                             everFeasible = true

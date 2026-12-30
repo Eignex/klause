@@ -1,11 +1,18 @@
 package com.eignex.klause.factor.table.internals
 
+import com.eignex.klause.localsearch.LocalSearchStepBatch
+
 // Distance buckets retain the exact minimum without a row scan after every coordinate edit.
 // Restoration through indexed edits can change bucket order, so repair ties use row order.
-internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Boolean = false) {
-    private val heads = IntArray(arity + 1) { -1 }
-    private val next = IntArray(dist.size) { -1 }
-    private val previous = IntArray(dist.size) { -1 }
+internal class TableLsState private constructor(
+    val dist: IntArray,
+    arity: Int,
+    indexedAliases: Boolean,
+    linkNow: Boolean,
+) {
+    private val heads = IntArray(arity + 1)
+    private val next = IntArray(dist.size)
+    private val previous = IntArray(dist.size)
     private val counts = IntArray(arity + 1)
     private val probeCounts = IntArray(arity + 1)
     private val aliases = if (indexedAliases) AliasChanges(dist.size) else null
@@ -14,11 +21,18 @@ internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Bool
     val minDist: Int get() = minimum
 
     init {
-        for (row in dist.indices.reversed()) {
-            link(row, dist[row])
-            minimum = minOf(minimum, dist[row])
+        if (linkNow) {
+            heads.fill(-1)
+            previous.fill(-1)
+            for (row in dist.indices.reversed()) {
+                link(row, dist[row])
+                minimum = minOf(minimum, dist[row])
+            }
         }
     }
+
+    constructor(dist: IntArray, arity: Int, indexedAliases: Boolean = false) :
+        this(dist, arity, indexedAliases, linkNow = true)
 
     fun setDistance(row: Int, distance: Int) {
         val old = dist[row]
@@ -148,5 +162,27 @@ internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Bool
         if (head >= 0) previous[head] = row
         heads[distance] = row
         counts[distance]++
+    }
+
+    companion object {
+        suspend fun SequenceScope<Unit>.buildSteps(
+            dist: IntArray,
+            arity: Int,
+            indexedAliases: Boolean,
+            batch: LocalSearchStepBatch,
+        ): TableLsState {
+            val state = TableLsState(dist, arity, indexedAliases, linkNow = false)
+            for (i in state.heads.indices) {
+                state.heads[i] = -1
+                if (batch.isFull()) yield(Unit)
+            }
+            for (row in dist.indices.reversed()) {
+                state.previous[row] = -1
+                state.link(row, dist[row])
+                state.minimum = minOf(state.minimum, dist[row])
+                if (batch.isFull()) yield(Unit)
+            }
+            return state
+        }
     }
 }

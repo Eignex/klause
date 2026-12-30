@@ -38,8 +38,11 @@ internal fun Problem.unplacedArithmeticContract(
     val missing = unavailableStrategy(ExecutionDecline(ExecutionDeclineCause.SOURCE_COMPLETION, "unplaced-arithmetic",
         encoding?.factorIndex, PreparedPlanDecline.UNOWNED_SOURCE_COMPONENT, encoding))
     val checkedDiscrete = numRealVars == 0 && factors.indices.all { index ->
-        (projections?.capabilities(index) ?: factors[index].executionCapabilities()).assignmentCheck in setOf(
-            AssignmentCheckCapability.EXACT, AssignmentCheckCapability.REDUNDANT)
+        val capabilities = projections?.capabilities(index) ?: factors[index].executionCapabilities()
+        capabilities.assignmentCheck == AssignmentCheckCapability.EXACT ||
+            capabilities.assignmentCheck == AssignmentCheckCapability.REDUNDANT ||
+            (capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED &&
+                capabilities.propagationCheck == AssignmentCheckCapability.EXACT)
     }
     val local = if (checkedDiscrete) ComponentStrategySupport(
         ProcedureCompleteness.WITNESS_SEARCH, witnessAuthority) else missing

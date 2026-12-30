@@ -119,7 +119,7 @@ class BasisRepairTest {
         val bounds = Array(4) { BasisBoundState(true, false, false) }
         val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER)
 
-        val result = repairer.recover(solver, intArrayOf(0, 1), 2, bounds, statuses, null)
+        val result = repairer.recover(solver, intArrayOf(0, 1), 2, bounds, statuses)
 
         val recovered = result as BasisRecoveryResult.Recovered
         assertFalse(recovered.repaired)
@@ -138,74 +138,10 @@ class BasisRepairTest {
         val bounds = Array(4) { BasisBoundState(true, false, false) }
         val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER)
 
-        val result = repairer.recover(solver, intArrayOf(0, 1), 2, bounds, statuses, null)
+        val result = repairer.recover(solver, intArrayOf(0, 1), 2, bounds, statuses)
 
         val failed = result as BasisRecoveryResult.Failed
         assertEquals(BasisRepairDecline.LOGICAL_FALLBACK_FAILED, failed.decline)
-        assertEquals(ExactBasisRankEvidence.UNAVAILABLE, failed.rankEvidence)
-        delegate.close()
-    }
-
-    @Test
-    fun `exact rank evidence should separate singular and nonsingular small bases`() {
-        val model = exactWorkingModel(
-            listOf(
-                listOf(0 to 1L, 1 to 1L),
-                listOf(0 to 1L, 1 to 1L),
-            ),
-        )
-
-        assertEquals(ExactBasisRankEvidence.SINGULAR, exactBasisRankEvidence(model, intArrayOf(0, 1)))
-        assertEquals(ExactBasisRankEvidence.NONSINGULAR, exactBasisRankEvidence(model, intArrayOf(0, 2)))
-    }
-
-    @Test
-    fun `exact rank evidence should observe arithmetic and cancellation budgets`() {
-        val model = exactWorkingModel(
-            listOf(
-                listOf(0 to 1L, 1 to 1L),
-                listOf(0 to 1L, 1 to 2L),
-            ),
-        )
-
-        assertEquals(
-            ExactBasisRankEvidence.RESOURCE_DECLINED,
-            exactBasisRankEvidence(
-                model,
-                intArrayOf(0, 1),
-                ExactRankLimits(maxIntermediateDigits = 1),
-            ),
-        )
-        assertEquals(
-            ExactBasisRankEvidence.CANCELLED,
-            exactBasisRankEvidence(model, intArrayOf(0, 1), cancellation = ExecutionControl { true }),
-        )
-    }
-
-    @Test
-    fun `numerical basis repair should skip exact rank evidence on small exact-backed models`() {
-        val model = exactWorkingModel(
-            listOf(
-                listOf(0 to 1L, 1 to 1L),
-                listOf(0 to 1L, 1 to 1L),
-            ),
-        )
-        val delegate = KotlinBasisSolver(repairMatrix())
-        val repairer = EngineBasisRepairer()
-        val statuses = arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER)
-
-        val result = repairer.recover(
-            delegate,
-            intArrayOf(0, 1),
-            2,
-            model.basisBoundStates(numericalMode = true),
-            statuses,
-            model,
-            numericalMode = true,
-        )
-
-        assertEquals(ExactBasisRankEvidence.UNAVAILABLE, result.rankEvidence)
-        assertTrue(result is BasisRecoveryResult.Recovered)
         delegate.close()
     }
 
@@ -240,6 +176,5 @@ private fun recoverSlackPair(solver: BasisSolver, control: BasisRepairControl): 
         2,
         Array(4) { BasisBoundState(true, false, false) },
         arrayOf(VarStatus.BASIC, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
-        null,
         control = control,
     )

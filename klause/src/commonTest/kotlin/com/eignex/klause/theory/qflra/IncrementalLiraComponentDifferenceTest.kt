@@ -22,6 +22,7 @@ import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.EqualitySharingComponent
 import com.eignex.klause.theory.euf.separate
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -411,6 +412,86 @@ class IncrementalLiraComponentDifferenceTest {
             assertTrue(xv > BigFraction.ONE && xv <= BigFraction.of(3L, 2L))
             assertNotEquals(BigFraction.of(5L, 4L), xv)
         }
+    }
+
+    @Test
+    fun `mixed query skips open difference guard sweeps below root while still catching active conflicts`() {
+        fun measureDecisionWork(openGuards: Int): Long = IncrementalLiraComponent().use { lira ->
+            val u = lira.addIntVariable(lower = bigIntOf(0))
+            val v = lira.addIntVariable(lower = bigIntOf(0))
+            // Non-difference row puts the difference graph in mixed mode.
+            assertTrue(lira.addRow(listOf(intTerm(u, 2), intTerm(v, 1)), LinearOp.GE, BigFraction.ZERO))
+
+            val xs = IntArray(openGuards + 1) { lira.addIntVariable() }
+            assertTrue(lira.addRow(listOf(intTerm(xs[0], 1)), LinearOp.LE, BigFraction.ZERO))
+            assertTrue(lira.addRow(listOf(intTerm(xs[1], 1)), LinearOp.GE, BigFraction.ofLong(2L)))
+            for (i in 0 until openGuards) {
+                assertTrue(
+                    lira.addGuardedRow(
+                        Lit.make(i, true),
+                        listOf(intTerm(xs[i + 1], 1), intTerm(xs[i], -1)),
+                        LinearOp.LE,
+                        BigFraction.MINUS_ONE,
+                        reified = false,
+                    ),
+                )
+            }
+            val rootContradicted = openGuards
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(rootContradicted, true),
+                    listOf(intTerm(xs[1], 1), intTerm(xs[0], -1)),
+                    LinearOp.LE,
+                    BigFraction.ONE,
+                    reified = false,
+                ),
+            )
+            val activeLow = openGuards + 1
+            val activeHigh = openGuards + 2
+            val unrelated = openGuards + 3
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(activeLow, true),
+                    listOf(intTerm(xs[0], 1), intTerm(xs[1], -1)),
+                    LinearOp.LE,
+                    BigFraction.ofLong(-5L),
+                    reified = false,
+                ),
+            )
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(activeHigh, true),
+                    listOf(intTerm(xs[1], 1), intTerm(xs[0], -1)),
+                    LinearOp.LE,
+                    BigFraction.ofLong(4L),
+                    reified = false,
+                ),
+            )
+
+            var work = 0L
+            val metered = ExecutionControl(accounting = WorkMeter { work += it })
+            val session = SearchSession(
+                listOf(lira),
+                cancellation = metered,
+                atoms = SearchAtomRegistry(openGuards + 4),
+            )
+            assertTrue(lira.beginQuery(session, ExecutionControl.Never, useDifferences = true))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertEquals(false, session.boolValue(rootContradicted))
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(unrelated, true))))
+            session.popTo(0)
+
+            work = 0L
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(unrelated, true))))
+            val unrelatedWork = work
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(activeLow, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(activeHigh, true))))
+            unrelatedWork
+        }
+
+        assertEquals(measureDecisionWork(openGuards = 8), measureDecisionWork(openGuards = 64))
     }
 
     private fun differenceSession(

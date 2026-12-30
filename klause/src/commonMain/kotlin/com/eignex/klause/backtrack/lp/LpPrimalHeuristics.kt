@@ -6,7 +6,6 @@ import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.PendingRootSolve
-import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
@@ -57,18 +56,12 @@ internal fun LpEngine.lpRoundingProbe(
     val pending = rootRoundingWarmStart?.takeIf { it.objective === objective }
     rootRoundingWarmStart = pending
     if (pending?.roundingComplete == true) {
-        if (problem.numRealVars == 0 && !cancellation() && rootPrimalTargets?.coordinates !== pending.primal) {
-            retainRootPrimalTargets(cancellation)
-        }
         rootRoundingInterrupted = cancellation()
         if (!rootRoundingInterrupted) rootRoundingWarmStart = null
         sink.lp.observePrimalPhase("PRIMAL_ROUNDING",
             if (rootRoundingInterrupted) "COMPLETED_PENDING" else "COMPLETED_REUSED",
             started.elapsedNow().inWholeNanoseconds)
         return null
-    }
-    if (pending != null && pending.primal == null) {
-        retainRootPartialPrimalGuidance(pending.relaxation, cancellation)
     }
     val retained = rootRoundingWarmStart
     var resumed = retained?.pinning
@@ -81,7 +74,6 @@ internal fun LpEngine.lpRoundingProbe(
             outcome = "CANCELLED"
             return null
         }
-        val knownColumns = retained?.knownColumns
         if (session.isUnsatAtRoot) {
             outcome = "DISCRETE_ROOT_REJECTED"
             return null
@@ -93,8 +85,7 @@ internal fun LpEngine.lpRoundingProbe(
         }
         val sourceProblem = if (retained == null) problem else retained.sourceProblem
         val primal = retained?.primal?.also {
-            val guidance = if (knownColumns == null) "REUSED" else "PARTIAL_REUSED"
-            sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", guidance, started.elapsedNow().inWholeNanoseconds)
+            sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "REUSED", started.elapsedNow().inWholeNanoseconds)
         } ?: run {
             val result = try {
                 solvePrimalRelaxation(
@@ -121,11 +112,9 @@ internal fun LpEngine.lpRoundingProbe(
             } catch (_: CheckedLongOverflowException) {
                 return null
             } ?: return null
-            if (ownsRootPrimalModel(relaxation.model)) {
-                retainRootPrimalGuidance(relaxation, result, cancellation)
-            } else retainRoundingPrimalGuidance(relaxation, result, objective, sourceProblem)
+            retainRoundingPrimalGuidance(relaxation, result, objective, sourceProblem)
             rootRoundingWarmStart?.takeIf {
-                it.objective === objective && it.relaxation === relaxation && it.knownColumns == null
+                it.objective === objective && it.relaxation === relaxation
             }?.primal ?: result.primal
         }
         val seed = initial?.takeIf {
@@ -139,11 +128,10 @@ internal fun LpEngine.lpRoundingProbe(
         if (resumed != null) {
             sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "REUSED", started.elapsedNow().inWholeNanoseconds)
         }
-        val directed = retainedRootEnabled
         val seen = HashSet<String>()
         fun completeStage(stage: RootRoundingStage) {
             if (guidance == null) return
-            val next = if (discrete && !directed) null else stage.next(discrete)
+            val next = if (discrete) null else stage.next()
             if (next == null) guidance.roundingComplete = true else guidance.stage = next
             if (stage == RootRoundingStage.SEED) guidance.seedSample = null
         }
@@ -164,9 +152,7 @@ internal fun LpEngine.lpRoundingProbe(
                     if (col !in relaxation.colVarId.indices) {
                         null
                     } else if (seed == null) {
-                        primal.getOrNull(col)?.takeIf {
-                            it.isFinite() && (knownColumns == null || knownColumns.getOrNull(col) == true)
-                        }
+                        primal.getOrNull(col)?.takeIf { it.isFinite() }
                     } else {
                         val variable = relaxation.colVarId[col]
                         if (relaxation.colIsBool[col]) {
@@ -201,40 +187,10 @@ internal fun LpEngine.lpRoundingProbe(
             return accepted
         }
         outcome = "PINNING_DECLINED"
-        fun proposeComponents(components: RootComponentRounding): Sample? {
-            keepPinning = false
-            if (resumed == null) components.reset()
-            val sample = session.withProbeInvocation(cancellation) {
-                pinRootComponents(session, components, relaxation, primal, knownColumns, cancellation) {
-                    primalPropagationWork += session.work - previousWork
-                    previousWork = session.work
-                }
-            }
-            if (session.fixpointCancelled || session.probeCancelled || cancellation()) {
-                rootRoundingInterrupted = true
-                keepPinning = !session.fixpointCancelled
-                outcome = "CANCELLED"
-                return null
-            }
-            if (sample == null) {
-                guidance?.roundingComplete = true
-                return null
-            }
-            outcome = "PROPOSED"
-            val accepted = accept(sample)
-            if (accepted == null && cancellation()) {
-                rootRoundingInterrupted = true
-                keepPinning = true
-                outcome = "CANCELLED"
-            } else guidance?.roundingComplete = true
-            return accepted
-        }
         fun roundings(): Sample? {
-            if (discrete && directed) guidance?.componentRounding?.let { return proposeComponents(it) }
             var stage = when {
-                guidance == null -> RootRoundingStage.NEAREST
-                !discrete || directed -> guidance.stage
-                else -> RootRoundingStage.NEAREST
+                guidance == null || discrete -> RootRoundingStage.NEAREST
+                else -> guidance.stage
             }
             while (true) {
                 val activeSeed = if (stage == RootRoundingStage.SEED) {
@@ -257,14 +213,9 @@ internal fun LpEngine.lpRoundingProbe(
                 primalPropagationWork += session.work - previousWork
                 previousWork = session.work
                 if (rootRoundingInterrupted) return null
-                if (stage == RootRoundingStage.DOWN || (discrete && !directed)) return null
+                if (stage == RootRoundingStage.DOWN || discrete) return null
                 session.popToLevel(0)
-                if (discrete && stage == RootRoundingStage.NEAREST && guidance != null && seed == null &&
-                    outcome != "PROPOSED"
-                ) {
-                    prepareComponentRounding(session, guidance, cancellation)?.let { return proposeComponents(it) }
-                }
-                stage = stage.next(discrete) ?: return null
+                stage = stage.next() ?: return null
                 guidance?.stage = stage
             }
         }
@@ -285,16 +236,15 @@ internal fun LpEngine.lpRoundingProbe(
             session.releaseRetainedState()
         }
         if (!rootRoundingInterrupted) {
-            if (rootPrimalTargets?.coordinates !== guidance?.primal) retainRootPrimalTargets(cancellation)
             rootRoundingWarmStart = null
         }
         sink.lp.observePrimalPhase("PRIMAL_ROUNDING", outcome, started.elapsedNow().inWholeNanoseconds)
     }
 }
 
-// Null after the last stage. A discrete model takes no seeded stage.
-private fun RootRoundingStage.next(discrete: Boolean): RootRoundingStage? = when (this) {
-    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
+// Null after the last stage.
+private fun RootRoundingStage.next(): RootRoundingStage? = when (this) {
+    RootRoundingStage.NEAREST -> RootRoundingStage.SEED
     RootRoundingStage.SEED -> RootRoundingStage.UP
     RootRoundingStage.UP -> RootRoundingStage.DOWN
     RootRoundingStage.DOWN -> null
@@ -634,7 +584,6 @@ private fun LpEngine.solvePrimalRelaxation(
     requireOpen()
     val model = relaxation.model
     if (cancellation()) return null
-    if (ownsRootPrimalModel(model)) return solveRetainedPrimalRelaxation(model, cancellation, observeResult)
     val sameRootScope = !primal && isEngineRootScope(targetObjective, sourceProblem)
     val offered = rootSliceWorkAllowance()
     val rootRemaining = rootPrimalRemainingWork()
@@ -770,39 +719,4 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
     if (pendingRootSolve === pending) takePendingRootSolve()
     return finishRootSolve(relaxation, solver, pending, { delta }, started, primal = false, sameRootScope,
         cancellation, observeResult) { (step as LpSolveStep.Completed<FloatLpResult?>).value }
-}
-
-private fun LpEngine.solveRetainedPrimalRelaxation(
-    model: LpModel,
-    cancellation: ExecutionControl,
-    observeResult: ((FloatLpResult?, LpFloatTermination?) -> Unit)?,
-): FloatLpResult? {
-    val started = TimeSource.Monotonic.markNow()
-    var outcome = "RETAINED_DECLINED"
-    val remaining = minOf(rootPrimalWorkBudget(), retainedRootRemainingWork())
-    if (remaining <= 0L) return null
-    val token = cancellation or ExecutionControl { retainedRootRemainingWork() <= 0L }
-    try {
-        val attempt = propagator.solveFloat(token = token, queryAllowance = {
-            minOf(rootPrimalWorkBudget(), retainedRootRemainingWork()).coerceAtLeast(1L)
-        })
-        val result = attempt?.second
-        val termination = propagator.floatTermination
-        outcome = if (result?.optimal == true) "RETAINED_OPTIMAL" else {
-            "RETAINED_${termination?.name ?: "OTHER"}"
-        }
-        observeResult?.invoke(result, termination)
-        if (result?.optimal != true && (termination == LpFloatTermination.WORK ||
-                termination == LpFloatTermination.PIVOTS || termination == LpFloatTermination.CANCELLED)
-        ) {
-            rootRoundingInterrupted = true
-        }
-        return result?.takeIf { it.optimal }
-    } finally {
-        try {
-            observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
-        } finally {
-            sink.lp.observePrimalPhase("PRIMAL_LP_DUAL", outcome, started.elapsedNow().inWholeNanoseconds)
-        }
-    }
 }

@@ -1,14 +1,10 @@
-package com.eignex.klause.arithmetic.nonlinear
+package com.eignex.klause.ir
 
+import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 
-/**
- * Elementary nonlinear operator `y = f(x_0, ..., x_{arity - 1})` in the shared spatial function table.
- *
- * Every operator supplies three uniform table entries in [NonlinearFunctionTable]: forward interval
- * evaluation, backward bound propagation, and linear under-/over-estimators in both numerical
- * (outward binary64) and exact (certified [BigFraction] enclosure) modes.
- */
+// Elementary nonlinear operator `y = f(x_0, ..., x_{arity - 1})` shared by factors, lowering, validation, and
+// spatial branch-and-bound. Interval evaluation and linear estimators live in `arithmetic.nonlinear`.
 internal sealed interface NonlinearOperator {
     val arity: Int
 
@@ -96,36 +92,35 @@ internal sealed interface NonlinearOperator {
     }
 }
 
-internal fun com.eignex.klause.ir.SourceElementaryFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
-    com.eignex.klause.ir.SourceElementaryFunction.LOGISTIC -> NonlinearOperator.Logistic
-    com.eignex.klause.ir.SourceElementaryFunction.SINH -> NonlinearOperator.Sinh
-    com.eignex.klause.ir.SourceElementaryFunction.COSH -> NonlinearOperator.Cosh
-    com.eignex.klause.ir.SourceElementaryFunction.TANH -> NonlinearOperator.Tanh
-    com.eignex.klause.ir.SourceElementaryFunction.ASINH -> NonlinearOperator.Asinh
-    com.eignex.klause.ir.SourceElementaryFunction.ACOSH -> NonlinearOperator.Acosh
-    com.eignex.klause.ir.SourceElementaryFunction.ATANH -> NonlinearOperator.Atanh
+internal fun SourceElementaryFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
+    SourceElementaryFunction.LOGISTIC -> NonlinearOperator.Logistic
+    SourceElementaryFunction.SINH -> NonlinearOperator.Sinh
+    SourceElementaryFunction.COSH -> NonlinearOperator.Cosh
+    SourceElementaryFunction.TANH -> NonlinearOperator.Tanh
+    SourceElementaryFunction.ASINH -> NonlinearOperator.Asinh
+    SourceElementaryFunction.ACOSH -> NonlinearOperator.Acosh
+    SourceElementaryFunction.ATANH -> NonlinearOperator.Atanh
 }
 
-internal fun com.eignex.klause.ir.TranscendentalFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
-    com.eignex.klause.ir.TranscendentalFunction.EXP -> NonlinearOperator.Exp
-    com.eignex.klause.ir.TranscendentalFunction.LOG -> NonlinearOperator.Log
-    com.eignex.klause.ir.TranscendentalFunction.SIN -> NonlinearOperator.Sin
-    com.eignex.klause.ir.TranscendentalFunction.COS -> NonlinearOperator.Cos
-    com.eignex.klause.ir.TranscendentalFunction.ATAN -> NonlinearOperator.Atan
-    com.eignex.klause.ir.TranscendentalFunction.ASIN -> NonlinearOperator.Asin
-    com.eignex.klause.ir.TranscendentalFunction.ACOS -> NonlinearOperator.Acos
-    com.eignex.klause.ir.TranscendentalFunction.LOGISTIC -> NonlinearOperator.Logistic
+internal fun TranscendentalFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
+    TranscendentalFunction.EXP -> NonlinearOperator.Exp
+    TranscendentalFunction.LOG -> NonlinearOperator.Log
+    TranscendentalFunction.SIN -> NonlinearOperator.Sin
+    TranscendentalFunction.COS -> NonlinearOperator.Cos
+    TranscendentalFunction.ATAN -> NonlinearOperator.Atan
+    TranscendentalFunction.ASIN -> NonlinearOperator.Asin
+    TranscendentalFunction.ACOS -> NonlinearOperator.Acos
+    TranscendentalFunction.LOGISTIC -> NonlinearOperator.Logistic
 }
 
-internal fun com.eignex.klause.util.CircularFunction.toNonlinearOperator(): NonlinearOperator =
-    when (this) {
-        com.eignex.klause.util.CircularFunction.SIN -> NonlinearOperator.Sin
-        com.eignex.klause.util.CircularFunction.COS -> NonlinearOperator.Cos
-        com.eignex.klause.util.CircularFunction.TAN -> NonlinearOperator.Tan
-        com.eignex.klause.util.CircularFunction.ASIN -> NonlinearOperator.Asin
-        com.eignex.klause.util.CircularFunction.ACOS -> NonlinearOperator.Acos
-        com.eignex.klause.util.CircularFunction.ATAN -> NonlinearOperator.Atan
-    }
+internal fun CircularFunction.toNonlinearOperator(): NonlinearOperator = when (this) {
+    CircularFunction.SIN -> NonlinearOperator.Sin
+    CircularFunction.COS -> NonlinearOperator.Cos
+    CircularFunction.TAN -> NonlinearOperator.Tan
+    CircularFunction.ASIN -> NonlinearOperator.Asin
+    CircularFunction.ACOS -> NonlinearOperator.Acos
+    CircularFunction.ATAN -> NonlinearOperator.Atan
+}
 
 internal fun NonlinearOperator.isTranscendental(): Boolean = when (this) {
     NonlinearOperator.Exp,

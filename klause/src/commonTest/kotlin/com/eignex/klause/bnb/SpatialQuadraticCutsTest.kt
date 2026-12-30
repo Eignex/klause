@@ -1,10 +1,10 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.RltCut

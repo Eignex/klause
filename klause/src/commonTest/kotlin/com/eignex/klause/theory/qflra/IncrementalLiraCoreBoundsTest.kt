@@ -35,7 +35,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class QfLraSystemTest {
+class IncrementalLiraCoreBoundsTest {
     @Test
     fun `mixed source atoms should preserve typed coordinates in a shared term`() {
         val source = realProblem(
@@ -101,8 +101,7 @@ class QfLraSystemTest {
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp, listOf(listOf(form)))
-            assertTrue(system.install())
+            val system = installedSystem(source, lp)
             val comparison = form.comparison(true) { false }
             assertTrue(system.assertComparison(comparison, null, premise(0)))
 
@@ -121,8 +120,7 @@ class QfLraSystemTest {
         val source = source().withFactors(factors)
         val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp, forms)
-            assertTrue(system.install())
+            val system = installedSystem(source, lp)
             val session = initializedSession(lp)
             val first = forms[0][0].comparison(true) { false }
             assertEquals(listOf(null, null), system.affineInputSides(first, ExecutionControl.Never))
@@ -155,8 +153,7 @@ class QfLraSystemTest {
             val source = source().withFactors(factors)
             val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
             LpPropagator(object : LpSearchPolicy {}).use { lp ->
-                val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
-                assertTrue(system.install())
+                val system = installedSystem(source, lp, strictMargin = true)
                 val session = initializedSession(lp)
                 session.push(SearchDecision.Bool(Lit.make(0, true)))
                 assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
@@ -311,10 +308,8 @@ class QfLraSystemTest {
                 for (direction in directions) {
                     LpPropagator(object : LpSearchPolicy {}).use { retained ->
                         LpPropagator(object : LpSearchPolicy {}).use { fresh ->
-                            val prepared = LiveQfLraSystem(source, retained, listOf(listOf(form)))
-                            val rebuilt = LiveQfLraSystem(source, fresh)
-                            assertTrue(prepared.install())
-                            assertTrue(rebuilt.install())
+                            val prepared = installedSystem(source, retained)
+                            val rebuilt = installedSystem(source, fresh)
                             val rows = ArrayList<ExactRationalInequality>()
                             comparison.rowsInto(rows, direction)
 
@@ -432,18 +427,17 @@ class QfLraSystemTest {
         val source = source().withFactors(factors)
         val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
-            assertTrue(system.install())
+            val system = installedSystem(source, lp, strictMargin = true)
             val session = initializedSession(lp)
 
             assertIs<RelaxationSolveOutcome.Feasible>(
-                system.core.solveRelaxation(context = session, requirePositiveMargin = false),
+                system.solveRelaxation(context = session, requirePositiveMargin = false),
             )
 
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
             val afterFirst = assertIs<RelaxationSolveOutcome.Feasible>(
-                system.core.solveRelaxation(context = session, requirePositiveMargin = true),
+                system.solveRelaxation(context = session, requirePositiveMargin = true),
             )
             assertTrue(afterFirst.marginSatisfied)
             assertTrue(afterFirst.primal[0] + afterFirst.primal[1] < BigFraction.ZERO)
@@ -451,7 +445,7 @@ class QfLraSystemTest {
             session.push(SearchDecision.Bool(Lit.make(1, true)))
             assertTrue(system.assertComparison(forms[1][0].comparison(true) { false }, null, premise(1)))
             val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
-                system.core.solveRelaxation(context = session, requirePositiveMargin = true),
+                system.solveRelaxation(context = session, requirePositiveMargin = true),
             )
             assertEquals(
                 setOf(Lit.make(0, false), Lit.make(1, false)),

@@ -696,46 +696,7 @@ object Presolver {
         }
 
         val firedList = fired.toList()
-        val transformed = ctx.presolveBudget.observePreparation(
-            PresolvePreparationStage.FINITE_MATERIALIZATION,
-            PresolveLane.FINITE,
-            problem,
-            stop,
-            output = { it },
-        ) { token, observation ->
-            val materialized = checkNotNull(PresolveMatrixCodec.materialize(m))
-            val domains = Array(m.numIntVars) { v ->
-                m.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
-            }
-            val refuted = infeasible || m.infeasible
-            if (refuted || ctx.presolveBudget?.admitsRootConstruction(materialized, token) == false) {
-                if (refuted) observation.preparationRefuted() else observation.preparationInterrupted()
-                BakedProblem.fromPresolvedRoot(
-                    base = problem,
-                    domains = domains,
-                    factors = materialized.factors.asList(),
-                    deductions = if (refuted) PropagationResult.Unsat() else m.columns.boolFixings(),
-                    cancellation = token,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                    numBoolVars = m.numBoolVars,
-                )
-            } else {
-                PresolveShared.rebuildProblem(
-                    problem = problem,
-                    factors = materialized.factors.asList(),
-                    intDomains = domains,
-                    bakeConfig = ctx.bakeConfig,
-                    numBoolVars = m.numBoolVars,
-                    seedDeductions = m.columns.boolFixings(),
-                    cancellation = token,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                ).also {
-                    if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
-                }
-            }
-        }
+        val transformed = materializeFinite(problem, m, ctx, stop, infeasible, tuning)
         val mapping = SourceMapping(
             problem,
             transformed,
@@ -751,6 +712,110 @@ object Presolver {
         ).also {
             it.mapping = mapping
             it.objective = host.ctx.linearObjective
+        }
+    }
+
+    @Suppress("LongMethod", "LongParameterList")
+    private fun materializeFinite(
+        problem: BakedProblem,
+        m: PresolveMatrix,
+        ctx: PresolveContext,
+        stop: ExecutionControl,
+        infeasible: Boolean,
+        tuning: PresolveTuning,
+    ): BakedProblem = ctx.presolveBudget.observePreparation(
+        PresolvePreparationStage.FINITE_MATERIALIZATION,
+        PresolveLane.FINITE,
+        problem,
+        stop,
+        output = { it },
+    ) { token, observation ->
+        val sourceIds = IntArrayList(m.liveSlotCount)
+        val materialized = checkNotNull(PresolveMatrixCodec.materialize(m, outSourceFactorIds = sourceIds))
+        val domains = Array(m.numIntVars) { v ->
+            m.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
+        }
+        val refuted = infeasible || m.infeasible
+        if (refuted) {
+            observation.preparationRefuted()
+            BakedProblem.fromPresolvedRoot(
+                base = problem,
+                domains = domains,
+                factors = materialized.factors.asList(),
+                deductions = PropagationResult.Unsat(),
+                cancellation = token,
+                realLower = materialized.realLower,
+                realUpper = materialized.realUpper,
+                numBoolVars = m.numBoolVars,
+                rootBakeComplete = true,
+            )
+        } else {
+            val byComponent = ComponentRootBake.materializeDirtyComponents(
+                base = problem,
+                materialized = materialized,
+                sourceIds = sourceIds,
+                domains = domains,
+                columns = m.columns,
+                budget = ctx.presolveBudget,
+                token = token,
+                keepProbingEligible = ctx.bakeConfig.anyEnabled,
+            )
+            when (byComponent) {
+                is ComponentBakeResult.Ready -> {
+                    val baked = if (ctx.bakeConfig.anyEnabled) {
+                        RootBaker.reseed(byComponent.baked, ctx.bakeConfig, token, tuning)
+                    } else {
+                        byComponent.baked
+                    }
+                    if (baked.baked is PropagationResult.Unsat) observation.preparationRefuted()
+                    baked
+                }
+                ComponentBakeResult.Interrupted -> {
+                    observation.preparationInterrupted()
+                    BakedProblem.fromPresolvedRoot(
+                        base = problem,
+                        domains = domains,
+                        factors = materialized.factors.asList(),
+                        deductions = m.columns.boolFixings(),
+                        cancellation = token,
+                        realLower = materialized.realLower,
+                        realUpper = materialized.realUpper,
+                        numBoolVars = m.numBoolVars,
+                        rootBakeComplete = false,
+                    )
+                }
+                ComponentBakeResult.Fallback -> if (ctx.presolveBudget?.admitsRootConstruction(
+                        materialized, token,
+                    ) == false
+                ) {
+                    observation.preparationInterrupted()
+                    BakedProblem.fromPresolvedRoot(
+                        base = problem,
+                        domains = domains,
+                        factors = materialized.factors.asList(),
+                        deductions = m.columns.boolFixings(),
+                        cancellation = token,
+                        realLower = materialized.realLower,
+                        realUpper = materialized.realUpper,
+                        numBoolVars = m.numBoolVars,
+                        rootBakeComplete = false,
+                    )
+                } else {
+                    PresolveShared.rebuildProblem(
+                        problem = problem,
+                        factors = materialized.factors.asList(),
+                        intDomains = domains,
+                        bakeConfig = ctx.bakeConfig,
+                        numBoolVars = m.numBoolVars,
+                        seedDeductions = m.columns.boolFixings(),
+                        cancellation = token,
+                        realLower = materialized.realLower,
+                        realUpper = materialized.realUpper,
+                    ).also {
+                        if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
+                    }
+                }
+            }
         }
     }
 }

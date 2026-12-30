@@ -8,11 +8,13 @@ import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchStepBatch
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -45,6 +47,26 @@ internal class TableInvariant(
         }
         val indexedAliases = supportCache.supports {} != null && multiColumnsByVar.size > 0
         state.refPayload[factorId] = TableLsState(dist, arity, indexedAliases)
+    }
+
+    override fun initializeSteps(state: LocalSearchState, factorId: Int, work: WorkMeter?): Sequence<Unit> = sequence {
+        val batch = LocalSearchStepBatch(work)
+        val dist = IntArray(numTuples)
+        for (row in 0 until numTuples) {
+            var d = 0
+            for (col in 0 until arity) {
+                if (!tableCellContains(tuples, hi, arity, row, col, state.assignment.intValue(xs[col]))) d++
+                if (batch.isFull()) yield(Unit)
+            }
+            dist[row] = d
+            if (arity == 0 && batch.isFull()) yield(Unit)
+        }
+        val index = with(supportCache) { supportsSteps(batch) }
+        val indexedAliases = index != null && multiColumnsByVar.size > 0
+        state.refPayload[factorId] = with(TableLsState) {
+            buildSteps(dist, arity, indexedAliases, batch)
+        }
+        batch.flush()
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

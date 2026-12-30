@@ -200,7 +200,7 @@ private fun probedBounds(cur: OpenIntBounds, newLo: Long?, newHi: Long?): OpenIn
 // source feasibility tolerance and never asserts a refutation; in exact mode pure-integer rows propagate
 // exactly and mixed real rows propagate in outward-rounded double intervals.
 @Suppress("LongParameterList", "CyclomaticComplexMethod")
-internal fun fbbtTightenOpenIntBounds(
+private fun fbbtTightenOpenIntBounds(
     bounds: Array<OpenIntBounds>,
     constraints: List<Linear>,
     cancellation: ExecutionControl,

@@ -33,7 +33,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class QfLraSystemSourceRowTest {
+class IncrementalLiraCoreSourceRowTest {
     @Test
     fun `batched source sides should keep strict strengthening premises and retract with their scope`() {
         for (upper in listOf(false, true)) {
@@ -95,8 +95,7 @@ class QfLraSystemSourceRowTest {
                 stopped = true
             }
         }).use { lp ->
-            val system = LiveQfLraSystem(source(), lp)
-            assertTrue(system.install())
+            val system = installedSystem(source(), lp)
             assertTrue(lp.atLevel(1))
             val before = lp.state
             val comparisons = listOf(LinearOp.LE, LinearOp.GE).map {
@@ -246,8 +245,7 @@ class QfLraSystemSourceRowTest {
         val source = source().withFactors(arrayOf(factor))
         val form = factor.linearRows.single().exactForm(2)
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp, listOf(listOf(form)))
-            assertTrue(system.install())
+            val system = installedSystem(source, lp)
             val session = initializedSession(lp)
             for (variable in 0..2) session.publish(SearchDecision.Bool(Lit.make(variable, true)))
             val comparison = form.comparison(true) { false }
