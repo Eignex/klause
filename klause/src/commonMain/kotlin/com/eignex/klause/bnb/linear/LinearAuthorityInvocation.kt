@@ -15,8 +15,8 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearAuthority
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported

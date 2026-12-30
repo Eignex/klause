@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
@@ -49,6 +48,7 @@ import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.projectGroups
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.SolveStats

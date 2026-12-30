@@ -77,14 +77,20 @@ internal class FlatLearnedClauseStore(
 
     // Permanent non-unit clauses with a witness-level-tracked cursor so unassignedPermanentLiteral is amortized O(1).
     // Root-satisfied clauses leave the active scan list; non-root witnesses push strict prefix maxima of their
-    // witness level onto the rewind stack so backtracking rewinds only to the first affected clause.
+    // witness level onto the rewind stack so backtracking rewinds only to the first affected clause. Each complete
+    // block of 2^PERMANENT_WITNESS_BLOCK_SHIFT clauses caches its max witness level and trail level stamp so rewound
+    // blocks whose witnesses survived backtracking are skipped in O(1).
     private val permanentClauses = IntArrayList()
     private val permanentWitness = IntArrayList()
     private var permanentCursor = 0
     private var permanentLitOffset = 2
     private var permanentUnassigned = -1
+    private var permanentSettledLevel = -1
     private val permanentRewindLevel = IntArrayList()
     private val permanentRewindCursor = IntArrayList()
+    private val permanentBlockMaxLevel = IntArrayList()
+    private val permanentBlockStamp = LongArrayList()
+    private var permanentBlockTrail: SearchTrail? = null
 
     // Reusable scratch for O(k) LBD recomputation and clause equality checks.
     private val marks = GenerationMarks(16)
@@ -349,7 +355,7 @@ internal class FlatLearnedClauseStore(
             lengthOf(id) == 1 || lbdOf(id) <= glueLbd || reasonCountOf(id) > 0
 
     fun retire(id: Int, budget: ReclamationPreparation) {
-        check(!hasMark(id, Mark.RETIRED or Mark.PENDING_ATTACH) && reasonCountOf(id) == 0)
+        check(!isPermanent(id) && !hasMark(id, Mark.RETIRED or Mark.PENDING_ATTACH) && reasonCountOf(id) == 0)
         budget.fund(LEARNED_RETIRE_WORK)
         retireUnchecked(id)
     }
@@ -409,6 +415,9 @@ internal class FlatLearnedClauseStore(
         resetPermanentLitScan()
         permanentRewindLevel.clear()
         permanentRewindCursor.clear()
+        permanentBlockMaxLevel.clear()
+        permanentBlockStamp.clear()
+        permanentBlockTrail = null
         freeClauseIds.clear()
         for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseHead = null
@@ -809,111 +818,245 @@ internal class FlatLearnedClauseStore(
     }
 
     fun watchRecheckLevel(id: Int, host: ClauseWatchHost): Int {
-        if (isRetired(id) || lengthOf(id) < 2) return 0
-        val l1 = clauses.literalAt(id, 1)
+        if (isRetired(id)) return 0
+        val page = clauses.pageOrNull(id) ?: return 0
+        val slot = id and ClausePages.PAGE_MASK
+        if (slot >= page.lengths.size || page.lengths[slot] < 2) return 0
+        val start = page.offsets[slot]
+        val l1 = page.slab[start + 1]
         if (host.truth(l1) != false) return 0
-        val l0 = clauses.literalAt(id, 0)
+        val l0 = page.slab[start]
         if (host.truth(l0) == null) return 0
         val level0 = host.levelOf(l0)
         val level1 = host.levelOf(l1)
         return if (level0 > level1) level0 else 0
     }
 
-    // Amortized O(1) scan of unsatisfied permanent lemmas using a witness-level cursor and per-clause witness.
-    // Returns a literal >= 0, [PERMANENT_SCAN_NONE] when all are satisfied, or [PERMANENT_SCAN_CANCELLED] on stop.
+    // Amortized O(1) scan of unsatisfied permanent lemmas using a witness-level cursor, per-clause witness, and
+    // per-block trail-stamp skipping. Returns a literal >= 0, [PERMANENT_SCAN_NONE] when all are satisfied, or
+    // [PERMANENT_SCAN_CANCELLED] on stop.
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
     fun unassignedPermanentLiteral(
-        host: ClauseWatchHost,
+        trail: SearchTrail,
         cancelled: () -> Boolean = { false },
     ): Int {
+        if (permanentBlockTrail !== trail) {
+            permanentBlockMaxLevel.clear()
+            permanentBlockStamp.clear()
+            permanentBlockTrail = trail
+        }
         val meter = activeMeter()
+        val ids = permanentClauses
+        val witnesses = permanentWitness
+        val rewindLevels = permanentRewindLevel
+        val rewindCursors = permanentRewindCursor
+        val decisionLevel = trail.decisionLevel
         var scan = permanentCursor
+        var cursor = scan
+        var maxRewindLevel = if (rewindLevels.size > 0) rewindLevels[rewindLevels.size - 1] else -1
+        var trackedBlock = -1
+        var trackedBlockMax = 0
         var steps = 0
-        while (scan < permanentClauses.size) {
-            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
-            meter?.charge(1L)
-            val id = permanentClauses[scan]
-            if (isRetired(id) || lengthOf(id) < 2) {
+        var work = 0L
+
+        while (scan < ids.size) {
+            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) {
+                if (work > 0L) meter?.charge(work)
+                permanentCursor = cursor
+                return PERMANENT_SCAN_CANCELLED
+            }
+            if (scan == cursor && (scan and PERMANENT_WITNESS_BLOCK_MASK) == 0) {
+                val block = scan ushr PERMANENT_WITNESS_BLOCK_SHIFT
+                if (trackedBlock >= 0 && trackedBlockMax > 0) {
+                    recordPermanentBlock(trackedBlock, trackedBlockMax, trail.levelStamp(trackedBlockMax))
+                    trackedBlock = -1
+                }
+                val hasFullBlock = scan + PERMANENT_WITNESS_BLOCK_SIZE <= ids.size
+                val blockLevel = if (hasFullBlock && permanentLitOffset == 2) {
+                    validPermanentBlockLevel(block, decisionLevel, trail)
+                } else {
+                    -1
+                }
+                if (blockLevel > 0) {
+                    work++
+                    if (blockLevel > maxRewindLevel) {
+                        rewindLevels.add(blockLevel)
+                        rewindCursors.add(cursor)
+                        maxRewindLevel = blockLevel
+                    }
+                    cursor += PERMANENT_WITNESS_BLOCK_SIZE
+                    scan = cursor
+                    continue
+                }
+                if (hasFullBlock) {
+                    trackedBlock = block
+                    trackedBlockMax = 0
+                }
+            }
+            work++
+            val cached = witnesses[scan]
+            val cachedLevel = if (cached >= 0) trail.trueLiteralLevel(cached) else -1
+            val settledLevel = if (cachedLevel >= 0) {
+                cachedLevel
+            } else {
+                when (val outcome = scanPermanentClause(scan, cursor, trail, meter, cancelled)) {
+                    PERMANENT_CLAUSE_SATISFIED -> permanentSettledLevel
+                    PERMANENT_CLAUSE_FALSIFIED -> {
+                        if (scan == cursor) resetPermanentLitScan()
+                        trackedBlock = -1
+                        scan++
+                        continue
+                    }
+                    else -> {
+                        if (work > 0L) meter?.charge(work)
+                        permanentCursor = cursor
+                        return outcome
+                    }
+                }
+            }
+            if (settledLevel == 0) {
+                permanentCursor = cursor
                 dropPermanentAt(scan)
+                trackedBlock = -1
                 continue
             }
-            val clause = clauses.pageFor(id)
-            val literals = clause.slab
-            val start = clause.offsets[id and ClausePages.PAGE_MASK]
-            val fastWitness = fastPermanentWitness(scan, literals[start], literals[start + 1], host)
-            if (fastWitness >= 0) {
-                scan = settlePermanent(scan, fastWitness, host)
-                continue
+            if (scan == cursor) {
+                if (settledLevel > maxRewindLevel) {
+                    rewindLevels.add(settledLevel)
+                    rewindCursors.add(cursor)
+                    maxRewindLevel = settledLevel
+                }
+                if (trackedBlock >= 0 && settledLevel > trackedBlockMax) trackedBlockMax = settledLevel
+                cursor++
+                if (permanentLitOffset != 2) resetPermanentLitScan()
             }
-            val length = clause.lengths[id and ClausePages.PAGE_MASK]
-            val end = start + length
-            var witness = -1
-            var resuming = scan == permanentCursor && permanentLitOffset > 2
-            if (resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == false) {
+            scan++
+        }
+        if (trackedBlock >= 0 && trackedBlockMax > 0 && scan == cursor &&
+            (scan and PERMANENT_WITNESS_BLOCK_MASK) == 0
+        ) {
+            recordPermanentBlock(trackedBlock, trackedBlockMax, trail.levelStamp(trackedBlockMax))
+        }
+        if (work > 0L) meter?.charge(work)
+        permanentCursor = cursor
+        return PERMANENT_SCAN_NONE
+    }
+
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
+    private fun scanPermanentClause(
+        scan: Int,
+        cursor: Int,
+        trail: SearchTrail,
+        meter: WorkMeter?,
+        cancelled: () -> Boolean,
+    ): Int {
+        val id = permanentClauses[scan]
+        val clause = clauses.pageFor(id)
+        val slot = id and ClausePages.PAGE_MASK
+        val literals = clause.slab
+        val start = clause.offsets[slot]
+        val l0 = literals[start]
+        val p0 = trail.packedAssignment(l0 ushr 1)
+        if (p0 >= 0L && ((p0.toInt() xor l0) and 1) == 1) {
+            val level = p0.toInt() ushr 1
+            if (level > 0) permanentWitness[scan] = l0
+            permanentSettledLevel = level
+            return PERMANENT_CLAUSE_SATISFIED
+        }
+        val l1 = literals[start + 1]
+        val p1 = trail.packedAssignment(l1 ushr 1)
+        if (p1 >= 0L && ((p1.toInt() xor l1) and 1) == 1) {
+            val level = p1.toInt() ushr 1
+            if (level > 0) permanentWitness[scan] = l1
+            permanentSettledLevel = level
+            return PERMANENT_CLAUSE_SATISFIED
+        }
+        val length = clause.lengths[slot]
+        val end = start + length
+        var witness = -1
+        var witnessLevel = -1
+        var resuming = scan == cursor && permanentLitOffset > 2
+        if (resuming && permanentUnassigned >= 0) {
+            val pu = trail.packedAssignment(permanentUnassigned ushr 1)
+            if (pu >= 0L && ((pu.toInt() xor permanentUnassigned) and 1) == 0) {
                 resetPermanentLitScan()
                 resuming = false
             }
-            var unassigned = when {
-                resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == true -> {
-                    witness = permanentUnassigned
-                    -1
-                }
-                resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == null -> permanentUnassigned
-                !resuming && host.truth(literals[start]) == null -> literals[start]
-                !resuming && host.truth(literals[start + 1]) == null -> literals[start + 1]
-                else -> -1
+        }
+        var unassigned = -1
+        if (resuming && permanentUnassigned >= 0) {
+            val pu = trail.packedAssignment(permanentUnassigned ushr 1)
+            if (pu < 0L) {
+                unassigned = permanentUnassigned
+            } else if (((pu.toInt() xor permanentUnassigned) and 1) == 1) {
+                witness = permanentUnassigned
+                witnessLevel = pu.toInt() ushr 1
             }
-            val startOffset = if (resuming && permanentLitOffset < length) permanentLitOffset else 2
-            if (witness < 0) for (pos in start + startOffset until end) {
-                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) {
-                    if (scan == permanentCursor) {
+        } else if (!resuming) {
+            if (p0 < 0L) unassigned = l0 else if (p1 < 0L) unassigned = l1
+        }
+        val startOffset = if (resuming && permanentLitOffset < length) permanentLitOffset else 2
+        if (witness < 0) {
+            var innerSteps = 1
+            var innerWork = 0L
+            for (pos in start + startOffset until end) {
+                if ((innerSteps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) {
+                    if (innerWork > 0L) meter?.charge(innerWork)
+                    if (scan == cursor) {
                         permanentLitOffset = pos - start
                         permanentUnassigned = unassigned
                     }
                     return PERMANENT_SCAN_CANCELLED
                 }
-                meter?.charge(1L)
+                innerWork++
                 val lit = literals[pos]
-                when (host.truth(lit)) {
-                    true -> {
+                val packed = trail.packedAssignment(lit ushr 1)
+                if (packed < 0L) {
+                    if (unassigned < 0) unassigned = lit
+                } else {
+                    val low = packed.toInt()
+                    if (((low xor lit) and 1) == 1) {
                         witness = lit
+                        witnessLevel = low ushr 1
                         break
                     }
-                    null -> if (unassigned < 0) unassigned = lit
-                    false -> Unit
                 }
             }
-            if (witness >= 0) {
-                scan = settlePermanent(scan, witness, host)
-                continue
-            }
-            if (unassigned >= 0) {
-                if (scan == permanentCursor) resetPermanentLitScan()
-                return unassigned
-            }
-            if (scan == permanentCursor) resetPermanentLitScan()
-            scan++
+            if (innerWork > 0L) meter?.charge(innerWork)
         }
-        return PERMANENT_SCAN_NONE
+        if (witness >= 0) {
+            if (witnessLevel > 0) permanentWitness[scan] = witness
+            permanentSettledLevel = witnessLevel
+            return PERMANENT_CLAUSE_SATISFIED
+        }
+        if (unassigned >= 0) {
+            if (scan == cursor) resetPermanentLitScan()
+            return unassigned
+        }
+        return PERMANENT_CLAUSE_FALSIFIED
     }
 
-    private fun fastPermanentWitness(scan: Int, l0: Int, l1: Int, host: ClauseWatchHost): Int {
-        val cached = permanentWitness[scan]
-        if (cached >= 0 && host.truth(cached) == true) return cached
-        if (host.truth(l0) == true) return l0
-        return if (host.truth(l1) == true) l1 else -1
+    private fun validPermanentBlockLevel(block: Int, decisionLevel: Int, trail: SearchTrail): Int {
+        if (block >= permanentBlockStamp.size) return -1
+        val stamp = permanentBlockStamp[block]
+        if (stamp == 0L) return -1
+        val blockLevel = permanentBlockMaxLevel[block]
+        if (blockLevel <= decisionLevel && trail.levelStamp(blockLevel) == stamp) return blockLevel
+        permanentBlockStamp[block] = 0L
+        return -1
     }
 
-    // Records the literal that satisfies the clause at [scan], or drops a clause satisfied at the root. Returns the
-    // position to scan next.
-    private fun settlePermanent(scan: Int, witness: Int, host: ClauseWatchHost): Int {
-        val level = host.levelOf(witness)
-        if (level == 0) {
-            dropPermanentAt(scan)
-            return scan
+    private fun recordPermanentBlock(block: Int, maxLevel: Int, stamp: Long) {
+        while (permanentBlockStamp.size <= block) {
+            permanentBlockMaxLevel.add(0)
+            permanentBlockStamp.add(0L)
         }
-        permanentWitness[scan] = witness
-        advancePermanentCursor(scan, level)
-        return scan + 1
+        permanentBlockMaxLevel[block] = maxLevel
+        permanentBlockStamp[block] = stamp
+    }
+
+    private fun invalidatePermanentBlock(block: Int) {
+        if (block < permanentBlockStamp.size) permanentBlockStamp[block] = 0L
     }
 
     private fun dropPermanentAt(scan: Int) {
@@ -924,18 +1067,9 @@ internal class FlatLearnedClauseStore(
         }
         permanentClauses.truncateTo(last)
         permanentWitness.truncateTo(last)
+        invalidatePermanentBlock(scan ushr PERMANENT_WITNESS_BLOCK_SHIFT)
+        invalidatePermanentBlock(last ushr PERMANENT_WITNESS_BLOCK_SHIFT)
         if (scan == permanentCursor) resetPermanentLitScan()
-    }
-
-    private fun advancePermanentCursor(scan: Int, witnessLevel: Int) {
-        if (scan != permanentCursor) return
-        val top = permanentRewindLevel.size - 1
-        if (top < 0 || witnessLevel > permanentRewindLevel[top]) {
-            permanentRewindLevel.add(witnessLevel)
-            permanentRewindCursor.add(permanentCursor)
-        }
-        permanentCursor++
-        resetPermanentLitScan()
     }
 
     private fun resetPermanentLitScanIfCursor(clause: Int) {
@@ -1313,6 +1447,11 @@ internal class FlatLearnedClauseStore(
     internal companion object {
         const val PERMANENT_SCAN_NONE = -1
         const val PERMANENT_SCAN_CANCELLED = Int.MIN_VALUE
+
+        private const val PERMANENT_CLAUSE_SATISFIED = -2
+        private const val PERMANENT_CLAUSE_FALSIFIED = -3
+        private const val PERMANENT_WITNESS_BLOCK_SIZE = 1 shl PERMANENT_WITNESS_BLOCK_SHIFT
+        private const val PERMANENT_WITNESS_BLOCK_MASK = PERMANENT_WITNESS_BLOCK_SIZE - 1
 
         private const val BAND_MID_USED = 0
         private const val BAND_MID_IDLE = 1

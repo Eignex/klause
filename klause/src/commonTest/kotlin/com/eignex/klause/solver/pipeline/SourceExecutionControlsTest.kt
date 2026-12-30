@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.admitSmt
@@ -28,6 +27,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment

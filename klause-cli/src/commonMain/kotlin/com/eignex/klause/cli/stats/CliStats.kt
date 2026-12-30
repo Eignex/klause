@@ -1,6 +1,6 @@
 package com.eignex.klause.cli.stats
 
-import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.LpContinuationStats
 import com.eignex.klause.stats.SolveStats

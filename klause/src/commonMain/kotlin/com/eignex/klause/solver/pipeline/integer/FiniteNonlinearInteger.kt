@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -20,6 +19,7 @@ import com.eignex.klause.solver.plan.CpProblemProjection
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent

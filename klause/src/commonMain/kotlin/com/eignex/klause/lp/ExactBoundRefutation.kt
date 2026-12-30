@@ -7,6 +7,7 @@ import com.eignex.klause.lp.lattice.boundTerm
 import com.eignex.klause.lp.lattice.sparseIntRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.equalityIsIndivisible
+import com.eignex.klause.util.rowDivisor
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

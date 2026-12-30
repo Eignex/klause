@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.flatzinc.linearObjective
@@ -26,6 +25,7 @@ import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape

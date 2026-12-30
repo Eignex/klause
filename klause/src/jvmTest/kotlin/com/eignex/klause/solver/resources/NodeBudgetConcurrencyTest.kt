@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.solver.resources
 
 import kotlin.concurrent.thread
 import kotlin.test.Test

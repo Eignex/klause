@@ -999,7 +999,7 @@ private class RationalContinuationLane(
         if (inverse == BigFraction.MINUS_ONE) {
             return List(width) { j ->
                 val entry = source[j]
-                if (entry.isZero) BigFraction.ZERO else entry.negated()
+                if (entry.isZero) BigFraction.ZERO else negate(entry, budget)
             }
         }
         return List(width) { j ->
@@ -1015,7 +1015,7 @@ private class RationalContinuationLane(
         factor: BigFraction,
         budget: ContinuationBudget,
     ): List<BigFraction> {
-        budget.step(pivotNonZeroCount.toLong() + 1L, width.toLong() * 8L)
+        budget.step(width.toLong(), width.toLong() * 8L)
         val updated = source.toMutableList()
         val unitFactor = factor == BigFraction.ONE
         val negUnitFactor = factor == BigFraction.MINUS_ONE
@@ -1024,15 +1024,14 @@ private class RationalContinuationLane(
             val pivotEntry = pivotRow[j]
             val delta = when {
                 unitFactor -> pivotEntry
-                negUnitFactor -> pivotEntry.negated()
+                negUnitFactor -> negate(pivotEntry, budget)
                 pivotEntry == BigFraction.ONE -> factor
-                pivotEntry == BigFraction.MINUS_ONE -> factor.negated()
+                pivotEntry == BigFraction.MINUS_ONE -> negate(factor, budget)
                 else -> multiply(factor, pivotEntry, budget)
             }
             val cur = updated[j]
             updated[j] = if (cur.isZero) {
-                budget.step()
-                delta.negated()
+                negate(delta, budget)
             } else {
                 subtract(cur, delta, budget)
             }
@@ -1160,6 +1159,8 @@ private class RationalContinuationLane(
         budget.preflight(a, a)
         return admit(a.reciprocal(), budget)
     }
+
+    private fun negate(a: BigFraction, budget: ContinuationBudget): BigFraction = admit(a.negated(), budget)
 
     private companion object {
         val HALF: BigFraction = BigFraction.of(1L, 2L)

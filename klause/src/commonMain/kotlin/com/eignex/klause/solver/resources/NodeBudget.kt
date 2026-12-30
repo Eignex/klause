@@ -1,7 +1,6 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.solver.resources
 
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.resources.NodeAllowance
 import com.eignex.klause.util.ExecutionControl
 
 /**

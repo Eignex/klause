@@ -1,13 +1,13 @@
 package com.eignex.klause.theory.smt
 
-import com.eignex.klause.lp.commonRowDenominator
-import com.eignex.klause.lp.rowDivisor
-import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.litTruth
+import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rowDivisor
+import com.eignex.klause.util.scaledRowCoefficient
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap

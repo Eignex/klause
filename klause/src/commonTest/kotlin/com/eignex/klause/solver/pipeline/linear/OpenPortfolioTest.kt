@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boundsUpTo
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -29,6 +28,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.SourceColumns
 import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourceMinimization

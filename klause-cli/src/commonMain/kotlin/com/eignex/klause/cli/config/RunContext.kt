@@ -1,6 +1,5 @@
 package com.eignex.klause.cli.config
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.cli.cliLogger
 import com.eignex.klause.cli.platformDebugStats
 import com.eignex.klause.cli.stats.CliDebugStats
@@ -13,6 +12,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind

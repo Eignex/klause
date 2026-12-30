@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.factor.DEFAULT_VIOLATION_SOFT_CAP
@@ -9,6 +8,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.forInvocation
 import com.eignex.klause.util.withLifetime

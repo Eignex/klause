@@ -2,7 +2,6 @@ package com.eignex.klause.propagation.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.DIV_MOD_MAX_CACHED_CELLS
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.intProblem
@@ -18,6 +17,7 @@ import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.mapResults
@@ -21,6 +20,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction

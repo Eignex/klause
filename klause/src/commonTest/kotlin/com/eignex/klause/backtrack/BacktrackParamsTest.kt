@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.solver.resources.NodeBudget
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

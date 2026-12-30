@@ -7,15 +7,15 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.positiveTerm
 import com.eignex.klause.ir.termOrderKey
-import com.eignex.klause.lp.commonRowDenominator
-import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.commonRowDenominator
 import com.eignex.klause.util.floorDivOrNull
 import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.klause.util.partitionPoint
+import com.eignex.klause.util.scaledRowCoefficient
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

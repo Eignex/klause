@@ -5,11 +5,11 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.mixedIntegerRounding
-import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.rowDivisor
-import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rowDivisor
+import com.eignex.klause.util.scaledRowCoefficient
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength

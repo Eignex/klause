@@ -1,6 +1,7 @@
-package com.eignex.klause.lp
+package com.eignex.klause.lp.engine
 
-import com.eignex.klause.lp.engine.LpFloatAllowance
+import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.SparseSourceLpPolicy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
