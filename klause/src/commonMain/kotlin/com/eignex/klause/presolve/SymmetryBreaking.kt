@@ -147,7 +147,7 @@ internal object SymmetryBreaking {
             else PresolveMatrixCodec.materializeRow(matrix.rowOrNull(slot) ?: continue)
             liveFactors.addAll(emitted)
             roundCost += keyRoundCost(emitted)
-            if (!control.fitsPresolveWork(saturatedMul(roundCost, SYMMETRY_KEY_WORK_WEIGHT))) {
+            if (!control.fitsPresolveWork(saturatedMul(roundCost, SYMMETRY_PORT_HASH_WORK_WEIGHT))) {
                 return SymmetryBreakingResult.INTERRUPTED
             }
         }
@@ -643,22 +643,29 @@ internal object SymmetryBreaking {
             val sample = orbit.first()
             if (objectiveIntVars.any { columns.contains(it, sample) }) continue
             val orbitSize = orbit.size.toLong()
-            val internal = (0 until problem.numIntVars).filter { v ->
-                if (v in objectiveIntVars) return@filter false
-                val d = columns.finite(v) ?: return@filter false
-                // Every value in `orbit` shares the same containing columns, so `sample in d` implies
-                // `orbit ⊆ d`, and equality with `orbit` reduces to matching cardinalities.
-                sample in d && d.valueCount == orbitSize
+            val containing = (0 until problem.numIntVars).filter { v ->
+                v !in objectiveIntVars && columns.contains(v, sample)
             }
+            val firstInternal = containing.isNotEmpty() && columns.finite(containing[0])?.valueCount == orbitSize
+            val allInternal = containing.isNotEmpty() &&
+                containing.all { columns.finite(it)?.valueCount == orbitSize }
             when {
-                // Value precedence (Law and Lee, CP 2004): one representative per value-symmetry class
-                // survives, strictly stronger than pinning a single variable. With one variable it degrades
-                // to the single-variable pin. At most `seq.size` distinct values can appear in `seq`, so
-                // orbits wider than `seq.size + 1` cap `seq` at the `seq.size`-th smallest value and chain
-                // only the reachable prefix.
-                chainPrecedence && internal.size >= 2 -> {
-                    val seq = internal.toIntArray()
-                    val capped = orbit.size > seq.size + 1
+                // Single containing variable whose domain equals the orbit: direct pin matches the global lex-min.
+                containing.size == 1 && firstInternal -> {
+                    val totalWork = saturatedAdd(reservedWork, 2L)
+                    if (!cancellation.fitsOrStop(totalWork)) break
+                    extra.add(Linear(longArrayOf(1), intArrayOf(containing[0]), LinearOp.EQ, orbit.min()))
+                    reservedWork = totalWork
+                }
+
+                // Value precedence (Law and Lee, CP 2004) over every variable that admits the orbit in canonical
+                // variable order, matching variable-symmetry lex-leader ordering so the global lex-min of the
+                // combined variable-and-value symmetry group satisfies both restrictions simultaneously.
+                // Capping the chain and bounding variables at `sortedValues[seq.size - 1]` is sound only when no
+                // variable in `seq` admits values outside the orbit.
+                chainPrecedence && containing.isNotEmpty() -> {
+                    val seq = containing.toIntArray()
+                    val capped = allInternal && orbit.size > seq.size + 1
                     val chainLength = if (capped) seq.size else orbit.size
                     val boundCount = if (capped) seq.size else 0
                     val emitWork = saturatedAdd(
@@ -678,10 +685,10 @@ internal object SymmetryBreaking {
                     reservedWork = totalWork
                 }
 
-                internal.isNotEmpty() -> {
+                firstInternal -> {
                     val totalWork = saturatedAdd(reservedWork, 2L)
                     if (!cancellation.fitsOrStop(totalWork)) break
-                    extra.add(Linear(longArrayOf(1), intArrayOf(internal[0]), LinearOp.EQ, orbit.min()))
+                    extra.add(Linear(longArrayOf(1), intArrayOf(containing[0]), LinearOp.EQ, orbit.min()))
                     reservedWork = totalWork
                 }
             }
@@ -932,7 +939,7 @@ internal object SymmetryBreaking {
         if (nInt + nBool == 0 || cancellation()) return DiscoveredSymmetries.EMPTY
 
         val roundCost = keyRoundCost(problem.factors.asList())
-        if (!cancellation.fitsOrStop(saturatedMul(roundCost, SYMMETRY_KEY_WORK_WEIGHT))) {
+        if (!cancellation.fitsOrStop(saturatedMul(roundCost, SYMMETRY_PORT_HASH_WORK_WEIGHT))) {
             return DiscoveredSymmetries.EMPTY
         }
 
@@ -992,34 +999,51 @@ internal object SymmetryBreaking {
             val step0Ref = refineStep0(partition, blocks, r, cancellation, step0Profile) ?: continue
 
             val candidates = IntArrayList()
-            for (i in 0 until remaining.size) {
-                if (cancellation()) break
-                val v = remaining[i]
-                val vIdx = index.getOrDefault(v, 0)
-                if (orbit.connected(rIdx, vIdx)) continue
-                val vBlock = blocks.compOf[v]
-                val sameBlock = vBlock == rBlock
-                if (!sameBlock && (
-                        blocks.compVars[vBlock].size != blocks.compVars[rBlock].size ||
-                            blocks.compFactorCounts[vBlock] != blocks.compFactorCounts[rBlock]
-                        )
-                ) {
-                    continue
-                }
-                val vStep0 = refineStep0(partition, blocks, v, cancellation, step0Profile.matcher())
-                    ?: if (cancellation()) break else continue
-                if (step0Ref.discreteLeaf != null && vStep0.discreteLeaf != null) {
-                    val perm = verifier.verifyLeaves(
-                        seeds, step0Ref.discreteLeaf, vStep0.discreteLeaf, sameBlock, cancellation,
-                    )
-                    if (perm != null) {
-                        gens.add(perm)
-                        unionMovedOrbit(verifier.movedVerts, discreteCount, nInt, perm, index, orbit)
-                    } else if (cancellation()) {
-                        break
+            if (step0Ref.discreteLeaf == null) {
+                // Without a discrete step-0 leaf no Stage 2 pair can verify a permutation or union an orbit;
+                // forward block-compatible candidates straight to Stage 3 so generators collapse orbits early.
+                cancellation.charge(remaining.size.toLong())
+                for (i in 0 until remaining.size) {
+                    val v = remaining[i]
+                    val vBlock = blocks.compOf[v]
+                    if (vBlock == rBlock || (
+                            blocks.compVars[vBlock].size == blocks.compVars[rBlock].size &&
+                                blocks.compFactorCounts[vBlock] == blocks.compFactorCounts[rBlock]
+                            )
+                    ) {
+                        candidates.add(v)
                     }
-                } else {
-                    candidates.add(v)
+                }
+            } else {
+                for (i in 0 until remaining.size) {
+                    if (cancellation()) break
+                    val v = remaining[i]
+                    val vIdx = index.getOrDefault(v, 0)
+                    if (orbit.connected(rIdx, vIdx)) continue
+                    val vBlock = blocks.compOf[v]
+                    val sameBlock = vBlock == rBlock
+                    if (!sameBlock && (
+                            blocks.compVars[vBlock].size != blocks.compVars[rBlock].size ||
+                                blocks.compFactorCounts[vBlock] != blocks.compFactorCounts[rBlock]
+                            )
+                    ) {
+                        continue
+                    }
+                    val vStep0 = refineStep0(partition, blocks, v, cancellation, step0Profile.matcher())
+                        ?: if (cancellation()) break else continue
+                    if (vStep0.discreteLeaf != null) {
+                        val perm = verifier.verifyLeaves(
+                            seeds, step0Ref.discreteLeaf, vStep0.discreteLeaf, sameBlock, cancellation,
+                        )
+                        if (perm != null) {
+                            gens.add(perm)
+                            unionMovedOrbit(verifier.movedVerts, discreteCount, nInt, perm, index, orbit)
+                        } else if (cancellation()) {
+                            break
+                        }
+                    } else {
+                        candidates.add(v)
+                    }
                 }
             }
             if (cancellation() || candidates.isEmpty()) continue
