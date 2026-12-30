@@ -44,6 +44,7 @@ class WatchedLiteralPoolTest {
 
     private class TrailWatchHost(
         val trail: SearchTrail = SearchTrail(),
+        private val assignImplied: Boolean = false,
     ) : ClauseWatchHost {
         val impliedLiterals = ArrayList<Int>()
 
@@ -61,6 +62,7 @@ class WatchedLiteralPoolTest {
 
         override fun implied(clause: Int, literal: Int): ComponentResult {
             impliedLiterals.add(literal)
+            if (assignImplied && truth(literal) == null) assignLiteral(literal)
             return ComponentResult.Consistent
         }
 
@@ -299,7 +301,7 @@ class WatchedLiteralPoolTest {
     fun `short grants should finish attaching a wide learned clause and imply its unit literal`() {
         var work = 0L
         val learning = SearchLearning(SearchLearnedDbParams(), WorkMeter { work += it })
-        val host = TrailWatchHost()
+        val host = TrailWatchHost(assignImplied = true)
         val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
         val clause = IntArray(width) { 2 * it }
         for (i in 0 until width - 1) host.assignLiteral(clause[i] xor 1)
@@ -323,7 +325,7 @@ class WatchedLiteralPoolTest {
     fun `retraction during paused watch ordering should restart against the restored assignment`() {
         var work = 0L
         val learning = SearchLearning(SearchLearnedDbParams(), WorkMeter { work += it })
-        val host = TrailWatchHost()
+        val host = TrailWatchHost(assignImplied = true)
         val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
         val clause = IntArray(width) { 2 * it }
         host.trail.enter(SearchDecision.Bool(clause[0] xor 1))

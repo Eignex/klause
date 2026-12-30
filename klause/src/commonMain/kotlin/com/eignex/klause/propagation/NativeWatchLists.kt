@@ -432,11 +432,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val slot = lit and TAIL_MASK
         val flat = page.entries[slot] ?: return 0L
         val size = size(lit)
-        // Quarter-capacity shrink to half-or-smaller power of two keeps O(1) amortized copy work on bouncing lists.
+        // Quarter-capacity shrink by one halving step keeps O(1) amortized copy work across transient false sweeps.
         if (flat.size <= NATIVE_CONTIGUOUS_MIN_CAPACITY ||
             size * NATIVE_CONTIGUOUS_TRIM_DIVISOR > flat.size
         ) return 0L
-        val trimmed = trimFlatCapacity(size)
+        val trimmed = maxOf(NATIVE_CONTIGUOUS_MIN_CAPACITY, flat.size ushr 1)
         val released = flat.size - trimmed
         if (released <= 0) return 0L
         val work = trimmed * 2L + size + 4L
@@ -613,8 +613,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             (NATIVE_POSTING_SIZE + NATIVE_MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
 
         fun promoteFlatCapacity(size: Int): Int = powerOfTwoCapacity(size + NATIVE_MIN_TAIL_POSTINGS)
-
-        fun trimFlatCapacity(size: Int): Int = powerOfTwoCapacity(size * 2)
 
         private fun powerOfTwoCapacity(required: Int): Int {
             if (required >= NATIVE_POSTING_SIZE) return NATIVE_POSTING_SIZE
