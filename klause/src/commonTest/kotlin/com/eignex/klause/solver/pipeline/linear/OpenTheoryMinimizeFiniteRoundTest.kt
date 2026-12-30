@@ -197,14 +197,20 @@ class OpenTheoryMinimizeFiniteRoundTest {
     }
 
     @Test
-    fun `an unbounded difference or an exhausted allowance declines the switch`() {
-        val source = model()
-        fun round(sign: Int) = source.withAppendedFactors(
-            listOf(Linear(intArrayOf(1, sign), intArrayOf(0, 1), LinearOp.LE, 19)),
+    fun `an unbounded difference cutoff declines the finite switch`() {
+        val source = model().withAppendedFactors(
+            listOf(Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 19)),
         )
-        assertNull(round(-1).finiteCutoffBox(ExecutionControl.Never, noProbes))
+        assertNull(source.finiteCutoffBox(ExecutionControl.Never, noProbes))
+    }
+
+    @Test
+    fun `an exhausted presolve allowance declines the finite switch`() {
+        val source = model().withAppendedFactors(
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 19)),
+        )
         val budget = PresolveBudget(1)
-        assertNull(round(1).finiteCutoffBox(budget.slice(1), noProbes))
+        assertNull(source.finiteCutoffBox(budget.slice(1), noProbes))
         assertEquals(0L, budget.remaining())
     }
 
