@@ -17,16 +17,17 @@ class DualSimplexPhaseEligibilityTest {
         val builder = LpBuilder()
         val fixed = builder.addVar(2L, 2L, cost = 4L)
         val vars = IntArray(24) { i ->
-            val cost = if (i % 3 == 0) -((i % 5) + 1).toLong() else ((i % 7) + 1).toLong()
+            val cost = if (i % 2 == 1) -((i % 5) + 1).toLong() else ((i % 7) + 1).toLong()
             builder.addVar(0L, 3L, cost = cost)
         }
         for (row in 0 until 10) {
             val cols = IntArray(6) { k -> if (k == 0) fixed else vars[(row * 2 + k) % vars.size] }
             val coeffs = LongArray(6) { k -> if (k % 2 == 0) 1L else 2L }
             val relation = if (row % 2 == 0) Relation.GE else Relation.LE
-            val rhs = if (relation == Relation.GE) 7L else 4L
+            val rhs = if (relation == Relation.GE) 9L else 14L
             builder.addRow(cols, coeffs, relation, rhs)
         }
+        builder.addRow(intArrayOf(vars[0], vars[2]), longArrayOf(1L, 1L), Relation.GE, 4L)
         val model = builder.build(Sense.MINIMIZE).authorityWorkingModel()
 
         val dense = RevisedSimplex(
@@ -114,7 +115,7 @@ class DualSimplexPhaseEligibilityTest {
         ).use { assertNotNull(it.solve()) }
 
         assertTrue(result.optimal)
-        assertEquals(0.0, result.objective, 1e-9)
+        assertEquals(10.0, result.objective, 1e-9)
         assertEquals(4.0, result.primal[freeVar] + result.primal[pos], 1e-9)
         assertTrue(result.primal[alt] - result.primal[freeVar] >= 1.0 - 1e-7)
     }
