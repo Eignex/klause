@@ -79,6 +79,7 @@ internal class DifferencePropagation private constructor(
     private var checkedDiseq = 0
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
+
     // Rescans follow activation order, which can be unrelated to the source order.
     private val activeEndpoints = LongArrayList()
     private var activeDiseqFlag = BooleanArray(diseqSource.size)
