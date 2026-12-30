@@ -189,7 +189,7 @@ internal class EmaSearchRestart(
     private val slowAlpha: Double = EMA_RESTART_SLOW_ALPHA,
     private val restartMargin: Double = EMA_RESTART_MARGIN,
     private val blockingFactor: Double = EMA_RESTART_BLOCKING_FACTOR,
-    internal val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
+    private val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
 ) : SearchRestartPolicy {
     init {
         require(fastAlpha in 0.0..1.0 && fastAlpha > 0.0) { "fastAlpha must be in (0, 1], got $fastAlpha" }

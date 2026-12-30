@@ -25,7 +25,6 @@ internal class SmtSearchRestart(
     private var conflictsThisRun = 0L
     private var completedRunDecisions = 0L
     private var lastDecisionsThisRun = 0L
-    private var decisionsAtLastConflict = 0L
     private var decisionTriggered = false
 
     override fun beginRun() {
@@ -34,13 +33,11 @@ internal class SmtSearchRestart(
         clausesAtRunStart = clauseCount()
         conflictsThisRun = 0L
         lastDecisionsThisRun = 0L
-        decisionsAtLastConflict = 0L
         decisionTriggered = false
     }
 
     override fun recordConflict(lbd: Int, trailSize: Int) {
         conflictsThisRun++
-        decisionsAtLastConflict = lastDecisionsThisRun
         ema.recordConflict(lbd, trailSize)
     }
 
@@ -60,10 +57,10 @@ internal class SmtSearchRestart(
             decisionTriggered = false
             return false
         }
-        // Defer conflict-bearing runs to EMA when it is active on this run, or when EMA has warmed
-        // up on a solve whose conflict rate reaches per-run EMA warmup within one Luby base window
-        // and conflicts have not stalled for a full base window. Low-conflict runs and
-        // zero-conflict lemma runs stay on the Luby decision schedule.
+        // Defer conflict-bearing runs to EMA when it is active on this run, or once EMA has warmed
+        // up on a solve averaging at least one conflict per Luby base window. Solves averaging
+        // fewer than one conflict per base window (and zero-conflict lemma runs) stay on Luby so
+        // sparse conflicts do not stall between restarts.
         if (conflictsThisRun > 0L && shouldDeferToEma(decisionsThisRun)) {
             decisionTriggered = false
             return false
@@ -76,10 +73,8 @@ internal class SmtSearchRestart(
     private fun shouldDeferToEma(decisionsThisRun: Long): Boolean {
         if (ema.activeThisRun) return true
         if (!ema.warmedUp) return false
-        if (decisionsThisRun - decisionsAtLastConflict >= decisionBase) return false
         val totalDecisions = completedRunDecisions + decisionsThisRun
-        return totalDecisions.toDouble() * ema.warmupConflicts <=
-            ema.conflictCount.toDouble() * decisionBase.toDouble()
+        return totalDecisions.toDouble() <= ema.conflictCount.toDouble() * decisionBase.toDouble()
     }
 
     override fun onRestart() {
@@ -87,7 +82,6 @@ internal class SmtSearchRestart(
         ema.onRestart()
         conflictsThisRun = 0L
         lastDecisionsThisRun = 0L
-        decisionsAtLastConflict = 0L
         if (decisionTriggered) {
             decisionSchedule.onRestart()
             decisionTriggered = false
