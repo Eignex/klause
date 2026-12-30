@@ -363,7 +363,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (page?.states?.get(slot) == RESTORED_LIST ||
             !paidPrefix(lit, capacity) || tail.referenceSlots > MAX_TAIL_GEOMETRY
         ) return 0L
-        val newCapacity = flatCapacity(size)
+        val newCapacity = promoteFlatCapacity(size)
         val entryBytes = newCapacity.toLong() * Long.SIZE_BYTES
         val tailCredit = credit(newCapacity, tail.postingPayloadBytes)
         val geometryBytes = tail.splitDirectoryGeometryBytes
@@ -410,7 +410,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val page = checkNotNull(contiguous?.get(lit ushr TAIL_SHIFT))
         val slot = lit and TAIL_MASK
         val growFlat = size == flat.size
-        val grown = if (growFlat) flatCapacity(size + 1) else flat.size
+        val grown = if (growFlat) minOf(NATIVE_POSTING_SIZE, flat.size * 2) else flat.size
         val newBytes = if (growFlat) grown.toLong() * Long.SIZE_BYTES else 0L
         val oldBytes = if (growFlat) flat.size.toLong() * Long.SIZE_BYTES else 0L
         val oldGeometry = if (newGeometry != 0L) tail?.allocatedGeometryBytes ?: 0L else 0L
@@ -432,10 +432,13 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val slot = lit and TAIL_MASK
         val flat = page.entries[slot] ?: return 0L
         val size = size(lit)
-        val trimmed = flatCapacity(size)
+        // Quarter-capacity shrink to half-or-smaller power of two keeps O(1) amortized copy work on bouncing lists.
+        if (flat.size <= NATIVE_CONTIGUOUS_MIN_CAPACITY ||
+            size * NATIVE_CONTIGUOUS_TRIM_DIVISOR > flat.size
+        ) return 0L
+        val trimmed = trimFlatCapacity(size)
         val released = flat.size - trimmed
-        // A wide band between growth and shrink avoids copying on a bouncing list.
-        if (released < maxOf(NATIVE_MIN_TAIL_POSTINGS, flat.size / 2)) return 0L
+        if (released <= 0) return 0L
         val work = trimmed * 2L + size + 4L
         if (work > availableWork || !fitsCopy(trimmed.toLong() * Long.SIZE_BYTES)) return 0L
         val entries = LongArray(trimmed)
@@ -609,7 +612,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val MAX_RESTORE_OVERLAP =
             (NATIVE_POSTING_SIZE + NATIVE_MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
 
-        fun flatCapacity(size: Int): Int = minOf(NATIVE_POSTING_SIZE, size + maxOf(NATIVE_MIN_TAIL_POSTINGS, size / 8))
+        fun promoteFlatCapacity(size: Int): Int = powerOfTwoCapacity(size + NATIVE_MIN_TAIL_POSTINGS)
+
+        fun trimFlatCapacity(size: Int): Int = powerOfTwoCapacity(size * 2)
+
+        private fun powerOfTwoCapacity(required: Int): Int {
+            if (required >= NATIVE_POSTING_SIZE) return NATIVE_POSTING_SIZE
+            var cap = NATIVE_CONTIGUOUS_MIN_CAPACITY
+            while (cap < required) cap = cap shl 1
+            return cap
+        }
 
         fun contiguousPageBytes(size: Int): Long =
             (size + 2L) * Long.SIZE_BYTES + size + Int.SIZE_BYTES

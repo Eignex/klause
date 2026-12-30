@@ -275,12 +275,17 @@ internal class SearchLearning(
         return result
     }
 
-    private fun assertClause(id: Int, host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
+    private fun assertClause(
+        id: Int,
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+        trailSize: Int = -1,
+    ): ComponentResult {
         if (store.markAsserted(id)) {
             chargeOrdinary(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        return store.recheck(id, host, preserveReason, cancelled)
+        return store.recheck(id, host, preserveReason, cancelled, trailSize)
     }
 
     private fun deferRecheck(id: Int, host: ClauseWatchHost) {
@@ -310,17 +315,18 @@ internal class SearchLearning(
         cancelled: () -> Boolean = { false },
     ): ComponentResult {
         val meter = activeMeter()
+        val boolTrail = trail.boolTrail
         val attached = pendingAttach.drain(
             host, meter, cancelled,
             pending = { store.isPendingAttach(it) },
-            admit = { assertClause(it, host, cancelled) },
+            admit = { assertClause(it, host, cancelled, boolTrail.size) },
             settle = { store.clearPendingAttach(it) },
         )
         if (attached !is ComponentResult.Consistent) return attached
         val rechecked = pendingRecheck.drain(
             host, meter, cancelled,
             pending = { store.isPendingRecheck(it) },
-            admit = { store.recheck(it, host, preserveReason, cancelled) },
+            admit = { store.recheck(it, host, preserveReason, cancelled, boolTrail.size) },
             settle = { store.clearPendingRecheck(it) },
         )
         if (rechecked !is ComponentResult.Consistent) return rechecked
@@ -332,7 +338,6 @@ internal class SearchLearning(
                 return result
             }
         }
-        val boolTrail = trail.boolTrail
         // Without live clauses the whole suffix is inert. Polling on an unrelated component's
         // assignment could interrupt its decision before it commits, even on a one-step slice.
         if (store.size == 0 && propagatedTrail < boolTrail.size) {

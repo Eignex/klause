@@ -44,7 +44,14 @@ internal const val ATOM_MIN_PENDING: Int = 8
 
 // Native watch lists: postings below the tail floor or byte budgets above the cap stay paged instead of promoting
 // or shrinking. Admission charges extra retained capacity; shrink can withdraw credit without funding a new copy.
+// Contiguous flat arrays double on growth up to NATIVE_POSTING_SIZE and trim only when live postings drop to at
+// most 1 / NATIVE_CONTIGUOUS_TRIM_DIVISOR of capacity (never below NATIVE_CONTIGUOUS_MIN_CAPACITY), giving O(1)
+// amortized copy work across oscillating watch lists. Paged tails start their first overflow page at
+// NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE before growing to full page size, while later pages allocate full size.
 internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
+internal const val NATIVE_CONTIGUOUS_MIN_CAPACITY: Int = NATIVE_MIN_TAIL_POSTINGS * 2
+internal const val NATIVE_CONTIGUOUS_TRIM_DIVISOR: Int = 4
+internal const val NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE: Int = 4
 internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
 internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
 

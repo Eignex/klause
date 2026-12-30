@@ -212,7 +212,7 @@ internal class LinearAuthorityInvocation(
                 return finish(null, TerminationReason.Unsupported)
             }
             funding.grant(
-                if (numericalSearch == null) {
+                if (numericalSearch == null && work >= 0L) {
                     maxOf(lpTuning.sourceLpWorkQuantum, work.coerceIn(0L, 150_000L) * LP_WORK_PER_NODE)
                 } else funding.remainingWork,
             )

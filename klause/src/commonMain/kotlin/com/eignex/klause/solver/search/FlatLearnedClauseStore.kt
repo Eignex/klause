@@ -82,6 +82,7 @@ internal class FlatLearnedClauseStore(
     private val bucketTail = IntArray(NUM_BUCKETS) { -1 }
 
     private val watchScan = WatchScan()
+    private val watchOrder = WatchOrder()
     private val unitClauses = IntArrayList()
     private var unitRead = 0
     private var unitWrite = 0
@@ -380,6 +381,7 @@ internal class FlatLearnedClauseStore(
 
     fun onRetraction(decisionLevel: Int) {
         watchScan.reset()
+        watchOrder.reset()
         unitRead = 0
         unitWrite = 0
         var top = permanentRewindLevel.size - 1
@@ -433,6 +435,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun retireUnchecked(id: Int) {
+        if (watchOrder.clause == id) watchOrder.reset()
         unlinkBucket(id)
         unlinkSignature(id)
         val page = pageOf(id)
@@ -465,6 +468,7 @@ internal class FlatLearnedClauseStore(
         bucketTail.fill(-1)
         unitClauses.clear()
         watchScan.reset()
+        watchOrder.reset()
         unitRead = 0
         unitWrite = 0
         permanentClauses.clear()
@@ -576,7 +580,12 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    fun attach(id: Int, host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
+    fun attach(
+        id: Int,
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+        trailSize: Int = -1,
+    ): ComponentResult {
         val meter = activeMeter()
         val page = pageOf(id)
         val slot = slotOf(id)
@@ -584,7 +593,11 @@ internal class FlatLearnedClauseStore(
         val len = page.length[slot]
         val end = start + len
         meter?.charge(if (len == 1) 4L else 8L)
-        if (!orderWatches(start, end, host, charge = { meter?.charge(it) }, stopped = cancelled)) {
+        if (!orderWatches(
+                start, end, host, stopped = cancelled, order = watchOrder, clause = id,
+                trailSize = trailSize, charge = { meter?.charge(it) },
+            )
+        ) {
             return ComponentResult.Indeterminate
         }
         val l0 = literalPool[physical(start)]
@@ -620,12 +633,13 @@ internal class FlatLearnedClauseStore(
         host: ClauseWatchHost,
         preserveReason: ((Int) -> Unit)? = null,
         cancelled: () -> Boolean = { false },
+        trailSize: Int = -1,
     ): ComponentResult {
         val page = pageOf(id)
         val slot = slotOf(id)
         val flags = page.flags[slot].toInt()
         if ((flags and FLAG_RETIRED) != 0) return ComponentResult.Consistent
-        if ((flags and FLAG_ATTACHED) == 0) return attach(id, host, cancelled)
+        if ((flags and FLAG_ATTACHED) == 0) return attach(id, host, cancelled, trailSize)
         val meter = activeMeter()
         val start = page.start[slot]
         val len = page.length[slot]
@@ -654,7 +668,11 @@ internal class FlatLearnedClauseStore(
         // Fund watch replacement before reordering so a work stop leaves literalPool and watch lists aligned.
         if (len > 2) meter?.charge(4L)
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
-        if (!orderWatches(start, start + len, host, charge = { meter?.charge(it) }, stopped = cancelled)) {
+        if (!orderWatches(
+                start, start + len, host, stopped = cancelled, order = watchOrder, clause = id,
+                trailSize = trailSize, charge = { meter?.charge(it) },
+            )
+        ) {
             return ComponentResult.Indeterminate
         }
         val new0 = literalPool[physical(start)]
@@ -797,6 +815,7 @@ internal class FlatLearnedClauseStore(
                 cancelled()
             },
             onSwapWatches = { clause, source ->
+                if (watchOrder.clause == clause) watchOrder.reset()
                 val watchPos = pageOf(clause).watchPos
                 val base = slotOf(clause) shl 1
                 if (watchPos[base] == source) {
@@ -806,6 +825,7 @@ internal class FlatLearnedClauseStore(
                 }
             },
             onWatchReplaced = { clause, addedPos ->
+                if (watchOrder.clause == clause) watchOrder.reset()
                 pageOf(clause).watchPos[(slotOf(clause) shl 1) + 1] = addedPos
             },
             onWatchMoved = { entry, from, to ->

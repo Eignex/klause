@@ -6,6 +6,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NativeWatchListsTest {
@@ -178,5 +179,49 @@ class NativeWatchListsTest {
 
         assertTrue(assertNotNull(watches.borrowContiguous(0)).size < initialCapacity)
         assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
+    }
+
+    @Test
+    fun `oscillating a promoted list inside its hysteresis band should not trim or recopy`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val entries = LongArray(97) { packNativeWatch(it, 4) }
+        watches.refreshBlocker(0, 0, entries[0])
+        for (index in 1 until entries.size) watches.append(0, entries[index], Long.MAX_VALUE)
+        watches.truncateTo(0, 20)
+        assertTrue(watches.trimAfterFalseSweep(0, Long.MAX_VALUE) > 0L)
+        val backing = assertNotNull(watches.borrowContiguous(0))
+        val trimsBefore = watches.trimmedLists
+        val workBefore = watches.materializationWork
+
+        repeat(16) {
+            for (index in 20 until 50) watches.append(0, entries[index], Long.MAX_VALUE)
+            watches.truncateTo(0, 20)
+            assertEquals(0L, watches.trimAfterFalseSweep(0, Long.MAX_VALUE))
+        }
+
+        assertSame(backing, watches.borrowContiguous(0))
+        assertEquals(trimsBefore, watches.trimmedLists)
+        assertEquals(workBefore, watches.materializationWork)
+        assertContentEquals(entries.copyOf(20), LongArray(watches.size(0)) { watches[0, it] })
+    }
+
+    @Test
+    fun `growing a promoted list to full capacity should double without intermediate copies`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
+        var reallocations = 0
+        var lastFlat: LongArray? = null
+
+        for (index in 1 until NATIVE_POSTING_SIZE) {
+            watches.append(0, packNativeWatch(index, 4), Long.MAX_VALUE)
+            val current = watches.borrowContiguous(0)
+            if (current != null && current !== lastFlat) {
+                reallocations++
+                lastFlat = current
+            }
+        }
+
+        assertEquals(NATIVE_POSTING_SIZE, assertNotNull(lastFlat).size)
+        assertTrue(reallocations <= 6)
     }
 }

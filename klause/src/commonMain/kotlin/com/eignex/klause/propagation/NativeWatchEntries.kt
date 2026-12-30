@@ -89,12 +89,13 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         }
         var page = pageAt(index)
         if (page == null) {
-            work += 6L
-            page = LongArray(1)
+            val initial = initialPageSize(index)
+            work += initial * 2L + 4L
+            page = LongArray(initial)
             setPage(index, page)
-            capacityWords++
+            capacityWords += initial
         } else if (slot >= page.size) {
-            val capacity = grownPageSize(index, page.size)
+            val capacity = maxPageSize(index)
             work += capacity * 2L + page.size + 4L
             capacityWords += capacity - page.size
             page = page.copyOf(capacity)
@@ -113,11 +114,12 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         val old = lengths[index]
         var work = if (lengths === geometry) 1L else geometry.size * 3L + 2L
         if (old == 0) {
-            lengths[index] = 1
-            capacityWords++
-            work += 6L
+            val initial = initialPageSize(index)
+            lengths[index] = initial
+            capacityWords += initial
+            work += initial * 2L + 4L
         } else if (slot >= old) {
-            val capacity = grownPageSize(index, old)
+            val capacity = maxPageSize(index)
             lengths[index] = capacity
             capacityWords += capacity - old
             work += capacity * 2L + old + 4L
@@ -126,8 +128,10 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         return work
     }
 
-    private fun grownPageSize(index: Int, old: Int): Int =
-        minOf(if (index == 0) PAGE_SIZE - pageOffset else PAGE_SIZE, old * 2)
+    private fun maxPageSize(index: Int): Int = if (index == 0) PAGE_SIZE - pageOffset else PAGE_SIZE
+
+    private fun initialPageSize(index: Int): Int =
+        if (index == 0) minOf(PAGE_SIZE - pageOffset, NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) else PAGE_SIZE
 
     val removalWork: Long get() = if (size == 1 || pageSlot(size - 1, pageIndex(size - 1)) == 0) 8L else 1L
 
