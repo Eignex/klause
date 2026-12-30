@@ -102,12 +102,18 @@ internal class IntegerConflictRow private constructor(
             if (budget == null) state.work++ else budget.spend()
             val domain = state.rowRootDomain(variables[index])
             val coefficient = compact[index]
-            val first = mulExactOrNull(coefficient, domain.min) ?: return false
-            val second = mulExactOrNull(coefficient, domain.max) ?: return false
-            if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
-                subExactOrNull(maxOf(first, second), minOf(first, second)) == null
-            ) return false
-            val magnitude = maxOf(kotlin.math.abs(first), kotlin.math.abs(second))
+            val magnitude = if (domain.min == 0L && domain.max == 1L) {
+                // A binary term has the same width and maximum magnitude.
+                if (coefficient == Long.MIN_VALUE) return false
+                kotlin.math.abs(coefficient)
+            } else {
+                val first = mulExactOrNull(coefficient, domain.min) ?: return false
+                val second = mulExactOrNull(coefficient, domain.max) ?: return false
+                if (first == Long.MIN_VALUE || second == Long.MIN_VALUE ||
+                    subExactOrNull(maxOf(first, second), minOf(first, second)) == null
+                ) return false
+                maxOf(kotlin.math.abs(first), kotlin.math.abs(second))
+            }
             if (magnitude > remaining) return false
             remaining -= magnitude
         }
