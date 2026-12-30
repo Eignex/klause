@@ -5,7 +5,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.asFraction
@@ -15,11 +14,8 @@ import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolveEmphasis
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.closeOpenBounds
-import com.eignex.klause.presolve.finiteCutoffBox
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -66,9 +62,9 @@ internal fun SolveStats.withOptimizationEnvelope(envelope: SolveStats): SolveSta
 /**
  * Minimizes a linear objective over an open source model by refuting bounds below the incumbent.
  *
- * Each improving round decides the model with a strict objective cutoff. If the cutoff proves
- * finite domains, the shared search can run that round with finite propagation alone. A witness
- * tightens the cutoff and a refutation proves the incumbent optimal.
+ * Each round asks the model's own theory route to decide the model plus one row stating that the
+ * objective beats the incumbent. A satisfying answer tightens the row; a refutation proves the incumbent
+ * optimal, so the descent needs no optimizing simplex.
  *
  * Every witness is also asked for a ray ([objectiveUnboundedBelow]): a direction of its own branch along
  * which the objective strictly decreases states [OpenTheoryOptimum.Unbounded], where the descent would
@@ -162,8 +158,6 @@ internal class OpenTheoryMinimizer(
         private val incumbents = minimizingWitnessExchange()
         private var opening: Opening? = null
         private var reuseOpeningBoundAttempt = false
-        private var attemptedCutoffBox = false
-        private var improvingDomains: SourceIntDomains? = null
         private var round: ResumableOpenTheory? = null
 
         // Whether the current round's row states a bound another arm reached rather than the descent's own.
@@ -238,8 +232,9 @@ internal class OpenTheoryMinimizer(
                 verdict = OpenTheoryOptimum.Infeasible(presolved())
                 return null
             }
-            // Retain a complete theory plan for the opening round and for every cutoff whose finite
-            // projection declines. An improving round may have a tighter domain than this model.
+            // Ownership stays selected from the model as prepared, not from the closed one below. Closing a
+            // column does not move a factor between components, but it does change what `componentPlan` reads:
+            // a descent whose every side closed would select the finite route, which no round of it can run.
             val boundedPlan = prepared.planned(prepared.problem.boundedForPlanning(), projections, stop).plan
             if (stop() || boundedPlan.encodingDecline == EncoderDecline.RESOURCE) {
                 prepared.elapsed = mark.elapsedNow()
@@ -303,9 +298,8 @@ internal class OpenTheoryMinimizer(
                 terms.isEmpty() -> opened.base to opened.boundedPlan.forObjectiveRound(opened.base, appended = false)
                 bound == null -> opened.base to opened.boundedPlan.withoutAppendedFactor(opened.base)
                 else -> opened.base.boundedBy(requireNotNull(cutoff) - BIG_ONE).let { spec ->
-                    val stop = presolveCancellation or params.cancellation or params.timeout or global
-                    finiteRound(opened, spec, stop)
-                        ?: (spec to opened.boundedPlan.forObjectiveRound(spec, appended = true, cancellation = stop))
+                    spec to opened.boundedPlan.forObjectiveRound(spec, appended = true,
+                        cancellation = presolveCancellation or params.cancellation or params.timeout or global)
                 }
             }
             val engine = OpenTheoryEngine(
@@ -316,39 +310,6 @@ internal class OpenTheoryMinimizer(
                 lpTuning = lpTuning,
             )
             return ResumableOpenTheory(engine, params, state)
-        }
-
-        // A local incumbent only improves. Its first strict cutoff therefore bounds every subsequent
-        // local improvement, but never the opening model. Keep the box only within this descent.
-        private fun finiteRound(
-            opened: Opening,
-            spec: Problem,
-            stop: ExecutionControl,
-        ): Pair<Problem, ComponentPlan>? {
-            if (roundBoundExternal || roundGapBound != null || !reuseOpeningBoundAttempt ||
-                presolveConfig.emphasis == PresolveEmphasis.OFF || !opened.base.intBounds.hasOpenSides ||
-                opened.boundedPlan.factorProjections.providers !== FactorProjectionProviders.Default ||
-                (spec.factors.last() as Linear).plainIntegerConstants == null || stop()
-            ) return null
-            val domains = improvingDomains
-            val finite = if (domains != null) {
-                spec.withDeclaredIntDomains(domains)
-            } else {
-                if (attemptedCutoffBox) return null
-                attemptedCutoffBox = true
-                val control = opened.prepared.budget?.orSpent(stop) ?: stop
-                val mark = TimeSource.Monotonic.markNow()
-                val closed = spec.finiteCutoffBox(control, lpTuning)
-                opened.prepared.elapsed += mark.elapsedNow()
-                closed?.takeUnless { control() } ?: return null
-            }
-            val selection = opened.boundedPlan.factorProjections.replacedLast(finite)
-            if (!selection.nativePropagation || !selection.supportsPropagation || stop()) return null
-            // The theory component will be absent, so no factor may depend on it for completion.
-            if (finite.factors.indices.any { !selection.hasCompleteFiniteCheck(it) }) return null
-            val plan = finite.componentPlan(selection, preferFinite = true, cancellation = stop)
-            improvingDomains = finite.declaredIntDomains
-            return finite to plan
         }
 
         // Read a finished round: the descent's verdict when it ends here, else null to go on to the next round.
