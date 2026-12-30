@@ -14,7 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class PolynomialBlockBatchingTest {
+class PreparedPolynomialGroupsTest {
     @Test
     fun `trivial pure clause blocks should resolve directly and remaining tiny finite blocks should coalesce`() {
         val trivialBlocks = 60
