@@ -16,33 +16,22 @@ internal interface ClauseWatchHost {
     fun conflicted(clause: Int): ComponentResult
 }
 
-// Pooled clause literals and the watch lists over them. Watched literals sit at positions zero and one, with blocker
-// literals packed in watch postings so satisfied clauses skip clause-pool reads. Two-watched-literal scheme of
+// Clause literals and the watch lists over them. Watched literals sit at positions zero and one, with blocker
+// literals packed in watch postings so satisfied clauses skip clause reads. Two-watched-literal scheme of
 // Moskewicz, Madigan, Zhao, Zhang and Malik, "Chaff: Engineering an Efficient SAT Solver", DAC 2001,
 // https://doi.org/10.1145/378239.379017.
 //
 // The inline functions take what differs between stores as lambdas, so neither store pays a call or a branch per watch.
 internal abstract class WatchedLiteralPool(
-    initialLiterals: Int,
     // Literals from 0 up to this have their lists in [denseWatches].
     private val denseLimit: Int,
     initialDense: Int,
 ) {
     @JvmField
-    protected var literalPool = IntArray(initialLiterals)
+    protected val clauses = ClausePages()
     protected var denseWatches: Array<LongArrayList?> = arrayOfNulls(initialDense)
         private set
     private var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
-
-    protected fun ensureLiteralCapacity(required: Int) {
-        if (required <= literalPool.size) return
-        var next = literalPool.size
-        while (next < required) {
-            val doubled = next * 2
-            next = if (doubled > next) doubled else required
-        }
-        literalPool = literalPool.copyOf(next)
-    }
 
     protected fun watchesOf(literal: Int): LongArrayList? =
         if (literal in denseWatches.indices) denseWatches[literal] else sparseList(literal, create = false)
@@ -52,8 +41,6 @@ internal abstract class WatchedLiteralPool(
         val sparse = sparseWatches ?: MutableIntObjectMap<LongArrayList>().also { sparseWatches = it }
         return sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
     }
-
-    protected open fun physical(index: Int): Int = index
 
     protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean): Int {
         val list = if (literal in 0 until denseLimit) {
@@ -72,7 +59,7 @@ internal abstract class WatchedLiteralPool(
     }
 
     // Resumable top-2 watch-ordering scan over one clause's literals, storing offsets relative to clause start so
-    // arena compaction and short work grants make monotonic progress without mutating [literalPool] before completion.
+    // page compaction and short work grants make monotonic progress without moving a literal before completion.
     protected class WatchOrder {
         var clause = -1
         var host: ClauseWatchHost? = null
@@ -108,11 +95,13 @@ internal abstract class WatchedLiteralPool(
         }
     }
 
+    @Suppress("LongParameterList")
     protected fun canResumeOrder(
         order: WatchOrder?,
         clause: Int,
         host: ClauseWatchHost,
         trailSize: Int,
+        literals: IntArray,
         start: Int,
         len: Int,
     ): Boolean = order != null &&
@@ -121,15 +110,16 @@ internal abstract class WatchedLiteralPool(
         (
             trailSize >= 0 ||
                 (
-                    watchRank(literalPool[physical(start + order.best0Offset)], host) == order.best0Rank &&
-                        watchRank(literalPool[physical(start + order.best1Offset)], host) == order.best1Rank
+                    watchRank(literals[start + order.best0Offset], host) == order.best0Rank &&
+                        watchRank(literals[start + order.best1Offset], host) == order.best1Rank
                     )
             )
 
     // Among falsified literals the deepest is preferred: it is unassigned first, so the watch stays
-    // valid after a backjump. Leaves [literalPool] unchanged if [stopped] interrupts or [charge] throws.
+    // valid after a backjump. Leaves [literals] unchanged if [stopped] interrupts or [charge] throws.
     @Suppress("LongParameterList")
     protected inline fun orderWatches(
+        literals: IntArray,
         start: Int,
         end: Int,
         host: ClauseWatchHost,
@@ -146,7 +136,7 @@ internal abstract class WatchedLiteralPool(
         var best1Offset: Int
         var best1Rank: Int
         var offset: Int
-        if (canResumeOrder(order, clause, host, trailSize, start, len)) {
+        if (canResumeOrder(order, clause, host, trailSize, literals, start, len)) {
             val saved = checkNotNull(order)
             best0Offset = saved.best0Offset
             best0Rank = saved.best0Rank
@@ -156,8 +146,8 @@ internal abstract class WatchedLiteralPool(
             saved.reset()
         } else {
             order?.reset()
-            val rank0 = watchRank(literalPool[physical(start)], host)
-            val rank1 = watchRank(literalPool[physical(start + 1)], host)
+            val rank0 = watchRank(literals[start], host)
+            val rank1 = watchRank(literals[start + 1], host)
             charge(1L)
             val secondBetter = rank1 > rank0
             best0Offset = if (secondBetter) 1 else 0
@@ -177,10 +167,13 @@ internal abstract class WatchedLiteralPool(
                 steps = 1
             }
             charge(1L)
-            val rank = watchRank(literalPool[physical(start + offset)], host)
+            val rank = watchRank(literals[start + offset], host)
             if (rank > best0Rank) {
-                best1Offset = best0Offset
-                best1Rank = best0Rank
+                // Keep a tied second watch already past slot 0 in place when slot 0 is displaced.
+                if (best0Offset != 0 || best1Rank < best0Rank) {
+                    best1Offset = best0Offset
+                    best1Rank = best0Rank
+                }
                 best0Offset = offset
                 best0Rank = rank
             } else if (rank > best1Rank) {
@@ -189,18 +182,15 @@ internal abstract class WatchedLiteralPool(
             }
             offset++
         }
-        swapLiterals(start, start + best0Offset)
-        swapLiterals(start + 1, start + if (best1Offset == 0) best0Offset else best1Offset)
+        swapLiterals(literals, start, start + best0Offset)
+        swapLiterals(literals, start + 1, start + if (best1Offset == 0) best0Offset else best1Offset)
         return true
     }
 
-    protected fun swapLiterals(a: Int, b: Int) {
-        if (a == b) return
-        val pa = physical(a)
-        val pb = physical(b)
-        val tmp = literalPool[pa]
-        literalPool[pa] = literalPool[pb]
-        literalPool[pb] = tmp
+    protected fun swapLiterals(literals: IntArray, a: Int, b: Int) {
+        val moved = literals[a]
+        literals[a] = literals[b]
+        literals[b] = moved
     }
 
     // A stopped scan may leave holes between the compacted prefix and the unread suffix.
@@ -236,8 +226,6 @@ internal abstract class WatchedLiteralPool(
         truth: (Int) -> Int,
         isFalse: (Int) -> Boolean,
         charge: (Long) -> Unit,
-        startOf: (Int) -> Int,
-        endOf: (Int, Int) -> Int,
         imply: (Int, Int) -> ComponentResult,
         conflict: (Int) -> ComponentResult,
         scan: WatchScan? = null,
@@ -272,14 +260,17 @@ internal abstract class WatchedLiteralPool(
             if (blockerTruth != 1 && watchIsBinary(entry)) {
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
             } else if (blockerTruth != 1) {
-                val start = startOf(clause)
-                val end = endOf(clause, start)
-                if (literalPool[physical(start)] == falsified) {
-                    literalPool[physical(start)] = literalPool[physical(start + 1)]
-                    literalPool[physical(start + 1)] = falsified
+                val page = clauses.pageFor(clause)
+                val slot = clause and ClausePages.PAGE_MASK
+                val literals = page.slab
+                val start = page.offsets[slot]
+                val end = start + page.lengths[slot]
+                if (literals[start] == falsified) {
+                    literals[start] = literals[start + 1]
+                    literals[start + 1] = falsified
                     onSwapWatches(clause, source)
                 }
-                val other = literalPool[physical(start)]
+                val other = literals[start]
                 val otherTruth = if (other == blocker) blockerTruth else truth(other)
                 retained = packWatch(other, clause, binary = false)
                 if (otherTruth != 1) {
@@ -290,13 +281,13 @@ internal abstract class WatchedLiteralPool(
                             steps = 1
                         }
                         charge(1L)
-                        if (!isFalse(literalPool[physical(position)])) break
+                        if (!isFalse(literals[position])) break
                         position++
                     }
                     if (position < end) {
-                        val moved = literalPool[physical(position)]
-                        literalPool[physical(start + 1)] = moved
-                        literalPool[physical(position)] = falsified
+                        val moved = literals[position]
+                        literals[start + 1] = moved
+                        literals[position] = falsified
                         charge(2L)
                         val addedPos = addWatch(moved, blocker = other, clause = clause, binary = false)
                         onWatchReplaced(clause, addedPos)

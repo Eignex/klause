@@ -79,6 +79,21 @@ internal class DifferencePropagation private constructor(
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
     private var activeDiseqFlag = BooleanArray(diseqSource.size)
+
+    // Active disequalities linked by source node in LIFO activation order so retraction unlinks the head in O(1).
+    private val activeDiseqBySourceHead = IntArray(engine.numNodes) { -1 }
+    private var activeDiseqBySourceNext = IntArray(diseqSource.size) { -1 }
+
+    // Tight non-strict edges whose newly merged SCCs still need their checked active disequalities rechecked.
+    private val pendingTightEdges = IntArrayList()
+    private val pendingTightLevels = IntArrayList()
+    private val affectedSccs = IntArrayList()
+    private val affectedSccMarks = GenerationMarks(maxOf(1, engine.numNodes))
+    private var recheckSccRevision = -1L
+    private var recheckEdgePos = 0
+    private var recheckSccPos = 0
+    private var recheckNodePos = -1
+    private var recheckDiseq = -1
     private val premises = GuardPremises()
     private var entailedCapacity = maxOf(1, fragment.edges.size)
     private var entailedEdges = GenerationMarks(entailedCapacity)
@@ -92,7 +107,8 @@ internal class DifferencePropagation private constructor(
 
     val hasGuards: Boolean get() = guards != null
 
-    fun hasPendingTrail(trailSize: Int): Boolean = processedTrailPos < trailSize || checkedDiseq < activeDiseq.size
+    fun hasPendingTrail(trailSize: Int): Boolean =
+        processedTrailPos < trailSize || checkedDiseq < activeDiseq.size || !pendingTightEdges.isEmpty()
 
     fun appendEdge(edge: RealDifferenceEdge): Int {
         if (fragment !is RealDifferenceFragment) return -1
@@ -128,6 +144,8 @@ internal class DifferencePropagation private constructor(
             diseqSource = diseqSource.copyOf(nextSize)
             diseqTarget = diseqTarget.copyOf(nextSize)
             activeDiseqFlag = activeDiseqFlag.copyOf(nextSize)
+            val prevNext = activeDiseqBySourceNext
+            activeDiseqBySourceNext = IntArray(nextSize) { if (it < prevNext.size) prevNext[it] else -1 }
         }
         diseqSource[index] = s
         diseqTarget[index] = t
@@ -188,7 +206,11 @@ internal class DifferencePropagation private constructor(
             activeDiseq.truncateTo(activeDiseq.size - 1)
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
             activeDiseqFlag[dIdx] = false
+            val s = diseqSource[dIdx]
+            activeDiseqBySourceHead[s] = activeDiseqBySourceNext[dIdx]
+            activeDiseqBySourceNext[dIdx] = -1
         }
+        retractPendingTightEdges(decisionLevel)
         if (processedTrailPos >= newBoolTrailSize) {
             processedTrailPos = newBoolTrailSize
             edgeOffset = 0
@@ -197,6 +219,11 @@ internal class DifferencePropagation private constructor(
         entailedEdges.clear()
         // Removing edges can only weaken the equalities proved for the surviving prefix.
         checkedDiseq = minOf(checkedDiseq, activeDiseq.size)
+        if (checkedDiseq == 0) {
+            pendingTightEdges.clear()
+            pendingTightLevels.clear()
+        }
+        resetRecheckProgress()
         guards?.retract()
     }
 
@@ -244,7 +271,7 @@ internal class DifferencePropagation private constructor(
         if (activateLate != null) {
             activateLate(localStop)?.let { return it }
         }
-        if (checkedDiseq < activeDiseq.size) {
+        if (checkedDiseq < activeDiseq.size || !pendingTightEdges.isEmpty()) {
             val diseqConflict = checkActiveDisequalities(localStop)
             if (diseqConflict != null) return diseqConflict
         }
@@ -319,6 +346,9 @@ internal class DifferencePropagation private constructor(
         activeDiseqFlag[dIdx] = true
         activeDiseq.add(dIdx)
         activeDiseqLevels.add(level)
+        val s = diseqSource[dIdx]
+        activeDiseqBySourceNext[dIdx] = activeDiseqBySourceHead[s]
+        activeDiseqBySourceHead[s] = dIdx
     }
 
     private inline fun forEachEdgeOfGuard(guard: Int, visit: (Int) -> Unit) {
@@ -340,9 +370,13 @@ internal class DifferencePropagation private constructor(
                 null
             }
             DifferenceActivation.Consistent.Tight -> {
+                resetRecheckProgress()
                 if (edge !in entailedEdges) {
                     changed = true
-                    checkedDiseq = 0
+                    if (!engine.strict[edge] && checkedDiseq > 0) {
+                        pendingTightEdges.add(edge)
+                        pendingTightLevels.add(level)
+                    }
                 }
                 null
             }
@@ -371,16 +405,141 @@ internal class DifferencePropagation private constructor(
         }
     }
 
+    private fun retractPendingTightEdges(decisionLevel: Int) {
+        var kept = 0
+        for (i in 0 until pendingTightEdges.size) {
+            val level = pendingTightLevels[i]
+            if (level <= decisionLevel) {
+                pendingTightEdges[kept] = pendingTightEdges[i]
+                pendingTightLevels[kept] = level
+                kept++
+            }
+        }
+        pendingTightEdges.truncateTo(kept)
+        pendingTightLevels.truncateTo(kept)
+    }
+
+    private fun resetRecheckProgress() {
+        recheckSccRevision = -1L
+        recheckEdgePos = 0
+        affectedSccs.clear()
+        affectedSccMarks.clear()
+        recheckSccPos = 0
+        recheckNodePos = -1
+        recheckDiseq = -1
+    }
+
     private fun disequalityConsistent(index: Int): Boolean {
         val dIdx = activeDiseq[index]
+        val source = diseqSource[dIdx]
+        return disequalityConsistent(source, engine.zeroReducedSccOf(source), dIdx)
+    }
+
+    private fun disequalityConsistent(source: Int, scc: Int, dIdx: Int): Boolean {
+        val target = diseqTarget[dIdx]
+        return engine.zeroReducedSccOf(target) != scc || !engine.matchesDisequalityBound(source, target, dIdx)
+    }
+
+    @Suppress("ReturnCount")
+    private fun buildDisequalityConflict(dIdx: Int, stop: DifferenceGuardStop): ComponentResult {
         val s = diseqSource[dIdx]
         val t = diseqTarget[dIdx]
-        return !engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)
+        val pathBack = engine.zeroReducedPath(t, s, stop) ?: return ComponentResult.Indeterminate
+        val pathForward = engine.zeroReducedPath(s, t, stop) ?: return ComponentResult.Indeterminate
+        val explanation = disequalityConflict(disequalityAt(dIdx).guard, pathBack, pathForward, stop)
+            ?: return ComponentResult.Indeterminate
+        return ComponentResult.Conflict(explanation)
+    }
+
+    // Any newly entailed equality must lie on a zero-weight cycle using at least one pending tight edge,
+    // so both endpoints of any newly violated disequality belong to the SCC of such an edge's endpoints.
+    @Suppress("ReturnCount")
+    private fun collectAffectedSccs(stop: DifferenceGuardStop): Boolean {
+        if (recheckSccRevision != engine.sccRevision) {
+            resetRecheckProgress()
+            recheckSccRevision = engine.sccRevision
+        }
+        while (recheckEdgePos < pendingTightEdges.size) {
+            if (stop.stoppedAfter()) return false
+            val edge = pendingTightEdges[recheckEdgePos]
+            val u = engine.source[edge]
+            val v = engine.target[edge]
+            if (engine.sameZeroReducedScc(u, v)) {
+                val scc = engine.zeroReducedSccOf(u)
+                if (affectedSccMarks.add(scc)) affectedSccs.add(scc)
+            }
+            recheckEdgePos++
+        }
+        return true
+    }
+
+    @Suppress("ReturnCount")
+    private fun checkAffectedNodeDisequalities(source: Int, scc: Int, stop: DifferenceGuardStop): ComponentResult? {
+        while (recheckDiseq >= 0) {
+            recheckDiseq = stop.advanceChainUnmetered(
+                recheckDiseq,
+                nextOf = { activeDiseqBySourceNext[it] },
+                matches = { disequalityConsistent(source, scc, it) },
+            )
+            if (recheckDiseq < 0) break
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+            if (disequalityConsistent(source, scc, recheckDiseq)) {
+                recheckDiseq = activeDiseqBySourceNext[recheckDiseq]
+                continue
+            }
+            return buildDisequalityConflict(recheckDiseq, stop)
+        }
+        return null
+    }
+
+    @Suppress("ReturnCount")
+    private fun checkAffectedSccs(stop: DifferenceGuardStop): ComponentResult? {
+        if (!collectAffectedSccs(stop)) return ComponentResult.Indeterminate
+        while (recheckSccPos < affectedSccs.size) {
+            val scc = affectedSccs[recheckSccPos]
+            if (recheckNodePos < 0) recheckNodePos = engine.zeroReducedSccStart(scc)
+            val outcome = scanAffectedSccNodes(scc, stop)
+            if (outcome != null) return outcome
+            recheckSccPos++
+            recheckNodePos = -1
+        }
+        return null
+    }
+
+    @Suppress("ReturnCount")
+    private fun scanAffectedSccNodes(scc: Int, stop: DifferenceGuardStop): ComponentResult? {
+        val sccEnd = engine.zeroReducedSccEnd(scc)
+        while (recheckNodePos < sccEnd) {
+            if (recheckDiseq < 0) {
+                recheckNodePos = stop.advanceUnmetered(recheckNodePos, sccEnd) { pos ->
+                    activeDiseqBySourceHead[engine.zeroReducedSccNode(pos)] < 0
+                }
+                if (recheckNodePos == sccEnd) break
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+                val head = activeDiseqBySourceHead[engine.zeroReducedSccNode(recheckNodePos)]
+                if (head < 0) {
+                    recheckNodePos++
+                    continue
+                }
+                recheckDiseq = head
+            }
+            val conflict = checkAffectedNodeDisequalities(engine.zeroReducedSccNode(recheckNodePos), scc, stop)
+            if (conflict != null) return conflict
+            recheckNodePos++
+        }
+        return null
     }
 
     @Suppress("ReturnCount")
     private fun checkActiveDisequalities(stop: DifferenceGuardStop): ComponentResult? {
         if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
+        if (!pendingTightEdges.isEmpty()) {
+            val recheckConflict = checkAffectedSccs(stop)
+            if (recheckConflict != null) return recheckConflict
+            pendingTightEdges.clear()
+            pendingTightLevels.clear()
+            resetRecheckProgress()
+        }
         while (checkedDiseq < activeDiseq.size) {
             checkedDiseq = stop.advanceUnmetered(checkedDiseq, activeDiseq.size, ::disequalityConsistent)
             if (checkedDiseq == activeDiseq.size) break
@@ -389,14 +548,7 @@ internal class DifferencePropagation private constructor(
                 checkedDiseq++
                 continue
             }
-            val dIdx = activeDiseq[checkedDiseq]
-            val s = diseqSource[dIdx]
-            val t = diseqTarget[dIdx]
-            val pathBack = engine.zeroReducedPath(t, s, stop) ?: return ComponentResult.Indeterminate
-            val pathForward = engine.zeroReducedPath(s, t, stop) ?: return ComponentResult.Indeterminate
-            val explanation = disequalityConflict(disequalityAt(dIdx).guard, pathBack, pathForward, stop)
-                ?: return ComponentResult.Indeterminate
-            return ComponentResult.Conflict(explanation)
+            return buildDisequalityConflict(activeDiseq[checkedDiseq], stop)
         }
         return null
     }

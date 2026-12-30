@@ -58,7 +58,7 @@ import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourcePoint
-import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialSearchComponent
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation

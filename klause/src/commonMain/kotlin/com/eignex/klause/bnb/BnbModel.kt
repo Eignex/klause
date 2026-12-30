@@ -265,7 +265,7 @@ internal fun Boolean?.lpRejection(stop: ExecutionControl): BnbPropagationOutcome
     true -> null
     false -> BnbPropagationOutcome.Infeasible()
     null -> BnbPropagationOutcome.Indeterminate(
-        if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
+        if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
     )
 }
 

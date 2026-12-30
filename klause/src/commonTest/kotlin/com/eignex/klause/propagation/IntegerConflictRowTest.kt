@@ -1,11 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf

@@ -31,6 +31,8 @@ internal class CoveragePolicy(
     private val armRewarded = BooleanArray(workers.size)
     private val armStaleSegments = IntArray(workers.size)
     private val bestViolation = DoubleArray(workers.size) { Double.POSITIVE_INFINITY }
+    private val initialViolation = DoubleArray(workers.size) { Double.NaN }
+    private var lastIncumbentArm = -1
 
     // The bounded early trial needs initial coverage once, across incumbent and proof-slice accounting resets.
     private val initialCoreCoverage = LongArray(workers.size)
@@ -110,6 +112,7 @@ internal class CoveragePolicy(
 
     fun incumbentImproved(arm: Int?) {
         leaderImproved = arm != null && workers[arm].leads
+        lastIncumbentArm = arm ?: -1
         val firstIncumbent = incumbentElapsed == null
         val snapshot = DoubleArray(workers.size) { elapsedNanos(it) }
         incumbentElapsed = snapshot
@@ -117,6 +120,7 @@ internal class CoveragePolicy(
             armRewarded.fill(false)
             armStaleSegments.fill(0)
             bestViolation.fill(Double.POSITIVE_INFINITY)
+            initialViolation.fill(Double.NaN)
         }
         if (firstIncumbent || arm == null || workers[arm].family.observable) {
             incompleteEpochElapsed = snapshot
@@ -129,6 +133,7 @@ internal class CoveragePolicy(
         armRewarded.fill(false)
         armStaleSegments.fill(0)
         bestViolation.fill(Double.POSITIVE_INFINITY)
+        initialViolation.fill(Double.NaN)
     }
 
     private fun elapsedNanos(arm: Int): Double =
@@ -174,6 +179,13 @@ internal class CoveragePolicy(
             !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable &&
                 !workers[it].improvementOnly && !workers[it].startAfterIncumbent
         } <= 1
+
+    private fun hasSubstantialViolationProgress(arm: Int): Boolean {
+        val initial = initialViolation[arm]
+        val best = bestViolation[arm]
+        return initial.isFinite() && initial > 0.0 && best.isFinite() &&
+            (initial - best) / initial >= FAST_START_VIOLATION_PROGRESS
+    }
 
     private fun incompleteShareCap(): Double? {
         if (!canTaperIncomplete()) return null
@@ -254,6 +266,7 @@ internal class CoveragePolicy(
             violation.isFinite() && violation < bestViolation[arm]
         ) {
             val improved = bestViolation[arm].isFinite()
+            if (!initialViolation[arm].isFinite()) initialViolation[arm] = violation
             bestViolation[arm] = violation
             improved
         } else {
@@ -267,7 +280,7 @@ internal class CoveragePolicy(
                 armStaleSegments[arm]++
             }
         }
-        observeIncompleteProgress(arm, reward)
+        observeIncompleteProgress(arm, reward, loweredViolation)
         if (arm != reservedLp || lp == null) return
         // Engines price LP operations differently. Measure in charged work and allow startup probe work before
         // judging how much of a complete peer's descent each relaxation costs, including opening solves that
@@ -303,10 +316,10 @@ internal class CoveragePolicy(
             eligibleArms.any { other -> other != arm && eligibleTaperBeneficiary(other, requireFree = false) }
     }
 
-    private fun observeIncompleteProgress(arm: Int, reward: Double) {
+    private fun observeIncompleteProgress(arm: Int, reward: Double, loweredViolation: Boolean) {
         if (arm != pendingIncompleteArm) return
         pendingIncompleteArm = -1
-        if (pendingIncompleteImproved || reward > 0.0) {
+        if (pendingIncompleteImproved || reward > 0.0 || loweredViolation) {
             incompleteStaleSegments = 0
             incompleteEpochElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
             incompleteEpochResetArm = arm
@@ -335,6 +348,15 @@ internal class CoveragePolicy(
         return peer
     }
 
+    private fun isLendingRouteCompleteShare(arm: Int, eligibleArms: List<Int>, improving: Boolean): Boolean =
+        improving && incumbentElapsed != null && isCoreCoverageWorker(arm) &&
+            minShares.getOrElse(arm) { 0.0 } > IMPROVEMENT_PROOF_SHARE && !armRewarded[arm] &&
+            eligibleArms.any { other ->
+                other != arm && !roster.retired(other) && workers[other].family.observable &&
+                    (armRewarded[other] || other == lastIncumbentArm) &&
+                    armStaleSegments[other] < INCOMPLETE_TAPER_STALE_SEGMENTS
+            }
+
     fun owedArm(eligibleArms: List<Int>, improving: Boolean): Int? {
         val activeMain = minShares.isNotEmpty() && !(improving && settings.reserveBeforeIncumbentOnly)
         val activePre = preIncumbentShares.isNotEmpty() && !improving
@@ -345,8 +367,17 @@ internal class CoveragePolicy(
         for (arm in eligibleArms) {
             if (!roster.free(arm)) continue
             if (workers[arm].family.observable && armStaleSegments[arm] >= INCOMPLETE_TAPER_STALE_SEGMENTS) continue
-            val share = (if (activeMain) minShares[arm] else 0.0) +
-                (if (activePre) preIncumbentShares[arm] else 0.0)
+            val mainShare = if (activeMain) {
+                val raw = minShares[arm]
+                if (isLendingRouteCompleteShare(arm, eligibleArms, improving)) {
+                    minOf(raw, ROUTE_COMPLETE_LENT_SHARE)
+                } else {
+                    raw
+                }
+            } else {
+                0.0
+            }
+            val share = mainShare + (if (activePre) preIncumbentShares[arm] else 0.0)
             if (share <= 0.0) continue
             val target = if (arm == reservedLp && substitute != null) substitute else arm
             val short = shortfall(target, share) - if (target == reservedLp) waivedDeficit else 0.0
@@ -356,6 +387,24 @@ internal class CoveragePolicy(
             }
         }
         return owed
+    }
+
+    fun owedPreIncumbentObservableArm(eligibleArms: List<Int>, feasibilityComplete: Boolean): Int? {
+        if (feasibilityComplete || incumbentElapsed != null) return null
+        val active = eligibleArms.filter { !roster.retired(it) && !workers[it].auxiliaryProof && !workers[it].leads }
+        if (active.none { workers[it].family == ArmFamily.Backtrack }) return null
+        val observable = active.filter { workers[it].family.observable }
+        val freeImproving = observable.filter {
+            !roster.busy(it) && hasSubstantialViolationProgress(it) &&
+                armStaleSegments[it] <= PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE
+        }
+        if (freeImproving.isEmpty()) return null
+        val elapsed = active.associateWith { elapsedNanos(it) }
+        val lag = if (workScheduled) baseSliceWork else settings.slices.baseMillis.milliseconds.inWholeNanoseconds
+        val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
+        val observableElapsed = observable.sumOf { elapsed.getValue(it) }
+        val owed = covered * PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE
+        return freeImproving.minBy { elapsed.getValue(it) }.takeIf { observableElapsed < owed }
     }
 
     fun owedCompleteArm(eligibleArms: List<Int>, feasibilityComplete: Boolean): Int? {
@@ -392,10 +441,12 @@ internal class CoveragePolicy(
         }.coerceAtLeast(complete.size)
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
         val canExpandProof = active.any { eligibleTaperBeneficiary(it, requireFree = false) }
-        val proofShare = if (canExpandProof) {
-            incompleteShareCap()?.let { maxOf(IMPROVEMENT_PROOF_SHARE, 1.0 - it) } ?: IMPROVEMENT_PROOF_SHARE
-        } else {
-            IMPROVEMENT_PROOF_SHARE
+        val lendingRoute = free.all { isLendingRouteCompleteShare(it, eligibleArms, improving = true) }
+        val proofShare = when {
+            lendingRoute -> minOf(IMPROVEMENT_PROOF_SHARE, ROUTE_COMPLETE_LENT_SHARE)
+            canExpandProof -> incompleteShareCap()?.let { maxOf(IMPROVEMENT_PROOF_SHARE, 1.0 - it) }
+                ?: IMPROVEMENT_PROOF_SHARE
+            else -> IMPROVEMENT_PROOF_SHARE
         }
         // Retained exhaustive traversal can close a proof without earning a progress signal. Divide the proof
         // share across all active complete proof workers so a lone non-restarting arm cannot monopolize half

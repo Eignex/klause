@@ -473,7 +473,7 @@ class RewardSettlementTest {
     }
 
     @Test
-    fun `timed backtrack resumption slice should scale work to match its offered time allowance`() {
+    fun `timed backtrack resumption slice should scale work once mature while staying capped in early turns`() {
         val mixedLimits = SliceLimits(
             baseMillis = 2_000,
             maxMillis = 60_000,
@@ -515,10 +515,26 @@ class RewardSettlementTest {
                 initializationCancelled = false)
             scheduler.finish(ls, ls.started.elapsedNow().inWholeNanoseconds)
 
+            val early = checkNotNull(scheduler.claim(0) { it == 0 })
+            assertEquals(mixedLimits.baseWork, early.sliceWork)
+            localClock += 5.milliseconds
+            scheduler.settle(early, null, newSearch = false, work = early.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(early, early.started.elapsedNow().inWholeNanoseconds)
+
+            // Advance the shared work ladder to maxWork and complete early segments.
+            repeat(10) {
+                val turn = checkNotNull(scheduler.claim(0) { it == 0 })
+                localClock += 5.milliseconds
+                scheduler.settle(turn, null, newSearch = false, work = turn.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(turn, turn.started.elapsedNow().inWholeNanoseconds)
+            }
+
             val resumed = checkNotNull(scheduler.claim(0) { it == 0 })
 
             if (budget == null) {
-                assertTrue(resumed.sliceWork >= 1_500_000L, "unbounded sliceWork=${resumed.sliceWork}")
+                assertEquals(MAX_TIMED_BACKTRACK_WORK, resumed.sliceWork)
             } else {
                 assertTrue(resumed.sliceWork in 200_000L..250_000L, "budgeted sliceWork=${resumed.sliceWork}")
             }
@@ -564,6 +580,13 @@ class RewardSettlementTest {
             scheduler.settle(ls, null, newSearch = true, work = 5_000L, failed = false,
                 initializationCancelled = false)
             scheduler.finish(ls, ls.started.elapsedNow().inWholeNanoseconds)
+            repeat(12) {
+                val turn = checkNotNull(scheduler.claim(0) { it == 0 })
+                localClock += 5.milliseconds
+                scheduler.settle(turn, null, newSearch = false, work = turn.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(turn, turn.started.elapsedNow().inWholeNanoseconds)
+            }
 
             val resumed = checkNotNull(scheduler.claim(0) { it == 0 })
 

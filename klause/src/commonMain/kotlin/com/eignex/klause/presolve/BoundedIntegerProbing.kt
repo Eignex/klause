@@ -97,6 +97,7 @@ internal object BoundedIntegerProbing {
             }
             if (state.runCancelled || accounting()) return RootBakeOutcome(base, complete = true)
             val session = PropagationSession.prepared(state, accounting, null)
+            session.analyzeConflicts = false
             val run = ProbeRun(problem, base, config, session, accounting, tuning)
             val result = run.run()
             if (result is PropagationResult.Unsat) return RootBakeOutcome(result, complete = true)

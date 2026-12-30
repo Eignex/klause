@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -11,7 +12,6 @@ import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.RegisteredTheoryDecision

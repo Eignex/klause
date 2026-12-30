@@ -88,7 +88,7 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceMinimization
 import com.eignex.klause.solver.source.SourceSolveArm
-import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER

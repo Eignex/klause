@@ -46,7 +46,7 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.solver.validation.finiteWitnessVerifier
+import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.theory.statesRealChoices

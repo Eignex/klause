@@ -1,18 +1,18 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ImpliedLinearPropagator
-import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
-import com.eignex.klause.factor.global.AffineDistinctPropagator
-import com.eignex.klause.factor.global.AllDifferentPropagator
-import com.eignex.klause.factor.scheduling.CumulativePropagator
-import com.eignex.klause.factor.scheduling.DiffnPropagator
-import com.eignex.klause.factor.scheduling.DisjunctivePropagator
-import com.eignex.klause.factor.table.MddPropagator
-import com.eignex.klause.factor.table.TablePropagator
+import com.eignex.klause.propagation.factor.arithmetic.ImpliedLinearPropagator
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
+import com.eignex.klause.propagation.factor.arithmetic.ReifiedLinearPropagator
+import com.eignex.klause.propagation.factor.bool.ClausePropagator
+import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.global.AffineDistinctPropagator
+import com.eignex.klause.propagation.factor.global.AllDifferentPropagator
+import com.eignex.klause.propagation.factor.scheduling.CumulativePropagator
+import com.eignex.klause.propagation.factor.scheduling.DiffnPropagator
+import com.eignex.klause.propagation.factor.scheduling.DisjunctivePropagator
+import com.eignex.klause.propagation.factor.table.MddPropagator
+import com.eignex.klause.propagation.factor.table.TablePropagator
 import com.eignex.util.collections.IntArrayDeque
 
 internal enum class FactorFamily { Clause, Pb, Linear, Table, Mdd, Distinct, Scheduling, Integer, Other }

@@ -36,4 +36,20 @@ class FExprTest {
         assertEquals(expected, parsed)
         assertEquals(expected.hashCode(), parsed.hashCode())
     }
+
+    @Test
+    fun `substitute should parse expression and set arguments`() {
+        assertEquals(
+            FExpr.parse("eq(add(x,1),y)"),
+            FExpr.substitute(FExpr.parse("eq(%0,%1)"), listOf("add(x,1)", "y")),
+        )
+        assertEquals(
+            FExpr.parse("in(x,{1,3..5})"),
+            FExpr.substitute(FExpr.parse("in(%0,%1)"), listOf("x", "{1,3..5}")),
+        )
+        assertEquals(
+            FExpr.parse("le(x,1)"),
+            FExpr.substitute(FExpr.parse("%0(%1,%2)"), listOf("le", "x", "1")),
+        )
+    }
 }

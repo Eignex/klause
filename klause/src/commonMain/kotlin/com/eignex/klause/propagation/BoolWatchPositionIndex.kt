@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.MutableLongIntIndex
 
 private const val BASE_WATCH_PAGE_SIZE = 1024

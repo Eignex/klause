@@ -1,6 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem

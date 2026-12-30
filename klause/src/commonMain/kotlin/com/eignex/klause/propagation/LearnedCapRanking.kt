@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.util.collections.IntArrayList
 
 internal interface LearnedCapPolicy {

@@ -24,7 +24,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.SharedPolynomialModel
-import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialConflictCore
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation

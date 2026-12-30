@@ -523,6 +523,86 @@ class LpExactContinuationTest {
         assertTrue(assertNotNull(conflictResult.support).sides.any { it.side.strict })
     }
 
+    @Test
+    fun `retained bound rebinds should avoid re-capturing the unchanged matrix across repeated queries`() {
+        val rows = 32
+        val cols = 32
+        val builder = LpBuilder()
+        val vars = IntArray(cols) { builder.addVar(0L, 10L) }
+        for (r in 0 until rows) {
+            val c1 = vars[r]
+            val c2 = vars[(r + 1) % cols]
+            val c3 = vars[(r + 2) % cols]
+            builder.addRow(intArrayOf(c1, c2, c3), longArrayOf(1L, 1L, 1L), Relation.LE, 20L)
+        }
+        val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+        val basis = Basis(
+            IntArray(rows) { cols + it },
+            Array(cols + rows) { if (it < cols) VarStatus.AT_LOWER else VarStatus.BASIC },
+        )
+        val cache = LpExactContinuationCache()
+        val seeded = continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache)
+        assertNotNull(seeded.witness)
+        val initialInputAlloc = assertNotNull(seeded.metrics.allocationByPhase[ContinuationPhase.INPUT])
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 1L))
+        val resumed = assertNotNull(
+            continueRetainedExactLp(
+                trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = true,
+            ),
+        )
+        assertNotNull(resumed.witness)
+        assertEquals(0, resumed.metrics.builds)
+        val resumedInputAlloc = resumed.metrics.allocationByPhase[ContinuationPhase.INPUT] ?: 0L
+        assertTrue(resumedInputAlloc < initialInputAlloc)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(8L)), 2L))
+        assertTrue(trail.assertBound(1, false, ExactLpSide(ExactLpNumber.of(8L)), 3L))
+        assertTrue(trail.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 4L))
+        val refuted = assertNotNull(
+            continueRetainedExactLp(
+                trail.state, cache, ExecutionControl.Never, ExactContinuationLimits(), fullEffort = true,
+            ),
+        )
+        assertNotNull(refuted.conflict)
+        assertEquals(0, refuted.metrics.builds)
+        assertTrue((refuted.metrics.allocationByPhase[ContinuationPhase.INPUT] ?: 0L) < initialInputAlloc)
+    }
+
+    @Test
+    fun `retained bound resume full effort retry should survive bounding a previously free column`() {
+        val source = exactModel(
+            listOf(exactColumn(), exactColumn(0L, 10L), exactColumn(0L, 10L)),
+            matrix = listOf(exactEntries(1L), exactEntries(-1L)),
+            rhs = longArrayOf(0L),
+        )
+        val trail = LpBoundTrail(source)
+        val cache = LpExactContinuationCache()
+        val basis = Basis(intArrayOf(2), arrayOf(VarStatus.FREE, VarStatus.AT_LOWER, VarStatus.BASIC))
+        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(5L)), 1L))
+        val resumed = assertNotNull(
+            continueRetainedExactLp(
+                trail.state,
+                cache,
+                ExecutionControl.Never,
+                ExactContinuationLimits(maxPivots = 10),
+                fullEffort = true,
+                shortPivots = 0,
+            ),
+        )
+
+        val point = assertNotNull(resumed.witness).primal
+        assertEquals(BigFraction.ofLong(5L), point[0])
+        assertTrue(point[1] >= BigFraction.ofLong(5L))
+        assertNull(resumed.metrics.decline)
+        assertEquals(0, resumed.metrics.builds)
+    }
+
     private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
         var exports = 0
             private set

@@ -14,7 +14,7 @@ import com.eignex.util.collections.toSortedIntArray
 
 /**
  * Whole-group symmetry handling as one propagator-only factor: it carries the verified automorphism [generators],
- * and [SymmetryPropagator] enforces every generator's lex-leader at each search node, covering the full group
+ * and symmetry propagation enforces every generator's lex-leader at each search node, covering the full group
  * without one lex factor per element.
  *
  * Each generator is a kind-preserving permutation `(intImage, boolImage)` over the current variable ids; an

@@ -68,32 +68,100 @@ internal data class ExactContinuationMetrics(
     val allocationByPhase: Map<ContinuationPhase, Long> = emptyMap(),
 )
 
+internal class ExactContinuationBoundUpdate(
+    lower: List<BigFraction?>,
+    upper: List<BigFraction?>,
+    lowerStrict: List<Boolean> = emptyList(),
+    upperStrict: List<Boolean> = emptyList(),
+) {
+    val lower = lower.toList()
+    val upper = upper.toList()
+    val lowerStrict = lowerStrict.toList()
+    val upperStrict = upperStrict.toList()
+
+    fun lowerIsStrict(column: Int): Boolean = lowerStrict.getOrElse(column) { false }
+    fun upperIsStrict(column: Int): Boolean = upperStrict.getOrElse(column) { false }
+}
+
 // Logical columns are implicit units. All lists belong to the immutable import checkpoint.
-internal class ExactContinuationInput(
+@Suppress("LongParameterList")
+internal class ExactContinuationInput private constructor(
     columns: List<List<Pair<Int, BigFraction>>>,
     rhs: List<BigFraction>,
     lower: List<BigFraction?>,
     upper: List<BigFraction?>,
     headings: List<Int>,
     statuses: List<ContinuationStatus>,
-    lowerStrict: List<Boolean> = emptyList(),
-    upperStrict: List<Boolean> = emptyList(),
+    lowerStrict: List<Boolean>,
+    upperStrict: List<Boolean>,
+    copyLists: Boolean,
 ) {
-    val columns = columns.map { it.toList() }
-    val rhs = rhs.toList()
-    val lower = lower.toList()
-    val upper = upper.toList()
-    val headings = headings.toList()
-    val statuses = statuses.toList()
-    val lowerStrict = lowerStrict.toList()
-    val upperStrict = upperStrict.toList()
-    val n = columns.size
-    val m = rhs.size
+    constructor(
+        columns: List<List<Pair<Int, BigFraction>>>,
+        rhs: List<BigFraction>,
+        lower: List<BigFraction?>,
+        upper: List<BigFraction?>,
+        headings: List<Int>,
+        statuses: List<ContinuationStatus>,
+        lowerStrict: List<Boolean> = emptyList(),
+        upperStrict: List<Boolean> = emptyList(),
+    ) : this(
+        columns = columns,
+        rhs = rhs,
+        lower = lower,
+        upper = upper,
+        headings = headings,
+        statuses = statuses,
+        lowerStrict = lowerStrict,
+        upperStrict = upperStrict,
+        copyLists = true,
+    )
+
+    val columns = if (copyLists) columns.map { it.toList() } else columns
+    val rhs = if (copyLists) rhs.toList() else rhs
+    val lower = if (copyLists) lower.toList() else lower
+    val upper = if (copyLists) upper.toList() else upper
+    val headings = if (copyLists) headings.toList() else headings
+    val statuses = if (copyLists) statuses.toList() else statuses
+    val lowerStrict = if (copyLists) lowerStrict.toList() else lowerStrict
+    val upperStrict = if (copyLists) upperStrict.toList() else upperStrict
+    val n = this.columns.size
+    val m = this.rhs.size
     val total = n + m
     val hasStrictSides = this.lowerStrict.any { it } || this.upperStrict.any { it }
 
     fun lowerIsStrict(column: Int): Boolean = lowerStrict.getOrElse(column) { false }
     fun upperIsStrict(column: Int): Boolean = upperStrict.getOrElse(column) { false }
+
+    // Shares the already-validated immutable matrix, RHS and basis headings across bound-only rebinds,
+    // canonicalizing nonbasic statuses against the replacement bounds so `validate` stays consistent.
+    fun withBounds(update: ExactContinuationBoundUpdate): ExactContinuationInput = ExactContinuationInput(
+        columns = columns,
+        rhs = rhs,
+        lower = update.lower,
+        upper = update.upper,
+        headings = headings,
+        statuses = List(total) { j ->
+            val current = statuses[j]
+            if (current == ContinuationStatus.BASIC) {
+                ContinuationStatus.BASIC
+            } else {
+                val lo = update.lower[j]
+                val hi = update.upper[j]
+                when {
+                    lo != null && hi != null && lo == hi -> ContinuationStatus.FIXED
+                    current == ContinuationStatus.LOWER && lo != null -> ContinuationStatus.LOWER
+                    current == ContinuationStatus.UPPER && hi != null -> ContinuationStatus.UPPER
+                    lo != null -> ContinuationStatus.LOWER
+                    hi != null -> ContinuationStatus.UPPER
+                    else -> ContinuationStatus.FREE
+                }
+            }
+        },
+        lowerStrict = update.lowerStrict,
+        upperStrict = update.upperStrict,
+        copyLists = false,
+    )
 }
 
 internal class ExactContinuationResult(
@@ -283,6 +351,114 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
     }
 
+    // Rebinds only the variable bounds on an already-ready tableau without re-copying or re-validating the matrix.
+    // A null update continues the already-rebound tableau under a larger limit slice without re-checking bounds.
+    @Suppress("ThrowsCount")
+    fun resumeBounds(
+        update: ExactContinuationBoundUpdate?,
+        limits: ExactContinuationLimits = ExactContinuationLimits(),
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): ExactContinuationResult {
+        val budget = ContinuationBudget(
+            limits.copy(
+                maxWork = (limits.maxWork - work).coerceAtLeast(0),
+                maxAllocation = (limits.maxAllocation - allocation).coerceAtLeast(0),
+                maxTimeNs = limits.maxTimeNs?.let { (it - elapsed).coerceAtLeast(0) },
+            ),
+            cancellation,
+        )
+        val oldImports = imports
+        val oldPivots = pivots
+        var repairs = 0
+        var stop: ContinuationDecline? = null
+        var result: LaneResult? = null
+        try {
+            val current = lane
+            if (current == null || !current.ready) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+            if (update != null) {
+                validateBounds(update, budget)
+                if (boundsChanged(update)) {
+                    val next = input.withBounds(update)
+                    current.rebind(next, budget)
+                    input = next
+                }
+            } else {
+                admitBoundResume(budget)
+            }
+            eligible = true
+            result = current.advance(
+                budget,
+                beforeImport = {
+                    if (imports >= limits.maxImportPivots) {
+                        throw ContinuationStop(ContinuationDecline.IMPORT_LIMIT)
+                    }
+                },
+                imported = { imports++ },
+                beforePivot = {
+                    if (pivots >= limits.maxPivots) throw ContinuationStop(ContinuationDecline.PIVOTS)
+                },
+                pivoted = { pivots++ },
+                repaired = { repairs++ },
+            )
+        } catch (declined: ContinuationStop) {
+            result = null
+            stop = declined.reason
+        }
+        try {
+            budget.checkpoint()
+        } catch (declined: ContinuationStop) {
+            result = null
+            stop = declined.reason
+        }
+        account(budget.work, budget.allocation, budget.elapsedNs)
+        val metrics = ExactContinuationMetrics(
+            eligible, 0, imports - oldImports, pivots - oldPivots, repairs, 0,
+            budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
+            lane?.position ?: 0, attempts++ > 0,
+            workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),
+        )
+        return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
+    }
+
+    private fun boundsChanged(update: ExactContinuationBoundUpdate): Boolean =
+        update.lower != input.lower || update.upper != input.upper ||
+            update.lowerStrict != input.lowerStrict || update.upperStrict != input.upperStrict
+
+    private fun admitBoundResume(budget: ContinuationBudget) {
+        if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
+        budget.step()
+        if (!budget.limits.admitsDimensions(input.m, input.total)) {
+            throw ContinuationStop(ContinuationDecline.DIMENSION)
+        }
+    }
+
+    @Suppress("ThrowsCount")
+    private fun validateBounds(update: ExactContinuationBoundUpdate, budget: ContinuationBudget) {
+        admitBoundResume(budget)
+        if (update.lower.size != input.total || update.upper.size != input.total ||
+            (update.lowerStrict.isNotEmpty() && update.lowerStrict.size != input.total) ||
+            (update.upperStrict.isNotEmpty() && update.upperStrict.size != input.total)
+        ) {
+            throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+        }
+        for (j in 0 until input.total) {
+            budget.step()
+            val lower = update.lower[j]?.also { admitScalarPeak(budget.chargeFraction(it)) }
+            val upper = update.upper[j]?.also { admitScalarPeak(budget.chargeFraction(it)) }
+            if ((update.lowerIsStrict(j) && lower == null) || (update.upperIsStrict(j) && upper == null)) {
+                throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+            }
+            if (lower != null && upper != null) {
+                budget.preflight(lower, upper)
+                val cmp = lower.compareTo(upper)
+                if (cmp > 0) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+                if (cmp == 0 && (update.lowerIsStrict(j) || update.upperIsStrict(j))) {
+                    throw ContinuationStop(ContinuationDecline.CANDIDATE)
+                }
+            }
+        }
+    }
+
     private fun rebind(next: ExactContinuationInput, budget: ContinuationBudget) {
         if (next === input) return
         budget.phase = ContinuationPhase.INPUT
@@ -423,6 +599,7 @@ private class RationalContinuationLane(
     private var dirtyConflictHead = 0
     private var dirtyConflictCount = input.m
     private val pivotModifiedRows = IntArray(input.m)
+    private val pivotNonZeros = IntArray(width)
     private val pivotUpdatedValues = arrayOfNulls<BigFraction>(input.m)
     private var pivotUpdatedEpsilon: Array<BigFraction?>? = null
     val ready get() = position == input.m && ordered
@@ -776,6 +953,10 @@ private class RationalContinuationLane(
         val inverse = if (unitPivot) BigFraction.ONE else reciprocal(pivotCoeff, budget)
         val pivotRow = if (unitPivot) sourcePivot else scaleRow(sourcePivot, inverse, budget)
         next[row] = pivotRow
+        var pivotNonZeroCount = 0
+        for (j in 0 until width) {
+            if (!pivotRow[j].isZero) pivotNonZeros[pivotNonZeroCount++] = j
+        }
         val leaving = headings[row]
         val valueUpdate = prepareValueUpdate(leaving, enter, seat, inverse, budget)
         var modifiedCount = 0
@@ -787,7 +968,7 @@ private class RationalContinuationLane(
             }
             val factor = table[i][enter]
             if (factor.isZero) continue
-            next[i] = eliminateRow(table[i], pivotRow, factor, budget)
+            next[i] = eliminateRow(table[i], pivotRow, pivotNonZeroCount, factor, budget)
             if (valueUpdate != null) {
                 stageCoordinate(valueUpdate.primary, i, factor, budget)
                 valueUpdate.epsilon?.let { stageCoordinate(it, i, factor, budget) }
@@ -815,6 +996,12 @@ private class RationalContinuationLane(
         budget: ContinuationBudget,
     ): List<BigFraction> {
         budget.step(width.toLong(), width.toLong() * 8L)
+        if (inverse == BigFraction.MINUS_ONE) {
+            return List(width) { j ->
+                val entry = source[j]
+                if (entry.isZero) BigFraction.ZERO else entry.negated()
+            }
+        }
         return List(width) { j ->
             val entry = source[j]
             if (entry.isZero) BigFraction.ZERO else multiply(entry, inverse, budget)
@@ -824,14 +1011,33 @@ private class RationalContinuationLane(
     private fun eliminateRow(
         source: List<BigFraction>,
         pivotRow: List<BigFraction>,
+        pivotNonZeroCount: Int,
         factor: BigFraction,
         budget: ContinuationBudget,
     ): List<BigFraction> {
-        budget.step(width.toLong(), width.toLong() * 8L)
-        return List(width) { j ->
+        budget.step(pivotNonZeroCount.toLong() + 1L, width.toLong() * 8L)
+        val updated = source.toMutableList()
+        val unitFactor = factor == BigFraction.ONE
+        val negUnitFactor = factor == BigFraction.MINUS_ONE
+        for (k in 0 until pivotNonZeroCount) {
+            val j = pivotNonZeros[k]
             val pivotEntry = pivotRow[j]
-            if (pivotEntry.isZero) source[j] else subtract(source[j], multiply(factor, pivotEntry, budget), budget)
+            val delta = when {
+                unitFactor -> pivotEntry
+                negUnitFactor -> pivotEntry.negated()
+                pivotEntry == BigFraction.ONE -> factor
+                pivotEntry == BigFraction.MINUS_ONE -> factor.negated()
+                else -> multiply(factor, pivotEntry, budget)
+            }
+            val cur = updated[j]
+            updated[j] = if (cur.isZero) {
+                budget.step()
+                delta.negated()
+            } else {
+                subtract(cur, delta, budget)
+            }
         }
+        return updated
     }
 
     private fun enteringDelta(

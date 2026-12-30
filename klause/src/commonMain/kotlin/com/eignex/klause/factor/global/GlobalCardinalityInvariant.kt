@@ -2,7 +2,6 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.GccCover
-import com.eignex.klause.factor.global.internals.GccState
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.ir.IntDomain
@@ -263,3 +262,6 @@ internal class GlobalCardinalityInvariant(
     private fun rawDegree(state: LocalSearchState, simCounts: IntArray, ovVar: Int, ovVal: Long): Long =
         saturatedAdd(countsDegree(state, simCounts, ovVar, ovVal), closedDegree(state, ovVar, ovVal))
 }
+
+// Per-cover-index counts under the local-search assignment.
+private class GccState(val counts: IntArray)

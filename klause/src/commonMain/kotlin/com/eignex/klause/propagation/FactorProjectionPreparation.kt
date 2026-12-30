@@ -4,9 +4,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.factor.table.internals.MddTransitionIndex
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.factor.table.internals.MddTransitionIndex
 
 internal class FactorProjectionPreparation(private val problem: Problem) {
     private val tables = HashMap<TableRelation, TableGroupCache>()

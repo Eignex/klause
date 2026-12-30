@@ -1,24 +1,31 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchRestartPolicy
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchRunObserver
@@ -488,5 +495,91 @@ class PbConflictResolventTest {
             session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
         )
         assertEquals(false, session.boolValue(2))
+    }
+
+    @Test
+    fun `PB learning under an assumption should prove the optimum instead of repeating one conflict`() {
+        val problem = Problem(5, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(3, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+        ))
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 0L, 1L, 1L, -2L))
+        var polls = 0
+        val params = BacktrackParams(
+            randomSeed = 2L,
+            pbLearning = true,
+            assumptions = Assumptions(bools = mapOf(4 to true)),
+            nodeBudget = NodeBudget(500L),
+            cancellation = ExecutionControl { ++polls > 10_000 },
+        )
+
+        val result = BacktrackSolver(problem.bake()).minimize(objective, params)
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(0.0, optimal.objective)
+        assertTrue(optimal.sample.boolValue(4))
+    }
+
+    @Test
+    fun `PB learning under a conditioned assumption query should resolve above the assumption floor`() {
+        val problem = Problem(5, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(3, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            PseudoBoolean(
+                longArrayOf(1L, 1L, 1L, 2L),
+                intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(3, false), Lit.make(4, true)),
+                PbOp.GE,
+                4L,
+            ),
+        ))
+        val native = PropagationSession(problem, pbLearning = true)
+        val cp = CpSearchComponent(native)
+        val session = SearchSession(listOf(cp))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        var remainingDecisions = 64L
+
+        val result = session.solveWithAssumptions(
+            assumptions = intArrayOf(Lit.make(4, true)),
+            numBoolVars = 5,
+            params = SearchSolveParams(),
+            booleanBranching = trueThenFalseBranching,
+            decisionBudget = SearchDecisionBudget { --remainingDecisions >= 0L },
+        )
+
+        assertIs<AssumptionSearchResult.Unsatisfiable>(result)
+        assertTrue(remainingDecisions > 0L)
+    }
+
+    @Test
+    fun `wide PB learning under an assumption should require assertion at or above the assumption floor`() {
+        val scale = bigIntOf(1L shl 60) * bigIntOf(1L shl 4)
+        val two = scale + scale
+        val four = two + two
+        val session = PropagationSession(Problem(5, 0, emptyArray(), arrayOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(3, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+        )), pbLearning = true)
+        assertIs<PropagationResult.Implied>(session.addLearnedPb(
+            arrayOf(scale, scale, scale, two),
+            intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(3, false), Lit.make(4, true)),
+            four,
+            lbd = 1,
+            permanent = true,
+        ))
+        assertIs<PropagationResult.Implied>(session.pinBool(4, true))
+        session.explanationState.assertionFloor = 1
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
+        assertTrue(learned.asserting)
+        assertEquals(1, learned.backjumpLevel)
+        session.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Unsat>(
+            session.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd),
+        )
     }
 }

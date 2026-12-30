@@ -1,8 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ClausePages
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.arrays.emptyIntArray
@@ -21,12 +23,12 @@ internal object FlatLearnedClausePropagator : LearnedPropagator {
 }
 
 // Flat two-watched-literal BCP engine for general-lane learned clauses over both Boolean literals and lazy integer
-// bound/equality atoms. Literals live in immutable paged slabs (`NativeLearnedPayloads`), watched positions live in
+// bound/equality atoms. Literals live in immutable paged slabs (`ClausePages`), watched positions live in
 // parallel `watch0`/`watch1` arrays, and postings pack `(blocker, binaryFlag, learnedIndex)` into a single `Long` per
 // watch without hash maps, per-clause propagator objects, or factor-queue dispatch.
 internal class GeneralLearnedClauses(private val state: PropagationState) {
 
-    private val payloads = NativeLearnedPayloads(state, trackScan = true)
+    private val payloads = ClausePages(trackScan = true)
     private var watch0: IntArray = emptyIntArray()
     private var watch1: IntArray = emptyIntArray()
 
@@ -187,7 +189,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     fun fillClauseSlice(learnedIndex: Int, out: ReasonSlice): Boolean {
         if (learnedIndex !in 0 until payloads.size) return false
         val page = payloads.pageOrNull(learnedIndex) ?: return false
-        val slot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
+        val slot = learnedIndex and ClausePages.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
@@ -434,7 +436,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         }
         val page = payloads.pageOrNull(learnedIndex)
         if (page != null) {
-            val slot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
+            val slot = learnedIndex and ClausePages.PAGE_MASK
             val len = if (slot < page.lengths.size) page.lengths[slot] else 0
             if (len >= 2) {
                 val start = page.offsets[slot]
@@ -635,7 +637,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 continue
             }
             state.noteLearnedAssertion(state.baseFactorCount + learnedIndex)
-            val pSlot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
+            val pSlot = learnedIndex and ClausePages.PAGE_MASK
             val slab = page.slab
             val start = page.offsets[pSlot]
             val len = page.lengths[pSlot]
@@ -749,7 +751,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 continue
             }
             val page = payloads.pageFor(learnedIndex)
-            val pSlot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
+            val pSlot = learnedIndex and ClausePages.PAGE_MASK
             val slab = page.slab
             val start = page.offsets[pSlot]
             val len = page.lengths[pSlot]
@@ -1024,7 +1026,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     fun sweepRetired(budget: ReclamationPreparation) {
-        payloads.sweepDirectory(budget)
         if (retiredCount == 0) return
         if (watchCleanupEpoch < 0) {
             if (watchCleanupEpoch.inv() == retiredCount) return

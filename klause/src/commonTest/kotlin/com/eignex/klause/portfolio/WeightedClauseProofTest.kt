@@ -15,7 +15,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.validation.finiteWitnessVerifier
+import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

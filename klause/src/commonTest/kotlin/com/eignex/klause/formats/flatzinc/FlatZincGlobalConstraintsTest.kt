@@ -12,8 +12,18 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.FiniteSolveOutcome
+import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.assertFinite
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -498,5 +508,81 @@ class FlatZincGlobalConstraintsTest {
         assertEquals(0L, sat.assignment.intValue(program.intVarsByName.getValue("a")))
         assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("b")))
         assertEquals(1L, sat.assignment.intValue(program.intVarsByName.getValue("c")))
+    }
+
+    @Test
+    fun `cumulative minimization with variable heights and capacity should reach the true optimum`() {
+        val program = parseFlatZinc(
+            """
+            var 0..13: v0;
+            var 0..13: v1;
+            var 0..13: v2;
+            var 0..6: v3;
+            var 0..6: v4;
+            var 0..6: v5;
+            var 1..6: v6;
+            var -200..200: z :: output_var;
+            constraint int_lin_le([2, 2, 3],[v4,v5,v6],6);
+            constraint int_lin_eq([-3, -2, 1, -3, -1],[v3,v4,v5,v6,z],0);
+            constraint fzn_cumulative([v0,v1,v2],[2, 2, 2],[v3,v4,v5],v6);
+            solve minimize z;
+            """.trimIndent(),
+        )
+        val objective = assertNotNull(program.linearObjective())
+        val invocation = prepareSource(
+            program.sourceAttachment(),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.MIXED,
+            objective,
+        )
+        val solved = assertFinite(SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions())))
+        val completed = assertIs<FiniteSolveOutcome.Completed>(solved.outcome)
+        val sample = assertNotNull(completed.bestSample)
+
+        assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
+        assertEquals(-12L, sample.intValue(program.intVarsByName.getValue("z")))
+    }
+
+    @Test
+    fun `fzn cumulative should reject negative demands and durations`() {
+        val cases = listOf(
+            "var -2..3: r; var 0..3: s; constraint fzn_cumulative([0,0],[2,2],[r,s],3); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[2,2],[-1,1],3); solve satisfy;",
+            "var -1..2: d; constraint fzn_cumulative([0,0],[d,2],[1,1],3); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[-1,2],[1,1],3); solve satisfy;",
+        )
+        for (model in cases) {
+            assertFailsWith<UnsupportedFlatZincException>(model) { parseFlatZinc(model) }
+        }
+    }
+
+    @Test
+    fun `fzn cumulative with negative capacity should be unsatisfiable without crashing`() {
+        val cases = listOf(
+            "var -3..-1: b; constraint fzn_cumulative([0,0],[2,2],[1,1],b); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[2,2],[1,1],-1); solve satisfy;",
+        )
+        for (model in cases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(model), model)
+        }
+    }
+
+    @Test
+    fun `fzn cumulative with a task should require nonnegative capacity`() {
+        val program = parseFlatZinc("var -2..1: b; constraint fzn_cumulative([0],[0],[1],b); solve satisfy;")
+        val bVar = program.intVarsByName.getValue("b")
+
+        val caps = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[bVar] }
+            .toSet()
+
+        assertEquals(setOf(0L, 1L), caps)
+    }
+
+    @Test
+    fun `fzn cumulative with no tasks should accept a negative capacity`() {
+        val result = solveFlatZinc("var -2..-1: b; constraint fzn_cumulative([],[],[],b); solve satisfy;")
+
+        assertIs<SolveResult.Sat>(result)
     }
 }

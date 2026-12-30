@@ -1,9 +1,9 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.AffineXorPropagator
 import com.eignex.klause.factor.bool.AffineXorSeed
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.factor.bool.AffineXorPropagator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 

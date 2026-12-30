@@ -1,5 +1,9 @@
 package com.eignex.klause.formats.xcsp3
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.brute.BruteForceParams
+import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
@@ -7,6 +11,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -451,11 +456,11 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
-    fun `cardinality should default to closed and honor explicit closed attributes`() {
+    fun `cardinality should default to open and honor explicit closed attributes`() {
         val uncoveredVars = """<var id="x">0</var><var id="y">1</var>"""
         val cases = listOf(
             Triple("<cardinality><list>x y</list><values>1</values><occurs>1</occurs></cardinality>",
-                uncoveredVars, emptySet()),
+                uncoveredVars, setOf(listOf(0L, 1L))),
             Triple("""<cardinality><list>x y</list><values closed="true">1</values><occurs>1</occurs></cardinality>""",
                 uncoveredVars, emptySet()),
             Triple("""<cardinality closed="true"><list>x y</list><values>1</values><occurs>1</occurs></cardinality>""",
@@ -472,6 +477,19 @@ class Xcsp3GlobalsTest {
 
             assertEquals(expected, solutions(parsed, 2), constraint)
         }
+    }
+
+    @Test
+    fun `cardinality with ranged occurs should leave uncovered values open by default`() {
+        val vars = """<var id="x">0</var><var id="y">1..2</var>"""
+        val open = parse("<cardinality><list>x y</list><values>1</values><occurs>0..1</occurs></cardinality>", vars)
+        val closed = parse(
+            """<cardinality closed="true"><list>x y</list><values>1</values><occurs>0..1</occurs></cardinality>""",
+            vars,
+        )
+
+        assertEquals(setOf(listOf(0L, 1L), listOf(0L, 2L)), solutions(open, 2))
+        assertEquals(emptySet(), solutions(closed, 2))
     }
 
     @Test
@@ -505,6 +523,99 @@ class Xcsp3GlobalsTest {
         }
         assertFailsWith<UnsupportedXcsp3Exception> {
             parse("<channel></channel>", """<var id="x">0..1</var>""")
+        }
+    }
+
+    @Test
+    fun `lifted set and multiset forms of allDifferent allEqual and nValues should be rejected`() {
+        val rejected = listOf(
+            "<allDifferent><set>x y</set><set>y z</set></allDifferent>",
+            "<allDifferent><mset>x y</mset><mset>y z</mset></allDifferent>",
+            "<allDifferent>x y<except>1</except></allDifferent>",
+            "<allEqual><set>x y</set><set>y z</set></allEqual>",
+            "<allEqual><mset>x y</mset><mset>y z</mset></allEqual>",
+            "<nValues><list>x y</list><list>y z</list><condition>(eq,1)</condition></nValues>",
+            "<nValues><set>x y</set><set>y z</set><condition>(eq,1)</condition></nValues>",
+            "<nValues><mset>x y</mset><mset>y z</mset><condition>(eq,1)</condition></nValues>",
+        )
+        for (constraint in rejected) {
+            assertFailsWith<UnsupportedXcsp3Exception>(constraint) {
+                parse(constraint, threeVars)
+            }
+        }
+    }
+
+    @Test
+    fun `allEqual over several lists should enforce coordinatewise tuple equality`() {
+        val parsed = parse(
+            "<allEqual><list>x y</list><list>z w</list></allEqual>",
+            """<var id="x">0..1</var><var id="y">0..1</var><var id="z">0..1</var><var id="w">0..1</var>""",
+        )
+
+        assertEquals(
+            setOf(
+                listOf(0L, 0L, 0L, 0L),
+                listOf(0L, 1L, 0L, 1L),
+                listOf(1L, 0L, 1L, 0L),
+                listOf(1L, 1L, 1L, 1L),
+            ),
+            solutions(parsed, 4),
+        )
+    }
+
+    @Test
+    fun `element without index should enumerate each distinct solution once`() {
+        val cases = listOf(
+            Triple(
+                "<element><list>x y</list><value>1</value></element>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+                setOf(listOf(0L, 1L), listOf(1L, 0L), listOf(1L, 1L)),
+            ),
+            Triple(
+                "<element><list>x y</list><condition>(ge,2)</condition></element>",
+                """<var id="x">0..2</var><var id="y">0..2</var>""",
+                setOf(
+                    listOf(0L, 2L),
+                    listOf(1L, 2L),
+                    listOf(2L, 0L),
+                    listOf(2L, 1L),
+                    listOf(2L, 2L),
+                ),
+            ),
+            Triple(
+                "<element><list>x y</list><condition>(in,{1,2})</condition></element>",
+                """<var id="x">0..2</var><var id="y">0..2</var>""",
+                (0L..2L).flatMap { x -> (0L..2L).map { y -> listOf(x, y) } }
+                    .filter { it[0] in 1L..2L || it[1] in 1L..2L }.toSet(),
+            ),
+            Triple(
+                "<element><list>1 3 3</list><value>v</value></element>",
+                """<var id="v">0..3</var>""",
+                setOf(listOf(1L), listOf(3L)),
+            ),
+            Triple(
+                "<element><matrix>(x,z)(z,y)</matrix><value>1</value></element>",
+                """<var id="x">0..1</var><var id="y">0..1</var><var id="z">0</var>""",
+                setOf(listOf(0L, 1L, 0L), listOf(1L, 0L, 0L), listOf(1L, 1L, 0L)),
+            ),
+            Triple(
+                "<element><matrix>(1,3)(3,4)</matrix><value>v</value></element>",
+                """<var id="v">0..4</var>""",
+                setOf(listOf(1L), listOf(3L), listOf(4L)),
+            ),
+        )
+        for ((constraint, vars, expected) in cases) {
+            val parsed = parse(constraint, vars)
+            val width = expected.first().size
+            val baked = parsed.problem.bake()
+            val brute = BruteForceSolver(baked).enumerate(BruteForceParams()).map { it.ints.take(width) }.toList()
+            val backtrack = BacktrackSolver(baked).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.ints.take(width) }.toList()
+
+            assertEquals(expected.size, brute.size, "brute duplicate in $constraint")
+            assertEquals(expected, brute.toSet(), constraint)
+            assertEquals(expected.size, backtrack.size, "backtrack duplicate in $constraint")
+            assertEquals(expected, backtrack.toSet(), constraint)
         }
     }
 }

@@ -707,7 +707,9 @@ private fun certifyLpResultWithin(
         witness = component?.exactWitness(observer, policy, cancellation)
         numericalWitness = witness ?: numericalWitness
     }
+    val strictEndpointRejected = reconstruction?.pointRejection?.isStrictEndpoint == true
     if (!meteredProofs && result != null && numericalWitness == null && refinement != null &&
+        !strictEndpointRejected &&
         (model.m > refinement.limits.maxBasisDimension ||
             (sparsePointRecovery && model.m > tuning.sparsePointRecoveryMinRows)) &&
         policy === ProductionLpCertificationPolicy && !stopped()
@@ -746,23 +748,20 @@ private fun certifyLpResultWithin(
     val strictBasisBackoff = strictEndpointBasisBackoff?.takeIf {
         feasibleOnly && result != null && policy === ProductionLpCertificationPolicy
     }
-    if (strictBasisBackoff != null && reconstruction?.pointRejection?.isStrictEndpoint == true &&
+    if (strictBasisBackoff != null && strictEndpointRejected &&
         !strictBasisBackoff.shouldAttempt()
     ) {
         skipStrictBasisCheck = true
     }
-    if (result != null && claim.needsMore(numericalBound, numericalWitness) &&
-        !stopped()
-    ) {
-        refine()
-    }
-    val sourceBasisUnchecked = refined == null || (!refined.sourceBasisChecked && refined.sourceSingularBasis == null)
-    if (result != null && sourceBasisUnchecked && conflict == null && !withheldConflict && !skipStrictBasisCheck &&
-        claim.needsMore(bound, witness) && !stopped()
-    ) {
+    // On strict-endpoint feasibility queries, a retained exact continuation tableau settles the current query and
+    // stays reusable across subsequent bound edits, avoiding repeated throwaway auxiliary strict-margin LPs.
+    val preferStrictContinuation = claim == LpClaim.FEASIBLE_COMPLETION && continueFeasibility && state != null &&
+        result != null && policy === ProductionLpCertificationPolicy && strictEndpointRejected &&
+        continuationGrant().admitsDimensions(model)
+    fun checkSourceExactBasis() {
         val checked = verifyExactBasis(
             model,
-            result.basis,
+            requireNotNull(result).basis,
             cache = solver.exactBasisCache ?: ExactBasisCache(),
             cancellation = cancellation,
             observer = observer,
@@ -777,6 +776,32 @@ private fun certifyLpResultWithin(
         val basisBound = if (withheldBound) null else policy.acceptNullable(LpCertifier.EXACT_BASIS, checked.bound)
         keepBound(policy.acceptNullable(LpCertifier.RATIONAL, basisBound))
     }
+    if (preferStrictContinuation && !skipStrictBasisCheck && claim.needsMore(bound, witness) && !stopped()) {
+        checkSourceExactBasis()
+    }
+    if (preferStrictContinuation && continued == null && witness == null && !withheldWitness && !withheldConflict &&
+        ray == null && conflict == null && !stopped()
+    ) {
+        continued = continueExact(LpContinuationSite.LATE)
+        observer?.observe(LpCertifier.RATIONAL, continued.metrics.success, LpCertifierCost.Reported)
+        numericalWitness = continued.witness ?: numericalWitness
+        numericalConflict = continued.conflict ?: numericalConflict
+        val accepted = policy.acceptNullable(LpCertifier.RATIONAL, continued.takeIf { it.metrics.success })
+        witness = accepted?.witness?.let { policy.acceptNullable(LpCertifier.EXACT_BASIS, it) } ?: witness
+        conflict = accepted?.conflict?.let { policy.acceptNullable(LpCertifier.EXACT_FARKAS, it) } ?: conflict
+    }
+    if (result != null && conflict == null && !withheldConflict &&
+        claim.needsMore(numericalBound, numericalWitness) && !stopped()
+    ) {
+        refine()
+    }
+    val sourceBasisUnchecked = exactBasis == null &&
+        (refined == null || (!refined.sourceBasisChecked && refined.sourceSingularBasis == null))
+    if (result != null && sourceBasisUnchecked && conflict == null && !withheldConflict && !skipStrictBasisCheck &&
+        claim.needsMore(bound, witness) && !stopped()
+    ) {
+        checkSourceExactBasis()
+    }
     if (strictBasisBackoff != null && !stopped()) {
         val basisWitness = (refined?.witnessUsesBasis == true && refined.witness != null) || exactBasis?.witness != null
         val basisRejection = exactBasis?.pointRejection ?: refined?.sourceBasisPointRejection
@@ -786,8 +811,8 @@ private fun certifyLpResultWithin(
             basisRejection?.isStrictEndpoint == true -> strictBasisBackoff.recordDeclined()
         }
     }
-    if (!meteredProofs && result != null && witness == null && !pointAttempted && !withheldWitness &&
-        conflict == null && !withheldConflict && !stopped()
+    if (!meteredProofs && result != null && witness == null && !pointAttempted && !strictEndpointRejected &&
+        !withheldWitness && conflict == null && !withheldConflict && !stopped()
     ) {
         val point = exactPointWitness(model, result.primal, observer, tuning = tuning)
         numericalWitness = point ?: numericalWitness

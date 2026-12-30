@@ -1,14 +1,15 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.MutableIntObjectIndex
-import com.eignex.util.arrays.emptyIntArray
+import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.solver.search.pageCapacityFor
 
+// The fixed-width policy columns of learned rows, by row index. A page goes with its last row.
 internal open class LearnedPolicyRows(
     private val columns: Int,
     private val objectColumns: Boolean,
     reserve: Boolean = true,
 ) {
-    private class Page(capacity: Int, columns: Int, objectColumns: Boolean) : DirectoryPage<Page>() {
+    private class Page(val index: Int, capacity: Int, columns: Int, objectColumns: Boolean) {
         var values = IntArray(capacity * columns)
         var admissions = LongArray(capacity)
         var propagators: Array<LearnedPropagator?>? = if (objectColumns) arrayOfNulls(capacity) else null
@@ -16,101 +17,28 @@ internal open class LearnedPolicyRows(
         var retained = 0
         var pending = 0
         var nextRetired: Page? = null
-        override val occupied: Boolean get() = retained != 0
         val bytes: Long get() = values.size.toLong() * Int.SIZE_BYTES + admissions.size.toLong() * Long.SIZE_BYTES
         val capacity: Int get() = admissions.size
     }
 
-    private val directory = MutableIntObjectIndex<Page>()
-    private var primary: Page? =
-        if (reserve) Page(LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns) else null
-
-    // Every installed page after the first is reachable by its index, so a read never walks the directory.
-    // Preparation reserves the first chunk, but a store using only the primary page can share the empty
-    // chunk. Later chunks exist only while one of their pages does.
-    private val chunkShift = if (objectColumns) GENERAL_CHUNK_SHIFT else NATIVE_CHUNK_SHIFT
-    private val chunkSize = 1 shl chunkShift
-    private val emptyChunk = if (objectColumns) GENERAL_EMPTY_CHUNK else NATIVE_EMPTY_CHUNK
-    private var chunks: Array<Array<Page?>> = arrayOf(emptyChunk)
-    private var chunkPages = IntArray(1)
+    private var pages: Array<Page?> =
+        arrayOf(if (reserve) Page(0, LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns) else null)
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
-
-    // Chunk c > 0 needs 2^ceil(log2(c)) slots after the first chunk. Each nonempty size class sets
-    // one bit, so even sparse removals find the smallest sufficient directory without probing its tail.
-    private val chunksByOrder = IntArray(Int.SIZE_BITS - PAGE_SHIFT - chunkShift + 1)
-    private var occupiedOrders = 0
-    private val emptied = EmptyPages(::unlink, ::directoryRemovalWork)
     var size = 0
         private set
     private val rowBytes: Long get() = columns.toLong() * Int.SIZE_BYTES + Long.SIZE_BYTES
     private val rowWork: Long get() = rowBytes / Int.SIZE_BYTES + if (objectColumns) 2L else 0L
-    val preparationWork: Long
-        get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + chunkSize * 2L + chunksByOrder.size + 80L
-    val hasEmptyReservation: Boolean get() = size == 0 && primary?.capacity?.let { it > 0 } == true
+    val preparationWork: Long get() = LEARNED_POLICY_INITIAL_ROWS * rowWork * 2L + 16L
+    val hasEmptyReservation: Boolean get() = size == 0 && pages[0] != null
     val hasRetiredRows: Boolean get() = retiredHead != null
 
     private fun pageAt(index: Int): Page? {
-        if (index == 0) return primary
-        val table = chunks
-        val chunk = index ushr chunkShift
-        return if (chunk < table.size) table[chunk][index and (chunkSize - 1)] else null
+        val table = pages
+        return if (index < table.size) table[index] else null
     }
 
-    private fun chunkOrder(chunk: Int): Int = Int.SIZE_BITS - (chunk - 1).countLeadingZeroBits()
-
-    private fun chunkCapacity(chunk: Int): Int = if (chunk == 0) 1 else (1 shl chunkOrder(chunk)) + 1
-
-    private fun directoryRemovalWork(index: Int): Long {
-        val chunk = index ushr chunkShift
-        return if (chunk != 0 && chunkPages[chunk] == 1) CHUNK_ORDER_WORK else 0L
-    }
-
-    private fun tableInstallWork(index: Int): Long {
-        val chunk = index ushr chunkShift
-        if (chunk == 0) return 0L
-        // Growth prepays the copy that trims the chunk directory after its last chunks empty.
-        val directoryWork = if (chunk < chunks.size) 0L else chunkCapacity(chunk) * 4L
-        val chunkWork =
-            if (chunk < chunks.size && chunks[chunk] !== emptyChunk) 0L else chunkSize * 2L + CHUNK_ORDER_WORK
-        return directoryWork + chunkWork
-    }
-
-    private fun installInTable(index: Int, page: Page) {
-        val chunk = index ushr chunkShift
-        if (chunk >= chunks.size) {
-            val capacity = chunkCapacity(chunk)
-            val previous = chunks
-            chunks = Array(capacity) { if (it < previous.size) previous[it] else emptyChunk }
-            chunkPages = chunkPages.copyOf(capacity)
-        }
-        if (chunks[chunk] === emptyChunk) {
-            chunks[chunk] = arrayOfNulls(chunkSize)
-            if (chunk != 0) {
-                val order = chunkOrder(chunk)
-                chunksByOrder[order]++
-                occupiedOrders = occupiedOrders or (1 shl order)
-            }
-        }
-        chunks[chunk][index and (chunkSize - 1)] = page
-        chunkPages[chunk]++
-    }
-
-    private fun removeFromTable(index: Int) {
-        val chunk = index ushr chunkShift
-        chunks[chunk][index and (chunkSize - 1)] = null
-        if (--chunkPages[chunk] > 0 || chunk == 0) return
-        chunks[chunk] = emptyChunk
-        val order = chunkOrder(chunk)
-        if (--chunksByOrder[order] != 0) return
-        occupiedOrders = occupiedOrders and (1 shl order).inv()
-        val capacity = occupiedOrders.takeHighestOneBit() + 1
-        if (capacity < chunks.size) {
-            val previous = chunks
-            chunks = Array(capacity) { previous[it] }
-            chunkPages = chunkPages.copyOf(capacity)
-        }
-    }
+    private fun tableWork(index: Int): Long = if (index < pages.size) 0L else maxOf(index + 1, pages.size * 2) * 2L
 
     private fun allocationWork(page: Page?, required: Int): Long = when {
         page == null -> pageCapacityFor(required) * rowWork * 2L + 8L
@@ -122,22 +50,17 @@ internal open class LearnedPolicyRows(
     val admissionWork: Long
         get() {
             val index = size ushr PAGE_SHIFT
-            val page = pageAt(index)
-            val insertion =
-                if (index == 0 || page != null) 0L else tableInstallWork(index) + directory.insertionWork(index)
-            return (if (objectColumns) 9L else 7L) + insertion + allocationWork(page, (size and PAGE_MASK) + 1)
+            return (if (objectColumns) 9L else 7L) + tableWork(index) +
+                allocationWork(pageAt(index), (size and PAGE_MASK) + 1)
         }
 
     private fun pageFor(index: Int, required: Int, allocated: (Long) -> Unit): Page {
         val page = pageAt(index)
-        allocated(allocationWork(page, required))
+        allocated(tableWork(index) + allocationWork(page, required))
         if (page == null) {
-            val created = Page(pageCapacityFor(required), columns, objectColumns)
-            if (index == 0) primary = created else {
-                created.slot = directory.getOrPutSlot(index) { created }
-                allocated(directory.lastWork + tableInstallWork(index))
-                installInTable(index, created)
-            }
+            val created = Page(index, pageCapacityFor(required), columns, objectColumns)
+            if (index >= pages.size) pages = pages.copyOf(maxOf(index + 1, pages.size * 2))
+            pages[index] = created
             return created
         }
         if (required > page.capacity) resize(page, pageCapacityFor(required))
@@ -235,21 +158,20 @@ internal open class LearnedPolicyRows(
 
     fun resetRetirements(): Long {
         var work = 2L
-        fun clear(page: Page) {
+        while (true) {
+            val page = retiredHead ?: break
+            retiredHead = page.nextRetired
             page.pending = 0
             page.nextRetired = null
             work += 2L
         }
-        primary?.let(::clear)
-        directory.forEach({ work += it }) { _, page -> clear(page) }
-        retiredHead = null
         retiredTail = null
         return work
     }
 
     fun releaseEmptyReservation() {
         check(size == 0)
-        primary?.let(::discard)
+        pages[0] = null
     }
 
     fun release(index: Int) {
@@ -265,35 +187,7 @@ internal open class LearnedPolicyRows(
             checkNotNull(page.payloads)[slot] = null
         }
         page.retained = page.retained and (1 shl slot).inv()
-        if (page.retained == 0) discard(page)
-    }
-
-    private fun discard(page: Page) {
-        if (page.capacity == 0) return
-        page.values = emptyIntArray()
-        page.admissions = longArrayOf()
-        if (objectColumns) {
-            page.propagators = emptyArray()
-            page.payloads = emptyArray()
-        }
-        page.retained = 0
-        page.pending = 0
-        emptied.add(page)
-    }
-
-    fun sweepDirectory(active: ReclamationPreparation) = emptied.drain({
-        active.fund(it)
-    }, active::advanced)
-
-    private fun unlink(page: Page) {
-        val slot = page.slot
-        if (slot == null) {
-            check(primary === page)
-            primary = null
-        } else {
-            check(directory.remove(slot, {}, {}))
-            removeFromTable(slot.key)
-        }
+        if (page.retained == 0) pages[page.index] = null
     }
 
     fun move(source: Int, target: Int): Long {
@@ -316,32 +210,28 @@ internal open class LearnedPolicyRows(
 
     fun truncateTo(count: Int): Long {
         require(count in 0..size)
-        var work = 4L
         val retained = ((count.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt()
-        if (count == 0) primary?.let {
-            discard(it)
+        var work = 4L
+        if (count and PAGE_MASK != 0) pageAt(retained - 1)?.let { last ->
+            val required = count and PAGE_MASK
+            last.retained = last.retained and ((1 shl required) - 1)
+            last.pending = last.pending and ((1 shl required) - 1)
+            if (last.retained == 0) {
+                pages[retained - 1] = null
+            } else {
+                resize(last, required)
+                work += required * rowWork * 2L
+            }
             work += 8L
         }
-        if (count > 0 && count and PAGE_MASK != 0) {
-            val last = pageAt((count - 1) ushr PAGE_SHIFT)
-            if (last != null) {
-                val required = count and PAGE_MASK
-                last.retained = last.retained and ((1 shl required) - 1)
-                last.pending = last.pending and ((1 shl required) - 1)
-                if (last.retained == 0) {
-                    discard(last)
-                    work += 8L
-                } else {
-                    resize(last, required)
-                    work += required * rowWork * 2L + 8L
-                }
-            }
+        for (index in retained until pages.size) {
+            pages[index]?.pending = 0
+            pages[index] = null
+            work++
         }
-        directory.forEach({ work += it }) { index, page ->
-            if (index >= retained) {
-                discard(page)
-                work += 8L
-            }
+        if (retained < pages.size) {
+            pages = pages.copyOf(maxOf(1, retained))
+            work += pages.size * 2L
         }
         var pending = retiredHead
         retiredHead = null
@@ -356,27 +246,21 @@ internal open class LearnedPolicyRows(
             work += 8L
             pending = next
         }
-        emptied.drain({ work += it })
         size = count
         return work
     }
 
     fun prepareRemap(active: ReclamationPreparation) {
-        val pages = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).coerceAtLeast(1L)
+        val rowPages = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).coerceAtLeast(1L)
         val pageBytes = PAGE_SIZE * rowBytes + 12L
-        if (objectColumns) active.atomic(size * 4L + (directory.size + 1L) * 2L,
-            pages * (pageBytes + PAGE_SIZE * Long.SIZE_BYTES * 2L) * 4L + (directory.size + 1L) * Long.SIZE_BYTES)
-        else active.atomic(size * (columns * 2L + 12L) + pages * pageBytes / Int.SIZE_BYTES * 2L +
-            (directory.size + 1L) * 8L, pages * pageBytes * 4L + (directory.size + 1L) * Long.SIZE_BYTES)
+        val tableBytes = pages.size.toLong() * Long.SIZE_BYTES
+        if (objectColumns) active.atomic(size * 4L + pages.size * 2L,
+            rowPages * (pageBytes + PAGE_SIZE * Long.SIZE_BYTES * 2L) * 4L + tableBytes)
+        else active.atomic(size * (columns * 2L + 12L) + rowPages * pageBytes / Int.SIZE_BYTES * 2L +
+            pages.size * 8L, rowPages * pageBytes * 4L + tableBytes)
     }
 
     private companion object {
-        // Compute the size class, update its count and mask, and read the highest occupied bit.
-        const val CHUNK_ORDER_WORK = 4L
-        const val GENERAL_CHUNK_SHIFT = 7
-        const val NATIVE_CHUNK_SHIFT = 11
-        val GENERAL_EMPTY_CHUNK = arrayOfNulls<Page>(1 shl GENERAL_CHUNK_SHIFT)
-        val NATIVE_EMPTY_CHUNK = arrayOfNulls<Page>(1 shl NATIVE_CHUNK_SHIFT)
         const val PAGE_SHIFT = 4
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1

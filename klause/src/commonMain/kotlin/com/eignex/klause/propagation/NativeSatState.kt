@@ -2,8 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ClausePages
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
@@ -42,7 +44,7 @@ internal class NativeSatState(
     }
 
     // Learned handles remain stable while each payload can release independently of other rows.
-    private val learnedPayloads = NativeLearnedPayloads(state)
+    private val learnedPayloads = ClausePages()
     private var incrementalClauseCount = 0
     private var capPendingReplayCalls = 0L
 
@@ -132,7 +134,6 @@ internal class NativeSatState(
 
     init {
         state.preparationIndexWork += metadata.preparationWork
-        state.preparationIndexWork += learnedPayloads.preparationWork
         // Opening is charged for its logical model-sized setup even when a sibling built the seed.
         state.preparationIndexWork += 2L + watchSeed.populatedLiterals
         if (!sourceOnly) state.work += watchSeed.postingCount
@@ -154,7 +155,7 @@ internal class NativeSatState(
         if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
         val page = learnedPayloads.pageOrNull(index) ?: return false
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val slot = index and ClausePages.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
@@ -190,7 +191,6 @@ internal class NativeSatState(
 
     internal fun sweepRetiredMetadata(budget: ReclamationPreparation) {
         policy.sweepRetiredRows(budget, rowWork = 20L)
-        learnedPayloads.sweepDirectory(budget)
         if (retiredCount > 0) trimLearnedCandidates(policy.capCandidates, budget)
     }
 
@@ -279,7 +279,7 @@ internal class NativeSatState(
 
     private fun flagRetiredPostings(index: Int) {
         val page = learnedPayloads.pageFor(index)
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val slot = index and ClausePages.PAGE_MASK
         val start = page.offsets[slot]
         val slab = page.slab
         watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
@@ -584,9 +584,6 @@ internal class NativeSatState(
 
     private fun retiredOf(i: Int): Boolean = policy.retiredOf(i)
 
-    internal fun <T> withOwnershipBudget(budget: ReclamationPreparation, operation: () -> T): T =
-        learnedPayloads.usingBudget(budget, operation)
-
     internal fun maintainCapWindow(
         cap: Int,
         maxWork: Long,
@@ -605,15 +602,13 @@ internal class NativeSatState(
             return 0
         }
         return state.runCapWindow(policy, maxWork, maxScratchBytes, cancelled) { budget ->
-            withOwnershipBudget(budget) {
-                policy.capRanking.advance(
-                    cap,
-                    policy.permanentClauseCount - incrementalClauseCount,
-                    budget,
-                    capPolicy(budget, canDrop, keep),
-                    retiredPerMille,
-                )
-            }
+            policy.capRanking.advance(
+                cap,
+                policy.permanentClauseCount - incrementalClauseCount,
+                budget,
+                capPolicy(budget, canDrop, keep),
+                retiredPerMille,
+            )
         }
     }
 
@@ -629,7 +624,6 @@ internal class NativeSatState(
             return retained || protected
         }
         override fun prepare(index: Int): Boolean {
-            // A payload-directory miss charges this attempt before the policy debit.
             val length = literalCountOf(index)
             if (!budget.tryVisit(CAP_ROW_POLICY_WORK + 8L)) return false
             budget.visit(0L)
@@ -667,10 +661,7 @@ internal class NativeSatState(
         policy.addBoolReasons(index, delta)
     }
 
-    internal fun retireSelectedLearnedClause(index: Int, budget: ReclamationPreparation): LearnedRetirementResult =
-        withOwnershipBudget(budget) { retireSelected(index, budget) }
-
-    private fun retireSelected(index: Int, budget: ReclamationPreparation): LearnedRetirementResult {
+    internal fun retireSelectedLearnedClause(index: Int, budget: ReclamationPreparation): LearnedRetirementResult {
         if (!initialized || pendingConflict || bcpHead != state.boolPinOrder.size || state.runCancelled) {
             return LearnedRetirementResult(LearnedRetirementStatus.Deferred)
         }
@@ -719,16 +710,12 @@ internal class NativeSatState(
         pbRows?.endBindingScope()
         val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }) { state.work += it }
         var units = false
-        withOwnershipBudget(budget) {
-            var index = learnedCount - 1
-            while (index >= floor) {
-                state.work++
-                if (!retiredOf(index) && !policy.permanentOf(index) && policy.originOf(index) == OWN_ORIGIN) {
-                    check(policy.boolReasonsOf(index) == 0)
-                    if (literalCountOf(index) == 1) units = true
-                    retireRow(index, budget)
-                }
-                index--
+        for (index in learnedCount - 1 downTo floor) {
+            state.work++
+            if (!retiredOf(index) && !policy.permanentOf(index) && policy.originOf(index) == OWN_ORIGIN) {
+                check(policy.boolReasonsOf(index) == 0)
+                if (literalCountOf(index) == 1) units = true
+                retireRow(index, budget)
             }
         }
         if (units) {
@@ -804,12 +791,6 @@ internal class NativeSatState(
     }
 
     internal fun prepareReclamation(
-        budget: ReclamationPreparation,
-        retained: BooleanArray,
-        keep: (Int, Int) -> Boolean,
-    ) = withOwnershipBudget(budget) { prepareRetained(budget, retained, keep) }
-
-    private fun prepareRetained(
         budget: ReclamationPreparation,
         retained: BooleanArray,
         keep: (Int, Int) -> Boolean,
@@ -1215,7 +1196,7 @@ internal class NativeSatState(
                 } else {
                     val learnedIdx = h - baseCount
                     val page = learnedPayloads.pageFor(learnedIdx)
-                    val pSlot = learnedIdx and NativeLearnedPayloads.PAGE_MASK
+                    val pSlot = learnedIdx and ClausePages.PAGE_MASK
                     lits = page.slab
                     litStart = page.offsets[pSlot]
                     len = page.lengths[pSlot]

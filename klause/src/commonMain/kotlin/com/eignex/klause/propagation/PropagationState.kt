@@ -1,22 +1,21 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
-import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
-import com.eignex.klause.factor.global.AffineMatchingScratch
-import com.eignex.klause.factor.global.internals.HallReasonScratch
-import com.eignex.klause.factor.global.internals.ReginDirtyScratch
-import com.eignex.klause.factor.global.internals.ReginGraphScratch
-import com.eignex.klause.factor.global.internals.ReginTarjanScratch
-import com.eignex.klause.factor.scheduling.internals.SchedulingScratch
-import com.eignex.klause.factor.scheduling.internals.SchedulingSortScratch
-import com.eignex.klause.factor.table.TablePropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.factor.arithmetic.ReifiedSumPropagator
+import com.eignex.klause.propagation.factor.bool.ClausePropagator
+import com.eignex.klause.propagation.factor.bool.IndexedPresolveClausePropagator
+import com.eignex.klause.propagation.factor.global.AffineMatchingScratch
+import com.eignex.klause.propagation.factor.global.internals.HallReasonScratch
+import com.eignex.klause.propagation.factor.global.internals.ReginDirtyScratch
+import com.eignex.klause.propagation.factor.global.internals.ReginGraphScratch
+import com.eignex.klause.propagation.factor.global.internals.ReginTarjanScratch
+import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingScratch
+import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingSortScratch
+import com.eignex.klause.propagation.factor.table.TablePropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
@@ -364,6 +363,12 @@ class PropagationState private constructor(
     // binding, so conflict analysis neither cites nor resolves through one, and whatever is learned holds only
     // under the binding. Zero outside a binding, where the root alone plays that part.
     internal var bindingTop = 0
+
+    // Lowest native decision level the active search can backjump to (such as conditioned assumptions or a
+    // rebased seed root). Unlike [bindingTop], facts in `(bindingTop, assertionFloor]` remain as premises in
+    // learned constraints so they stay valid after the scope ends, while PB assertion requires forcing or
+    // conflicting at or above `maxOf(bindingTop, assertionFloor)`.
+    internal var assertionFloor = 0
 
     // General-store index of the first row admitted under the binding in force, or -1 outside one. Compaction is the
     // only renumbering, and it keeps the index on the first surviving row admitted under the binding.

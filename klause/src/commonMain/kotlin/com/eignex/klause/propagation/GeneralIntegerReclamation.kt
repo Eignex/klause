@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
+
 internal fun PropagationState.sweepRetiredGeneralIntegerRows(budget: ReclamationPreparation) {
     if (nativeEngine != null) return
     // The held objective cutoff row subscribes to the same index, so only without it does an empty cache drop it whole.

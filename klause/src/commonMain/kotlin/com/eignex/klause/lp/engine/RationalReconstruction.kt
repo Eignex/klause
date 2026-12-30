@@ -15,13 +15,13 @@ import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.shr
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
+import com.eignex.util.numbers.withQuotientAndRemainder
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -267,7 +267,12 @@ private fun reconstructBigVector(
         while (!d.isZero()) {
             // A reduced input ends at divisor one. Its final convergent is the input itself.
             val last = d == BIG_ONE
-            val a = meter.integer(if (last) n else n / d)
+            var rest = BIG_ZERO
+            val quotient = if (last) n else n.withQuotientAndRemainder(d) { q, r ->
+                rest = r
+                q
+            }
+            val a = meter.integer(quotient)
             val p = meter.integer(if (last) magnitude else a * p1 + p0)
             val q = meter.integer(if (last) value.den else a * q1 + q0)
             if (q > denominator) break
@@ -275,9 +280,8 @@ private fun reconstructBigVector(
             p1 = p
             q0 = q1
             q1 = q
-            val rest = meter.integer(if (last) BIG_ZERO else n.remainderOf(d))
             n = d
-            d = rest
+            d = meter.integer(rest)
         }
         common = meter.integer(common.lcm(q1))
         if (common > denominator) {

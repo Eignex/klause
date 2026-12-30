@@ -1,15 +1,15 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
-import com.eignex.klause.lp.exactForm
 import com.eignex.klause.realProblem
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise

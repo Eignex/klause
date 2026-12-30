@@ -38,11 +38,7 @@ internal class PolynomialBooleanPropagation(
     private val onBacktrack: ((Int) -> Unit)? = null,
 ) : BooleanRegionState {
     private val trail = SearchTrail()
-    private val baseClauses = WatchedClauseStore(
-        initialClauses = nodes.size * 2,
-        initialLiterals = nodes.size * 4,
-        denseLiteralCapacity = nodes.size * 2,
-    )
+    private val baseClauses = WatchedClauseStore(denseLiteralCapacity = nodes.size * 2)
     private val learning = SearchLearning(
         SearchLearnedDbParams(
             maxClauses = QFNRA_CDCL_LEARNED_LIMIT,
@@ -301,7 +297,7 @@ internal class PolynomialBooleanPropagation(
         restart.onRestart()
         learning.onRestart(
             cancelled = { arithmetic.execution.stopped },
-            charge = { arithmetic.step() },
+            charge = { units -> repeat(units.toInt()) { arithmetic.step() } },
         )
     }
 

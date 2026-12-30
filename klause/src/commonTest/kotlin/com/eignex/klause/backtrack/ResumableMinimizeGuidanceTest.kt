@@ -7,6 +7,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
@@ -31,6 +33,7 @@ import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -194,6 +197,68 @@ class ResumableMinimizeGuidanceTest {
                 assertEquals(1.0, published.last())
                 assertEquals(listOf(listOf(0L, 1L), listOf(1L, 0L)), offered.map { it.ints.toList() })
                 assertTrue(result is MinimizeResult.Optimal)
+            }
+    }
+
+    @Test
+    fun `unproductive root rounding skips feasibility pump and hands off to search`() {
+        val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
+            listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+        var rootSolveRan = false
+        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+            override fun newTableauSolver(
+                model: LpModel,
+                cancellation: ExecutionControl,
+                iterationLimit: Int,
+                workLimit: Long,
+                trackDegeneracy: Boolean,
+                pricing: LpPricingOptions,
+                feasibilityTolerance: Double,
+            ): TableauCutSolver {
+                val delegate = ProductionLpEngineFactory.newTableauSolver(
+                    model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+                )
+                return object : TableauCutSolver by delegate, ResumableLpSolver {
+                    private var pausedWork = 0L
+                    override val currentWork: Long get() = pausedWork
+                    override val lastMetrics: LpSolveMetrics get() = LpSolveMetrics(workOps = pausedWork, pivots = 1)
+                    override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray = DoubleArray(model.m)
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                    override fun solvePrimal(warm: Basis?): FloatLpResult? {
+                        error("feasibility pump primal solve should not run after unproductive root rounding")
+                    }
+
+                    override fun openSolve(
+                        allowance: LpFloatAllowance?,
+                        retainFundingStop: Boolean,
+                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
+                        rootSolveRan = true
+                        while (true) {
+                            pausedWork += 5_000L
+                            pauseAt(pausedWork)
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        null
+                    }
+                }
+            }
+        }
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            maxDecisions = 16L,
+            variableSelector = InputOrder,
+            valueSelector = IndomainMin,
+            lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = 100_000L),
+        )
+        val lpTuning = LpTuning(bounding = LpBoundingTuning(rootRoundingUnproductiveWorkDivisor = 20L))
+        BacktrackSolver(problem, LpSolveContext(factory, numericalDeductions = true), lpTuning = lpTuning)
+            .resumable(objective, params).use { search ->
+                val result = assertIs<MinimizeResult.Optimal>(
+                    search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) {},
+                )
+                assertEquals(1.0, result.objective, 1e-9)
+                assertTrue(rootSolveRan)
             }
     }
 }

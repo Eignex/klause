@@ -207,4 +207,32 @@ class RevisedSimplexPricingTest {
             assertEquals(BigFraction.ofLong(4L), certified.lowerBound)
         }
     }
+
+    @Test
+    fun `zero pivot bound resolves should reuse cached duals without repeating objective transpose solves`() {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 10L) {
+            addVar(0L, 10L, cost = -1L)
+            addVar(0L, 10L, cost = 0L)
+        }
+        val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            val first = assertNotNull(solver.solve())
+            assertTrue(solver.lastMetrics.objectiveTransposeSolves > 0L)
+
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(5L)), 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val tightened = assertNotNull(solver.resolveBounds())
+            assertEquals(0, tightened.pivots)
+            assertEquals(0L, solver.lastMetrics.objectiveTransposeSolves)
+            assertTrue(first.duals.contentEquals(tightened.duals))
+
+            assertTrue(trail.pop(0))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val popped = assertNotNull(solver.resolveBounds())
+            assertEquals(0, popped.pivots)
+            assertEquals(0L, solver.lastMetrics.objectiveTransposeSolves)
+            assertTrue(first.duals.contentEquals(popped.duals))
+        }
+    }
 }

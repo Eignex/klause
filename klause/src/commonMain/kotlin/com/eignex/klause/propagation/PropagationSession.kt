@@ -1,17 +1,18 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
-import com.eignex.klause.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.factor.bool.ClausePropagator
+import com.eignex.klause.propagation.factor.bool.WatchedPseudoBooleanPropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn
@@ -1025,6 +1026,7 @@ class PropagationSession private constructor(
     }
 
     internal var collectConflictFactors: Boolean = true
+    internal var analyzeConflicts: Boolean = true
 
     internal fun isDecisionBoolPinned(v: Int): Boolean = decisionBoolPin(v) != -1
 
@@ -1497,10 +1499,8 @@ class PropagationSession private constructor(
             return LearnedRetirementResult(LearnedRetirementStatus.Deferred)
         }
         val budget = selectedRetirementBudget(owner, maxWork, maxScratchBytes, cancelled)
-        return owner.withLearnedOwnershipBudget(budget) {
-            owner.selectedRetirements.capture(index, expectedGeneration, budget, maxRetainedBytes,
-                owner::validateSelectedLearnedRetirement, owner::learnedAdmissionKey)
-        }
+        return owner.selectedRetirements.capture(index, expectedGeneration, budget, maxRetainedBytes,
+            owner::validateSelectedLearnedRetirement, owner::learnedAdmissionKey)
     }
 
     internal fun authorizeLearnedRetirement(
@@ -2121,7 +2121,7 @@ class PropagationSession private constructor(
         val factors = if (collectConflictFactors) state.extractConflictFactors() else emptyIntArray()
         // Analysis also runs before the restore, which rewinds the antecedents and trail it walks. A decision or
         // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
-        val learned: ConflictAnalyzer.AnalysisResult? = run {
+        val learned: ConflictAnalyzer.AnalysisResult? = if (!analyzeConflicts) null else run {
             val nativeClause = state.nativeConflictClause
             val generalClause = state.generalConflictClause
             val nativeReason = state.nativeConflictReason

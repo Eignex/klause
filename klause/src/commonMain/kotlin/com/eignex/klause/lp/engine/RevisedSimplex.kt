@@ -311,6 +311,10 @@ internal class RevisedSimplex(
     )
 
     private val basicValueCache = SimplexBasicValues()
+    private var dualValuesCached = false
+    private var cachedDualObjective: ExactLpObjective? = null
+    private var cachedDualScaleVersion = 0L
+    private var cachedDualCostExponent = 0
 
     private val work = solveControl.work
 
@@ -634,6 +638,7 @@ internal class RevisedSimplex(
             clearSolveOutcome()
             val failure = basisLifecycle.retire()
             basicValueCache.invalidate()
+            invalidateDualCache()
             solvedExactState = null
             failure?.let { throw it }
         }) {
@@ -648,6 +653,7 @@ internal class RevisedSimplex(
     // A singular factorization goes to basis repair; `SimplexBasisRefactor.FAILED` leaves this engine unable to solve
     // until a later call succeeds.
     private fun refactorize(reason: LpRefactorReason): SimplexBasisRefactor = profiled(SimplexProfilePhase.REFACTOR) {
+        invalidateDualCache()
         if (repairStop != null) {
             observations.termination = repairTermination()
             return@profiled SimplexBasisRefactor.FAILED
@@ -796,9 +802,15 @@ internal class RevisedSimplex(
         basisLifecycle.kept = true
     }
 
+    private fun invalidateDualCache() {
+        dualValuesCached = false
+        cachedDualObjective = null
+    }
+
     private fun invalidateBasisDependentState() {
         exactBasisCache.clear()
         clearNumericalPublication()
+        invalidateDualCache()
         ftranDensity = 0.0
         btranDensity = 0.0
         dseFtranDensity = 0.0
@@ -1034,6 +1046,7 @@ internal class RevisedSimplex(
     // `basicVar` must already name the new basis, since a rebuild here factorizes it. `withPivotEta` offers
     // `pivotEtaVec`, which a dual pivot has in hand and a primal one does not.
     private fun foldPivot(r: Int, q: Int, leaving: Int, withPivotEta: Boolean): PivotFold {
+        invalidateDualCache()
         work.add(m)
         nnzB += columnNnz(q) - columnNnz(leaving)
         val solver = solver()
@@ -1071,6 +1084,7 @@ internal class RevisedSimplex(
 
     private fun duals(): DoubleArray {
         if (costPerturbation.active) {
+            invalidateDualCache()
             for (i in 0 until m) dualRhs[i] = costPerturbation.costAt(numerical, basicVar[i])
             return btranDense(dualRhs, dualValues, dualVec, objective = true)
         }
@@ -1618,6 +1632,7 @@ internal class RevisedSimplex(
             progress.dualStallPressure = 0
             progress.dualEpochSteps = 0L
             progress.dualEscalations = 0
+            progress.dualNumericalRecoveryTried = false
             progress.primalDegenerate = 0
             return numericalSolve(progress, block, false, reset = false)
         }
@@ -2417,7 +2432,20 @@ internal class RevisedSimplex(
         val basis = captureBasis(captureEligible = basisCaptureEligible)
         optimalBasis = basis
         optimalPrimal = primal
-        val scaledDuals = checkedDuals ?: duals()
+        val exactState = model.exactState
+        val reuseDuals = checkedDuals == null && !costPerturbation.active && dualValuesCached &&
+            exactState != null && cachedDualObjective === exactState.model.objective &&
+            cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
+            observations.pivots == 0 && observations.refactorizations == 0
+        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
+        if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
+            dualValuesCached = true
+            cachedDualObjective = exactState.model.objective
+            cachedDualScaleVersion = numerical.version
+            cachedDualCostExponent = numerical.costExponent
+        } else {
+            invalidateDualCache()
+        }
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         if (!deferUnscaledSourceDiagnostics || numerical.applied) recordSourceResiduals(beta, y)
@@ -2542,7 +2570,20 @@ internal class RevisedSimplex(
         solvedExactState = model.exactState
         val obj = objectiveAt(beta)
         val primal = sourcePrimalPoint(beta)
-        val scaledDuals = checkedDuals ?: duals()
+        val exactState = model.exactState
+        val reuseDuals = checkedDuals == null && !costPerturbation.active && dualValuesCached &&
+            exactState != null && cachedDualObjective === exactState.model.objective &&
+            cachedDualScaleVersion == numerical.version && cachedDualCostExponent == numerical.costExponent &&
+            observations.pivots == 0 && observations.refactorizations == 0
+        val scaledDuals = checkedDuals ?: if (reuseDuals) dualValues else duals()
+        if (!costPerturbation.active && exactState != null && scaledDuals === dualValues) {
+            dualValuesCached = true
+            cachedDualObjective = exactState.model.objective
+            cachedDualScaleVersion = numerical.version
+            cachedDualCostExponent = numerical.costExponent
+        } else {
+            invalidateDualCache()
+        }
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
         recordSourceResiduals(beta, y)
@@ -2786,6 +2827,7 @@ internal class RevisedSimplex(
         if (rejectedExactBasis?.contentEquals(warm.basicVars) == true) return false
         basisCaptureEligible = basisCaptureEligible && warm.captureEligible
         if (!basisStatusConsistent(model, warm.basicVars, warm.status)) return false
+        invalidateDualCache()
         warm.basicVars.copyInto(basicVar)
         warm.status.copyInto(status)
         refactorPolicy.importResidualBackoff(warm.residualBackoff)
@@ -2808,6 +2850,7 @@ internal class RevisedSimplex(
     // Returns whether the all-logical start is dual-feasible by inspection.
     private fun coldStart(): Boolean {
         exactBasisCache.clear()
+        invalidateDualCache()
         pricingState.initSteepestEdge()
         var dualFeasible = true
         for (i in 0 until m) {
@@ -2829,6 +2872,7 @@ internal class RevisedSimplex(
     // All slacks basic, structurals at lower: primal-feasible whenever each rhs(i) is within its slack's bounds.
     private fun lowerStart() {
         exactBasisCache.clear()
+        invalidateDualCache()
         pricingState.invalidateWeights()
         for (i in 0 until m) {
             basicVar[i] = model.slackCol(i)

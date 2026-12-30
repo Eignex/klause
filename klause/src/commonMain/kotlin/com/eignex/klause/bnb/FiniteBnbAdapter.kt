@@ -207,6 +207,7 @@ internal class FiniteBnbAdapter(
     private var lastRootCutResult: BnbNodeLpResult.Optimal? = null
     private var rootLpSolved = false
     private var leftRoot = false
+    private var rootBoundObserved = false
     private var globalUnsat = false
     private var rootHasCutoffBounds = false
     private val rootRcFixings = ArrayList<BnbBoundChange>()
@@ -537,10 +538,7 @@ internal class FiniteBnbAdapter(
         val workingModel = driver.solver.state.ownerWorkingModel()
         if (node.depth == 0) {
             rootLpNeedsCutResolve = false
-            if (term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
-                term == LpFloatTermination.UNBOUNDED_CANDIDATE
-            ) {
+            if (term != LpFloatTermination.CANCELLED && !stop()) {
                 rootLpSolved = true
                 if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
                     lastRootBasis = floatRes?.basis ?: lastRootBasis
@@ -752,8 +750,8 @@ internal class FiniteBnbAdapter(
         if (rootLpNeedsCutResolve) {
             when (val resumed = solveNodeLp(node, lastRootBasis, stop) { cutStop() }) {
                 is BnbNodeLpResult.Optimal -> if (resumed.isFallback) {
-                    finishRootCuts()
-                    return resumed
+                    pendingRootCutResolveObjective = Double.NaN
+                    return if (startPoint.isFallback) resumed else startPoint
                 } else {
                     startPoint = resumed
                 }
@@ -1202,7 +1200,29 @@ internal class FiniteBnbAdapter(
         val outcome = driver.solveRootFloat(stop, sink.lp)
         if (stop()) return
         rootLpDirty = false
-        settleRootLp(outcome, stop)
+        val rootLp = settleRootLp(outcome, stop) ?: return
+        val resumeInitialCuts = hasPendingInitialRootCuts()
+        if (resumeInitialCuts && lpConfig.resolved(LpTechnique.CUTS) && !globalUnsat &&
+            !rootLp.isFallback && !stop()
+        ) {
+            val cutStop = stop.shorten(tuning.rootCutSliceFraction)
+            val syntheticRoot = BnbNode.root(
+                bound = rootLp.certifiedBound,
+                exactBound = rootLp.exactBound,
+                basis = rootLp.basis,
+                lpObjective = rootLp.objective,
+            )
+            when (val cutResult = resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)) {
+                is BnbNodeLpResult.Infeasible -> globalUnsat = true
+                is BnbNodeLpResult.Optimal -> if (!cutResult.isFallback) {
+                    recordRestartDualBound(cutResult.certifiedBound, cutResult.exactBound, observeAsRootBound = true)
+                }
+                else -> Unit
+            }
+            if (!stop()) {
+                exchangeCuts(stop, flushToLp = !globalUnsat)
+            }
+        }
     }
 
     private fun clauseKey(literals: IntArray): Long {
@@ -1229,7 +1249,10 @@ internal class FiniteBnbAdapter(
                 null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
                 true -> Unit
             }
-            if (applyNewRootBoundsToLp(stop)) rootLpDirty = true
+            if (applyNewRootBoundsToLp(stop)) {
+                rootLpDirty = true
+                if (!rootBoundObserved || hasPendingInitialRootCuts()) pendingRootReprocess = true
+            }
             if (globalUnsat) return BnbPropagationOutcome.Infeasible()
             if (stop()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
         }
@@ -1267,6 +1290,7 @@ internal class FiniteBnbAdapter(
 
         var cutsAdded = 0
         val resumeInitialCuts = hasPendingInitialRootCuts()
+        val recoveringRootBound = !rootBoundObserved || resumeInitialCuts
         val maxExtraRounds = minOf(
             tuning.inRootCutRoundsPerRestart,
             (tuning.inRootMaxCutRounds - inRootCutRoundsUsed).coerceAtLeast(0),
@@ -1309,7 +1333,7 @@ internal class FiniteBnbAdapter(
             }
         }
         if (!globalUnsat && !rootLp.isFallback) {
-            recordRestartDualBound(rootLp.certifiedBound, rootLp.exactBound)
+            recordRestartDualBound(rootLp.certifiedBound, rootLp.exactBound, observeAsRootBound = recoveringRootBound)
         }
         rootLpDirty = false
         return BnbInRootRestartOutcome(probeFixings = probeFixings, cutsAdded = cutsAdded)
@@ -1369,6 +1393,8 @@ internal class FiniteBnbAdapter(
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = outcome.result ?: return null
+                rootLpSolved = true
+                res.basis?.let { lastRootBasis = it }
                 val (rawBound, rawExact) = computeDualBound(workingModel, res, stop)
                 recordRestartDualBound(rawBound, rawExact)
                 res.toNodeLp(rawBound, rawExact, outcome.pivots, objective = res.objective + objectiveConstant)
@@ -1377,12 +1403,28 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    private fun recordRestartDualBound(rawBound: Double, rawExact: BigFraction?) {
+    private fun recordRestartDualBound(
+        rawBound: Double,
+        rawExact: BigFraction?,
+        observeAsRootBound: Boolean = false,
+    ) {
+        val published = if (importedPeerDeductions) {
+            minOf(rawBound, externalIncumbentCutoff())
+        } else {
+            rawBound
+        }
         if (importedPeerDeductions) {
-            val capped = minOf(rawBound, externalIncumbentCutoff())
-            if (capped.isFinite()) pendingRestartDualBound = capped to null
+            if (published.isFinite()) pendingRestartDualBound = published to null
         } else if (rawBound.isFinite() || rawExact != null) {
             pendingRestartDualBound = rawBound to rawExact
+        }
+        if (objective != null && published.isFinite() && (!rootBoundObserved || observeAsRootBound)) {
+            val tol = if (numericalMode) bnbBoundPruningTolerance(feasibilityTolerance) else 0.0
+            val eff = effectiveDualBound(published, integralObjective, tol)
+            if (eff.isFinite()) {
+                sink.lp.observeRootBound(0, eff)
+                rootBoundObserved = true
+            }
         }
     }
 
@@ -1857,13 +1899,13 @@ internal class FiniteBnbAdapter(
         if (result.isFallback) {
             if (stop()) return BnbIncumbentCheck.Paused
             findUnfixedCpBranch()?.let { return BnbIncumbentCheck.NeedsBranching(it) }
-            return checkFixedLeaf(stop)
+            return checkFixedLeaf(node, stop, result)
         }
 
         // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
         // even when the pre-fixing LP primal vector still has fractional entries.
         if (allDiscreteFixed(problem, session)) {
-            return checkFixedLeaf(if (hasReals) stop else params.cancellation, result)
+            return checkFixedLeaf(node, if (hasReals) stop else params.cancellation, result)
         }
 
         val allLpDiscreteIntegral = isLpDiscreteIntegral(result.primal)
@@ -1877,7 +1919,13 @@ internal class FiniteBnbAdapter(
                     return outcome.check.copy(canCloseLeaf = isSatisfactionComplete() || fixedLeaf || numLpOptimal)
                 }
                 LeafOutcome.Paused -> return BnbIncumbentCheck.Paused
-                is LeafOutcome.Indeterminate -> return BnbIncumbentCheck.Indeterminate(outcome.reason)
+                is LeafOutcome.Indeterminate -> {
+                    if (params.cancellation()) return BnbIncumbentCheck.Indeterminate(outcome.reason)
+                    if (verifyStop()) return BnbIncumbentCheck.Paused
+                    (violatedRowBranch(result.primal) ?: findUnfixedCpBranch())
+                        ?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+                    return BnbIncumbentCheck.UnresolvedLeaf(result.certifiedBound, result.exactBound, outcome.reason)
+                }
                 LeafOutcome.Infeasible -> {
                     // LP discrete columns are integral, but either a CP variable outside LP is unfixed
                     // or a hole/factor rejected the rounded point -> branch on the row it violates, else on an
@@ -1963,6 +2011,7 @@ internal class FiniteBnbAdapter(
     }
 
     private fun checkFixedLeaf(
+        node: BnbNode,
         stop: ExecutionControl,
         nodeLp: BnbNodeLpResult.Optimal? = null,
     ): BnbIncumbentCheck =
@@ -1970,7 +2019,15 @@ internal class FiniteBnbAdapter(
             is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
             LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
             LeafOutcome.Paused -> BnbIncumbentCheck.Paused
-            is LeafOutcome.Indeterminate -> BnbIncumbentCheck.Indeterminate(outcome.reason)
+            is LeafOutcome.Indeterminate -> when {
+                params.cancellation() -> BnbIncumbentCheck.Indeterminate(outcome.reason)
+                stop() -> BnbIncumbentCheck.Paused
+                else -> BnbIncumbentCheck.UnresolvedLeaf(
+                    nodeLp?.certifiedBound ?: node.dualBound,
+                    nodeLp?.exactBound ?: node.exactDualBound,
+                    outcome.reason,
+                )
+            }
         }
 
     private sealed interface LeafOutcome {
@@ -2462,6 +2519,7 @@ internal class FiniteBnbAdapter(
             }
             if (!leftRoot) {
                 sink.lp.observeRootBound(0, published)
+                rootBoundObserved = true
             }
             onDualBound(published)
         }

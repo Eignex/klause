@@ -48,6 +48,12 @@ internal inline fun <R> BigFraction.enclosedBy(use: (nearest: Double, below: Dou
     return use(nearest, if (side > 0) nearest.nextDown() else nearest, if (side < 0) nearest.nextUp() else nearest)
 }
 
+// Largest double at or below this integer; past 2⁵³ widening rounds to nearest and can round up.
+internal fun Long.floorDouble(): Double {
+    val nearest = toDouble()
+    return if (nearest >= TWO_POW_63 || nearest.toLong() > this) nearest.nextDown() else nearest
+}
+
 // Largest double at or below this value, so a rounded bound stays proved: finite above the largest one.
 internal fun BigFraction.floorDouble(): Double = enclosedBy { _, below, _ -> below }
 

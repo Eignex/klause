@@ -55,10 +55,14 @@ internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024
 
 // Initial capacities of the flat learned-clause store arrays. Page 0 of the clause metadata starts at
 // LEARNED_INITIAL_CLAUSE_CAPACITY and doubles up to one full page; other arrays double dynamically on demand.
-internal const val LEARNED_INITIAL_LITERAL_CAPACITY: Int = 64
 internal const val LEARNED_INITIAL_CLAUSE_CAPACITY: Int = 16
 internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
 internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
+
+// Each clause page starts its literal slab at least at this floor, doubling on overflow and compacting when live
+// literals drop below 1 / CLAUSE_PAGE_COMPACT_DIVISOR of slab capacity.
+internal const val CLAUSE_PAGE_MIN_SLAB_CAPACITY: Int = 16
+internal const val CLAUSE_PAGE_COMPACT_DIVISOR: Int = 2
 
 // Fixed page size (2^12 = 4096 clauses, ~264 KiB across the parallel metadata arrays) for clause metadata beyond
 // page 0. Keeps small stores compact while eliminating multi-hundred-megabyte doubling copies on large clause counts.
@@ -72,6 +76,10 @@ internal const val LEARNED_MAX_DENSE_EQ_LITERAL: Int = 1 shl 20
 
 // Reclamation work charged per retired learned clause during budgeted count-cap reduction.
 internal const val LEARNED_RETIRE_WORK: Long = 16L
+
+// Reclamation work reserved per unit of a cleanup step that cannot be interrupted; remaining work defers to the next
+// cleanup pass.
+internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
 
 // Exponential-moving-average restart parameters (Biere and Fröhlich, "Evaluating CDCL Restart Schemes", POS 2015,
 // https://doi.org/10.29007/89dw): restart when `fastLbd * margin > slowLbd` once `warmup` conflicts have elapsed

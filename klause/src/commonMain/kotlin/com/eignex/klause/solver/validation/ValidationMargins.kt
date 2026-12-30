@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BigFraction
 
@@ -9,8 +8,7 @@ import com.eignex.util.numbers.BigFraction
 // Relative slack between an arm's claimed objective and the one re-evaluated from its assignment: 10x the LP
 // feasibility tolerance (1e-6 at the default 1e-7), tolerating binary64 summation drift across workers. Exceeding
 // rejects the candidate witness.
-internal fun objectiveClaimTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
-    10.0 * feasibilityTolerance
+internal fun objectiveClaimTolerance(feasibilityTolerance: Double): Double = 10.0 * feasibilityTolerance
 
 // Relative error up to which an exact-evaluated objective is reported as a binary64 number (9 significant digits,
 // well inside the default 1e-7 feasibility tolerance and far above binary64 rounding). Exceeding declines the

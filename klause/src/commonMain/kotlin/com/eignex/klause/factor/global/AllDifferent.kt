@@ -316,3 +316,21 @@ class AllDifferent private constructor(
             MixedVars(spanInts = storage.vars, boolVars = storage.presents.litVars())
     }
 }
+
+internal class AffineDistinctOperands(val vars: IntArray, val offsets: List<BigInt>)
+
+internal fun AllDifferent.affineIntegerOperands(): AffineDistinctOperands? {
+    if (!isAffine || activator != LinearRow.ALWAYS) return null
+    val positions = operands
+    if (positions.any {
+            it.size != 1 || !Term.isInt(it.references.single()) ||
+                it.coefficients.single() != BigFraction.ONE || !it.constant.isInteger
+        }
+    ) {
+        return null
+    }
+    return AffineDistinctOperands(
+        IntArray(positions.size) { Term.intVar(positions[it].references.single()) },
+        positions.map { it.constant.num },
+    )
+}

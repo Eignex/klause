@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.FiniteBnbSearch
 import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -356,14 +357,17 @@ internal data class BacktrackWorkerConfig(
     }
 }
 
-// Linear and Boolean-linear models are represented completely by the node LPs once conditional rows bind and
-// disequalities split, so B&B branches without needing CDCL learning over non-linear CP globals.
-internal fun isLinearBnbModel(problem: Problem): Boolean = problem.factors.all { factor ->
-    when (factor) {
-        is Linear -> factor.realVars.isEmpty() || factor.hasClosedRows
-        else -> factor.linearForm is LinearForm.Conjunction
+// Linear and Boolean-linear models (with or without symmetry breaking) are represented by the node LPs once
+// conditional rows bind and disequalities split, while `PropagationSession` enforces symmetry handling and
+// forwards orbital fixings to the node LP.
+internal fun isLinearBnbModel(problem: Problem): Boolean =
+    (problem.factors.isEmpty() || problem.factors.any { it !is SymmetryHandling }) && problem.factors.all { factor ->
+        when (factor) {
+            is Linear -> factor.realVars.isEmpty() || factor.hasClosedRows
+            is SymmetryHandling -> true
+            else -> factor.linearForm is LinearForm.Conjunction
+        }
     }
-}
 
 // A strict row, a disequality or an equivalence over a real has an open side, whose optimum the node LP cannot attain.
 private val Linear.hasClosedRows: Boolean

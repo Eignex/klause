@@ -69,23 +69,37 @@ sealed interface FExpr {
         }
 
         /** Substitute the scalar `%<digits>` placeholder [Ref]s in [template] with [tokens] — each token
-         *  parsed as a [Num] when numeric, else a [Ref] — reproducing the tree of an expanded-then-parsed
-         *  instance. An out-of-range index keeps its placeholder verbatim, exactly as string expansion
-         *  leaves it. [template] must satisfy [isScalarTemplate]. */
+         *  parsed as an [FExpr] — reproducing the tree of an expanded-then-parsed instance. An out-of-range
+         *  index keeps its placeholder verbatim, exactly as string expansion leaves it. [template] must
+         *  satisfy [isScalarTemplate]. */
         fun substitute(template: FExpr, tokens: List<String>): FExpr = when (template) {
             is Ref -> {
                 val idx = placeholderIndex(template.name)
                 if (idx < 0) {
                     template
                 } else {
-                    tokens.getOrNull(idx)?.let { t -> t.toIntOrNull()?.let { Num(it) } ?: Ref(t) } ?: template
+                    tokens.getOrNull(idx)?.let(::parseToken) ?: template
                 }
             }
 
-            is Call -> Call(template.fn, template.args.map { substitute(it, tokens) })
+            is Call -> {
+                val fnIdx = placeholderIndex(template.fn)
+                val fn = if (fnIdx >= 0) tokens.getOrNull(fnIdx) ?: template.fn else template.fn
+                Call(fn, template.args.map { substitute(it, tokens) })
+            }
 
             is Num, is SetLit -> template
         }
+
+        // Fast path for plain variable references and integers; calls and sets fall back to full parsing.
+        private fun parseToken(token: String): FExpr {
+            if (token.isNotEmpty() && token.all(::isTokenChar)) {
+                return token.toIntOrNull()?.let { Num(it) } ?: Ref(token)
+            }
+            return parse(token)
+        }
+
+        private fun isTokenChar(c: Char): Boolean = c.isLetterOrDigit() || c in "_-[]%"
 
         // The index `i` of a `%i` placeholder `Ref` name, or `-1` for an ordinary variable reference.
         private fun placeholderIndex(name: String): Int {
@@ -147,7 +161,7 @@ sealed interface FExpr {
             val start = pos
             // `%` lets a group's scalar template parse its `%i` placeholders as `Ref`s (`substitute` then
             // replaces them per instance); a real expression never contains `%` (modulo is `mod`).
-            while (pos < s.length && (s[pos].isLetterOrDigit() || s[pos] in "_-[]%")) pos++
+            while (pos < s.length && isTokenChar(s[pos])) pos++
             require(pos > start) { "expected token in '$s' at $pos" }
             return s.substring(start, pos)
         }

@@ -6,7 +6,7 @@ import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.validation.refuteOpenWitness
+import com.eignex.klause.solver.validation.finite.refuteOpenWitness
 import com.eignex.klause.util.ExecutionControl
 
 // Completes a local-search candidate over an open model whose objective weighs continuous columns: the residual LP

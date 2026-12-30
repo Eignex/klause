@@ -234,7 +234,7 @@ internal object SymmetryBreaking {
             0L
         }
         for (f in extra) {
-            ingestWork = saturatedAdd(ingestWork, 1L + factorDegree(f))
+            ingestWork = saturatedAdd(ingestWork, PresolveMatrixCodec.ingestWork(f, markAsModified = true))
         }
         if (!control.fitsOrStop(ingestWork)) {
             return SymmetryBreakingResult.INTERRUPTED
@@ -246,7 +246,7 @@ internal object SymmetryBreaking {
             matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         }
         for (f in extra) {
-            PresolveMatrixCodec.ingestFactor(
+            PresolveMatrixCodec.ingestReservedFactor(
                 matrix = matrix,
                 factor = f,
                 isImplied = false,

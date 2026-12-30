@@ -37,10 +37,20 @@ internal class FactorExpansion(
 
     // Swaps the emitted factors in for `original` once their commit work, `workOf` each, fits the scan.
     inline fun commit(original: Factor, workOf: (Factor) -> Long): ExpansionOutcome {
-        var work = saturatedAdd(addedBools.toLong(), 2L + original.boolVars.size + original.intVars.size)
-        for (factor in emitted) work = saturatedAdd(work, workOf(factor))
+        var work = baseCommitWork(original)
+        for (factor in emitted) {
+            work = saturatedAdd(
+                work,
+                maxOf(workOf(factor), PresolveMatrixCodec.ingestWork(factor, markAsModified = true)),
+            )
+        }
         return commit(work)
     }
+
+    internal fun baseCommitWork(original: Factor): Long = saturatedAdd(
+        addedBools.toLong(),
+        maxOf(2L + original.boolVars.size + original.intVars.size, PresolveMatrixCodec.tombstoneWork(matrix, slot)),
+    )
 
     fun commit(work: Long): ExpansionOutcome {
         if (!scan.fitsPresolveWork(work) || scan.isCancelled()) return ExpansionOutcome.INTERRUPTED
@@ -48,7 +58,7 @@ internal class FactorExpansion(
         if (addedBools > 0) matrix.appendBoolColumns(addedBools, scan)
         matrix.tombstone(slot, scan)
         for (factor in emitted) {
-            val slotId = PresolveMatrixCodec.ingestFactor(
+            PresolveMatrixCodec.ingestReservedFactor(
                 matrix = matrix,
                 factor = factor,
                 isImplied = wasImplied,
@@ -56,9 +66,6 @@ internal class FactorExpansion(
                 foldSingleVar = false,
                 markAsModified = true,
             )
-            check(slotId != PresolveMatrixCodec.INGEST_STOPPED) {
-                "reserved factor expansion commit work unexpectedly exhausted during ingestion"
-            }
         }
         if (addedBools > 0) matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         return ExpansionOutcome.EXPANDED

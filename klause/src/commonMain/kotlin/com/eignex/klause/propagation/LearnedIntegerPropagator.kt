@@ -1,11 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.LinearPropagator
-import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
-import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
-import com.eignex.klause.factor.arithmetic.internals.propagateWordSafeLinearUpperBoundFrom
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
+import com.eignex.klause.propagation.factor.arithmetic.internals.propagateLinearBounds
+import com.eignex.klause.propagation.factor.arithmetic.internals.propagateWordSafeLinearUpperBound
+import com.eignex.klause.propagation.factor.arithmetic.internals.propagateWordSafeLinearUpperBoundFrom
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO

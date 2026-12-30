@@ -602,4 +602,42 @@ class PortfolioSchedulerTest {
 
         assertEquals(0, finalSettlement.retirement?.arm)
     }
+
+    @Test
+    fun `auxiliary core guided arm should wake ahead of improvement only heuristics once primary probes finish`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS, improvementOnly = true),
+            SchedulingArm(
+                ArmFamily.Backtrack,
+                emptySet(),
+                auxiliaryProof = true,
+                retainInitialProofCoverage = true,
+                improvementOnly = true,
+            ),
+        )
+        val snap = Array(4) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val localRoster = SchedulingRoster(arms, snap, BooleanArray(4), BooleanArray(4))
+        val scheduler = PortfolioScheduler(localRoster, settings, fixedBandit(4, 0))
+        repeat(FAST_START_COMPLETE_PROBES) { turn ->
+            val bt = checkNotNull(scheduler.claim(0) { it == 0 })
+            scheduler.settle(bt, null, newSearch = turn == 0, work = bt.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(bt, 0L)
+        }
+        val ls = checkNotNull(scheduler.claim(0) { it == 1 })
+        scheduler.settle(ls, null, newSearch = true, work = ls.sliceWork, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(ls, 0L)
+        scheduler.endFeasibilityCoverage()
+        scheduler.incumbentImproved(1)
+        scheduler.startImprovementPhase()
+
+        // Immediately after primary arms finish probing and an incumbent arrives, bt/core-guided (arm 3) should
+        // wake without waiting behind alns (arm 2) or staggered warm cooldown turns.
+        val next = checkNotNull(scheduler.claim(0))
+
+        assertEquals(3, next.arm)
+    }
 }

@@ -106,6 +106,7 @@ class SearchSession(
 
     // The refutation the traversal of an assumption query met at its conditioned root.
     internal var queryRootConflict: SearchExplanation? = null
+    internal var queryRootLevel: Int = 0
     private var lastPushCreatedLevel = false
 
     // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
@@ -131,9 +132,10 @@ class SearchSession(
         learning.unassigned(variable)
         unassignListener?.onUnassign(variable, value)
     }
+    private val cancellationRequested: () -> Boolean = ::cancelled
     private val conflictAnalyzer = SearchConflictAnalyzer(
         charge = { executionControls.cancellation.charge(it) },
-        cancelled = ::cancelled,
+        cancelled = cancellationRequested,
     )
     private var clauseExchange: SearchClauseExchange? = null
     private var importingPeerClause = false
@@ -251,7 +253,7 @@ class SearchSession(
     }
 
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
-        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             requestCancellationPoll()
             return null
@@ -644,6 +646,7 @@ class SearchSession(
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
+        if (decisionLevel < queryRootLevel) queryRootLevel = decisionLevel
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size, decisionLevel)
         owesPropagation = false
@@ -727,7 +730,7 @@ class SearchSession(
             when (val outcome = checkForRun()) {
                 is LeafCheckResult.Check -> return outcome.result
                 LeafCheckResult.Rebranch -> {
-                    val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+                    val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
                     if (literal >= 0 || literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
                         return ComponentCheck.Indeterminate
                     }
@@ -774,7 +777,7 @@ class SearchSession(
         } finally {
             inLeafCheck = false
         }
-        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+        val literal = learning.unassignedPermanentLiteral(this, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             return LeafCheckResult.Check(ComponentCheck.Indeterminate)
         }
@@ -907,7 +910,7 @@ class SearchSession(
 
     internal fun restartAt(decisionLevel: Int): ComponentResult {
         popTo(decisionLevel)
-        learning.onRestart(::cancelled) { executionControls.cancellation.charge(1L) }
+        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(it) }
         if (decisionLevel == 0 && bindingTop == 0) {
             exchangeClausesAtRoot()
         }
@@ -1245,7 +1248,7 @@ class SearchSession(
         conflictOwner = null
         val stop = executionControls.cancellation
         val bounded = !stop.workScheduled && stop.stopPolling != null
-        return learning.propagate(learnedHost, trail, bounded, ::cancelled)
+        return learning.propagate(learnedHost, trail, bounded, cancellationRequested)
     }
 
     override fun truth(literal: Int): Boolean? = trail.truth(literal)
