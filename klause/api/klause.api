@@ -15027,6 +15027,7 @@ public final class com/eignex/klause/solver/source/SourceExecutionKind : java/la
 	public static final field NONLINEAR_INTEGER Lcom/eignex/klause/solver/source/SourceExecutionKind;
 	public static final field POLYNOMIAL Lcom/eignex/klause/solver/source/SourceExecutionKind;
 	public static final field REFUTED Lcom/eignex/klause/solver/source/SourceExecutionKind;
+	public static final field SESSION Lcom/eignex/klause/solver/source/SourceExecutionKind;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/eignex/klause/solver/source/SourceExecutionKind;
 	public static fun values ()[Lcom/eignex/klause/solver/source/SourceExecutionKind;

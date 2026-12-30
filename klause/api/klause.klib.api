@@ -968,6 +968,7 @@ final enum class com.eignex.klause.solver.source/SourceExecutionKind : kotlin/En
     enum entry NONLINEAR_INTEGER // com.eignex.klause.solver.source/SourceExecutionKind.NONLINEAR_INTEGER|null[0]
     enum entry POLYNOMIAL // com.eignex.klause.solver.source/SourceExecutionKind.POLYNOMIAL|null[0]
     enum entry REFUTED // com.eignex.klause.solver.source/SourceExecutionKind.REFUTED|null[0]
+    enum entry SESSION // com.eignex.klause.solver.source/SourceExecutionKind.SESSION|null[0]
 
     final val entries // com.eignex.klause.solver.source/SourceExecutionKind.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<com.eignex.klause.solver.source/SourceExecutionKind> // com.eignex.klause.solver.source/SourceExecutionKind.entries.<get-entries>|<get-entries>#static(){}[0]
