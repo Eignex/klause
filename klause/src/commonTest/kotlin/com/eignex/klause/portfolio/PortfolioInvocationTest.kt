@@ -70,7 +70,8 @@ class PortfolioInvocationTest {
                 scope.forkJoin(3) { results[slot.index][it]++ }
             }
         }
-        val invocation = PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 2), evidence)
+        val controls = PortfolioInvocationControls(parallelism = 2)
+        val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
 
         invocation.use { it.solve(ExecutionControl.Never) }
 
@@ -108,7 +109,8 @@ class PortfolioInvocationTest {
             slot.own(AutoCloseable { closed[slot.index] = true })
             singleSliceWorker { slot.executionScope.forkJoin(2) { if (it == 1) throw failure } }
         }
-        val invocation = PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 2), evidence)
+        val controls = PortfolioInvocationControls(parallelism = 2)
+        val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
 
         val thrown = assertFailsWith<IllegalStateException> {
             invocation.use { it.solve(ExecutionControl.Never) }
