@@ -493,17 +493,19 @@ private fun PropagationState.emptiedDomain(v: Int): Boolean {
 }
 
 private fun PropagationState.recordIntNarrowingFactor(v: Int) {
-    if (currentFactor in 0 until baseFactorCount) boundHistory.recordNarrowingFactor(v, currentFactor)
+    if (collectConflictFactors && currentFactor in 0 until baseFactorCount) {
+        boundHistory.recordNarrowingFactor(v, currentFactor, undo.size, undoLogging)
+    }
 }
 
 private fun PropagationState.seedIntNarrowingReasons(v: Int) {
-    boundHistory.forEachNarrowingFactor(v) { seedConflictFactor(it) }
+    if (collectConflictFactors) boundHistory.forEachNarrowingFactor(v) { seedConflictFactor(it) }
 }
 
 internal fun PropagationState.seedConflictFactor(fid: Int) {
     if (fid < 0) return
     noteLearnedUse(fid) // a learned clause that detects a conflict counts as reused
-    conflictSeedFactors.add(fid)
+    if (collectConflictFactors) conflictSeedFactors.add(fid)
 }
 
 internal fun PropagationState.setIntImpl(v: Int, value: Long, antecedents: IntArray?): Boolean =

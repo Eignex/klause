@@ -768,6 +768,7 @@ class PropagationState private constructor(
     // When false (e.g. probing without conflict analysis), mutators skip explanation reasons and unwatched atom
     // materialization/wakes while keeping reversible domain/hole history and watched-atom wakes intact.
     internal var trackExplanations: Boolean = true
+    internal var collectConflictFactors: Boolean = true
 
     // Incremental bool part of the trivial objective lower bound: `Σ_b contribution(b)` with
     // `contribution(b) = pinned ? (value ? w : 0) : min(w, 0)`. Pinning only raises it, so it lives on the
