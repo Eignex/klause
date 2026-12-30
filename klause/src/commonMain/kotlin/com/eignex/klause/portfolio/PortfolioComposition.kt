@@ -137,8 +137,6 @@ data class PortfolioScenario(
     val optimalityGap: OptimalityGap? = null,
     /** Drive every scheduling and admission decision from charged work instead of elapsed time. */
     val reproducible: Boolean = false,
-    /** Whether the caller explicitly capped segment work via [maxSliceWork]. */
-    val explicitMaxSliceWork: Boolean = maxSliceWork != DEFAULT_MAX_SLICE_WORK,
 ) {
     init {
         require(cores >= 1) { "cores must be ≥ 1" }

@@ -8,6 +8,7 @@ import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.CompanionRole
+import com.eignex.klause.portfolio.DEFAULT_MAX_SLICE_WORK
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
@@ -149,7 +150,8 @@ internal fun FinitePipeline.portfolioExecutor(
             cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
-            explicitMaxSliceWork = scenario.explicitMaxSliceWork,
+            explicitMaxSliceWork = tuning.portfolio.explicitMaxSliceWork ||
+                scenario.maxSliceWork != DEFAULT_MAX_SLICE_WORK,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
             reseedStaleThreshold = scenario.reseedStaleThreshold,
             booleanProofTasks = booleanProofTasks,
