@@ -2,10 +2,8 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
@@ -169,37 +167,22 @@ class LocalSearchRunTest {
 
     @Test
     fun `start completion witness is published even when its work exhausts the node budget`() {
-        val factor = Linear.real(
-            intVars = IntArray(0),
-            intCoeffs = DoubleArray(0),
-            realVars = intArrayOf(0),
-            realCoeffs = doubleArrayOf(1.0),
-            op = LinearOp.EQ,
-            bound = 5.0,
-        )
-        val problem = Problem(
-            numBoolVars = 0,
-            intBounds = emptyArray(),
-            factors = arrayOf(factor),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(10.0),
-        )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        val completion = CandidateCompletion { _, _ ->
-            Completion.Witness(Sample(BooleanArray(0), LongArray(0), doubleArrayOf(5.0)), work = 2L)
+        val engine = completionTestEngine { candidate, _ ->
+            Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 2L)
         }
-        val engine = LocalSearchEngine(LocalSearchModel.open(problem), completion = completion)
         val params = LocalSearchParams(
             maxFlips = 10L,
             nodeBudget = NodeBudget(2L),
             randomSeed = 1L,
-            initialAssignment = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0)),
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(2L), doubleArrayOf(0.0)),
         )
 
-        val result = engine.minimize(objective, params)
+        val result = engine.improvements(objective, params).last()
 
         val found = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(5.0, found.objective)
+        assertEquals(2L, found.sample.intValue(0))
+        assertEquals(0.5, found.sample.approximateRealValue(0))
+        assertEquals(0.5, found.objective)
     }
 }
