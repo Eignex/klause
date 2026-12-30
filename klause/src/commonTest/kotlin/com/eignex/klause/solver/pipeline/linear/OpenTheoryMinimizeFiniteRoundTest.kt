@@ -94,9 +94,17 @@ class OpenTheoryMinimizeFiniteRoundTest {
         val work = optimum.stats.openTheory
         assertTrue(work.openIntDecisions > 0)
         assertEquals(work.openBoolDecisions + work.openIntDecisions + work.openTheoryDecisions, nodes.spent)
+        val referenceBudget = PresolveBudget(10_000_000)
+        OpenTheoryMinimizer(
+            source, objective, PresolveConfig.NONE, solutionSetSensitive = true,
+            presolveBudget = referenceBudget, lpTuning = noProbes,
+        ).minimize(params)
         val attempts = budget.preparationStages.filter { it.stage == PresolvePreparationStage.OPEN_BOUND_TIGHTENING }
-        assertEquals(2, attempts.size)
-        assertTrue(attempts.last().work > 0)
+        val referenceAttempts = referenceBudget.preparationStages.filter {
+            it.stage == PresolvePreparationStage.OPEN_BOUND_TIGHTENING
+        }
+        assertTrue(attempts.size > referenceAttempts.size)
+        assertTrue(attempts.sumOf { it.work } > referenceAttempts.sumOf { it.work })
     }
 
     @Test
@@ -197,7 +205,7 @@ class OpenTheoryMinimizeFiniteRoundTest {
         assertNull(round(-1).finiteCutoffBox(ExecutionControl.Never, noProbes))
         val budget = PresolveBudget(1)
         assertNull(round(1).finiteCutoffBox(budget.slice(1), noProbes))
-        assertEquals(1L, budget.spent())
+        assertEquals(0L, budget.remaining())
     }
 
     @Test
