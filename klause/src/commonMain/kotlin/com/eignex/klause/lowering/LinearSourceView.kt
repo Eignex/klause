@@ -679,7 +679,7 @@ private fun emitComponentAuxiliaryObjective(
             auxCoeffs.add(c)
         }
     }
-    if (auxRefs.isNotEmpty()) {
+    if (auxRefs.size > 0) {
         nextReals = emitGroupedAuxiliaryTerms(
             auxRefs, auxCoeffs, nextReals, realCoeffs, factors, constraintFactorCount,
             boolRat.size, intRat.size, realRat.size, stop,
