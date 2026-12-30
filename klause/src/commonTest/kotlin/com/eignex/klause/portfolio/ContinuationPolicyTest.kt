@@ -69,7 +69,47 @@ class ContinuationPolicyTest {
     }
 
     @Test
-    fun `a restarting complete probe improving an existing incumbent should get a full resumption slice`() {
+    fun `a probe establishing and improving the first solution should get a full resumption slice`() {
+        val sample = Sample(BooleanArray(0), LongArray(0))
+        val sequence = ArrayList<Int>()
+        val offeredWork = ArrayList<Long>()
+        var finderSlices = 0
+        val finder = ObservedSearch(
+            ScriptedSearch({ it == 0 }, start = 90.0, perSlice = 2) {
+                sequence += 1
+                finderSlices++
+            },
+            onOffer = { _, nodes -> offeredWork += nodes },
+            verdict = { if (finderSlices == 2) MinimizeResult.Optimal(sample, 88.0) else null },
+        )
+        val workers = listOf(
+            trackingWorker("seat0", 0, ScriptedSearch({ false }) { sequence += 0 })
+                .also { it.restartingSearch = true },
+            trackingWorker("finder", 1, finder)
+                .also { it.restartingSearch = true },
+            trackingWorker("cold", 2, ScriptedSearch({ false }) { sequence += 2 })
+                .also { it.restartingSearch = true },
+        )
+
+        val result = Portfolio(
+            workers,
+            fixedBandit(3, 0),
+            baseSliceWork = 100L,
+            maxSliceWork = 1_000L,
+            reseedStaleThreshold = 0,
+        ).apply {
+            reproducible = true
+            runTimeSource = TestTimeSource()
+        }.use { it.minimize(ExecutionControl { sequence.size >= 10 }) }
+
+        assertEquals(88.0, assertIs<MinimizeResult.Optimal>(result).objectiveValue)
+        assertEquals(listOf(0, 0, 1, 1), sequence)
+        assertEquals(2, offeredWork.size)
+        assertTrue(offeredWork[1] > offeredWork[0], "expected full resumption slice, got $offeredWork")
+    }
+
+    @Test
+    fun `a non restarting probe improving an existing incumbent should get a full resumption slice`() {
         val sample = Sample(BooleanArray(0), LongArray(0))
         val sequence = ArrayList<Int>()
         val offeredWork = ArrayList<Long>()
@@ -85,8 +125,7 @@ class ContinuationPolicyTest {
         val workers = listOf(
             trackingWorker("seat0", 0, ScriptedSearch({ it == 0 }, start = 100.0) { sequence += 0 })
                 .also { it.restartingSearch = true },
-            trackingWorker("improver", 1, improver)
-                .also { it.restartingSearch = true },
+            trackingWorker("retained", 1, improver),
             trackingWorker("cold", 2, ScriptedSearch({ false }) { sequence += 2 })
                 .also { it.restartingSearch = true },
         )
@@ -177,38 +216,40 @@ class ContinuationPolicyTest {
 
     @Test
     fun `a faulted probe establishing the first solution should not schedule improving probe continuation`() {
-        val arms = List(3) { SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true) }
-        val roster = SchedulingRoster(
-            arms,
-            Array(3) { ArmSnapshot(hasResumableSearch = true) },
-            BooleanArray(3),
-            BooleanArray(3),
-        )
-        val limits = SliceLimits(1, 10, 10, 100, 1.5)
-        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
-        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(3, 0))
+        for (faulted in listOf(false, true)) {
+            val arms = List(2) { SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true) }
+            val roster = SchedulingRoster(
+                arms,
+                Array(2) { ArmSnapshot(hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
+            val limits = SliceLimits(1, 10, 10, 100, 1.5)
+            val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
+            val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 0))
 
-        repeat(2) {
-            val claim = checkNotNull(scheduler.claim(0))
-            assertEquals(0, claim.arm)
-            scheduler.settle(claim, null, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
+            repeat(2) {
+                val claim = checkNotNull(scheduler.claim(0))
+                assertEquals(0, claim.arm)
+                scheduler.settle(claim, null, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(claim, 0L)
+            }
+
+            val probe = checkNotNull(scheduler.claim(0))
+            assertEquals(1, probe.arm)
+            probe.foundFirst = true
+            probe.improved = true
+            if (faulted) probe.fault = "refuted"
+            scheduler.endFeasibilityCoverage()
+            scheduler.incumbentImproved(1)
+            scheduler.startImprovementPhase()
+            scheduler.settle(probe, null, newSearch = true, work = probe.sliceWork, failed = false,
                 initializationCancelled = false)
-            scheduler.finish(claim, 0L)
+            scheduler.finish(probe, 0L)
+
+            val next = checkNotNull(scheduler.claim(0))
+            assertEquals(if (faulted) 0 else 1, next.arm)
         }
-
-        val probe = checkNotNull(scheduler.claim(0))
-        assertEquals(1, probe.arm)
-        probe.foundFirst = true
-        probe.improved = true
-        probe.fault = "refuted"
-        scheduler.endFeasibilityCoverage()
-        scheduler.incumbentImproved(1)
-        scheduler.startImprovementPhase()
-        scheduler.settle(probe, null, newSearch = true, work = probe.sliceWork, failed = false,
-            initializationCancelled = false)
-        scheduler.finish(probe, 0L)
-
-        val next = checkNotNull(scheduler.claim(0))
-        assertEquals(0, next.arm)
     }
 }

@@ -84,7 +84,8 @@ internal class ContinuationPolicy(
         val worker = workers[claim.arm]
         return settings.lanes == 1 && claim.initialProbe && claim.fault == null &&
             worker.family == ArmFamily.Backtrack && worker.permitsSourceProofs &&
-            !worker.auxiliaryProof && !worker.improvementOnly
+            !worker.auxiliaryProof && !worker.improvementOnly &&
+            (!claim.hadIncumbent || !worker.restartingSearch)
     }
 
     fun recordAcceptedImprovement(claim: PortfolioClaim) {
