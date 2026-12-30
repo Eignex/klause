@@ -7,6 +7,7 @@ import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solver.execution.DirectBoolWitness
 import com.eignex.klause.solver.plan.GroupCoordinates
+import com.eignex.klause.solver.plan.mergeGroups
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
@@ -218,17 +219,9 @@ private fun hasBoundedInts(model: Problem, group: GroupCoordinates): Boolean {
 }
 
 private fun mergeGroupCoordinates(groups: List<GroupCoordinates>, scan: ScanMeter): GroupCoordinates? {
-    val factors = IntArrayList()
-    val bools = IntArrayList()
-    val ints = IntArrayList()
-    val reals = IntArrayList()
     for (group in groups) {
         val width = group.factors.size.toLong() + group.bools.size + group.ints.size + group.reals.size
         if (!scan.visit(width)) return null
-        for (f in group.factors) factors.add(f)
-        for (b in group.bools) bools.add(b)
-        for (x in group.ints) ints.add(x)
-        for (r in group.reals) reals.add(r)
     }
-    return GroupCoordinates(factors.toIntArray(), bools.toIntArray(), ints.toIntArray(), reals.toIntArray())
+    return mergeGroups(groups)
 }

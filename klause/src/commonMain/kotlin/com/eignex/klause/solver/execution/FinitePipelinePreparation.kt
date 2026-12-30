@@ -7,7 +7,6 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.WeightedIndependentLayout
 import com.eignex.klause.stats.PresolveStats
 import kotlin.time.Duration
 
@@ -27,7 +26,6 @@ class FinitePipelinePreparation(
     internal var sourceMapping: SourceMapping? = null
     internal var executionPlan: PreparedSourcePlan? = null
     internal var layout: IndependentLayout? = null
-    internal var weightedLayout: WeightedIndependentLayout? = null
 
     internal fun executableProblem(): BakedProblem = requireNotNull(problem as? BakedProblem) {
         "a nonterminal finite preparation must produce a BakedProblem"

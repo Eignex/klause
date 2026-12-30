@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
@@ -29,12 +30,20 @@ internal class IndependentSourceProjection(
     val bools: IntArray,
     val ints: IntArray,
     val reals: IntArray,
+    val softClauses: ProjectedSoftClauses? = null,
 )
+
+internal class ProjectedSoftClauses(val literals: Array<IntArray>, val weights: LongArray)
 
 internal open class IndependentCoordinates(val bools: IntArray, val ints: IntArray, val reals: IntArray)
 
-internal class GroupCoordinates(val factors: IntArray, bools: IntArray, ints: IntArray, reals: IntArray) :
-    IndependentCoordinates(bools, ints, reals)
+internal class GroupCoordinates(
+    val factors: IntArray,
+    bools: IntArray,
+    ints: IntArray,
+    reals: IntArray,
+    val softClauses: IntArray = emptyIntArray(),
+) : IndependentCoordinates(bools, ints, reals)
 
 internal class GroupLayout(
     val groups: List<GroupCoordinates>,
@@ -43,55 +52,67 @@ internal class GroupLayout(
     val unusedReals: IntArray,
 )
 
+// A group lists its factors, then the soft clauses of [weighted] numbered from the factor count on.
 internal class IndependentLayout(
     val selection: PreparedFactorProjections,
     val groups: List<IntArray>,
     val stats: IndependentComponentStats,
+    val weighted: WeightedClauseSource? = null,
 )
 
 internal fun PreparedFactorProjections.independentLayout(
     cancellation: ExecutionControl,
     budget: PresolveBudget? = null,
     lane: PresolveLane = PresolveLane.SOURCE,
+    weighted: WeightedClauseSource? = null,
 ): IndependentLayout = budget.observePreparation(
     PresolvePreparationStage.COMPONENT_LAYOUT, lane, problem, cancellation,
 ) { stop, observation ->
     val count = DetectionCount()
-    val groups = independentFactorGroups(stop, count)
+    val groups = independentGroups(stop, count, weighted)
     if (groups == null) observation.preparationInterrupted()
     val blocks = if (count.connected) 1 else groups?.size
-    IndependentLayout(this, groups.orEmpty(), IndependentComponentStats(blocks, count.work))
+    IndependentLayout(this, groups.orEmpty(), IndependentComponentStats(blocks, count.work), weighted)
 }
 
 private class DetectionCount(var work: Long = 0L, var connected: Boolean = false)
 
 internal fun PreparedFactorProjections.independentFactorGroups(stop: ExecutionControl): List<IntArray>? =
-    independentFactorGroups(stop, null)
+    independentGroups(stop, null, null)
 
-private fun PreparedFactorProjections.independentFactorGroups(
+private fun PreparedFactorProjections.independentGroups(
     stop: ExecutionControl,
     count: DetectionCount?,
+    weighted: WeightedClauseSource?,
 ): List<IntArray>? {
     val source = problem
     if (stop()) return null
-    val width = source.numFactors.toLong() + source.numBoolVars + source.numIntVars + source.numRealVars
+    if (weighted != null && (source.numIntVars != 0 || source.numRealVars != 0 ||
+            source.numBoolVars != weighted.problem.numBoolVars)
+    ) {
+        return emptyList()
+    }
+    val totalItems = source.numFactors.toLong() + (weighted?.numSoftClauses ?: 0)
+    if (totalItems > Int.MAX_VALUE) return emptyList()
+    val items = totalItems.toInt()
+    val width = totalItems + source.numBoolVars + source.numIntVars + source.numRealVars
     if (count != null) count.work = width
     if (stop.stoppedAfter(width)) return null
-    if (source.numFactors == 0) return emptyList()
-    var groups = source.numFactors
+    if (items == 0) return emptyList()
+    var groups = items
     val targets = if (hasEncoderRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
     val hasInts = source.numIntVars > 0
     val hasReals = source.numRealVars > 0
-    val sets = IntDisjointSet(source.numFactors)
+    val sets = IntDisjointSet(items)
     val boolFactors = IntArray(source.numBoolVars) { -1 }
     val intFactors = IntArray(source.numIntVars) { -1 }
     val realFactors = IntArray(source.numRealVars) { -1 }
-    fun connect(owners: IntArray, variable: Int, factor: Int) {
+    fun connect(owners: IntArray, variable: Int, item: Int) {
         val previous = owners[variable]
         if (previous < 0) {
-            owners[variable] = factor
+            owners[variable] = item
         } else {
-            val rf = sets.find(factor)
+            val rf = sets.find(item)
             val rp = sets.find(previous)
             if (rf != rp) {
                 sets.union(rf, rp)
@@ -146,21 +167,33 @@ private fun PreparedFactorProjections.independentFactorGroups(
                 }
             }
         }
+        if (weighted != null) {
+            for (soft in 0 until weighted.numSoftClauses) {
+                if (!visit()) return null
+                if (weighted.softWeights[soft] < 0L) return emptyList()
+                for (lit in weighted.softLiterals[soft]) {
+                    if (!visit()) return null
+                    val variable = Lit.variable(lit)
+                    if (variable !in boolFactors.indices) return emptyList()
+                    connect(boolFactors, variable, source.numFactors + soft)
+                }
+            }
+        }
         if (!scan.check()) return null
         if (groups == 1) {
             // Only the unsupported-source checker needs the actual indices for a connected model.
-            if (count == null) return listOf(IntArray(source.numFactors) { it })
+            if (count == null) return listOf(IntArray(items) { it })
             count.connected = true
             return emptyList()
         }
-        val sizes = IntArray(source.numFactors)
-        for (index in source.factors.indices) {
+        val sizes = IntArray(items)
+        for (index in 0 until items) {
             if (!visit()) return null
             sizes[sets.find(index)]++
         }
         val result = ArrayList<IntArray>(groups)
         val offsets = IntArray(groups)
-        for (index in source.factors.indices) {
+        for (index in 0 until items) {
             if (!visit()) return null
             val representative = sets.find(index)
             if (sizes[representative] > 0) {
@@ -196,6 +229,7 @@ private class GroupIds(size: Int) {
 internal fun PreparedFactorProjections.extractGroupLayout(
     groups: List<IntArray>,
     stop: ExecutionControl,
+    weighted: WeightedClauseSource? = null,
 ): GroupLayout? {
     if (groups.isEmpty()) return GroupLayout(emptyList(), IntArray(0), IntArray(0), IntArray(0))
     val source = problem
@@ -204,14 +238,28 @@ internal fun PreparedFactorProjections.extractGroupLayout(
     val reals = GroupIds(source.numRealVars)
     ScanMeter(stop).use { scan ->
         val extracted = ArrayList<GroupCoordinates>(groups.size)
-        for (indices in groups) {
+        for (items in groups) {
+            val hard = items.countFactors(source.numFactors)
+            val indices = if (hard == items.size) items else items.copyOf(hard)
+            val soft = IntArray(items.size - hard) { items[hard + it] - source.numFactors }
             if (!readCoordinates(indices, scan, bools::add, ints::add, reals::add)) return null
-            extracted.add(GroupCoordinates(indices, bools.takeGroup(), ints.takeGroup(), reals.takeGroup()))
+            for (clause in soft) {
+                val lits = requireNotNull(weighted).softLiterals[clause]
+                if (!scan.visit(1L + lits.size)) return null
+                for (lit in lits) bools.add(Lit.variable(lit))
+            }
+            extracted.add(GroupCoordinates(indices, bools.takeGroup(), ints.takeGroup(), reals.takeGroup(), soft))
         }
         if (!scan.visit(source.numBoolVars.toLong() + source.numIntVars + source.numRealVars)) return null
         val layout = GroupLayout(extracted, bools.takeUnread(), ints.takeUnread(), reals.takeUnread())
         return layout.takeIf { scan.check() }
     }
+}
+
+private fun IntArray.countFactors(numFactors: Int): Int {
+    var count = size
+    while (count > 0 && this[count - 1] >= numFactors) count--
+    return count
 }
 
 internal fun PreparedFactorProjections.projectGroup(
@@ -222,10 +270,28 @@ internal fun PreparedFactorProjections.projectGroup(
 internal fun PreparedFactorProjections.projectGroups(
     groups: List<GroupCoordinates>,
     stop: ExecutionControl,
+    weighted: WeightedClauseSource? = null,
 ): List<IndependentSourceProjection>? {
     if (groups.isEmpty()) return emptyList()
     val mapping = problem.componentMapping(groups, stop) ?: return null
-    return groups.map { componentSource(it.factors, it, mapping, stop) ?: return null }
+    return groups.map { group ->
+        val soft = if (weighted == null || group.softClauses.isEmpty()) null
+        else weighted.projectSoftClauses(group.softClauses, mapping, stop) ?: return null
+        componentSource(group.factors, group, mapping, stop, soft) ?: return null
+    }
+}
+
+private fun WeightedClauseSource.projectSoftClauses(
+    clauses: IntArray,
+    mapping: VarRemap,
+    stop: ExecutionControl,
+): ProjectedSoftClauses? = ScanMeter(stop).use { scan ->
+    val literals = Array(clauses.size) { index ->
+        val original = softLiterals[clauses[index]]
+        if (!scan.visit(1L + original.size)) return null
+        IntArray(original.size) { Lit.make(mapping.bool(Lit.variable(original[it])), Lit.isPositive(original[it])) }
+    }
+    ProjectedSoftClauses(literals, LongArray(clauses.size) { softWeights[clauses[it]] }).takeIf { scan.check() }
 }
 
 internal fun PreparedFactorProjections.projectBlocks(
@@ -289,6 +355,24 @@ internal inline fun <G> compactGroups(
     compacted.addAll(large)
     if (tiny.size > 1) compacted.add(merge(tiny)) else compacted.addAll(tiny)
     return compacted
+}
+
+internal fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
+    val factors = IntArrayList()
+    val bools = IntArrayList()
+    val ints = IntArrayList()
+    val reals = IntArrayList()
+    val softClauses = IntArrayList()
+    for (group in groups) {
+        for (f in group.factors) factors.add(f)
+        for (b in group.bools) bools.add(b)
+        for (x in group.ints) ints.add(x)
+        for (r in group.reals) reals.add(r)
+        for (c in group.softClauses) softClauses.add(c)
+    }
+    return GroupCoordinates(
+        factors.toIntArray(), bools.toIntArray(), ints.toIntArray(), reals.toIntArray(), softClauses.toIntArray(),
+    )
 }
 
 // Visits every variable the factors or their encoders read; false once the scan is stopped.
@@ -378,6 +462,7 @@ private fun PreparedFactorProjections.componentSource(
     coordinates: IndependentCoordinates,
     mapping: VarRemap,
     stop: ExecutionControl,
+    softClauses: ProjectedSoftClauses? = null,
 ): IndependentSourceProjection? {
     val source = problem
     val integerIds = coordinates.ints
@@ -415,6 +500,6 @@ private fun PreparedFactorProjections.componentSource(
             semantics = source.semantics,
         )
         return IndependentSourceProjection(source, projected(model, indices, mapping), indices,
-            coordinates.bools, integerIds, realIds)
+            coordinates.bools, integerIds, realIds, softClauses)
     }
 }
