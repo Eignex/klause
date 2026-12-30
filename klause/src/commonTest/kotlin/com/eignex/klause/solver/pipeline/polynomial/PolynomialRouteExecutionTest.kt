@@ -25,7 +25,19 @@ import kotlin.test.assertTrue
 class PolynomialRouteExecutionTest {
     @Test
     fun `exact polynomial satisfaction should satisfy symmetric Boolean assumptions`() {
-        val problem = symmetricPolynomialProblem(numIntVars = 0)
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Product.real(0, 0, 1),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 2.0),
+            ),
+            numRealVars = 2,
+            realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
+        )
         val assumptions = Assumptions(bools = mapOf(0 to true, 1 to false))
 
         val result = BacktrackSolver.source(problem).solve(
@@ -39,7 +51,19 @@ class PolynomialRouteExecutionTest {
 
     @Test
     fun `exact polynomial minimization should find the optimum under symmetric Boolean assumptions`() {
-        val problem = symmetricPolynomialProblem(numIntVars = 1)
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0L, 3L)),
+            factors = arrayOf<Factor>(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Product.real(0, 0, 1),
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 2.0),
+            ),
+            numRealVars = 2,
+            realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
+        )
         val assumptions = Assumptions(bools = mapOf(0 to true, 1 to false))
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
 
@@ -54,18 +78,4 @@ class PolynomialRouteExecutionTest {
         assertFalse(optimum.incumbent.sample.boolValue(1))
         assertEquals(0L, optimum.incumbent.sample.intValue(0))
     }
-
-    private fun symmetricPolynomialProblem(numIntVars: Int): Problem = Problem(
-        numBoolVars = 2,
-        numIntVars = numIntVars,
-        intDomains = Array(numIntVars) { IntDomain(0L, 3L) },
-        factors = arrayOf<Factor>(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Product.real(0, 0, 1),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(1), doubleArrayOf(1.0), LinearOp.EQ, 2.0),
-        ),
-        numRealVars = 2,
-        realLower = DoubleArray(2) { Double.NEGATIVE_INFINITY },
-        realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
-    )
 }
