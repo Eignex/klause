@@ -820,6 +820,7 @@ internal class FlatLearnedClauseStore(
             },
             onSwapWatches = { clause, source ->
                 if (watchOrder.clause == clause) watchOrder.reset()
+                resetPermanentLitScanIfCursor(clause)
                 val watchPos = pageOf(clause).watchPos
                 val base = slotOf(clause) shl 1
                 if (watchPos[base] == source) {
@@ -830,6 +831,7 @@ internal class FlatLearnedClauseStore(
             },
             onWatchReplaced = { clause, addedPos ->
                 if (watchOrder.clause == clause) watchOrder.reset()
+                resetPermanentLitScanIfCursor(clause)
                 pageOf(clause).watchPos[(slotOf(clause) shl 1) + 1] = addedPos
             },
             onWatchMoved = { entry, from, to ->
@@ -931,7 +933,11 @@ internal class FlatLearnedClauseStore(
             val length = page.length[slot]
             val end = start + length
             var witness = -1
-            val resuming = scan == permanentCursor && permanentLitOffset > 2
+            var resuming = scan == permanentCursor && permanentLitOffset > 2
+            if (resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == false) {
+                resetPermanentLitScan()
+                resuming = false
+            }
             var unassigned = when {
                 resuming && permanentUnassigned >= 0 && host.truth(permanentUnassigned) == true -> {
                     witness = permanentUnassigned
@@ -966,7 +972,10 @@ internal class FlatLearnedClauseStore(
                 scan = settlePermanent(scan, witness, host)
                 continue
             }
-            if (unassigned >= 0) return unassigned
+            if (unassigned >= 0) {
+                if (scan == permanentCursor) resetPermanentLitScan()
+                return unassigned
+            }
             if (scan == permanentCursor) resetPermanentLitScan()
             scan++
         }
@@ -1015,6 +1024,12 @@ internal class FlatLearnedClauseStore(
         }
         permanentCursor++
         resetPermanentLitScan()
+    }
+
+    private fun resetPermanentLitScanIfCursor(clause: Int) {
+        if (permanentCursor < permanentClauses.size && permanentClauses[permanentCursor] == clause) {
+            resetPermanentLitScan()
+        }
     }
 
     private fun resetPermanentLitScan() {

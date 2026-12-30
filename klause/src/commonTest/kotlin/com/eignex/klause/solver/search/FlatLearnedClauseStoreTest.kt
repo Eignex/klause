@@ -715,7 +715,7 @@ class FlatLearnedClauseStoreTest {
         val setupHost = TrailWatchHost()
         val count = 1024
         val lits = IntArray(count) { it * 2 }
-        val id = store.add(lits, lbd = 0)
+        val id = store.addPermanent(lits, lbd = 0)
         assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
 
         val host = TrailWatchHost()
@@ -725,13 +725,47 @@ class FlatLearnedClauseStoreTest {
         host.trail.enter(SearchDecision.Bool(lits.last()))
         host.assignLiteral(lits.last())
 
-        var result = FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED
-        var rounds = 0
+        var firstChecks = 0
+        var result = store.unassignedPermanentLiteral(host, cancelled = { ++firstChecks > 2 })
+        assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED, result)
+
+        var rounds = 1
         while (result == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED && rounds < 64) {
             var checks = 0
-            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 4 })
+            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 2 })
             rounds++
         }
         assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_NONE, result)
+    }
+
+    @Test
+    fun `unassignedPermanentLiteral should restart prefix scan when cached unassigned literal becomes false`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val count = 1024
+        val lits = IntArray(count) { it * 2 }
+        val id = store.addPermanent(lits, lbd = 0)
+        assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+
+        val host = TrailWatchHost()
+        for (i in 3 until count) {
+            host.assignLiteral(i * 2 + 1)
+        }
+
+        var firstChecks = 0
+        var result = store.unassignedPermanentLiteral(host, cancelled = { ++firstChecks > 2 })
+        assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED, result)
+
+        var rounds = 1
+        while (result == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED && rounds < 64) {
+            var checks = 0
+            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 2 })
+            rounds++
+        }
+        assertEquals(lits[0], result)
+
+        host.assignLiteral(lits[0] xor 1)
+        val afterFalsify = store.unassignedPermanentLiteral(host)
+        assertEquals(lits[1], afterFalsify)
     }
 }
