@@ -13,6 +13,7 @@ import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.LinearBoundReasonScratch
 import com.eignex.klause.propagation.PROPAGATION_PREPARATION_BATCH_SIZE
+import com.eignex.klause.propagation.PausedScan
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.ReasonScratch
@@ -478,39 +479,7 @@ private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: I
     return reason < 0 && decisions.size == level && decisions[level - 1] == state.problem.numBoolVars + v
 }
 
-// A paused row may wait behind other factors. A changed trail or another deduction invalidates
-// its partial activity. Trailing the slot also catches siblings at the same undo depth.
-private class CompactProgress : Trailed {
-    private var pending: CompactScan? = null
-    private var trail = 0
-    private var propagations = 0L
-    private var level = 0
-    private var dirty = 0
-    private var boolPins = 0
-
-    fun resume(state: PropagationState): CompactScan? {
-        if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
-            state.boolPinOrder.size != boolPins || (!state.undoLogging && state.dirtyInts.size != dirty)
-        ) {
-            restore()
-        }
-        return pending
-    }
-
-    fun park(state: PropagationState, scan: CompactScan) {
-        if (pending == null && state.undoLogging) state.logReversible(this)
-        pending = scan
-        trail = state.undo.size
-        propagations = state.propagations
-        level = state.currentLevel
-        dirty = state.dirtyInts.size
-        boolPins = state.boolPinOrder.size
-    }
-
-    override fun restore() {
-        pending = null
-    }
-}
+private class CompactProgress : PausedScan<CompactScan>()
 
 internal interface CompactLinearRange {
     val sumLo: Long

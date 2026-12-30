@@ -12,6 +12,7 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.PropagationMark
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
@@ -281,25 +282,17 @@ internal class ElementPropagator(
             }
         }
         private var invalidation: Invalidation? = null
-        private var trail = 0
-        private var dirty = 0
-        private var propagations = 0L
-        private var level = 0
+        private val mark = PropagationMark()
 
         fun park(state: PropagationState) {
             if (state.undoLogging && invalidation == null) {
                 invalidation = Invalidation().also { state.logReversible(it) }
             }
-            trail = state.undo.size
-            dirty = state.dirtyInts.size
-            propagations = state.propagations
-            level = state.currentLevel
+            mark.set(state)
         }
 
         fun valid(state: PropagationState, factorId: Int): Boolean =
-            invalidation?.retracted != true && trail == state.undo.size && level == state.currentLevel &&
-                propagations == state.propagations && dirty == state.dirtyInts.size &&
-                !state.hasIntEventDirtyVars(factorId)
+            invalidation?.retracted != true && mark.holds(state) && !state.hasIntEventDirtyVars(factorId)
     }
 
     // Only an unpaid visit needs a suspension frame.
