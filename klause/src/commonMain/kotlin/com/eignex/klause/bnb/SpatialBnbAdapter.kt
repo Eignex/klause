@@ -526,6 +526,7 @@ internal class SpatialBnbAdapter(
         lastPauseCallback = shouldPause
         val outcome = driver.solveNodeFloat(
             node, warm, stop, sink.lp, shouldPause, allowance = allowance,
+            refutesInfeasible = ::floatRayRefutesWithinTolerance,
         )
         if (outcome.paused) return cancelledNodeLp(outcome.pivots, paused = true)
         yieldedNodeLp = node.takeIf {
@@ -533,7 +534,9 @@ internal class SpatialBnbAdapter(
                 outcome.termination == LpFloatTermination.WORK ||
                 outcome.termination == LpFloatTermination.NUMERICAL)
         }
-        return interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
+        return interpretNumericalLpResult(
+            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleRefuted,
+        )
     }
 
     private fun spatialNodeLpAllowance(): LpFloatAllowance? {
@@ -551,12 +554,14 @@ internal class SpatialBnbAdapter(
         return LpFloatAllowance(work = 0L, iterations = iterations, restarts = restarts)
     }
 
+    @Suppress("LongParameterList")
     private fun interpretNumericalLpResult(
         node: BnbNode,
         term: LpFloatTermination?,
         floatRes: FloatLpResult?,
         iters: Int,
         stop: ExecutionControl,
+        infeasibleRefuted: Boolean? = null,
     ): BnbNodeLpResult {
         val workingModel = driver.solver.state.ownerWorkingModel()
         return when (term) {
@@ -564,7 +569,7 @@ internal class SpatialBnbAdapter(
             // checked ray that still contradicts the tolerance-relaxed rows closes the node; otherwise it keeps its
             // inherited bound, tests the node box midpoint, and splits.
             LpFloatTermination.INFEASIBLE_CANDIDATE -> when {
-                floatRayRefutesWithinTolerance(stop) -> {
+                infeasibleRefuted ?: floatRayRefutesWithinTolerance(stop) -> {
                     sink.lp.observeInfeasiblePrune()
                     BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
                 }
@@ -1230,9 +1235,12 @@ internal class SpatialBnbAdapter(
         // containing solve budget so no deduction is dropped while solve work remains.
         val outcome = driver.solveNodeFloat(
             node, warm = null, stop = stop, stats = sink.lp, pause = pause, allowance = null,
+            refutesInfeasible = ::floatRayRefutesWithinTolerance,
         )
         if (outcome.paused) return BnbIncumbentCheck.Paused
-        val solved = interpretNumericalLpResult(node, outcome.termination, outcome.result, outcome.pivots, stop)
+        val solved = interpretNumericalLpResult(
+            node, outcome.termination, outcome.result, outcome.pivots, stop, outcome.infeasibleRefuted,
+        )
         val optimum = solved as? BnbNodeLpResult.Optimal
         if (optimum?.isFallback == true) return unresolvedLeaf(node, optimum)
         return when (val separated = if (optimum == null) solved else separateNodeCuts(node, optimum, stop)) {

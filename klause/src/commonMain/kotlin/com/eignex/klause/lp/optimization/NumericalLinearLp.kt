@@ -256,7 +256,8 @@ internal class NumericalLinearLp(
         val solved = owner.solveFrom(warmBasis?.adaptedTo(owner.state.model), active, allowance)
         budget.observe(floatWork = owner.lastMetrics.workOps)
         return when (owner.lastFloatTermination) {
-            LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
+            LpFloatTermination.INFEASIBLE_CANDIDATE ->
+                if (owner.floatRayRefutes(active)) NumericalLinearLpResult.Infeasible else null
             LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second.finiteOptimum()?.toOptimal(owner.lastMetrics.pivots)
             else -> null
         }
@@ -718,20 +719,33 @@ internal class NumericalLinearLp(
                 )
                 floatWork = owner.lastMetrics.workOps
                 var pivots = owner.lastMetrics.pivots
-                if (quantum == null && effectiveWarm != null && shouldRetryCold(owner, active)) {
+                var refutedInfeasible = owner.lastFloatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE &&
+                    owner.floatRayRefutes(active)
+                if (quantum == null && effectiveWarm != null &&
+                    (shouldRetryCold(owner, active) ||
+                        (owner.lastFloatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE && !refutedInfeasible &&
+                            !active()))
+                ) {
                     val rem = funding?.availableWork?.minus(prepared + floatWork)?.coerceAtLeast(0L)
                         ?: policy.floating?.work
                     if (rem == null || rem > 0L) {
+                        owner.discardRetainedBasis()
                         val retryAllowance = if (funding == null) policy.floating else policy.funded(checkNotNull(rem))
                         solved = owner.solveFloat(warm = null, token = active, allowance = retryAllowance)
                         floatWork += owner.lastMetrics.workOps
                         pivots += owner.lastMetrics.pivots
+                        refutedInfeasible = owner.lastFloatTermination == LpFloatTermination.INFEASIBLE_CANDIDATE &&
+                            owner.floatRayRefutes(active)
                     }
                 }
                 if (owner.floatPaused) return@resumeSparse NumericalLinearLpResult.Paused
                 val termination = owner.lastFloatTermination
                 when (termination) {
-                    LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
+                    LpFloatTermination.INFEASIBLE_CANDIDATE -> when {
+                        refutedInfeasible -> NumericalLinearLpResult.Infeasible
+                        active() -> NumericalLinearLpResult.Stopped(LpFloatTermination.CANCELLED)
+                        else -> NumericalLinearLpResult.Stopped(LpFloatTermination.NUMERICAL)
+                    }
                     LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second.finiteOptimum()?.toOptimal(pivots)
                     LpFloatTermination.UNBOUNDED_CANDIDATE -> solved?.first?.floatRecession
                         ?.let { NumericalLinearLpResult.Unbounded(it.point.primal, it.direction, pivots) }

@@ -94,6 +94,13 @@ internal fun floatEvidenceTolerance(feasibilityTolerance: Double = SIMPLEX_FEASI
 // rounding. Purely relative, so a column priced only by tiny terms keeps a tiny margin; capped by tolerance.
 internal const val DUAL_NOISE: Double = 1e-12
 
+// Relative residual ceiling when checking that a primal recession ray satisfies every scaled row `A_s·d = 0`:
+// LU FTRAN conditioning on a scaled basis carries up to `DUAL_NOISE` (~1e4 * UNIT_ROUNDOFF) relative error,
+// tightened with `feasibilityTolerance` so a near-parallel row violated near `feasibilityTolerance` is still
+// rejected while genuine binary64 FTRAN rounding never triggers an unscaled fallback.
+internal fun recessionRowResidualTolerance(feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE): Double =
+    minOf(DUAL_NOISE, 1e-3 * feasibilityTolerance)
+
 // Binary64 noise floors for normalized Farkas rays: multipliers below RAY_NOISE (~1e4 * UNIT_ROUNDOFF) are
 // dropped, and ratios within WHOLE_MULTIPLE_TOLERANCE (~1e7 * UNIT_ROUNDOFF) snap to whole candidates (always
 // re-checked by farkasSign).

@@ -1354,6 +1354,12 @@ internal class RevisedSimplex(
     override val hasRetainedFactors: Boolean
         get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
 
+    override fun discardRetainedBasis() {
+        if (activeSolve != null) return
+        basisLifecycle.kept = false
+        basicValueCache.invalidate()
+    }
+
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
         if (!basisLifecycle.kept || !basisLifecycle.factorized || !headingsMatchStatuses(basicVar, status)) return null
@@ -2088,6 +2094,12 @@ internal class RevisedSimplex(
         checkedDuals: DoubleArray? = null,
     ): CoreStepOutcome {
         val result = optimal(beta, checkedDuals)
+        if ((model.exactState == null || numericalMode) && !unscaledSlackDualFeasible(result.duals)) {
+            clearNumericalPublication()
+            basisLifecycle.kept = false
+            numericalFailure = true
+            return CoreStepOutcome.Done(null)
+        }
         val updates = solver().updateCount
         val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
         val depth = model.exactState?.depth ?: 0
@@ -3060,6 +3072,7 @@ internal class RevisedSimplex(
     private suspend fun finishPrimalRecession(beta: DoubleArray): FloatLpResult? {
         val ray = primalPhases.unboundedRay
         if ((model.exactState == null || numericalMode) && ray != null) {
+            cleanNegligibleRecessionRates(ray)
             // Dropping tiny rates at finite sides can leave the direction outside the row nullspace.
             if (!primalFeasible(beta) || !recessionFitsRows(ray)) {
                 if (cancellation()) return stopped(LpFloatTermination.CANCELLED)
@@ -3076,24 +3089,96 @@ internal class RevisedSimplex(
         return stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
     }
 
-    private suspend fun recessionFitsRows(ray: DoubleArray): Boolean {
+    // On an unscaled solve, a slack column has unit matrix entry against `rowMaxAbs[i]`, so a tiny
+    // wrong-sign slack reduced cost `d_{n+i}` translates into `|d_{n+i}| * rowMaxAbs[i]` in structural units.
+    @Suppress("ReturnCount")
+    private fun unscaledSlackDualFeasible(duals: DoubleArray): Boolean {
+        if (numerical.applied) return true
         for (i in 0 until m) {
-            val from = rowPtr[i]
-            val to = rowPtr[i + 1]
-            val rowSize = to - from
-            work.add(rowSize.toLong())
+            val j = n + i
+            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+            val rowScale = rowMaxAbs[i]
+            if (rowScale <= 1.0) continue
+            val reduced = cost(j) - duals[i]
+            if (!reduced.isFinite()) return false
+            val scaledViolation = when (status[j]) {
+                VarStatus.AT_LOWER -> -reduced * rowScale
+                VarStatus.AT_UPPER -> reduced * rowScale
+                VarStatus.FREE -> abs(reduced) * rowScale
+                else -> 0.0
+            }
+            if (!scaledViolation.isFinite() || scaledViolation > tolerance) return false
+        }
+        return true
+    }
+
+    // Zeros a tiny zero-cost FTRAN component only when every row touching that column stays within its own
+    // row-local residual tolerance afterward, so genuine small rates alongside huge rates are preserved.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private suspend fun cleanNegligibleRecessionRates(ray: DoubleArray) {
+        var rayMaxAbs = 0.0
+        for (v in ray) {
+            val a = abs(v)
+            if (!a.isFinite()) return
+            if (a > rayMaxAbs) rayMaxAbs = a
+        }
+        val noiseFloor = NEGLIGIBLE_DUAL * rayMaxAbs
+        if (noiseFloor == 0.0 || !noiseFloor.isFinite()) return
+        val relativeTol = recessionRowResidualTolerance(feasibilityTolerance)
+        for (col in 0 until numVars) {
+            val saved = ray[col]
+            if (saved == 0.0 || abs(saved) > noiseFloor || cost(col) != 0.0) continue
+            ray[col] = 0.0
+            var safe = true
+            for (k in colPtr[col] until colPtr[col + 1]) {
+                val i = rowIdx[k]
+                if (!rowFitsRecession(i, ray, relativeTol)) {
+                    safe = false
+                    break
+                }
+                if (solveControl.workExhausted()) pauseNumerical()
+                if (cancellation() || solveControl.workExhausted()) {
+                    ray[col] = saved
+                    return
+                }
+            }
+            if (!safe) ray[col] = saved
+        }
+    }
+
+    private fun rowFitsRecession(i: Int, ray: DoubleArray, relativeTol: Double): Boolean {
+        val from = rowPtr[i]
+        val to = rowPtr[i + 1]
+        val rowSize = to - from
+        work.add(rowSize.toLong())
+        var total = 0.0
+        var magnitude = 0.0
+        for (k in from until to) {
+            val term = rowVals[k] * ray[rowCols[k]]
+            total += term
+            magnitude += abs(term)
+        }
+        if (magnitude == 0.0) return true
+        val limit = maxOf((rowSize + 4.0) * UNIT_ROUNDOFF, relativeTol) * magnitude
+        return magnitude.isFinite() && abs(total) <= limit
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun recessionFitsRows(ray: DoubleArray): Boolean {
+        var rayMaxAbs = 0.0
+        for (v in ray) {
+            val a = abs(v)
+            if (!a.isFinite()) return false
+            if (a > rayMaxAbs) rayMaxAbs = a
+        }
+        if (rayMaxAbs == 0.0) return false
+        val relativeTol = recessionRowResidualTolerance(feasibilityTolerance)
+        for (i in 0 until m) {
             if (i % SIMPLEX_CANCEL_POLL == 0 || solveControl.workExhausted()) {
                 pauseNumerical()
                 if (cancellation() || solveControl.workExhausted()) return false
             }
-            var total = 0.0
-            var magnitude = 0.0
-            for (k in from until to) {
-                val term = rowVals[k] * ray[rowCols[k]]
-                total += term
-                magnitude += abs(term)
-            }
-            if (!magnitude.isFinite() || abs(total) > (rowSize + 4.0) * UNIT_ROUNDOFF * magnitude) return false
+            if (!rowFitsRecession(i, ray, relativeTol)) return false
         }
         return !cancellation()
     }

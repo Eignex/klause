@@ -568,6 +568,8 @@ internal class FiniteBnbAdapter(
                     } else if (stop()) {
                         cancelledNodeLp(iters)
                     } else {
+                        driver.forgetLiveBasis()
+                        driver.solver.discardRetainedBasis()
                         node.fallbackNodeLp(iters, floatRes?.primal)
                     }
                 } else {
@@ -588,6 +590,8 @@ internal class FiniteBnbAdapter(
                         cancelledNodeLp(iters)
                     } else {
                         // Exact infeasibility declined on float candidate: retain sound inherited dual bound.
+                        driver.forgetLiveBasis()
+                        driver.solver.discardRetainedBasis()
                         node.fallbackNodeLp(iters, floatRes?.primal)
                     }
                 }

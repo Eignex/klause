@@ -824,6 +824,10 @@ internal class LpScopedSolver(
         return FloatFarkasCertificate.of(model, ray, token, context.feasibilityTolerance)
     }
 
+    fun discardRetainedBasis() {
+        if (!closed && pendingFloat == null) solver?.discardRetainedBasis()
+    }
+
     fun solveFloat(
         warm: Basis? = null,
         token: ExecutionControl = cancellation,
