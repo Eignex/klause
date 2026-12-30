@@ -1116,8 +1116,8 @@ interface SearchRunObserver {
 
     /** No-op lifecycle observer. */
     data object None : SearchRunObserver {
-        override fun onCommitBoolean(literal: Int, decisionLevel: Int) {}
-        override fun onConflictBoolean(literal: Int) {}
+        override fun onCommitBoolean(literal: Int, decisionLevel: Int) = Unit
+        override fun onConflictBoolean(literal: Int) = Unit
     }
 }
 

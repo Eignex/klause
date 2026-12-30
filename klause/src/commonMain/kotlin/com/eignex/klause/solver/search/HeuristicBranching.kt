@@ -120,7 +120,7 @@ class HeuristicBooleanBranching internal constructor(
         return BooleanAlternatives(literal)
     }
 
-    override fun onCommitBoolean(literal: Int, decisionLevel: Int) {}
+    override fun onCommitBoolean(literal: Int, decisionLevel: Int) = Unit
 
     override fun onConflict(decision: SearchDecision?) {
         flushPendingConflict()

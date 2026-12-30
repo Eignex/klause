@@ -791,7 +791,7 @@ class SearchSession(
                         else -> deliverIndexedWideRange(queue, watches)
                     }
                 } else {
-                    deliverToRecipients(SearchDecision.Bool(trail.boolTrail[pos]), queue.headSource)
+                    deliverBooleanToRecipients(trail.boolTrail[pos], queue.headSource)
                 }
             } else {
                 deliverExplicitDecision(queue.headDecision, queue.headSource)
@@ -1048,6 +1048,25 @@ class SearchSession(
             if (component !== source) {
                 activeComponent = component
                 val result = component.assert(asserted, this)
+                activeComponent = null
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) queue.removeFirst()
+                    return noteRootConflict(recordConflict(component, result))
+                }
+            }
+            queue.headNextComponent++
+        }
+        return ComponentResult.Consistent
+    }
+
+    private fun deliverBooleanToRecipients(literal: Int, source: SearchComponent?): ComponentResult {
+        val queue = trail.pendingAssertions
+        val recipients = assertionRecipients
+        while (queue.headNextComponent < recipients.size) {
+            val component = recipients[queue.headNextComponent]
+            if (component !== source) {
+                activeComponent = component
+                val result = component.assertBoolean(literal, this)
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) {
                     if (result is ComponentResult.Conflict) queue.removeFirst()
