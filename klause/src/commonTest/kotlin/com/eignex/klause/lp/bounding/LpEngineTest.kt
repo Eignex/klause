@@ -131,18 +131,18 @@ class LpEngineTest {
                     override fun prepareLogicals(token: ExecutionControl): Basis? = error("preparation failed")
                 }
             }
-            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true)),
+            LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true)),
                 SolveStatsSink("failed-preparation-charge"), LpSolveContext(factory), containingWork = {
                     containing += it
                     reported = current?.propagator?.metrics
-                }).use { engine ->
+                }, scopedSearch = true).use { engine ->
                 current = engine
                 assertTrue(engine.propagator.install(base, assertNotNull(base.model.authoritativeModel())))
                 val before = engine.totalSolveWork()
                 val containingBefore = containing
 
                 assertFailsWith<IllegalStateException> {
-                    engine.propagator.prepare(ExecutionControl.Never, 100_000L)
+                    engine.propagator.solveFloat(token = ExecutionControl.Never)
                 }
 
                 val failed = assertNotNull(reported)
@@ -269,27 +269,14 @@ class LpEngineTest {
     }
 
     @Test
-    fun `deferring node simplex preserves combinatorial objective pruning`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val session = PropagationSession(problem)
-        boundingEngine(problem, objective, SolveStatsSink("deferred-simplex-objective-bound")).use { engine ->
-
-            val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
-
-            assertTrue(pruned)
-        }
-    }
-
-    @Test
     fun `a held cutoff row leaves the objective cutoff it refutes to propagation`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(1, 2)), emptyList())
         val objective = LinearObjective(intCoefficients = longArrayOf(1))
         val session = PropagationSession(problem)
-        boundingEngine(problem, objective, SolveStatsSink("held-cutoff-row")).use { engine ->
+        LpEngine(problem, objective, LpParams(), SolveStatsSink("held-cutoff-row")).use { engine ->
             engine.heldObjectiveCutoff = 1.0
 
-            val pruned = engine.pruneNode(session, 1.0, -1, true, deferSimplex = true)
+            val pruned = engine.pruneNode(session, 1.0, -1, true)
 
             assertFalse(pruned)
         }

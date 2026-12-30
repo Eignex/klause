@@ -19,11 +19,7 @@ import kotlin.time.TimeSource
 
 internal fun LpEngine.beginCutAttribution(route: LpRoute) {
     sink.lp.cutLifecycle.recipe = route
-    sink.lp.cutLifecycle.kind = when {
-        params.lpPlan.componentOwnership -> LpCutRecipe.COMPONENT
-        ordinaryCutSeparation -> LpCutRecipe.ORDINARY
-        else -> LpCutRecipe.STRUCTURAL
-    }
+    sink.lp.cutLifecycle.kind = if (ordinaryCutSeparation) LpCutRecipe.ORDINARY else LpCutRecipe.STRUCTURAL
 }
 
 internal fun LpEngine.constructCuts(separator: CutSeparator, context: CutContext): List<Cut> =

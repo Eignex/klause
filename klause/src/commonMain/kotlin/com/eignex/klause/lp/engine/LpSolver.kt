@@ -260,8 +260,6 @@ internal interface LpSolver : AutoCloseable {
     override fun close() {}
 }
 
-internal class LpPrimalGuidance(val coordinates: DoubleArray, val known: BooleanArray)
-
 internal class LpComponentRefutation(val ray: LongArray, val columns: IntArray)
 
 // Component results certify without one monolithic exact problem. Factories return this capability explicitly so a
@@ -274,10 +272,6 @@ internal interface ComponentLpSolverCapability : LpSolver {
         canCheck: (Long) -> Boolean = { true },
         onAdditionalWork: (Long) -> Unit = {},
     ): LpComponentRefutation? = null
-
-    fun partialBoundDuals(cancellation: ExecutionControl = ExecutionControl.Never): DoubleArray? = null
-
-    fun partialPrimalGuidance(cancellation: ExecutionControl = ExecutionControl.Never): LpPrimalGuidance? = null
 
     fun nodeDeductions(
         duals: DoubleArray,
@@ -426,40 +420,6 @@ internal fun newTableauCutSolver(
     pricing.forDeductions(numericalDeductions),
     feasibilityTolerance,
 )
-
-internal fun newComponentTableauCutSolver(
-    model: LpModel,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    iterationLimit: Int = 0,
-    workLimit: Long = 0L,
-    trackDegeneracy: Boolean = false,
-    factory: LpEngineFactory = ProductionLpEngineFactory,
-    pricing: LpPricingOptions = LpPricingOptions(),
-    numericalDeductions: Boolean = false,
-    feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): TableauCutSolver {
-    val effectivePricing = pricing.forDeductions(numericalDeductions)
-    return componentLpSolverOrNull(
-        model, cancellation, null,
-        { part, token, rowOnlyRows ->
-            factory.newTableauSolver(
-                part, token, iterationLimit, workLimit, trackDegeneracy,
-                effectivePricing.componentShare(part.n, model.n, rowOnlyRows), feasibilityTolerance,
-            )
-        },
-        { parent, parts, children, isolated ->
-            ComponentLpSolver(parent, parts, children, isolated, numericalDeductions, feasibilityTolerance, tuning)
-                .apply {
-                    queryAllowance = LpFloatAllowance(workLimit, iterationLimit)
-                }
-        },
-        maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
-    ) ?: newTableauCutSolver(
-        model, cancellation, iterationLimit, workLimit, trackDegeneracy, factory, effectivePricing,
-        feasibilityTolerance, numericalDeductions,
-    )
-}
 
 private fun LpPricingOptions.forDeductions(numerical: Boolean): LpPricingOptions =
     if (numerical && !numericalMode) copy(numericalMode = true) else this

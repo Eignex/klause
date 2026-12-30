@@ -713,10 +713,8 @@ internal class RevisedSimplex(
                         n,
                         model.basisBoundStates(numericalMode),
                         status,
-                        model.takeUnless { numericalMode },
                         cancellation,
                         control,
-                        numericalMode = numericalMode,
                     )
                 } finally {
                     work.add(control.spentWork)

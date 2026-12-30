@@ -50,7 +50,8 @@ class LpShavingTest {
         val engine = boundingEngine(
             p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
         )
-        assertEquals(listOf(0), engine.redundantConstraints(ExecutionControl.Never))
+        assertEquals(listOf(0), engine.redundantConstraintReductions(ExecutionControl.Never)
+            .droppedIndices.toIntArray().sorted())
     }
 
     @Test
@@ -62,7 +63,8 @@ class LpShavingTest {
         val engine = boundingEngine(
             p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
         )
-        assertEquals(emptyList(), engine.redundantConstraints(ExecutionControl.Never))
+        assertEquals(emptyList(), engine.redundantConstraintReductions(ExecutionControl.Never)
+            .droppedIndices.toIntArray().sorted())
     }
 
     @Test

@@ -155,23 +155,6 @@ internal class LpScopedSolver(
         preparationAllocation, componentScalarAdoptions,
     )
 
-    val primalGuidanceState: String
-        get() {
-            if (closed) return "CLOSED"
-            val current = solver ?: return "UNPREPARED"
-            if (current !is ComponentLpSolverCapability) return "MONOLITHIC"
-            if (pendingFloat != null) return "PAUSED"
-            if (current.solvedExactState !== state) return "UNMATCHED_STATE"
-            val metrics = current.lastMetrics
-            val children = metrics.componentSolves.toLong() + metrics.componentReuses.toLong()
-            val attempted = when {
-                children <= 0L -> "NO_CHILD"
-                children == 1L -> "ONE_CHILD"
-                else -> "MULTIPLE_CHILDREN"
-            }
-            return "${current.lastTermination?.name ?: "NO_STOP"}_$attempted"
-        }
-
     init {
         require(maxRetainedRows >= 0 && refactorUpdateLimit > 0 && iterationLimit >= 0 && workLimit >= 0L)
         require(monolithicPreparationWork == null || monolithicPreparationWork >= 0L)
@@ -199,12 +182,6 @@ internal class LpScopedSolver(
         val pending = pendingFloat ?: return null
         if (closed || pending.cursor.isAdvancing || token()) return null
         return solver?.pausedDualProposal(token)
-    }
-
-    fun partialPrimalGuidance(token: ExecutionControl): LpPrimalGuidance? {
-        requireAvailable()
-        if (closed || token()) return null
-        return (solver as? ComponentLpSolverCapability)?.partialPrimalGuidance(token)
     }
 
     fun push(token: ExecutionControl = cancellation): Boolean = edit(token) { it.push(token) }

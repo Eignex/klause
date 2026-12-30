@@ -181,9 +181,6 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
     return RedundantReduction(removed, replacements, removedCount)
 }
 
-internal fun LpEngine.redundantConstraints(token: ExecutionControl): List<Int> =
-    redundantConstraintReductions(token).droppedIndices.toIntArray().also(IntArray::sort).toList()
-
 // Two-term unit differences `±(x − y)` whose safe min/max bracket holds exactly one integer `c`, returned as
 // `= c` rows for affine elimination. Candidates are existing unit-difference rows, avoiding an O(n²) pair
 // scan.

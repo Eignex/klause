@@ -263,10 +263,3 @@ private fun choosePointCorrection(
     }
     return best
 }
-
-internal fun exactPointFeasible(
-    model: LpModel,
-    primal: DoubleArray,
-    observer: LpCertificationObserver? = null,
-    tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): Boolean = exactPointWitness(model, primal, observer, tuning = tuning) != null

@@ -99,21 +99,6 @@ class LpScopedSolverProgressTest {
     }
 
     @Test
-    fun `a bound edit retires paused component guidance`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source), context = LpSolveContext(RecordingLpEngineFactory()),
-            componentSplit = true).use { owner ->
-            assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
-            assertNotNull(owner.partialPrimalGuidance(ExecutionControl.Never))
-
-            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-
-            assertNull(owner.partialPrimalGuidance(ExecutionControl.Never))
-            assertFalse(owner.floatPaused)
-        }
-    }
-
-    @Test
     fun `basis costs reject the point after a bound edit`() {
         val state = singleRowLp(longArrayOf(2, 2, -2), Relation.EQ, 1) {
             addVar(0, 2)

@@ -6,7 +6,6 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -186,7 +185,7 @@ class ExactPointFeasibleTest {
         }.build(Sense.MINIMIZE)
 
         for (candidate in listOf(0.0, 1e-10)) {
-            assertFalse(exactPointFeasible(model, doubleArrayOf(candidate)))
+            assertNull(exactPointWitness(model, doubleArrayOf(candidate)))
             assertNull(exactPointWitness(model, doubleArrayOf(candidate)))
         }
     }

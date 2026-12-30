@@ -136,8 +136,8 @@ class LpEngineContextTest {
     @Test
     fun `preparation should respect the remaining grant under its slice policy`() {
         val problem = boundedLpEngineProblem()
-        for ((components, budgetMillis) in listOf(false to 4L, true to 4L, false to 12_800L)) {
-            val plan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = components)
+        for (budgetMillis in listOf(4L, 12_800L)) {
+            val plan = LpPlan(bounding = true, boundMaxDepth = 0)
             var offered: Long? = null
             LpEngine(
                 problem,
@@ -145,7 +145,7 @@ class LpEngineContextTest {
                 LpParams(lpPlan = plan, solveBudgetMillis = budgetMillis),
                 SolveStatsSink(backend = "preparation-remaining"),
                 nodeWorkAllowance = { offered },
-                scopedSearch = !components && budgetMillis == 4L,
+                scopedSearch = budgetMillis == 4L,
             ).use { engine ->
                 val spent = if (budgetMillis == 4L) 5_000L else 63_985_000L
                 engine.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = spent))
