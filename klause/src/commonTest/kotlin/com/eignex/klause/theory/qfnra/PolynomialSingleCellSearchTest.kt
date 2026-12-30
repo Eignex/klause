@@ -380,14 +380,18 @@ class PolynomialSingleCellSearchTest {
                 "(or (>= (+ x0 x3) 0) (>= (- x3 x0) 0))))",
         )
         val params = QfNraParams(witnessWork = 0)
-        val twoBranches = QfNraQuery(
+        val twoQuery = QfNraQuery(
             twoSource.formula, twoSource.boolCount, twoSource.realCount, params, PolynomialCondition(),
             integerCoordinates = setOf(0, 1, 2),
-        ).complete()
-        val fourBranches = QfNraQuery(
+        )
+        var twoBranches: QfNraResult? = null
+        while (twoBranches == null) twoBranches = twoQuery.next()
+        val fourQuery = QfNraQuery(
             fourSource.formula, fourSource.boolCount, fourSource.realCount, params, PolynomialCondition(),
             integerCoordinates = setOf(0, 1, 2, 3),
-        ).complete()
+        )
+        var fourBranches: QfNraResult? = null
+        while (fourBranches == null) fourBranches = fourQuery.next()
 
         val twoUnsat = assertIs<QfNraResult.Unsatisfiable>(twoBranches)
         val fourUnsat = assertIs<QfNraResult.Unsatisfiable>(fourBranches)
@@ -398,13 +402,38 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `quadratic discriminant division preserves vanishing leading coefficient witness`() {
-        val sat = unprobedSource(
-            "(assert (and (= (+ (* (+ x0 1) x1 x1) (* 2 x0 x1) (- 1)) 0) (= x0 (- 1))))",
-        ).satisfyingAssignment()
+    fun `quadratic discriminant projection isolates feasible region below vanishing leading coefficient boundary`() {
+        // (x0 + 1)*x1^2 + 2*x1 + 1 < 0 with -1 < x0 <= 1: infeasible at x0 = 0 and x0 = 1, feasible only on (-1, 0)
+        // where disc = -4*x0 > 0; dropping the discriminant projects only ldcf = x0 + 1 and falsely refutes (-1, +inf).
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val lead = arithmetic.add(x0, Polynomial.ONE)
+        val quad = arithmetic.add(
+            arithmetic.add(
+                arithmetic.multiply(lead, arithmetic.power(x1, 2)),
+                arithmetic.multiply(constant(2), x1),
+            ),
+            Polynomial.ONE,
+        )
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.add(x0, Polynomial.ONE), PolynomialRelation.GT),
+            PolynomialAtom(arithmetic.subtract(Polynomial.ONE, x0), PolynomialRelation.GE),
+            PolynomialAtom(quad, PolynomialRelation.LT),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
 
-        assertEquals(BigFraction.MINUS_ONE, sat.realValue(0).rational)
-        assertEquals(BigFraction.ofLong(-1) * BigFraction.ofLong(2).reciprocal(), sat.realValue(1).rational)
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, searchAlgebraic, work, emptyMap(),
+        ).complete()
+
+        val point = assertNotNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+        assertTrue(searchAlgebraic.sign(assertNotNull(point[0])) < 0)
+        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
     }
 
     @Test
@@ -430,26 +459,6 @@ class PolynomialSingleCellSearchTest {
     fun `section projection without redundant leading coefficient refutes coupled conflict`() {
         val unsat = unprobedSource(
             "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (> (+ (* x0 x1 x1) (* x0 x0) 2) 5)))",
-        ).solve()
-
-        assertIs<QfNraResult.Unsatisfiable>(unsat)
-    }
-
-    @Test
-    fun `linear pre check guides sampling into shifted window`() {
-        val sat = unprobedSource(
-            "(assert (and (>= x0 50) (<= x0 60) (>= x1 50) (<= x1 60) (>= (* x0 x1) 2500)))",
-        ).satisfyingAssignment()
-
-        assertTrue(algebraic.compare(sat.realValue(0), algebraic.rational(BigFraction.ofLong(50))) >= 0)
-        assertTrue(algebraic.compare(sat.realValue(1), algebraic.rational(BigFraction.ofLong(50))) >= 0)
-    }
-
-    @Test
-    fun `linear pre check refutes conflicting linear bounds beside high degree atoms`() {
-        val unsat = unprobedSource(
-            "(assert (and (>= x0 1) (<= x0 3) (> x1 (+ x0 2)) (< x1 (+ x0 1)) " +
-                "(>= (+ (* x1 x1 x1 x1) (* x0 x1 x1) 1) 0)))",
         ).solve()
 
         assertIs<QfNraResult.Unsatisfiable>(unsat)

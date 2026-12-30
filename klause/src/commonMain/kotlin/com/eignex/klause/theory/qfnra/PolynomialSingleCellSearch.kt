@@ -108,7 +108,6 @@ private class SpecializedPoly(
     val effectiveDegree: Int,
     val effectiveReductum: Polynomial,
     val effectiveLeadingCoeff: Polynomial?,
-    val effectiveLeadingSign: Int,
     val vanishingCoeffs: List<Polynomial>,
     val constantSign: Int,
     var specialized: AlgebraicPolynomial? = null,
@@ -263,11 +262,10 @@ private class SingleCellCadSolver(
             for (rootIdx in orderedRoots) {
                 arithmetic.step()
                 val candidate = eqRoots[rootIdx]
-                val realRej = findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
-                val rej = realRej ?: if (enforceInteger && algebraic.exactInteger(candidate) == null) {
+                val rej = if (enforceInteger && algebraic.exactInteger(candidate) == null) {
                     RootRejector.IntegerGap(algebraic.ceilInteger(candidate) - BIG_ONE)
                 } else {
-                    null
+                    findRejectorAtPoint(level, candidate, atoms, activeLearned, skipAtom = eq)
                 }
                 if (rej == null) {
                     chosen = candidate
@@ -285,11 +283,6 @@ private class SingleCellCadSolver(
             return assign(level, trial)
         }
         val enforceInteger = isIntegerVar(variable) && allowIntegerGap
-        when (val linearCheck = tryRationalLinearPreCheck(level, variable, atoms, activeLearned, enforceInteger)) {
-            is LinearPreCheck.Assigned -> return assign(level, linearCheck.value)
-            is LinearPreCheck.Conflict -> return explainCoverConflict(level, linearCheck.cover)
-            LinearPreCheck.None -> Unit
-        }
         val collected = collectInfeasibleIntervals(level, atoms, activeLearned)
         if (collected.fullLineAtom != null) {
             return explainSingleAtomConflict(level, collected.fullLineAtom)
@@ -440,170 +433,6 @@ private class SingleCellCadSolver(
         return bestCell?.let { RootRejector.Cell(it) }
     }
 
-    private sealed interface LinearPreCheck {
-        data object None : LinearPreCheck
-        class Assigned(val value: AlgebraicReal) : LinearPreCheck
-        class Conflict(val cover: List<InfeasibleInterval>) : LinearPreCheck
-    }
-
-    private class RationalLinearBound(
-        val value: BigFraction,
-        val strict: Boolean,
-        val atom: ActiveAtom,
-        val reductum: Polynomial,
-    )
-
-    // Extracts rational linear bounds after quick 0/1/-1 trials fail, using pure BigFraction comparisons so
-    // irrational algebraic roots are never refined before full interval collection is needed.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private fun tryRationalLinearPreCheck(
-        level: Int,
-        variable: Int,
-        atoms: List<ActiveAtom>,
-        activeLearned: List<LearnedCell>,
-        enforceInteger: Boolean,
-    ): LinearPreCheck {
-        var bestLo: RationalLinearBound? = null
-        var bestHi: RationalLinearBound? = null
-        var neAtoms: ArrayList<Pair<BigFraction, ActiveAtom>>? = null
-        for (i in atoms.indices) {
-            arithmetic.step()
-            val atom = atoms[i]
-            val spec = specializePoly(level, atom.polynomial)
-            if (spec.effectiveDegree != 1) continue
-            val root = linearRationalFraction(ensureSpecialized(level, spec)) ?: continue
-            if (atom.relation == PolynomialRelation.NE) {
-                (neAtoms ?: ArrayList<Pair<BigFraction, ActiveAtom>>().also { neAtoms = it }).add(root to atom)
-                continue
-            }
-            val strict = atom.relation == PolynomialRelation.GT || atom.relation == PolynomialRelation.LT
-            val increasing = atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT
-            val isLower = (spec.effectiveLeadingSign > 0) == increasing
-            val candidate = RationalLinearBound(root, strict, atom, spec.effectiveReductum)
-            if (isLower) {
-                val cur = bestLo
-                if (cur == null || root > cur.value || (root == cur.value && (
-                        (strict && !cur.strict) ||
-                            (strict == cur.strict && isSimplerAtom(atom, cur.atom))
-                        ))
-                ) {
-                    bestLo = candidate
-                }
-            } else {
-                val cur = bestHi
-                if (cur == null || root < cur.value || (root == cur.value && (
-                        (strict && !cur.strict) ||
-                            (strict == cur.strict && isSimplerAtom(atom, cur.atom))
-                        ))
-                ) {
-                    bestHi = candidate
-                }
-            }
-        }
-        if (bestLo == null && bestHi == null) return LinearPreCheck.None
-        if (bestLo != null && bestHi != null) {
-            val cmp = bestLo.value.compareTo(bestHi.value)
-            if (cmp > 0 || (cmp == 0 && (bestLo.strict || bestHi.strict))) {
-                val loIv = InfeasibleInterval(
-                    null, Endpoint(algebraic.rational(bestLo.value), bestLo.strict, bestLo.reductum), bestLo.atom, null,
-                )
-                val hiIv = InfeasibleInterval(
-                    Endpoint(algebraic.rational(bestHi.value), bestHi.strict, bestHi.reductum), null, bestHi.atom, null,
-                )
-                return LinearPreCheck.Conflict(listOf(loIv, hiIv))
-            }
-            if (cmp == 0) {
-                val squeezed = algebraic.rational(bestLo.value)
-                neAtoms?.firstOrNull { it.first == bestLo.value }?.let { (_, neAtom) ->
-                    val loIv = InfeasibleInterval(
-                        null, Endpoint(squeezed, bestLo.strict, bestLo.reductum), bestLo.atom, null,
-                    )
-                    val hiIv = InfeasibleInterval(
-                        Endpoint(squeezed, bestHi.strict, bestHi.reductum), null, bestHi.atom, null,
-                    )
-                    val pt = Endpoint(
-                        squeezed,
-                        closed = true,
-                        specializePoly(level, neAtom.polynomial).effectiveReductum,
-                    )
-                    return LinearPreCheck.Conflict(listOf(loIv, InfeasibleInterval(pt, pt, neAtom, null), hiIv))
-                }
-                if (enforceInteger && !bestLo.value.isInteger) {
-                    val loIv = InfeasibleInterval(
-                        null, Endpoint(squeezed, bestLo.strict, bestLo.reductum), bestLo.atom, null,
-                    )
-                    val hiIv = InfeasibleInterval(
-                        Endpoint(squeezed, bestHi.strict, bestHi.reductum), null, bestHi.atom, null,
-                    )
-                    val floorInt = bestLo.value.floorInteger()
-                    val xPoly = Polynomial.variable(variable)
-                    val gap = InfeasibleInterval(
-                        integerEndpoint(xPoly, floorInt), integerEndpoint(xPoly, floorInt + BIG_ONE), null, null,
-                    )
-                    return LinearPreCheck.Conflict(listOf(loIv, gap, hiIv))
-                }
-                if (findRejectorAtPoint(level, squeezed, atoms, activeLearned) == null) {
-                    return LinearPreCheck.Assigned(squeezed)
-                }
-                return LinearPreCheck.None
-            }
-            if (enforceInteger) {
-                val minInt = if (bestLo.strict) bestLo.value.floorInteger() + BIG_ONE else bestLo.value.ceilInteger()
-                val maxInt = if (bestHi.strict) bestHi.value.ceilInteger() - BIG_ONE else bestHi.value.floorInteger()
-                if (minInt > maxInt) {
-                    val loIv = InfeasibleInterval(
-                        null, Endpoint(algebraic.rational(bestLo.value), bestLo.strict, bestLo.reductum),
-                        bestLo.atom, null,
-                    )
-                    val hiIv = InfeasibleInterval(
-                        Endpoint(algebraic.rational(bestHi.value), bestHi.strict, bestHi.reductum), null,
-                        bestHi.atom, null,
-                    )
-                    val floorInt = bestLo.value.floorInteger()
-                    val xPoly = Polynomial.variable(variable)
-                    val gap = InfeasibleInterval(
-                        integerEndpoint(xPoly, floorInt), integerEndpoint(xPoly, floorInt + BIG_ONE), null, null,
-                    )
-                    return LinearPreCheck.Conflict(listOf(loIv, gap, hiIv))
-                }
-            }
-        }
-        val trial = tryRationalLinearSamples(level, bestLo, bestHi, atoms, activeLearned, enforceInteger)
-        return if (trial != null) LinearPreCheck.Assigned(trial) else LinearPreCheck.None
-    }
-
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
-    private fun tryRationalLinearSamples(
-        level: Int,
-        bestLo: RationalLinearBound?,
-        bestHi: RationalLinearBound?,
-        atoms: List<ActiveAtom>,
-        activeLearned: List<LearnedCell>,
-        enforceInteger: Boolean,
-    ): AlgebraicReal? {
-        // Only try strictly-interior points on shifted windows where 0/1/-1 fell outside (bestLo, bestHi).
-        // Sampling a non-strict boundary creates a 0-dimensional section cell, and jumping to a large upper bound
-        // injects huge coordinates into higher-level projections.
-        var candidate: BigFraction? = null
-        if (bestLo != null && bestLo.value > BigFraction.ONE) {
-            val interior = BigFraction.ofInteger(bestLo.value.floorInteger() + BIG_ONE)
-            if (bestHi == null || interior < bestHi.value) candidate = interior
-        } else if (bestHi != null && bestHi.value < BigFraction.MINUS_ONE) {
-            val interior = BigFraction.ofInteger(bestHi.value.ceilInteger() - BIG_ONE)
-            if (bestLo == null || interior > bestLo.value) candidate = interior
-        }
-        if (candidate == null && !enforceInteger && bestLo != null && bestHi != null) {
-            val mid = (bestLo.value + bestHi.value) * BigFraction.ofLong(2).reciprocal()
-            if (mid != BigFraction.ZERO && mid != BigFraction.ONE && mid != BigFraction.MINUS_ONE) {
-                candidate = mid
-            }
-        }
-        val chosen = candidate ?: return null
-        arithmetic.step()
-        val real = algebraic.rational(chosen)
-        return if (findRejectorAtPoint(level, real, atoms, activeLearned) == null) real else null
-    }
-
     private fun linearRationalFraction(specialized: AlgebraicPolynomial): BigFraction? {
         if (specialized.degree != 1) return null
         val coeffs = specialized.coefficients(algebraic)
@@ -696,7 +525,6 @@ private class SingleCellCadSolver(
         val vanishing = ArrayList<Polynomial>()
         var effectiveDegree = -1
         var leadingCoeff: Polynomial? = null
-        var leadingSign = 0
         var constantSign = 0
         val sparse = coefficients as? SparseCoefficients<*>
         for (idx in (sparse?.storedCount ?: coefficients.size) - 1 downTo 0) {
@@ -708,7 +536,6 @@ private class SingleCellCadSolver(
             if (s != 0) {
                 effectiveDegree = deg
                 leadingCoeff = coeff
-                leadingSign = s
                 if (deg == 0) constantSign = s
                 break
             }
@@ -732,7 +559,6 @@ private class SingleCellCadSolver(
             effectiveDegree = effectiveDegree,
             effectiveReductum = reductum,
             effectiveLeadingCoeff = leadingCoeff,
-            effectiveLeadingSign = leadingSign,
             vanishingCoeffs = vanishing,
             constantSign = constantSign,
         )
@@ -847,19 +673,10 @@ private class SingleCellCadSolver(
         atoms: List<ActiveAtom>,
         activeLearned: List<LearnedCell>,
     ): CollectedIntervals {
-        val orderedAtoms = if (atoms.size <= 1) atoms else {
-            atoms.sortedWith { a, b ->
-                arithmetic.step()
-                val da = specializePoly(level, a.polynomial).effectiveDegree
-                val db = specializePoly(level, b.polynomial).effectiveDegree
-                if (da != db) da.compareTo(db)
-                else a.polynomial.termCount.compareTo(b.polynomial.termCount)
-            }
-        }
         val intervals = ArrayList<InfeasibleInterval>()
-        for (i in orderedAtoms.indices) {
+        for (i in atoms.indices) {
             arithmetic.step()
-            val atom = orderedAtoms[i]
+            val atom = atoms[i]
             val spec = specializePoly(level, atom.polynomial)
             if (spec.effectiveDegree <= 0) {
                 if (!atom.holds(spec.constantSign)) {
