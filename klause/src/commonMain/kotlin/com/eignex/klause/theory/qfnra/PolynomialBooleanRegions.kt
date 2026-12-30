@@ -11,9 +11,11 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.numbers.BigFraction
 
 internal data class PolynomialBooleanRegion(val atoms: Map<Int, Boolean>, val bools: Map<Int, Boolean>)
 
+@Suppress("LongParameterList")
 internal class PolynomialBooleanRegions(
     private val nodes: List<FormulaNode>,
     private val root: Int,
@@ -25,6 +27,10 @@ internal class PolynomialBooleanRegions(
     private val assumptions: IntArray = EMPTY_INT_ARRAY,
     private val assumptionAtomNodes: IntArray = EMPTY_INT_ARRAY,
     private val extraConditionBools: Map<Int, Boolean> = emptyMap(),
+    private val sharedClauses: PolynomialLearnedClauseStore? = null,
+    private val fixed: Map<Int, BigFraction> = emptyMap(),
+    private val condition: PolynomialCondition = PolynomialCondition(),
+    private val onSignConflictCore: ((List<PolynomialAtom>) -> Unit)? = null,
 ) {
     private val state = PolynomialBooleanPropagation(
         nodes = nodes,
@@ -127,8 +133,11 @@ internal class PolynomialBooleanRegions(
 
     private fun initialize(): Boolean {
         if (!state.initialize()) return false
-        if (!arithmeticPruning) return true
-        return state.assignConstantAtoms(atoms)
+        if (arithmeticPruning && !state.assignConstantAtoms(atoms)) return false
+        if (sharedClauses != null && !sharedClauses.importInto(nodes, atoms, fixed, condition, state, arithmetic)) {
+            return false
+        }
+        return true
     }
 
     private fun checkPartial(): Iterator<Boolean?> = sequence {
@@ -203,7 +212,8 @@ internal class PolynomialBooleanRegions(
 
     private fun recordPartialConflict(coreNodes: IntArray) {
         val blockingLits = IntArray(coreNodes.size)
-        val required = if (onConflict != null) ArrayList<PolynomialAtom>(coreNodes.size) else null
+        val collectAtoms = onConflict != null || onSignConflictCore != null
+        val required = if (collectAtoms) ArrayList<PolynomialAtom>(coreNodes.size) else null
         for (i in coreNodes.indices) {
             arithmetic.step()
             val nodeIndex = coreNodes[i]
@@ -217,6 +227,7 @@ internal class PolynomialBooleanRegions(
         pendingSignConflict = blockingLits
         progress?.let { it.partialConflicts++ }
         if (required != null) {
+            onSignConflictCore?.invoke(required)
             onConflict?.let { observer ->
                 arithmetic.execution.handoff {
                     observer(required.toList())

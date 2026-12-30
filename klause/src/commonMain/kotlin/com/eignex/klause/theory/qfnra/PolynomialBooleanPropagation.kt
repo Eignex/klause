@@ -204,6 +204,11 @@ internal class PolynomialBooleanPropagation(
         return assertUnit(lit(index, value))
     }
 
+    fun addInitialClause(raw: IntArray): Boolean {
+        check(currentLevel == 0) { "initial clauses require root decision level" }
+        return addBaseClause(raw)
+    }
+
     override fun propagate(): Boolean = arithmetic.execution.operation { propagateClauses() }
 
     private fun propagateClauses(): Boolean {

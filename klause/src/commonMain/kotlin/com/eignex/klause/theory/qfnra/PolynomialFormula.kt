@@ -51,13 +51,22 @@ internal class PolynomialFormula private constructor(
         arithmetic, progress, arithmeticPruning, onConflict,
     ).prepare()
 
+    @Suppress("LongParameterList")
     fun booleanRegionSearch(
         arithmetic: PolynomialArithmetic,
         progress: PolynomialQueryProgress? = null,
         arithmeticPruning: Boolean = true,
         onConflict: ((List<PolynomialAtom>) -> Unit)? = null,
+        sharedClauses: PolynomialLearnedClauseStore? = null,
+        fixed: Map<Int, BigFraction> = emptyMap(),
+        condition: PolynomialCondition = PolynomialCondition(),
+        onSignConflictCore: ((List<PolynomialAtom>) -> Unit)? = null,
     ): PolynomialBooleanRegions = PolynomialBooleanRegions(
         nodes, root, atoms, arithmetic, progress, onConflict, arithmeticPruning,
+        sharedClauses = sharedClauses,
+        fixed = fixed,
+        condition = condition,
+        onSignConflictCore = onSignConflictCore,
     )
 
     // Prepares an assumption-tracked CDCL formula over this base formula plus explicit condition assumptions.
