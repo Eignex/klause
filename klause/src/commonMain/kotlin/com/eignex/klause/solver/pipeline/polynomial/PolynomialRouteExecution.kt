@@ -133,11 +133,15 @@ internal fun executePolynomialRoute(
         } else {
             null
         }
-        val protection = exactProtection ?: LinearObjective(
-            boolWeights = LongArray(model.numBoolVars) { 1L },
-            intCoefficients = LongArray(model.numIntVars) { 1L },
-            realCoefficients = affine?.realCoefficientValues ?: DoubleArray(0),
-        )
+        val protection = when {
+            exactProtection != null -> exactProtection
+            quadratic != null || affine != null -> LinearObjective(
+                boolWeights = LongArray(model.numBoolVars) { 1L },
+                intCoefficients = LongArray(model.numIntVars) { 1L },
+                realCoefficients = affine?.realCoefficientValues ?: DoubleArray(0),
+            )
+            else -> null
+        }
         original.prepareSource(
             presolveConfig ?: PresolveConfig.DEFAULT,
             protection,
