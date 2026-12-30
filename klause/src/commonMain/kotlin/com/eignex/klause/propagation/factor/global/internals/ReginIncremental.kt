@@ -3,6 +3,7 @@ package com.eignex.klause.propagation.factor.global.internals
 import com.eignex.klause.factor.global.internals.REGIN_DETOUR_MAX_PROBES
 import com.eignex.klause.factor.global.internals.REGIN_FAST_REPAIR_MAX_EXPOSED
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_DIRTY_NODES
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.forEachRemovedValue
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.singleWordMaskAt
@@ -184,6 +185,11 @@ private class FastMatchOverlay(val vars: IntArray, val newMatch: IntArray, var s
         return holder
     }
 
+    fun matchOf(inc: ReginIncrementalState, u: Int): Int {
+        for (k in 0 until size) if (vars[k] == u) return newMatch[k]
+        return inc.matchVar[u]
+    }
+
     fun isReassigned(u: Int): Boolean {
         for (k in 0 until size) if (vars[k] == u) return true
         return false
@@ -209,7 +215,7 @@ private class FastMatchOverlay(val vars: IntArray, val newMatch: IntArray, var s
 // verifies (or O(1)-repairs up to REGIN_FAST_REPAIR_MAX_EXPOSED) the matching against live domains, then proves
 // either free-reachability (`valueCap > n`) or a single unfixed SCC (`valueCap == n`, permutation case) directly
 // over live domains, skipping row allocation, graph orientation, and Tarjan SCC. Mutates `inc` only on success.
-@Suppress("CyclomaticComplexMethod", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 private fun tryFastFixpoint(
     state: PropagationState,
     cache: ReginCache,
@@ -221,8 +227,9 @@ private fun tryFastFixpoint(
     val scratch = state.dirtyScratch(inc.total)
     val exposed = scratch?.exposedVars?.also { it.clear() } ?: IntArrayList()
     var unfixedCount = 0
+    var minUnfixed = -1
     var hub = -1
-    var hubSize = -1L
+    var hubSize = Long.MAX_VALUE
     for (i in 0 until n) {
         state.checkFiniteWork()
         val prev = inc.domRef[i].value ?: return false
@@ -236,9 +243,11 @@ private fun tryFastFixpoint(
             if (exposed.size > REGIN_FAST_REPAIR_MAX_EXPOSED) return false
         }
         if (!cur.isFixed) {
+            if (minUnfixed < 0) minUnfixed = i
             unfixedCount++
+            // Smallest unfixed domain is inside any small Hall set, failing fast on split graphs.
             val size = cur.valueCount
-            if (size > hubSize) {
+            if (size < hubSize) {
                 hubSize = size
                 hub = i
             }
@@ -251,22 +260,39 @@ private fun tryFastFixpoint(
     }
     if (unfixedCount == 0) {
         overlay?.commit(inc)
-        inc.labelsValid.set(0)
+        if (inc.valueCap == n) {
+            writePermutationSccLabels(state, inc, minUnfixed = -1)
+        } else {
+            inc.labelsValid.set(0)
+        }
         return true
     }
     val reached = scratch?.visited ?: GenerationMarks(n)
-    val ok = if (inc.valueCap > n) {
-        state.allReachFreeDirect(cache, inc, reached, overlay)
-    } else if (unfixedCount == 1) {
-        false
-    } else {
-        val queue = scratch?.bfsQueue ?: IntArray(n)
-        state.allInSingleSccDirect(cache, inc, hub, unfixedCount, reached, queue, overlay)
+    if (inc.valueCap > n) {
+        if (!state.allReachFreeDirect(cache, inc, reached, overlay)) return false
+        overlay?.commit(inc)
+        inc.labelsValid.set(0)
+        return true
     }
-    if (!ok) return false
+    if (unfixedCount == 1) return false
+    val queue = scratch?.bfsQueue ?: IntArray(n)
+    if (!state.allInSingleSccDirect(cache, inc, hub, unfixedCount, reached, queue, overlay)) return false
     overlay?.commit(inc)
-    inc.labelsValid.set(0)
+    writePermutationSccLabels(state, inc, minUnfixed)
     return true
+}
+
+// Writes exact canonical min-node SCC labels for a single-SCC permutation: each fixed variable forms its own
+// 2-node SCC `{i, n + M[i]}` labelled `i`, and all unfixed variables share `minUnfixed`. Unchanged slots are no-ops.
+private fun writePermutationSccLabels(state: PropagationState, inc: ReginIncrementalState, minUnfixed: Int) {
+    val n = inc.n
+    val vars = inc.vars
+    for (i in 0 until n) {
+        val label = if (state.intDomains[vars[i]].isFixed) i else minUnfixed
+        inc.sccId[i] = label
+        inc.sccId[n + inc.matchVar[i]] = label
+    }
+    inc.labelsValid.set(1)
 }
 
 private fun PropagationState.allReachFreeDirect(
@@ -294,7 +320,7 @@ private fun PropagationState.allReachFreeDirect(
 // Permutation (`valueCap == n`, `fixedExcluded == true`) GAC fixpoint proof: every fixed variable is an isolated
 // 2-node SCC, so mutual reachability between `hub` and every unfixed variable in the contracted matching graph
 // (`i -> j` iff `M[j] in dom(i)`) puts all unfixed variables in one SCC and certifies every edge.
-@Suppress("LongParameterList", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
 private fun PropagationState.allInSingleSccDirect(
     cache: ReginCache,
     inc: ReginIncrementalState,
@@ -307,14 +333,36 @@ private fun PropagationState.allInSingleSccDirect(
     if (!forwardReachesAllUnfixed(cache, inc, hub, unfixedCount, reached, queue, overlay)) return false
     val n = inc.n
     val vars = inc.vars
+    val hubMatch = overlay?.matchOf(inc, hub) ?: inc.matchVar[hub]
     reached.clear()
     reached.add(hub)
+    var remaining = unfixedCount - 1
     var lastUnknown = -1
+    // Direct O(1) pass marks every variable with a 1-hop edge into `hub` before any domain iteration.
     for (i in 0 until n) {
         if (i == hub || intDomains[vars[i]].isFixed) continue
-        if (reachesSetDirect(cache, inc, i, reached, overlay)) reached.add(i) else lastUnknown = i
+        checkFiniteWork()
+        val src = cache.sourceValueForRowOrNull(i, hubMatch)
+        if (src != null && src in intDomains[vars[i]]) {
+            reached.add(i)
+            remaining--
+        } else {
+            lastUnknown = i
+        }
     }
-    for (i in lastUnknown downTo 0) {
+    if (remaining == 0) return true
+    var secondLast = -1
+    for (i in 0..lastUnknown) {
+        if (i == hub || intDomains[vars[i]].isFixed || i in reached) continue
+        if (reachesSetDirect(cache, inc, i, reached, overlay)) {
+            reached.add(i)
+            remaining--
+        } else {
+            secondLast = i
+        }
+    }
+    if (remaining == 0) return true
+    for (i in secondLast downTo 0) {
         if (i == hub || intDomains[vars[i]].isFixed || i in reached) continue
         if (!reachesSetDirect(cache, inc, i, reached, overlay)) return false
         reached.add(i)
@@ -322,7 +370,7 @@ private fun PropagationState.allInSingleSccDirect(
     return true
 }
 
-@Suppress("LongParameterList", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 private fun PropagationState.forwardReachesAllUnfixed(
     cache: ReginCache,
     inc: ReginIncrementalState,
@@ -338,7 +386,9 @@ private fun PropagationState.forwardReachesAllUnfixed(
     queue[0] = hub
     var head = 0
     var tail = 1
-    while (head < tail) {
+    var bestIdx = -1
+    var bestSize = -1L
+    while (head < tail && head < REGIN_DETOUR_MAX_PROBES) {
         val u = queue[head++]
         intDomains[vars[u]].values.forEachValue { raw ->
             checkFiniteWork()
@@ -346,12 +396,48 @@ private fun PropagationState.forwardReachesAllUnfixed(
             if (vid !in 0 until inc.valueCap) return false
             val holder = overlay?.holderOf(inc, vid) ?: inc.matchVal[vid]
             if (holder >= 0 && !intDomains[vars[holder]].isFixed && reached.add(holder)) {
-                queue[tail++] = holder
+                val pos = tail++
+                queue[pos] = holder
                 if (tail == unfixedCount) return true
+                if (head == 1) {
+                    val size = intDomains[vars[holder]].valueCount
+                    if (size > bestSize) {
+                        bestSize = size
+                        bestIdx = pos
+                    }
+                }
             }
         }
+        if (head == 1 && bestIdx > 1) {
+            val swap = queue[1]
+            queue[1] = queue[bestIdx]
+            queue[bestIdx] = swap
+        }
+        if (head >= 2 && (unfixedCount - tail) * 2 <= tail) break
     }
-    return false
+    if (tail == unfixedCount) return true
+    if (head == tail) return false
+    // Check each remaining unreached variable against unexpanded reached peers in O(1) per probe.
+    val n = inc.n
+    val probeEnd = minOf(tail, head + REGIN_DETOUR_MAX_PROBES)
+    for (u in 0 until n) {
+        if (intDomains[vars[u]].isFixed || u in reached) continue
+        val mu = overlay?.matchOf(inc, u) ?: inc.matchVar[u]
+        var found = false
+        for (qIdx in head until probeEnd) {
+            checkFiniteWork()
+            val w = queue[qIdx]
+            val src = cache.sourceValueForRowOrNull(w, mu)
+            if (src != null && src in intDomains[vars[w]]) {
+                reached.add(u)
+                queue[tail++] = u
+                found = true
+                break
+            }
+        }
+        if (!found) return false
+    }
+    return true
 }
 
 private fun PropagationState.buildFastMatchOverlay(
@@ -400,21 +486,40 @@ private fun PropagationState.assignFastExposedMatch(
             return true
         }
     }
+    if (inc.valueCap > inc.n && pickFastFreeValue(cache, inc, overlay, k, u, domU)) return true
     var probes = 0
     domU.values.forEachValue { raw ->
         checkFiniteWork()
         val vid = cache.findId(u, raw)
         if (vid in 0 until inc.valueCap && !overlay.isClaimed(vid)) {
             val holder = overlay.holderOf(inc, vid)
-            if (holder < 0) {
-                overlay.newMatch[k] = vid
-                return true
-            }
-            if (!overlay.isReassigned(holder) && !intDomains[inc.vars[holder]].isFixed &&
+            if (holder >= 0 && !overlay.isReassigned(holder) && !intDomains[inc.vars[holder]].isFixed &&
                 tryRelayToFreedValue(cache, inc, overlay, k, exposedCount, vid, holder)
             ) {
                 return true
             }
+        }
+        if (++probes >= REGIN_DETOUR_MAX_PROBES) return false
+    }
+    return false
+}
+
+@Suppress("LongParameterList")
+private fun PropagationState.pickFastFreeValue(
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    overlay: FastMatchOverlay,
+    k: Int,
+    u: Int,
+    domU: IntDomain,
+): Boolean {
+    var probes = 0
+    domU.values.forEachValue { raw ->
+        checkFiniteWork()
+        val vid = cache.findId(u, raw)
+        if (vid in 0 until inc.valueCap && !overlay.isClaimed(vid) && overlay.holderOf(inc, vid) < 0) {
+            overlay.newMatch[k] = vid
+            return true
         }
         if (++probes >= REGIN_DETOUR_MAX_PROBES) return false
     }

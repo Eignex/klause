@@ -46,8 +46,11 @@ class ReginIncrementalTest {
 
         assertNull(state.runToFixpoint(allFactors = false))
 
-        assertEquals(0, inc.labelsValid.value)
+        assertEquals(1, inc.labelsValid.value)
         assertEquals(target, inc.matchVar[0])
+        assertEquals(0, inc.sccId[0])
+        assertEquals(0, inc.sccId[n + target])
+        assertEquals(1, inc.sccId[1])
         assertTrue(targetVal !in state.intDomains[displaced])
     }
 
@@ -72,8 +75,10 @@ class ReginIncrementalTest {
 
         assertNull(state.runToFixpoint(allFactors = false))
 
-        assertEquals(0, inc.labelsValid.value)
+        assertEquals(1, inc.labelsValid.value)
         assertEquals(val1, inc.matchVar[0])
+        assertEquals(0, inc.sccId[0])
+        assertEquals(1, inc.sccId[1])
         val matched = HashSet<Int>()
         for (i in 0 until n) {
             val m = inc.matchVar[i]
