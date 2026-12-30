@@ -10,14 +10,19 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
@@ -553,6 +558,70 @@ class FiniteBnbAdapterCutsTest {
             assertEquals(expectedCuts, adapter.rootCutsAddedCount)
             assertEquals(expectedRounds, adapter.rootCutRoundsRun)
             assertFalse(adapter.deferRootCutsForNextSlice())
+        }
+    }
+
+    @Test
+    fun `root bound and initial root cuts recover at in-root restart after root LP fallback`() {
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 1),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))
+        var solveCalls = 0
+        val factory = tableauEngineFactory { delegate, _ ->
+            object : TableauCutSolver by delegate {
+                private var forcedFallback = false
+                override val lastTermination: LpFloatTermination?
+                    get() = if (forcedFallback) LpFloatTermination.NUMERICAL else delegate.lastTermination
+
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    if (solveCalls++ == 0) {
+                        forcedFallback = true
+                        return null
+                    }
+                    forcedFallback = false
+                    return delegate.solve(warm)
+                }
+            }
+        }
+        val sink = SolveStatsSink(backend = "root-fallback-recovery")
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(
+            FiniteBnbAdapter.opening(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(randomSeed = 1L),
+                lpConfig = LpConfig.AUTO,
+                solveContext = LpSolveContext(factory, numericalDeductions = true),
+                sink = sink,
+                boundSupplier = { Double.POSITIVE_INFINITY },
+                onLocalIncumbent = { _, _ -> },
+                onDualBound = {},
+                stop = ExecutionControl.Never,
+            ).complete(),
+        ).adapter
+
+        adapter.use {
+            val config = BnbConfig(
+                branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
+                rootCutRounds = true,
+                inRootRestarts = true,
+                tuning = BnbTuning(inRootRestartMinNodes = 1L),
+            )
+            BnbEngine(it, config).use { engine ->
+                val terminal = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
+                assertEquals(-1.0, terminal.objective, 1e-6)
+                assertTrue(it.rootCutsAddedCount > 0, "expected initial root cuts to recover after fallback")
+                val recordedRootBound = sink.snapshot().lp.rootBound
+                assertTrue(recordedRootBound.isFinite(), "expected root bound to publish after fallback recovery")
+                assertTrue(recordedRootBound > -2.0 + 1e-6, "expected recovered cuts to tighten root bound")
+                assertTrue(recordedRootBound <= -1.0 + 1e-6)
+            }
         }
     }
 

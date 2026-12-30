@@ -555,4 +555,131 @@ class CoveragePolicyTest {
         assertTrue(rewardedAlns <= 1_800L, "rewardedAlns=$rewardedAlns")
         assertTrue(unrewardedAlns > 2 * rewardedAlns, "unrewarded=$unrewardedAlns rewarded=$rewardedAlns")
     }
+
+    @Test
+    fun `actively violation reducing local search should keep pre incumbent share despite backtrack glue rewards`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(2)
+        val slices = IntArray(2)
+        val btBase = ScriptedSearch({ false }) {
+            slices[0]++
+            elapsed[0] += 500L
+            clock += 500.milliseconds
+        }
+        val bt = object : ResumableSearch by btBase {
+            override val stats: SolveStats
+                get() = SolveStats(search = SearchStats(glueClauses = SumResult(slices[0] * 100.0)))
+        }
+        val lsBase = ScriptedSearch({ false }) {
+            slices[1]++
+            elapsed[1] += 100L
+            clock += 100.milliseconds
+        }
+        val ls = object : ResumableSearch by lsBase {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = 1_000.0 * 0.9.pow(slices[1]),
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("bt", 0, bt).also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("ls", 1, countsInstructions = true, resumable = { ls }) { _, _, _, _ ->
+                error("the retained handle must resume")
+            },
+        )
+
+        Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+
+        assertTrue(
+            elapsed[1] >= elapsed.sum() * 0.20,
+            "active LS received ${elapsed[1]} of ${elapsed.sum()}",
+        )
+    }
+
+    @Test
+    fun `pre incumbent local search that stalls after early violation drop should still taper`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(2)
+        val slices = IntArray(2)
+        val lsBase = ScriptedSearch({ false }) {
+            slices[1]++
+            elapsed[1] += 100L
+            clock += 100.milliseconds
+        }
+        val ls = object : ResumableSearch by lsBase {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = if (slices[1] <= 1) 1_000.0 else 500.0,
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("bt", 0, ScriptedSearch({ false }) {
+                slices[0]++
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }).also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("ls", 1, countsInstructions = true, resumable = { ls }) { _, _, _, _ ->
+                error("the retained handle must resume")
+            },
+        )
+        val profile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
+
+        Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0, profile = profile).also {
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+
+        assertTrue(elapsed[0] > 7 * elapsed[1], "complete=${elapsed[0]} stalledLs=${elapsed[1]}")
+    }
+
+    @Test
+    fun `zero reward route complete arm should lend share while local search improves and reclaim when rewarded`() {
+        for (btRewarded in listOf(false, true)) {
+            val clock = TestTimeSource()
+            val elapsed = LongArray(2)
+            var btSlices = 0
+            val btBase = ScriptedSearch({ false }) {
+                btSlices++
+                elapsed[0] += 200L
+                clock += 200.milliseconds
+            }
+            val bt = object : ResumableSearch by btBase {
+                override val stats: SolveStats
+                    get() = if (btRewarded && btSlices > 1) {
+                        SolveStats(search = SearchStats(glueClauses = SumResult((btSlices - 1).toDouble())))
+                    } else {
+                        SolveStats.EMPTY
+                    }
+            }
+            val lsBase = ScriptedSearch({ true }, start = 1_000.0) {
+                elapsed[1] += 200L
+                clock += 200.milliseconds
+            }
+            val workers = listOf(
+                trackingWorker("bt/spatial-bnb", 0, bt),
+                trackingWorker("ls/cbls-polish", 1, lsBase).also { it.family = ArmFamily.LocalSearch },
+            )
+
+            Portfolio(
+                workers,
+                fixedBandit(2, 1),
+                reseedStaleThreshold = 0,
+                minShares = doubleArrayOf(ROUTE_COMPLETE_SHARE, 0.0),
+            ).also { it.runTimeSource = clock }
+                .use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+
+            if (btRewarded) {
+                assertTrue(elapsed[1] <= 6_000L, "reclaimedLs=${elapsed[1]}")
+            } else {
+                assertTrue(elapsed[1] >= 12_000L, "lentLs=${elapsed[1]}")
+            }
+        }
+    }
 }

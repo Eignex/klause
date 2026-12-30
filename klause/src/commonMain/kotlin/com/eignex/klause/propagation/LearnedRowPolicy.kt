@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -151,7 +152,6 @@ internal open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle:
             pendingReleases--
             budget.advanced()
         }
-        rows.sweepDirectory(budget)
     }
 
     open fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(

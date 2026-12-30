@@ -344,4 +344,64 @@ class PreparedSearchRegistrationAgreementTest {
             }
         }
     }
+
+    @Test
+    fun `coordinate agreement should not publish one side of an undecided real disequality`() {
+        for (target in listOf(5.0, 1.0)) {
+            val source = realProblem(
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 3.0),
+                realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, target),
+                realLower = doubleArrayOf(0.0),
+                realUpper = doubleArrayOf(10.0),
+            )
+
+            open(source, registrations(source)).use { search ->
+                assertIs<ComponentResult.Consistent>(search.session.initialize())
+                val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
+
+                assertEquals(
+                    BigFraction.ofLong(target.toLong()),
+                    result.model.valueOf(SearchExactRealValue(SourceRealId(0))),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `coordinate agreement should not publish one side of an undecided integer disequality`() {
+        for (target in listOf(5L, 1L)) {
+            val source = Problem(
+                0,
+                boundsUpTo(10),
+                arrayOf(
+                    Linear(longArrayOf(1L), intArrayOf(0), LinearOp.NE, 3L),
+                    Linear(longArrayOf(1L), intArrayOf(0), LinearOp.EQ, target),
+                ),
+            )
+
+            open(source, registrations(source)).use { search ->
+                assertIs<ComponentResult.Consistent>(search.session.initialize())
+                val result = assertIs<SearchResult.Satisfied>(search.session.solve(0))
+
+                assertEquals(bigIntOf(target), result.model.valueOf(SearchExactIntValue(SourceIntId(0))))
+            }
+        }
+    }
+
+    @Test
+    fun `coordinate agreement should still refute a peer equality hitting a disequality point`() {
+        val source = realProblem(
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.NE, 3.0),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 3.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+
+        open(source, registrations(source)).use { search ->
+            val initialized = search.session.initialize()
+            val refuted = initialized is ComponentResult.Conflict || search.session.solve(0) is SearchResult.Exhausted
+
+            assertTrue(refuted)
+        }
+    }
 }

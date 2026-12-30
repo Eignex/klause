@@ -120,6 +120,7 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.time.TimeSource
 
 private val ROOT_PROGRESS_PHASES = setOf("ProgressPhaseDUAL", "ProgressPhaseBOXED_DUAL",
@@ -238,6 +239,8 @@ internal class LpEngine(
             field = value
         }
     internal var rootRoundingInterrupted: Boolean = false
+    internal var rootRoundingAbandoned: Boolean = false
+    internal var rootRoundingBaseline: Double = Double.NaN
     internal var continuedRootLowerBound: Double? = null
     internal var pendingRootSolve: PendingRootSolve? = null
         private set
@@ -299,6 +302,8 @@ internal class LpEngine(
     internal fun resetRootBoundSearch() {
         rootProgress = null
         rootBoundHandedOff = false
+        rootRoundingAbandoned = false
+        rootRoundingBaseline = Double.NaN
         continuedRootLowerBound = null
         measuredRootLowerBound = null
         closePendingRootSolve()
@@ -1046,6 +1051,17 @@ internal class LpEngine(
 
     internal fun rootPumpRemainingWork(additionalWork: Long = 0L): Long? =
         rootPrimalRemainingWork(saturatedAdd(additionalWork, sink.lp.standaloneWork))
+
+    internal fun rootRoundingUnproductiveWorkLimit(): Long =
+        if (rootWorkLimit > 0L) {
+            (rootWorkLimit / boundingTuning.rootRoundingUnproductiveWorkDivisor).coerceAtLeast(1L)
+        } else 0L
+
+    internal fun rootRoundingBoundImproved(baseline: Double, integralObjective: Boolean): Boolean {
+        val lower = measuredRootLowerBound?.takeIf { it.isFinite() } ?: return false
+        if (!baseline.isFinite()) return true
+        return if (integralObjective) ceil(lower) > ceil(baseline) else lower > baseline
+    }
 
     internal fun isEngineRootScope(targetObjective: LinearObjective, sourceProblem: Problem?): Boolean =
         targetObjective === objective && sourceProblem === problem

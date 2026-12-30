@@ -1,0 +1,458 @@
+package com.eignex.klause.propagation.factor.scheduling
+
+import com.eignex.klause.factor.ConflictReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class CumulativePropagatorTest {
+    @Test
+    fun `equal task counts should use the current resource capacity after undo`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2),
+            durations = longArrayOf(2, 2, 2),
+            resources = longArrayOf(2, 2, 3),
+            capacity = 7,
+            capacityVar = 3,
+        )
+        val problem = intProblem(factor, IntDomain(5, 7), IntDomain(5, 7), IntDomain(5, 15), IntDomain(3, 7))
+        val state = recordingState(problem)
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.setInt(3, 7))
+        state.currentFactor = 0
+        check(state.factorAt(0).propagate(state, 0))
+        assertEquals(5L, state.intDomains[2].min)
+
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.setInt(3, 3))
+        state.currentFactor = 0
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(8L, state.intDomains[2].min)
+    }
+
+    @Test
+    fun `interrupted cumulative windows should rebuild before completing their root`() {
+        for (limit in listOf(4, 10, 30)) {
+            val n = 50
+            val problem = Problem(0, n, Array(n) { IntDomain(0, 100L + it) }, arrayOf<Factor>(
+                Cumulative(IntArray(n) { it }, LongArray(n) { 1L }, LongArray(n) { 1L }, n.toLong()),
+            ))
+            val state = PropagationState(problem, Assumptions.None)
+            state.beginRootFixpoint().forEach { }
+            var polls = 0
+
+            assertNull(state.advanceRootFixpoint(ExecutionControl { ++polls >= limit }))
+
+            assertTrue(state.rootFixpointPending)
+            assertFalse(state.runCancelled)
+            assertEquals(limit, polls)
+            while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+            for (v in 0 until n) assertEquals(IntDomain(0, 100L + v), state.intDomains[v])
+        }
+    }
+
+    @Test
+    fun `undo should discard an interrupted cumulative bound and preserve sibling filtering`() {
+        val problem = Problem(0, 3, Array(3) { IntDomain(0, 4) }, arrayOf<Factor>(
+            Cumulative(intArrayOf(0, 1, 2), longArrayOf(2, 2, 2), longArrayOf(1, 1, 1), 2),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.beginRootFixpoint().forEach { }
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        state.undoLogging = true
+        val root = state.mark()
+        state.currentLevel = 1
+        check(state.tightenIntMax(0, 0))
+        check(state.tightenIntMax(1, 0))
+        state.beginSeedFixpoint().forEach { }
+        val token = ExecutionControl(Cancellation { state.intDomains[2].min == 2L }, WorkMeter { })
+
+        assertNull(state.advanceRootFixpoint(token))
+
+        assertTrue(state.rootFixpointPending)
+        assertEquals(2L, state.intDomains[2].min)
+        state.undoTo(root)
+        state.currentLevel = 1
+        check(state.tightenIntMin(0, 3))
+        check(state.tightenIntMin(1, 3))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertFalse(state.runCancelled)
+        assertEquals(IntDomain(0, 2), state.intDomains[2])
+    }
+
+    @Test
+    fun `cumulative deductions over optional tasks should be implied by their reasons`() {
+        val n = 3
+        val problem = intProblem(
+            Array(n) { IntDomain(0, 4) },
+            Cumulative(
+                starts = IntArray(n) { it },
+                durations = longArrayOf(2L, 2L, 3L),
+                resources = longArrayOf(1L, 2L, 1L),
+                capacity = 2L,
+                presents = IntArray(n) { Lit.make(it, true) },
+            ),
+            numBoolVars = n,
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-deduction") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.setInt(1, 2) && state.tightenIntMax(0, 3)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-conflict") { state ->
+                state.pinBool(0, true) && state.pinBool(1, true) && state.setInt(1, 1) && state.tightenIntMax(0, 2)
+            },
+        )
+    }
+
+    @Test
+    fun `profile height pruning should beat the energetic area bound at a compulsory peak`() {
+        // A height-3 peak under capacity 5 caps height0 at 2; the energetic bound alone gives 4.
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2, 3),
+                durations = longArrayOf(4, 1, 1, 1),
+                resources = longArrayOf(5, 1, 1, 1),
+                capacity = 5,
+                resourceVars = intArrayOf(4, 5, 6, 7),
+            ),
+            IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(0, 5), IntDomain(1, 1), IntDomain(1, 1), IntDomain(1, 1),
+        )
+        val state = recordingState(problem)
+        state.currentFactor = 0
+        assertTrue(problem.propagators[0].propagate(state, 0))
+        assertEquals(2, state.intDomains[4].max)
+    }
+
+    @Test
+    fun `cumulative deductions over variable demands and capacity should be implied by their reasons`() {
+        val n = 2
+        val problem = intProblem(
+            Cumulative(
+                starts = IntArray(n) { it },
+                durations = LongArray(n) { 1L },
+                resources = LongArray(n) { 1L },
+                capacity = 3,
+                durationVars = IntArray(n) { n + it },
+                resourceVars = IntArray(n) { 2 * n + it },
+                capacityVar = 3 * n,
+            ),
+            *Array(3 * n + 1) {
+                when {
+                    it < n -> IntDomain(0, 3)
+                    it < 2 * n -> IntDomain(1, 3)
+                    else -> IntDomain(1, 2)
+                }
+            },
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-vars-deduction") { state ->
+                state.setInt(0, 0) && state.setInt(2, 2) && state.setInt(1, 1) && state.setInt(3, 2)
+            },
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-vars-conflict") { state ->
+                state.setInt(0, 0) &&
+                    state.setInt(2, 2) &&
+                    state.setInt(1, 1) &&
+                    state.setInt(3, 2) &&
+                    state.setInt(4, 2) &&
+                    state.setInt(6, 2)
+            },
+        )
+    }
+
+    @Test
+    fun `a tall task conflict reason should stay sound when height and capacity are variables`() {
+        val varCases = listOf(
+            Triple("root-height-above-cap", IntDomain(2, 5), IntDomain(1, 4)),
+            Triple("root-cap-below-height", IntDomain(0, 5), IntDomain(1, 4)),
+            Triple("interior-split", IntDomain(0, 5), IntDomain(1, 6)),
+        )
+        for ((label, heightDom, capDom) in varCases) {
+            val problem = intProblem(
+                Cumulative(
+                    starts = intArrayOf(0),
+                    durations = longArrayOf(1),
+                    resources = longArrayOf(5),
+                    capacity = capDom.max,
+                    resourceVars = intArrayOf(1),
+                    capacityVar = 2,
+                ),
+                IntDomain(0, 10), heightDom, capDom,
+            )
+            assertEquals(
+                Outcome.CONFLICT,
+                PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
+                    val narrowed = state.setInt(1, 5) && state.setInt(2, 1)
+                    state.currentLevel = 2
+                    narrowed
+                },
+                label,
+            )
+        }
+        val fixedHeight = intProblem(
+            Cumulative(
+                starts = intArrayOf(0),
+                durations = longArrayOf(1),
+                resources = longArrayOf(5),
+                capacity = 6,
+                capacityVar = 1,
+            ),
+            IntDomain(0, 10), IntDomain(1, 6),
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(fixedHeight, "fixed-height-var-cap") { state ->
+                val narrowed = state.setInt(1, 1)
+                state.currentLevel = 2
+                narrowed
+            },
+        )
+    }
+
+    @Test
+    fun `a height bound should cite only the compulsory parts stacked on its peak`() {
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2, 3),
+                durations = longArrayOf(4, 1, 1, 1),
+                resources = longArrayOf(1, 1, 1, 1),
+                capacity = 5,
+                resourceVars = intArrayOf(4, 5, 6, 7),
+            ),
+            *Array(8) { if (it < 4) IntDomain(0, 9) else IntDomain(1, 5) },
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0) && state.tightenIntMax(2, 0))
+        check(state.tightenIntMin(5, 2) && state.tightenIntMin(6, 1) && state.tightenIntMin(3, 6))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(2, state.intDomains[4].max)
+        val cited = state.reasonOf(state.intMaxAntecedents[4])!!.map { state.atoms.intVar[Lit.variable(it)] }.toSet()
+        assertEquals(setOf(0, 1, 2, 5), cited)
+    }
+
+    @Test
+    fun `time table domain wipeout should cite the tasks blocking every start`() {
+        val problem = intProblem(
+            Cumulative(
+                starts = intArrayOf(0, 1, 2),
+                durations = longArrayOf(5, 1, 1),
+                resources = longArrayOf(2, 3, 3),
+                capacity = 4,
+            ),
+            IntDomain(0, 4), IntDomain(0, 6), IntDomain(0, 6),
+        )
+        val state = recordingState(problem, level = 1)
+        assertTrue(state.setInt(1, 3) && state.setInt(2, 5))
+        state.currentFactor = 0
+
+        assertFalse(state.factorAt(0).propagate(state, 0))
+
+        val reason = assertNotNull(state.factorAt(0).conflictReason(state, 0))
+        for (starts in listOf(longArrayOf(4, 3, 0), longArrayOf(0, 6, 5))) {
+            val solution = Sample(BooleanArray(0), starts)
+            assertTrue(reason.any { ConflictReasonOracle.litTrueUnder(problem, state, it, solution) })
+        }
+    }
+
+    @Test
+    fun `profile-overload reason should be a sound witness that omits non-covering tasks`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2),
+            durations = longArrayOf(2, 2, 2),
+            resources = longArrayOf(2, 2, 2),
+            capacity = 2,
+        )
+        val problem = intProblem(factor, IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10))
+        val state = recordingState(problem, level = 1)
+        assertTrue(state.setInt(0, 0) && state.setInt(1, 0) && state.setInt(2, 8))
+        state.currentFactor = 0
+        assertFalse(state.factorAt(0).propagate(state, 0))
+
+        val reason = state.factorAt(0).conflictReason(state, 0)
+        assertTrue(reason != null && reason.isNotEmpty())
+        for (lit in reason) {
+            assertTrue(state.litFalse(lit), "lit=$lit")
+        }
+        assertEquals(2, reason.size)
+    }
+
+    @Test
+    fun `propagator should shave a start that would overlap a mandatory part`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(4, 2),
+            resources = longArrayOf(1, 1),
+            capacity = 1,
+        )
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 4))
+        val result = problem.propagate()
+        assertTrue(result is PropagationResult.Implied, "$result")
+        assertEquals(4, result.ints[1])
+    }
+
+    @Test
+    fun `overlapping demands that sum past the long range should conflict`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(1, 1),
+            resources = longArrayOf(1L shl 62, 1L shl 62),
+            capacity = Long.MAX_VALUE,
+        )
+        val problem = intProblem(factor, IntDomain(0, 0), IntDomain(0, 0))
+
+        assertIs<PropagationResult.Unsat>(problem.propagate())
+    }
+
+    @Test
+    fun `tasks that overlap while running past the long range should conflict`() {
+        for (start in longArrayOf(Long.MAX_VALUE - 1, Long.MAX_VALUE)) {
+            val factor = Cumulative(
+                starts = intArrayOf(0, 1),
+                durations = longArrayOf(5, 5),
+                resources = longArrayOf(2, 2),
+                capacity = 3,
+            )
+            val problem = intProblem(factor, IntDomain(start, start), IntDomain(start, start))
+
+            assertIs<PropagationResult.Unsat>(problem.propagate(), "start $start")
+        }
+    }
+
+    @Test
+    fun `an overload at the lowest starts should conflict`() {
+        val first = Long.MIN_VALUE + 1
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(9, 9),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+        )
+        val problem = intProblem(factor, IntDomain(first, first + 4), IntDomain(first, first + 4))
+
+        assertIs<PropagationResult.Unsat>(problem.propagate())
+    }
+
+    @Test
+    fun `a task of negative duration should keep its start inside another task`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(5, 6),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+            durationVars = intArrayOf(2, 3),
+        )
+        val problem = intProblem(
+            factor, IntDomain(10, 20), IntDomain(5, 6), IntDomain(-3, -3), IntDomain(6, 6),
+        )
+
+        val result = problem.propagate()
+
+        assertIs<PropagationResult.Implied>(result)
+        assertNull(result.deductions.intMinOrNull(0))
+    }
+
+    @Test
+    fun `time-tabling should shave starts while durations demands and capacity are unfixed`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(3, 2),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+            durationVars = intArrayOf(2, 3),
+            resourceVars = intArrayOf(4, 5),
+            capacityVar = 6,
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(0, 5), IntDomain(0, 5),
+            IntDomain(3, 5), IntDomain(2, 4),
+            IntDomain(2, 3), IntDomain(2, 3),
+            IntDomain(2, 3),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMax(0, 1))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(3L, state.intDomains[1].min)
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-unfixed-tt") { s ->
+                s.tightenIntMax(0, 1)
+            },
+        )
+    }
+
+    @Test
+    fun `cumulative time-tabling should skip shaving when peak compulsory load fits every task`() {
+        val fixed = 24
+        val count = fixed + 100
+        val domains = Array(2 * count) { idx ->
+            when {
+                idx < fixed -> IntDomain(idx * 4L, idx * 4L)
+                idx < count -> IntDomain(0, 100)
+                idx < count + fixed -> IntDomain(2, 4)
+                else -> IntDomain(96, 100)
+            }
+        }
+        val problem = Problem(
+            0,
+            domains.size,
+            domains,
+            arrayOf<Factor>(
+                Cumulative(
+                    starts = IntArray(count) { it },
+                    durations = LongArray(count) { if (it < fixed) 2L else 96L },
+                    resources = LongArray(count) { 10L },
+                    capacity = 1000L,
+                    durationVars = IntArray(count) { count + it },
+                ),
+            ),
+        )
+        var polls = 0
+        val session = PropagationSession(problem, ExecutionControl { ++polls >= 25 }, propagationCancelFloor = 0)
+
+        val result = session.seed(Assumptions.None)
+
+        assertIs<PropagationResult.Implied>(result)
+    }
+}

@@ -319,6 +319,21 @@ internal fun FlatZincCompiler.emitCumulative(c: FznConstraint) {
     val (durations, durationVars) = resolveIntArrayConstOrVars(c.args[1])
     val (resources, resourceVars) = resolveIntArrayConstOrVars(c.args[2])
     val (capacity, capacityVar) = resolveLongConstOrVar(c.args[3])
+    if (starts.size != durations.size || starts.size != resources.size) {
+        failHere("${c.name}: arrays must have the same length")
+    }
+    if (hasNegative(durations, durationVars)) {
+        unsupportedHere("${c.name}: negative durations are not supported")
+    }
+    if (hasNegative(resources, resourceVars)) {
+        unsupportedHere("${c.name}: negative resource demands are not supported")
+    }
+    if (starts.isEmpty()) return
+    // With nonnegative demands and at least one task, empty time points still require capacity >= 0.
+    if (capacity < 0L) return postFalseFactor()
+    if (capacityVar >= 0 && intDomains[capacityVar].min < 0L) {
+        factors.add(Linear(longArrayOf(1L), intArrayOf(capacityVar), LinearOp.GE, 0L))
+    }
     factors.add(
         Cumulative(
             starts = starts,
@@ -331,6 +346,9 @@ internal fun FlatZincCompiler.emitCumulative(c: FznConstraint) {
         ),
     )
 }
+
+private fun FlatZincCompiler.hasNegative(values: LongArray, vars: IntArray): Boolean =
+    values.any { it < 0L } || vars.any { intDomains[it].min < 0L }
 
 internal fun FlatZincCompiler.emitSlidingSum(c: FznConstraint) {
     expectArity(c, 4)

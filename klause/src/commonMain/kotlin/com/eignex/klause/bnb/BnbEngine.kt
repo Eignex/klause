@@ -271,7 +271,9 @@ internal class BnbEngine(
                 BnbIncumbentCheck.Infeasible -> SearchStep.Refuted
                 is BnbIncumbentCheck.Unbounded -> emit(shared.finishDirect(BnbTerminal.Unbounded(result.witness)))
                 BnbIncumbentCheck.Paused -> SearchStep.Pause
-                is BnbIncumbentCheck.Indeterminate -> transition(interruptNode(result.reason, stop, sliceStop))
+                is BnbIncumbentCheck.Indeterminate -> transition(
+                    interruptNode(node, evaluated.bound, evaluated.exactBound, result.reason, stop, sliceStop),
+                )
                 is BnbIncumbentCheck.UnresolvedLeaf -> SearchStep.Unresolved
                 is BnbIncumbentCheck.NeedsBranching -> SearchStep.Split
             }
@@ -404,7 +406,8 @@ internal class BnbEngine(
                 return NodeOutcome.Continue
             }
             BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
-            is BnbPropagationOutcome.Indeterminate -> return interruptNode(prop.reason, stop, sliceStop)
+            is BnbPropagationOutcome.Indeterminate ->
+                return interruptNode(node, node.dualBound, node.exactDualBound, prop.reason, stop, sliceStop)
             is BnbPropagationOutcome.Consistent -> {
                 if (prop.dualBoundCap.isFinite()) {
                     syncDualBoundCap = minOf(syncDualBoundCap, prop.dualBoundCap)
@@ -415,7 +418,9 @@ internal class BnbEngine(
         // Some Boolean guards must be decided before the theory can evaluate this node.
         adapter.beforeEvaluation(node, sliceStop)?.let { branch ->
             if (branch.children.isEmpty()) {
-                return interruptNode(TerminationReason.BudgetExhausted, stop, sliceStop)
+                return interruptNode(
+                    node, node.dualBound, node.exactDualBound, TerminationReason.BudgetExhausted, stop, sliceStop,
+                )
             }
             return branchUnsolved(node, branch, node.warmBasis)
         }
@@ -450,8 +455,11 @@ internal class BnbEngine(
 
             is BnbNodeEvaluation.Stopped -> {
                 if (!stop() && (sliceStop() || shouldPauseLp?.invoke() == true)) return NodeOutcome.PauseSlice
-                stats.unresolvedLeaves++
-                return NodeOutcome.Done(shared.finishStopped(evaluation.reason))
+                if (isFatalStop(evaluation.reason, stop)) {
+                    stats.unresolvedLeaves++
+                    return NodeOutcome.Done(shared.finishStopped(evaluation.reason))
+                }
+                return leaveUnresolved(node, node.dualBound, node.exactDualBound, evaluation.reason)
             }
 
             is BnbNodePoint -> {
@@ -482,7 +490,9 @@ internal class BnbEngine(
                             return NodeOutcome.Continue
                         }
                         is BnbPropagationOutcome.Indeterminate ->
-                            return interruptNode(imported.reason, stop, sliceStop)
+                            return interruptNode(
+                                node, evaluated.bound, evaluated.exactBound, imported.reason, stop, sliceStop,
+                            )
                         BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
                         is BnbPropagationOutcome.Consistent -> Unit
                     }
@@ -500,7 +510,9 @@ internal class BnbEngine(
                             return NodeOutcome.Continue
                         }
                         is BnbPropagationOutcome.Indeterminate ->
-                            return interruptNode(fix.reason, stop, sliceStop)
+                            return interruptNode(
+                                node, evaluated.bound, evaluated.exactBound, fix.reason, stop, sliceStop,
+                            )
                         BnbPropagationOutcome.Paused -> return NodeOutcome.PauseSlice
                         is BnbPropagationOutcome.Consistent -> {
                             if (fix.boundChanges.isNotEmpty() && cutoffInfo.externalTighter) {
@@ -534,8 +546,10 @@ internal class BnbEngine(
                                 if (!stop() && (separated.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
                                     return NodeOutcome.PauseSlice
                                 }
-                                stats.unresolvedLeaves++
-                                return NodeOutcome.Done(shared.finishStopped(separated.reason))
+                                if (isFatalStop(separated.reason, stop)) {
+                                    stats.unresolvedLeaves++
+                                    return NodeOutcome.Done(shared.finishStopped(separated.reason))
+                                }
                             }
                             is BnbNodeLpResult.Optimal -> {
                                 val point = BnbLpPoint(evaluation.adapter, separated)
@@ -613,8 +627,13 @@ internal class BnbEngine(
             } else if (!stop()) {
                 val tightened = adapter.separateRootCuts(node, lpResult, stop, sliceStop)
                 if (tightened !== lpResult) {
-                    lpResult = tightened
                     stats.totalLpIterations += tightened.iterations
+                    val keepPreCut = (tightened is BnbNodeLpResult.Optimal && tightened.isFallback) ||
+                        (tightened is BnbNodeLpResult.Indeterminate && !tightened.paused && !sliceStop() &&
+                            !isFatalStop(tightened.reason, stop))
+                    if (!keepPreCut) {
+                        lpResult = tightened
+                    }
                 }
             }
         }
@@ -644,15 +663,28 @@ internal class BnbEngine(
         return leaveUnresolved(node, bound, exactBound, TerminationReason.Unsupported)
     }
 
-    // The node waits for the next slice when only this one ran out, and ends the search otherwise.
+    // Global cancellation, budget exhaustion, or model-wide unsupported authority stops the worker;
+    // node-local numerical declines only mark the current node unresolved.
+    private fun isFatalStop(reason: TerminationReason, stop: ExecutionControl): Boolean =
+        stop() || reason == TerminationReason.BudgetExhausted || reason == TerminationReason.Unsupported
+
+    // Pause when only this slice ran out, stop on fatal worker termination, and otherwise
+    // keep the tree running by recording only this node as unresolved.
+    @Suppress("LongParameterList")
     private fun interruptNode(
+        node: BnbNode,
+        bound: Double,
+        exactBound: BigFraction?,
         reason: TerminationReason,
         stop: ExecutionControl,
         sliceStop: ExecutionControl,
     ): NodeOutcome {
         if (sliceStop() && !stop()) return NodeOutcome.PauseSlice
-        stats.unresolvedLeaves++
-        return NodeOutcome.Done(shared.finishStopped(reason))
+        if (isFatalStop(reason, stop)) {
+            stats.unresolvedLeaves++
+            return NodeOutcome.Done(shared.finishStopped(reason))
+        }
+        return leaveUnresolved(node, bound, exactBound, reason)
     }
 
     // The children of a node without an LP optimum keep the bounds of its parent.

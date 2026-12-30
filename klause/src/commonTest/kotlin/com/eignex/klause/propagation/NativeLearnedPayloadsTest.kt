@@ -1,10 +1,10 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class NativeLearnedPayloadsTest {
@@ -47,100 +47,34 @@ class NativeLearnedPayloadsTest {
     }
 
     @Test
-    fun `failed cold lookups should preserve the colliding cached payload page`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(64 * 2049 + 1) { payloads.add(intArrayOf(it)) }
-        payloads[64]
-        val colliding = payloads[64 * 2049]
-        val unfunded = ReclamationPreparation(0L, 256L, { false }, {})
-        val cancelled = ReclamationPreparation(10_000L, 256L, { true }, {})
-
-        for (budget in listOf(unfunded, cancelled)) {
-            payloads.usingBudget(budget) {
-                assertFailsWith<ReclamationPreparation.Deferred> { payloads[64] }
-            }
-        }
-
-        payloads.usingBudget(unfunded) {
-            assertContentEquals(colliding, payloads[64 * 2049])
-            assertFailsWith<ReclamationPreparation.Deferred> { payloads[64] }
-        }
-        assertEquals(0L, unfunded.work)
-        assertEquals(0L, cancelled.work)
-        assertEquals(64, payloads[64][0])
-    }
-
-    @Test
-    fun `unlink and revival should replace cached payload presence and absence`() {
+    fun `an emptied page should accept clauses again beside its neighbours`() {
         val payloads = NativeLearnedPayloads()
         repeat(192) { payloads.add(intArrayOf(it)) }
-        payloads[64]
         val survivor = payloads[128]
         for (index in 64..127) payloads.release(index)
-        val unfunded = ReclamationPreparation(0L, 256L, { false }, {})
-
-        payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
-
-        payloads.usingBudget(unfunded) {
-            assertFailsWith<ReclamationPreparation.Deferred> { payloads.length(64) }
-        }
-        assertEquals(0, payloads.length(64))
-        payloads.move(128, 64)
-        payloads.usingBudget(unfunded) { assertContentEquals(survivor, payloads[64]) }
-        assertEquals(0, payloads.length(128))
-    }
-
-    @Test
-    fun `small cleanup slices should finish beside surviving payloads`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(64) { payloads.add(intArrayOf(0, 2)) }
-        val first = payloads[0]
-        repeat(20_000) { payloads.add(intArrayOf(4, 6)) }
-        for (index in 64 until payloads.size) payloads.release(index)
-
-        repeat(512) {
-            val budget = ReclamationPreparation(40L, 256L, { false }, {})
-            try {
-                payloads.sweepDirectory(budget)
-            } catch (_: ReclamationPreparation.Deferred) { }
-            assertTrue(budget.work <= 40L)
-        }
-
-        assertTrue(sweepFinished(payloads::sweepDirectory))
-        assertContentEquals(first, payloads[0])
-        assertEquals(0, payloads.length(64))
-    }
-
-    @Test
-    fun `cancellation after directory funding should preserve the pending owner`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(128) { payloads.add(intArrayOf(0, 2)) }
-        for (index in 64..127) payloads.release(index)
-        var work = 0L
-        val cancelled = ReclamationPreparation(24L, 256L, { work >= 24L }, { work += it })
-
-        assertFailsWith<ReclamationPreparation.Deferred> { payloads.sweepDirectory(cancelled) }
-
-        assertEquals(24L, work)
-        assertFalse(sweepFinished(payloads::sweepDirectory))
-        payloads.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
-        assertTrue(sweepFinished(payloads::sweepDirectory))
-        assertEquals(2, payloads.length(0))
-    }
-
-    @Test
-    fun `absent-slot release should preserve a revived queued payload page`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(192) { payloads.add(intArrayOf(0, 2)) }
-        val survivor = payloads[128]
-        for (index in 64..127) payloads.release(index)
-        payloads.move(128, 64)
-
         payloads.release(127)
-        payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
+
+        payloads.move(128, 64)
+        payloads.addAt(65, intArrayOf(7, 9))
 
         assertContentEquals(survivor, payloads[64])
+        assertContentEquals(intArrayOf(7, 9), payloads[65])
         assertEquals(0, payloads.length(127))
         assertEquals(0, payloads.length(128))
+        assertEquals(63, payloads[63][0])
+    }
+
+    @Test
+    fun `trimming should keep every survivor readable and let the store grow again`() {
+        val payloads = NativeLearnedPayloads()
+        repeat(64 * 20) { payloads.add(intArrayOf(it, it + 1)) }
+        for (index in 3 until payloads.size) payloads.release(index)
+
+        payloads.trimTo(3)
+        repeat(64 * 5) { payloads.add(intArrayOf(-it)) }
+
+        for (index in 0 until 3) assertContentEquals(intArrayOf(index, index + 1), payloads[index])
+        assertEquals(3 + 64 * 5, payloads.size)
+        assertEquals(-(64 * 5 - 1), payloads[payloads.size - 1][0])
     }
 }

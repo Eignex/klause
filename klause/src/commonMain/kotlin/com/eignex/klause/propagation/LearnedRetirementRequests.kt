@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
+
 internal enum class LearnedRetirementStatus {
     Captured,
     AlreadyOwned,

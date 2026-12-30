@@ -429,13 +429,16 @@ internal class DifferencePropagation private constructor(
         recheckDiseq = -1
     }
 
-    private fun disequalityConsistentById(dIdx: Int): Boolean {
-        val s = diseqSource[dIdx]
-        val t = diseqTarget[dIdx]
-        return !engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)
+    private fun disequalityConsistent(index: Int): Boolean {
+        val dIdx = activeDiseq[index]
+        val source = diseqSource[dIdx]
+        return disequalityConsistent(source, engine.zeroReducedSccOf(source), dIdx)
     }
 
-    private fun disequalityConsistent(index: Int): Boolean = disequalityConsistentById(activeDiseq[index])
+    private fun disequalityConsistent(source: Int, scc: Int, dIdx: Int): Boolean {
+        val target = diseqTarget[dIdx]
+        return engine.zeroReducedSccOf(target) != scc || !engine.matchesDisequalityBound(source, target, dIdx)
+    }
 
     @Suppress("ReturnCount")
     private fun buildDisequalityConflict(dIdx: Int, stop: DifferenceGuardStop): ComponentResult {
@@ -471,16 +474,16 @@ internal class DifferencePropagation private constructor(
     }
 
     @Suppress("ReturnCount")
-    private fun checkAffectedNodeDisequalities(stop: DifferenceGuardStop): ComponentResult? {
+    private fun checkAffectedNodeDisequalities(source: Int, scc: Int, stop: DifferenceGuardStop): ComponentResult? {
         while (recheckDiseq >= 0) {
             recheckDiseq = stop.advanceChainUnmetered(
                 recheckDiseq,
                 nextOf = { activeDiseqBySourceNext[it] },
-                matches = ::disequalityConsistentById,
+                matches = { disequalityConsistent(source, scc, it) },
             )
             if (recheckDiseq < 0) break
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-            if (disequalityConsistentById(recheckDiseq)) {
+            if (disequalityConsistent(source, scc, recheckDiseq)) {
                 recheckDiseq = activeDiseqBySourceNext[recheckDiseq]
                 continue
             }
@@ -494,9 +497,8 @@ internal class DifferencePropagation private constructor(
         if (!collectAffectedSccs(stop)) return ComponentResult.Indeterminate
         while (recheckSccPos < affectedSccs.size) {
             val scc = affectedSccs[recheckSccPos]
-            val sccEnd = engine.zeroReducedSccEnd(scc)
             if (recheckNodePos < 0) recheckNodePos = engine.zeroReducedSccStart(scc)
-            val outcome = scanAffectedSccNodes(sccEnd, stop)
+            val outcome = scanAffectedSccNodes(scc, stop)
             if (outcome != null) return outcome
             recheckSccPos++
             recheckNodePos = -1
@@ -505,7 +507,8 @@ internal class DifferencePropagation private constructor(
     }
 
     @Suppress("ReturnCount")
-    private fun scanAffectedSccNodes(sccEnd: Int, stop: DifferenceGuardStop): ComponentResult? {
+    private fun scanAffectedSccNodes(scc: Int, stop: DifferenceGuardStop): ComponentResult? {
+        val sccEnd = engine.zeroReducedSccEnd(scc)
         while (recheckNodePos < sccEnd) {
             if (recheckDiseq < 0) {
                 recheckNodePos = stop.advanceUnmetered(recheckNodePos, sccEnd) { pos ->
@@ -520,7 +523,7 @@ internal class DifferencePropagation private constructor(
                 }
                 recheckDiseq = head
             }
-            val conflict = checkAffectedNodeDisequalities(stop)
+            val conflict = checkAffectedNodeDisequalities(engine.zeroReducedSccNode(recheckNodePos), scc, stop)
             if (conflict != null) return conflict
             recheckNodePos++
         }

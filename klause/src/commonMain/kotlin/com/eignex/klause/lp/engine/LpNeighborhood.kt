@@ -134,6 +134,7 @@ internal fun LpModel.columnNeighborhood(seeds: IntArray, maxRows: Int, rowIndex:
             }
         }
     }
+    takenRows.sort()
     return restrictTo(takenCols, takenRows, colMap, copyCosts = false)
 }
 
@@ -150,18 +151,19 @@ internal fun LpModel.restrictTo(
 ): LpNeighborhood {
     val subN = takenCols.size
     val subM = takenRows.size
+    val orderedRows = canonicalAscendingRows(takenRows)
     val rowMap = rowMapScratch ?: IntArray(m) { -1 }
-    for (r in 0 until subM) rowMap[takenRows[r]] = r
+    for (r in 0 until subM) rowMap[orderedRows[r]] = r
     exactState?.let { state ->
         try {
-            return state.restrictTo(takenCols, takenRows, colMap, copyCosts, rowMap)
+            return state.restrictTo(takenCols, orderedRows, colMap, copyCosts, rowMap)
         } finally {
-            if (rowMapScratch != null) for (r in 0 until subM) rowMap[takenRows[r]] = -1
+            if (rowMapScratch != null) for (r in 0 until subM) rowMap[orderedRows[r]] = -1
         }
     }
 
     val subVars = subN + subM
-    val taken = IntArray(subVars) { if (it < subN) takenCols[it] else slackCol(takenRows[it - subN]) }
+    val taken = IntArray(subVars) { if (it < subN) takenCols[it] else slackCol(orderedRows[it - subN]) }
     val colPtr = restrictedOffsets(csc.colPtr, csc.rowIdx, takenCols, rowMap)
     val colVal = LongArray(colPtr[subN])
     val rowIdx = restrictedRows(csc.colPtr, csc.rowIdx, takenCols, rowMap, colPtr) { from, to ->
@@ -185,13 +187,13 @@ internal fun LpModel.restrictTo(
         if (copyCosts) for (c in 0 until subN) dObjConstant += view.cost[taken[c]] * view.loShift[taken[c]]
         LpDoubleView(
             colPtr = dColPtr, rowIdx = dRowIdx, colVal = dColVal,
-            rhs = DoubleArray(subM) { view.rhs[takenRows[it]] },
+            rhs = DoubleArray(subM) { view.rhs[orderedRows[it]] },
             cost = DoubleArray(subVars) { if (copyCosts) view.cost[taken[it]] else 0.0 },
             upper = DoubleArray(subVars) { view.upper[taken[it]] },
             hasUpper = BooleanArray(subVars) { view.hasUpper[taken[it]] },
             objConstant = dObjConstant, loShift = DoubleArray(subN) { view.loShift[taken[it]] },
             inexactCoefficients = view.inexactCoefficients,
-            shifts = restrictedShifts(view.shifts, takenRows, takenCols, n),
+            shifts = restrictedShifts(view.shifts, orderedRows, takenCols, n),
             lower = DoubleArray(subVars) { view.lower[taken[it]] },
             hasLower = BooleanArray(subVars) { view.hasLower[taken[it]] },
         )
@@ -199,7 +201,7 @@ internal fun LpModel.restrictTo(
     val model = LpModel(
         n = subN, m = subM,
         csc = Csc(colPtr, rowIdx, colVal),
-        rhs = LongArray(subM) { rhs[takenRows[it]] },
+        rhs = LongArray(subM) { rhs[orderedRows[it]] },
         cost = LongArray(subVars) { if (copyCosts) cost[taken[it]] else 0L },
         upper = LongArray(subVars) { upper[taken[it]] },
         hasUpper = BooleanArray(subVars) { hasUpper[taken[it]] },
@@ -207,15 +209,28 @@ internal fun LpModel.restrictTo(
         tag = IntArray(subN) { tag[taken[it]] },
         lower = LongArray(subVars) { lower[taken[it]] },
         hasLower = BooleanArray(subVars) { hasLower[taken[it]] },
-        rowGlobal = BooleanArray(subM) { rowGlobal[takenRows[it]] },
-        rowStrict = BooleanArray(subM) { rowStrict[takenRows[it]] },
-        rowPremises = Array(subM) { rowPremises[takenRows[it]] },
-        flippedRhs = LongArray(subM) { flippedRhs[takenRows[it]] },
+        rowGlobal = BooleanArray(subM) { rowGlobal[orderedRows[it]] },
+        rowStrict = BooleanArray(subM) { rowStrict[orderedRows[it]] },
+        rowPremises = Array(subM) { rowPremises[orderedRows[it]] },
+        flippedRhs = LongArray(subM) { flippedRhs[orderedRows[it]] },
         colContinuous = BooleanArray(subN) { colContinuous[taken[it]] }, doubleView = dv,
     )
     // Hand a borrowed buffer back in the state it arrived in.
-    if (rowMapScratch != null) for (r in 0 until subM) rowMap[takenRows[r]] = -1
-    return LpNeighborhood(model, colMap, takenRows.toIntArray(), takenCols.toIntArray())
+    if (rowMapScratch != null) for (r in 0 until subM) rowMap[orderedRows[r]] = -1
+    return LpNeighborhood(model, colMap, orderedRows.toIntArray(), takenCols.toIntArray())
+}
+
+// Preserving original row order keeps `rowMap` order-preserving so restricted CSC columns stay strictly ascending.
+private fun canonicalAscendingRows(rows: IntArrayList): IntArrayList {
+    for (index in 1 until rows.size) {
+        if (rows[index - 1] >= rows[index]) {
+            val copy = IntArrayList(rows.size)
+            for (i in 0 until rows.size) copy.add(rows[i])
+            copy.sort()
+            return copy
+        }
+    }
+    return rows
 }
 
 // Offsets of the taken columns over the taken rows: a taken column's entries in dropped rows vanish with those rows.

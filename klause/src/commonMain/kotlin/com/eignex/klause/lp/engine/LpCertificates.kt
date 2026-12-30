@@ -53,6 +53,7 @@ private fun rationalLpBound(
 
 // Rounded duals certify a bound just short of the optimum, or none when a free column stays uncancelled. When the float
 // objective reaches the value the consumer needs, exact duals over the same support can close the difference.
+@Suppress("LongParameterList")
 internal fun certifyLpBoundAtTarget(
     model: LpModel,
     result: FloatLpResult,
@@ -63,6 +64,7 @@ internal fun certifyLpBoundAtTarget(
     observer: LpCertificationObserver?,
     policy: LpCertificationPolicy,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    onDeclined: ((missingColumn: Int, missingUpper: Boolean, multipliers: List<BigFraction>?) -> Unit)? = null,
 ): CertifiedLpBound? {
     if (target == null || !result.optimal || !model.hasContinuous || cancellation()) return rounded
     if (rounded != null && rounded.value >= target) return rounded
@@ -70,9 +72,21 @@ internal fun certifyLpBoundAtTarget(
     if (objective.toDouble() < target.toDouble() - boundTargetTolerance()) return rounded
     val meter = ReconstructionMeter(limits, cancellation)
     val scans = LpScanCount(model)
-    val bound = dualSupportMultipliers(model, result.duals, meter, tuning)?.let { y ->
+    var budgetStopped = false
+    var missingColumn = -1
+    var missingUpper = false
+    val solved = dualSupportMultipliers(model, result.duals, meter, tuning) { budgetStopped = true }
+    val bound = solved?.let { y ->
         scans.scan(exactBits(y))
-        certifiedLagrangian(model, y, cancellation)
+        certifiedLagrangian(model, y, cancellation) { column, upper ->
+            missingColumn = column
+            missingUpper = upper
+        }
+    }
+    if (bound == null && !budgetStopped && !cancellation() &&
+        (solved == null || missingColumn >= 0)
+    ) {
+        onDeclined?.invoke(missingColumn, missingUpper, solved)
     }
     val scanned = scans.cost()
     observer?.observe(

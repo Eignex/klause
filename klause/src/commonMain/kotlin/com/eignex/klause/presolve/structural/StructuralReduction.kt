@@ -24,6 +24,8 @@ import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
 
 internal class StructuralReductionResult(val pass: MatrixPassResult, val clippedDeclarations: Boolean = false) {
     val changed get() = pass.changed
@@ -208,6 +210,11 @@ internal object StructuralReduction {
                     reduction.tightenedBounds.isEmpty()
                 ) {
                     val card = reduction.replacement[0] as Cardinality
+                    val commitWork = 1L + card.literals.size.toLong()
+                    if (!scan.fitsOrStop(commitWork) || scan.isCancelled()) {
+                        interrupted = true
+                        break@slotLoop
+                    }
                     matrix.replaceRow(
                         slot = slot,
                         newRow = PresolveMatrixCodec.rowFromCardinality(card),
@@ -216,10 +223,22 @@ internal object StructuralReduction {
                         origin = card,
                     )
                 } else {
+                    var commitWork = PresolveMatrixCodec.tombstoneWork(matrix, slot)
+                    for (rep in reduction.replacement) {
+                        commitWork = saturatedAdd(
+                            commitWork,
+                            PresolveMatrixCodec.ingestWork(rep, markAsModified = true),
+                        )
+                    }
+                    commitWork = saturatedAdd(commitWork, saturatedMul(2L, reduction.tightenedBounds.size.toLong()))
+                    if (!scan.fitsOrStop(commitWork) || scan.isCancelled()) {
+                        interrupted = true
+                        break@slotLoop
+                    }
                     val wasImplied = matrix.isImplied(slot)
                     matrix.tombstone(slot, scan)
                     for (rep in reduction.replacement) {
-                        PresolveMatrixCodec.ingestFactor(
+                        PresolveMatrixCodec.ingestReservedFactor(
                             matrix = matrix,
                             factor = rep,
                             isImplied = wasImplied,

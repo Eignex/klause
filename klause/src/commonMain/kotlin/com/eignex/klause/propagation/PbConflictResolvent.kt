@@ -1,16 +1,16 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.upper
-import com.eignex.klause.factor.bool.loadPseudoBooleanReason
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.factor.arithmetic.ReifiedSumPropagator
+import com.eignex.klause.propagation.factor.bool.ClausePropagator
+import com.eignex.klause.propagation.factor.bool.ExactPseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.bool.IndexedPseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.bool.loadPseudoBooleanReason
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray

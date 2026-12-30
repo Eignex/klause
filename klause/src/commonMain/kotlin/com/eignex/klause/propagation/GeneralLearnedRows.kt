@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
+
 internal class GeneralLearnedRows(
     private val rows: LearnedPolicyRows = LearnedPolicyRows(columns = 6, objectColumns = true),
 ) : AbstractList<LearnedPropagator>() {
@@ -38,7 +40,6 @@ internal class GeneralLearnedRows(
     fun enqueueRetired(index: Int) = rows.enqueueRetired(index)
     fun releaseRetired() = rows.releaseRetired()
     fun resetRetirements(): Long = rows.resetRetirements()
-    fun sweepDirectory(budget: ReclamationPreparation) = rows.sweepDirectory(budget)
     fun move(source: Int, target: Int): Long = rows.move(source, target)
     fun truncateTo(count: Int): Long = rows.truncateTo(count)
     fun prepareRemap(budget: ReclamationPreparation) = rows.prepareRemap(budget)

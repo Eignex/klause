@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.util.arrays.emptyIntArray
@@ -26,7 +27,7 @@ internal object FlatLearnedClausePropagator : LearnedPropagator {
 // watch without hash maps, per-clause propagator objects, or factor-queue dispatch.
 internal class GeneralLearnedClauses(private val state: PropagationState) {
 
-    private val payloads = NativeLearnedPayloads(state, trackScan = true)
+    private val payloads = NativeLearnedPayloads(trackScan = true)
     private var watch0: IntArray = emptyIntArray()
     private var watch1: IntArray = emptyIntArray()
 
@@ -1024,7 +1025,6 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
     }
 
     fun sweepRetired(budget: ReclamationPreparation) {
-        payloads.sweepDirectory(budget)
         if (retiredCount == 0) return
         if (watchCleanupEpoch < 0) {
             if (watchCleanupEpoch.inv() == retiredCount) return

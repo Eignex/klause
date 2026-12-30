@@ -195,7 +195,6 @@ internal class FlatLearnedClauseStore(
     val usedLiteralInts: Int get() = literalSize
     val hasPermanent: Boolean get() = permanentClauses.size > 0
     val reclaimActive: Boolean get() = reclaimPhase != RECLAIM_IDLE
-    val scratchBytes: Long get() = 64L
 
     fun isRetired(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_RETIRED) != 0
     fun isPermanent(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PERMANENT) != 0
@@ -403,12 +402,12 @@ internal class FlatLearnedClauseStore(
             page.reasonCount[slot] > 0
     }
 
-    fun retire(id: Int, budget: SharedReclamationBudget) {
+    fun retire(id: Int, budget: ReclamationPreparation) {
         val page = pageOf(id)
         val slot = slotOf(id)
         val flags = page.flags[slot].toInt()
         check((flags and (FLAG_RETIRED or FLAG_PENDING_ATTACH)) == 0 && page.reasonCount[slot] == 0)
-        budget.pay(LEARNED_RETIRE_WORK, scratchBytes)
+        budget.fund(LEARNED_RETIRE_WORK)
         retireUnchecked(id)
     }
 
@@ -499,7 +498,7 @@ internal class FlatLearnedClauseStore(
     // attempt still records the reduction.
     fun reduceToCap(
         cap: Int,
-        budget: SharedReclamationBudget,
+        budget: ReclamationPreparation,
         onReductionStarted: () -> Unit,
         onRetired: (Int) -> Unit,
     ) {
@@ -507,7 +506,7 @@ internal class FlatLearnedClauseStore(
         if (!capActive) {
             if (agingBucket >= 0 || (learnedCount <= cap && agingDue)) ageMidUsed(budget)
             if (learnedCount <= cap) return
-            budget.pay(8L, scratchBytes)
+            budget.fund(8L)
             capActive = true
             capBucket = NUM_BUCKETS - 1
             capBoundary = nextSerial - 1L
@@ -528,7 +527,7 @@ internal class FlatLearnedClauseStore(
                 capCursor = bucketTail[capBucket]
             }
             val id = capCursor
-            budget.pay(1L, scratchBytes)
+            budget.fund(1L)
             val page = pageOf(id)
             val slot = slotOf(id)
             val prev = page.bucketPrev[slot]
@@ -550,7 +549,7 @@ internal class FlatLearnedClauseStore(
     }
 
     // Demotes stale MID_USED clauses untouched across the prior reduction window back to MID_IDLE or LOCAL.
-    private fun ageMidUsed(budget: SharedReclamationBudget) {
+    private fun ageMidUsed(budget: ReclamationPreparation) {
         if (prevReductionEpoch < 0L) return
         if (agingBucket < 0) {
             agingDue = false
@@ -564,13 +563,13 @@ internal class FlatLearnedClauseStore(
                 continue
             }
             val id = agingCursor
-            if (!demotionPending) budget.pay(1L, scratchBytes)
+            if (!demotionPending) budget.fund(1L)
             val page = pageOf(id)
             val slot = slotOf(id)
             // A clause can be used again between paying for inspection and funding the move.
             if (page.usedEpoch[slot] < prevReductionEpoch) {
                 demotionPending = true
-                budget.pay(1L, scratchBytes)
+                budget.fund(1L)
                 val lbd = page.lbd[slot]
                 val target = if (lbd <= midLbd) TIER_MID_IDLE else TIER_LOCAL
                 moveBucket(id, target, lbd)
@@ -580,6 +579,20 @@ internal class FlatLearnedClauseStore(
             }
         }
     }
+
+    @Suppress("LongParameterList")
+    private fun orderLearnedWatches(
+        id: Int,
+        start: Int,
+        end: Int,
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean,
+        trailSize: Int,
+        meter: WorkMeter?,
+    ): Boolean = orderWatches(
+        start, end, host, stopped = cancelled, order = watchOrder, clause = id,
+        trailSize = trailSize, charge = { meter?.charge(it) },
+    )
 
     fun attach(
         id: Int,
@@ -592,13 +605,8 @@ internal class FlatLearnedClauseStore(
         val slot = slotOf(id)
         val start = page.start[slot]
         val len = page.length[slot]
-        val end = start + len
         meter?.charge(if (len == 1) 4L else 8L)
-        if (!orderWatches(
-                start, end, host, stopped = cancelled, order = watchOrder, clause = id,
-                trailSize = trailSize, charge = { meter?.charge(it) },
-            )
-        ) {
+        if (!orderLearnedWatches(id, start, start + len, host, cancelled, trailSize, meter)) {
             return ComponentResult.Indeterminate
         }
         val l0 = literalPool[physical(start)]
@@ -669,11 +677,7 @@ internal class FlatLearnedClauseStore(
         // Fund watch replacement before reordering so a work stop leaves literalPool and watch lists aligned.
         if (len > 2) meter?.charge(4L)
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
-        if (!orderWatches(
-                start, start + len, host, stopped = cancelled, order = watchOrder, clause = id,
-                trailSize = trailSize, charge = { meter?.charge(it) },
-            )
-        ) {
+        if (!orderLearnedWatches(id, start, start + len, host, cancelled, trailSize, meter)) {
             return ComponentResult.Indeterminate
         }
         val new0 = literalPool[physical(start)]
@@ -1039,10 +1043,10 @@ internal class FlatLearnedClauseStore(
     // Phase 1 sweeps retired entries from watch lists, unit clauses, and caller queues.
     // Phase 2 recycles clause ids retired prior to Phase 1 onto freeClauseIds.
     // Phase 3 slides live clause entries left-to-right in literalPool using each entry's 2-int header.
-    fun advanceReclamation(budget: SharedReclamationBudget, sweepExternalQueues: (SharedReclamationBudget) -> Unit) {
+    fun advanceReclamation(budget: ReclamationPreparation, sweepExternalQueues: (ReclamationPreparation) -> Unit) {
         if (reclaimPhase == RECLAIM_IDLE) {
             if (!shouldReclaim()) return
-            budget.pay(8L, scratchBytes)
+            budget.fund(8L)
             reclaimPhase = RECLAIM_SWEEP_WATCHES
             reclaimIdBoundary = nextClauseId
             reclaimRetireCutoff = nextRetireSerial
@@ -1064,8 +1068,8 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun sweepWatchesStep(
-        budget: SharedReclamationBudget,
-        sweepExternalQueues: (SharedReclamationBudget) -> Unit,
+        budget: ReclamationPreparation,
+        sweepExternalQueues: (ReclamationPreparation) -> Unit,
     ) {
         while (reclaimWatchIdx < reclaimDenseLimit) {
             val list = denseWatches[reclaimWatchIdx]
@@ -1074,21 +1078,21 @@ internal class FlatLearnedClauseStore(
             } else {
                 reclaimWatchListCursor = -1
                 if ((reclaimWatchIdx and 63) == 0) {
-                    budget.pay(1L, scratchBytes)
+                    budget.fund(1L)
                 }
             }
             reclaimWatchIdx++
         }
         while (true) {
             val node = reclaimSparse ?: break
-            if (reclaimWatchListCursor < 0) budget.pay(1L, scratchBytes)
+            if (reclaimWatchListCursor < 0) budget.fund(1L)
             sweepWatchList(node.key, node.entries, budget)
             reclaimSparse = node.next
             if (node.entries.size == 0) removeSparse(node.key)
         }
         reclaimUnitCursor = minOf(reclaimUnitCursor, unitClauses.size)
         while (reclaimUnitCursor > 0) {
-            budget.pay(1L, scratchBytes)
+            budget.fund(1L)
             val index = --reclaimUnitCursor
             if (unitClauses[index] < 0 || isRetired(unitClauses[index])) {
                 unitRead = 0
@@ -1106,11 +1110,11 @@ internal class FlatLearnedClauseStore(
     // Sweeps backwards with swap-remove so every entry at >= cursor is already checked or newly appended,
     // keeping live postings contiguous across interruptions and preserving the invariant under left-compacting
     // watch updates (propagation), swap-removes (recheck), and tail appends (addWatch).
-    private fun sweepWatchList(literal: Int, list: LongArrayList, budget: SharedReclamationBudget) {
+    private fun sweepWatchList(literal: Int, list: LongArrayList, budget: ReclamationPreparation) {
         var cursor = if (reclaimWatchListCursor < 0) list.size else minOf(reclaimWatchListCursor, list.size)
         reclaimWatchListCursor = cursor
         while (cursor > 0) {
-            budget.pay(1L, scratchBytes)
+            budget.fund(1L)
             val next = cursor - 1
             if (list[next] == DEAD_WATCH || isRetired(watchClause(list[next]))) {
                 if (watchScan.list === list) watchScan.reset()
@@ -1128,10 +1132,10 @@ internal class FlatLearnedClauseStore(
         reclaimWatchListCursor = -1
     }
 
-    private fun collectFreeIdsStep(budget: SharedReclamationBudget) {
+    private fun collectFreeIdsStep(budget: ReclamationPreparation) {
         while (reclaimClauseCursor < reclaimIdBoundary) {
             val id = reclaimClauseCursor
-            budget.pay(1L, scratchBytes)
+            budget.fund(1L)
             val page = pageOf(id)
             val slot = slotOf(id)
             val flags = page.flags[slot].toInt()
@@ -1149,10 +1153,10 @@ internal class FlatLearnedClauseStore(
         reclaimWriteLit = 0
     }
 
-    private fun slideLiteralsStep(budget: SharedReclamationBudget) {
+    private fun slideLiteralsStep(budget: ReclamationPreparation) {
         while (reclaimReadLit < literalSize) {
             if (slidingId < 0) {
-                budget.pay(1L, scratchBytes)
+                budget.fund(1L)
                 val len = literalPool[reclaimReadLit]
                 val id = literalPool[reclaimReadLit + 1]
                 slidingEnd = reclaimReadLit + LITERAL_HEADER_INTS + len
@@ -1174,7 +1178,7 @@ internal class FlatLearnedClauseStore(
             }
             if (!isRetired(slidingId)) {
                 while (slidingCursor < slidingEnd) {
-                    budget.pay(1L, scratchBytes)
+                    budget.fund(1L)
                     literalPool[reclaimWriteLit + (slidingCursor - reclaimReadLit)] = literalPool[slidingCursor]
                     slidingCursor++
                 }
@@ -1504,31 +1508,4 @@ internal class FlatLearnedClauseStore(
         private const val EXISTING_BIT = Int.MIN_VALUE
         private const val CLAUSE_ID_MASK = Int.MAX_VALUE
     }
-}
-
-internal class SharedReclamationBudget(
-    private val allowance: Long,
-    private val scratchAllowance: Long,
-    private val cancelled: () -> Boolean,
-    private val charge: () -> Unit,
-) {
-    private var work = 0L
-
-    fun pay(amount: Long, scratchBytes: Long = 64L) {
-        poll()
-        if (scratchBytes > scratchAllowance || amount > allowance - work) throw Stopped()
-        var remaining = amount
-        while (remaining-- > 0L) {
-            poll()
-            charge()
-            work++
-        }
-        poll()
-    }
-
-    private fun poll() {
-        if (cancelled()) throw Stopped()
-    }
-
-    class Stopped : RuntimeException()
 }

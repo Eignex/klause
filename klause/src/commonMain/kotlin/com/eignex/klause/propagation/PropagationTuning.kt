@@ -58,11 +58,10 @@ internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_B
 // Native base watch positions: promote up to 256K base clauses into a flat byte array; wider models stay paged.
 internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 262_144
 
-// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision;
-// each learned-payload page starts its literal slab at least at this floor, doubling on overflow and compacting
-// on trim when live literals drop below 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
+// Learned row storage: initial policy array grows dynamically; each learned-payload page starts its literal slab at
+// least at this floor, doubling on overflow and compacting on trim when live literals drop below
+// 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
-internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
@@ -91,11 +90,9 @@ internal const val PB_POSTING_REDUCE_DIVISOR: Long = 2L
 // MaxSAT rows), partition heavy terms ahead of the uniform tail instead of sorting the full array.
 internal const val PB_HEAVY_SORT_RATIO: Int = 4
 
-// Learned row reclamation: the work charged per row, and per unit of a step that cannot be interrupted; remaining
-// work defers to the next cleanup pass.
+// Learned row reclamation: the work charged per row; remaining work defers to the next cleanup pass.
 internal const val CAP_ROW_INSPECTION_WORK: Long = 4L
 internal const val CAP_ROW_POLICY_WORK: Long = 32L - CAP_ROW_INSPECTION_WORK
-internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
 
 // Reasons and explanations: wider hole blocks fall back to the decision-cut reason; wider sparse historical domains
 // decline raw endpoint support; replay visits past the limit return SearchAtomPremise.Unavailable.

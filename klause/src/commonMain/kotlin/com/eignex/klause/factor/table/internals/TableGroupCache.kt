@@ -2,30 +2,29 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.localsearch.LocalSearchStepBatch
-import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.funded
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 // Rows over one relation share the support index and one contiguous box that a sweep left unchanged.
 @OptIn(ExperimentalAtomicApi::class)
-internal class TableGroupCache(private val arity: Int, private val tuples: LongArray, private val hi: LongArray?) {
-    private class Prepared(val index: ExtensionalSupportIndex?)
+internal class TableGroupCache(
+    internal val arity: Int,
+    internal val tuples: LongArray,
+    internal val hi: LongArray?,
+) {
+    internal class Prepared(val index: ExtensionalSupportIndex?)
 
     @Volatile
-    private var prepared: Prepared? = null
+    internal var prepared: Prepared? = null
 
     val isPrepared: Boolean get() = prepared != null
 
     fun preparedIndex(): ExtensionalSupportIndex? = checkNotNull(prepared).index
 
-    fun supports(poll: () -> Unit): ExtensionalSupportIndex? {
-        prepared?.let { return it.index }
-        val index = if (hi == null) ExtensionalSupportIndex.build(tuples, arity, poll = poll) else null
+    fun supports(poll: () -> Unit): ExtensionalSupportIndex? = supportsWith {
         poll()
-        prepared = Prepared(index)
-        return index
+        true
     }
 
     suspend fun SequenceScope<Unit>.supportsSteps(batch: LocalSearchStepBatch): ExtensionalSupportIndex? {
@@ -43,17 +42,11 @@ internal class TableGroupCache(private val arity: Int, private val tuples: LongA
         return index
     }
 
-    suspend fun SequenceScope<Boolean?>.supportsFunded(state: PropagationState): ExtensionalSupportIndex? {
+    internal inline fun supportsWith(poll: () -> Boolean): ExtensionalSupportIndex? {
         prepared?.let { return it.index }
-        val index = if (hi == null) {
-            ExtensionalSupportIndex.run {
-                buildFunded(tuples, arity, state) { prepared != null }
-            }
-        } else {
-            null
-        }
+        val index = if (hi == null) ExtensionalSupportIndex.buildInline(tuples, arity, poll = poll) else null
         prepared?.let { return it.index }
-        funded { state.checkFiniteWork() }
+        if (!poll()) return prepared?.index
         prepared = Prepared(index)
         return index
     }
@@ -70,36 +63,31 @@ internal class TableGroupCache(private val arity: Int, private val tuples: LongA
         return bounds.mins.contentEquals(mins) && bounds.maxs.contentEquals(maxs)
     }
 
-    fun matchesNoop(state: PropagationState, xs: IntArray): Boolean {
+    fun matchesNoop(domainAt: (Int) -> IntDomain): Boolean {
         val bounds = noop.load() ?: return false
         for (col in 0 until arity) {
-            val d = state.intDomains[xs[col]]
+            val d = domainAt(col)
             if (d.holeCount != 0L || d.min != bounds.mins[col] || d.max != bounds.maxs[col]) return false
         }
         return true
     }
 
-    fun recordIfUnchanged(mins: LongArray, maxs: LongArray, domainAt: (Int) -> IntDomain) {
-        if (noop.load() != null) return
-        for (col in 0 until arity) {
-            val domain = domainAt(col)
-            if (domain.min != mins[col] || domain.max != maxs[col] || domain.holeCount != 0L) return
-        }
+    internal fun publishNoop(mins: LongArray, maxs: LongArray) {
         noop.compareAndSet(null, Bounds(mins.copyOf(), maxs.copyOf()))
     }
 
-    suspend fun SequenceScope<Boolean?>.recordIfUnchangedFunded(
+    inline fun recordIfUnchanged(
         mins: LongArray,
         maxs: LongArray,
-        state: PropagationState,
-        xs: IntArray,
+        onStep: () -> Unit = {},
+        domainAt: (Int) -> IntDomain,
     ) {
-        if (noop.load() != null) return
+        if (hasNoop) return
         for (col in 0 until arity) {
-            funded { state.checkFiniteWork() }
-            val domain = state.intDomains[xs[col]]
+            onStep()
+            val domain = domainAt(col)
             if (domain.min != mins[col] || domain.max != maxs[col] || domain.holeCount != 0L) return
         }
-        noop.compareAndSet(null, Bounds(mins.copyOf(), maxs.copyOf()))
+        publishNoop(mins, maxs)
     }
 }

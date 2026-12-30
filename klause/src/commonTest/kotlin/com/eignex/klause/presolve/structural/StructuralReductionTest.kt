@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve.structural
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Cardinality
@@ -19,6 +21,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolveMatrix
@@ -28,10 +31,12 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -328,5 +333,29 @@ class StructuralReductionTest {
         assertFalse(done.interrupted)
         val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertEquals(2, out.factors.filterIsInstance<Table>().single().numTuples)
+    }
+
+    @Test
+    fun `exhausting work mid rewrite should preserve the original row instead of dropping a replacement clause`() {
+        val factors = buildList<Factor> {
+            for (i in 0 until 5) {
+                val lits = intArrayOf(Lit.make(i, true), Lit.make((i + 1) % 5, true))
+                add(PseudoBoolean(longArrayOf(1, 1), lits, PbOp.LE, 1))
+            }
+            val all = IntArray(5) { Lit.make(it, true) }
+            add(PseudoBoolean(LongArray(5) { 1 }, all, PbOp.GE, 3))
+        }
+        val problem = BakedProblem(5, 0, emptyArray(), factors.toTypedArray(), alreadyFolded = true)
+        // Leaves work for completeRewrite (6 visits) and tombstoning the row (3), not the replacement clause.
+        val limit = 6L * DEFAULT_PASS_WORK_WEIGHT + 3L
+        val tight = PresolveBudget(limit)
+
+        val (matrix, result) = runStructural(problem, finite = true, control = tight.slice(limit))
+
+        assertTrue(result.interrupted)
+        assertFalse(result.changed)
+        assertEquals(6, matrix.liveSlotCount)
+        val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(out.bake()).solve(BacktrackParams(randomSeed = 0L)))
     }
 }

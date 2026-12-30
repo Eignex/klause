@@ -16,17 +16,22 @@ import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
+import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 internal fun Compiler.Builder.count(e: XmlElement) {
@@ -74,16 +79,218 @@ internal fun Compiler.Builder.element(e: XmlElement) {
         postFalse()
         return
     }
-    // Omitting `<index>` makes the position existential (XCSP3 element membership).
-    val idx = if (indexEl != null) singleTermVar(indexEl.textContent) else newAuxVar(0L, (arr.size - 1).toLong())
-    val effectiveOffset = if (indexEl != null) offset else 0
-    val selectionKey = indexEl?.let { ElementSelectionKey(idx, constArr == null, effectiveOffset, arr.toList()) }
-    if (condEl != null) {
-        val selected = selectElementConditionVar(idx, effectiveOffset, constArr, vars, arr, selectionKey)
-        postCondition(intArrayOf(1), intArrayOf(selected), condEl.textContent.trim())
+    // Omitting `<index>` makes the position existential (XCSP3 element membership). Encoding directly
+    // avoids an unconstrained hidden index variable that would duplicate solutions under enumeration.
+    if (indexEl == null) {
+        postElementMembership(constArr, vars, condEl, valueText)
     } else {
-        val result = singleTermVar(requireNotNull(valueText))
-        postElementValue(idx, effectiveOffset, arr, constArr == null, result, selectionKey)
+        val idx = singleTermVar(indexEl.textContent)
+        val selectionKey = ElementSelectionKey(idx, constArr == null, offset, arr.toList())
+        if (condEl != null) {
+            val selected = selectElementConditionVar(idx, offset, constArr, vars, arr, selectionKey)
+            postCondition(intArrayOf(1), intArrayOf(selected), condEl.textContent.trim())
+        } else {
+            val result = singleTermVar(requireNotNull(valueText))
+            postElementValue(idx, offset, arr, constArr == null, result, selectionKey)
+        }
+    }
+}
+
+private fun Compiler.Builder.postElementMembership(
+    constArr: LongArray?,
+    vars: IntArray?,
+    condEl: XmlElement?,
+    valueText: String?,
+) {
+    if (condEl != null) {
+        postElementMembershipCondition(constArr, vars, condEl.textContent.trim())
+    } else {
+        postElementMembershipValue(constArr, vars, singleTermVar(requireNotNull(valueText)))
+    }
+}
+
+private fun distinctSortedLongs(values: LongArray): LongArray {
+    val seen = LongHashSet(values.size)
+    val out = LongArrayList(values.size)
+    for (v in values) if (seen.add(v)) out.add(v)
+    return out.toLongArray().also { it.sort() }
+}
+
+private fun Compiler.Builder.postValueInConstants(variable: Int, values: LongArray) {
+    val distinct = distinctSortedLongs(values)
+    val dom = domains[variable]
+    when {
+        distinct.isEmpty() -> postFalse()
+        dom.min == dom.max -> if (distinct.none { it == dom.min }) postFalse()
+        distinct.size == 1 -> factors.add(Linear(longArrayOf(1L), intArrayOf(variable), LinearOp.EQ, distinct[0]))
+        else -> factors.add(Table(intArrayOf(variable), distinct))
+    }
+}
+
+private fun Compiler.Builder.postElementMembershipValue(constArr: LongArray?, vars: IntArray?, result: Int) {
+    if (constArr != null) {
+        postValueInConstants(result, constArr)
+        return
+    }
+    val unique = requireNotNull(vars).distinct()
+    if (result in unique) return
+    val fixedResult = domains[result].takeIf { it.min == it.max }?.min
+    if (fixedResult != null) {
+        postElementMembershipFixedValue(unique, fixedResult)
+    } else if (unique.size == 1) {
+        factors.add(Linear(intArrayOf(1, -1), intArrayOf(unique[0], result), LinearOp.EQ, 0))
+    } else {
+        val lits = IntArray(unique.size) { i ->
+            reifyLinear(intArrayOf(1, -1), intArrayOf(unique[i], result), LinearOp.EQ, 0)
+        }
+        factors.add(Clause(lits))
+    }
+}
+
+private fun Compiler.Builder.postElementMembershipFixedValue(unique: List<Int>, fixedResult: Long) {
+    val candidates = IntArrayList(unique.size)
+    for (x in unique) {
+        val dom = domains[x]
+        if (dom.min == fixedResult && dom.max == fixedResult) return
+        if (fixedResult in dom) candidates.add(x)
+    }
+    when (candidates.size) {
+        0 -> postFalse()
+        1 -> factors.add(Linear(longArrayOf(1L), intArrayOf(candidates[0]), LinearOp.EQ, fixedResult))
+        else -> {
+            val lits = IntArray(candidates.size) { i ->
+                reifyLinear(longArrayOf(1L), intArrayOf(candidates[i]), LinearOp.EQ, fixedResult)
+            }
+            factors.add(Clause(lits))
+        }
+    }
+}
+
+private fun Compiler.Builder.postElementMembershipCondition(constArr: LongArray?, vars: IntArray?, condText: String) {
+    val (opTok, operand) = splitCondition(condText)
+    if (opTok == "in" || opTok == "notin") {
+        postElementMembershipSetCondition(constArr, vars, operand, negated = opTok == "notin", condText = condText)
+        return
+    }
+    val (op, k, rhsVar) = sumCondition(condText)
+    if (constArr != null) {
+        postConstElementMembershipComparison(constArr, op, k, rhsVar)
+    } else {
+        postVarElementMembershipComparison(requireNotNull(vars).distinct(), op, k, rhsVar)
+    }
+}
+
+private fun Compiler.Builder.postVarElementMembershipComparison(
+    unique: List<Int>,
+    op: LinearOp,
+    k: Long,
+    rhsVar: Int?,
+) {
+    if (rhsVar == null) {
+        if (unique.size == 1) {
+            factors.add(Linear(longArrayOf(1L), intArrayOf(unique[0]), op, k))
+        } else {
+            val lits = IntArray(unique.size) { i -> reifyLinear(longArrayOf(1L), intArrayOf(unique[i]), op, k) }
+            factors.add(Clause(lits))
+        }
+        return
+    }
+    val candidates = IntArrayList(unique.size)
+    for (x in unique) {
+        if (x == rhsVar) {
+            if (op.holds(0L, k)) return
+        } else {
+            candidates.add(x)
+        }
+    }
+    when (candidates.size) {
+        0 -> postFalse()
+        1 -> factors.add(Linear(longArrayOf(1L, -1L), intArrayOf(candidates[0], rhsVar), op, k))
+        else -> {
+            val lits = IntArray(candidates.size) { i ->
+                reifyLinear(longArrayOf(1L, -1L), intArrayOf(candidates[i], rhsVar), op, k)
+            }
+            factors.add(Clause(lits))
+        }
+    }
+}
+
+private fun Compiler.Builder.postConstElementMembershipComparison(
+    constArr: LongArray,
+    op: LinearOp,
+    k: Long,
+    rhsVar: Int?,
+) {
+    val distinct = distinctSortedLongs(constArr)
+    if (rhsVar == null) {
+        if (distinct.none { op.holds(it, k) }) postFalse()
+        return
+    }
+    when (op) {
+        LinearOp.GE -> factors.add(Linear(longArrayOf(-1L), intArrayOf(rhsVar), LinearOp.GE, k - distinct.last()))
+        LinearOp.LE -> factors.add(Linear(longArrayOf(-1L), intArrayOf(rhsVar), LinearOp.LE, k - distinct.first()))
+        LinearOp.EQ -> postValueInConstants(rhsVar, LongArray(distinct.size) { distinct[it] - k })
+        LinearOp.NE -> if (distinct.size == 1) {
+            factors.add(Linear(longArrayOf(-1L), intArrayOf(rhsVar), LinearOp.NE, k - distinct[0]))
+        }
+    }
+}
+
+private fun Compiler.Builder.postElementMembershipSetCondition(
+    constArr: LongArray?,
+    vars: IntArray?,
+    operand: String,
+    negated: Boolean,
+    condText: String,
+) {
+    val intervals = when {
+        operand.startsWith("{") && operand.endsWith("}") ->
+            normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
+
+        ".." in operand -> listOf(parseSetInterval(operand))
+        else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
+    }
+    if (constArr != null) {
+        val holds = constArr.any { c -> intervals.any { c in it.first.toLong()..it.last.toLong() } != negated }
+        if (!holds) postFalse()
+    } else if (intervals.isEmpty()) {
+        if (!negated) postFalse()
+    } else {
+        postVarSetMembership(requireNotNull(vars).distinct(), intervals, negated, condText)
+    }
+}
+
+private fun Compiler.Builder.postVarSetMembership(
+    unique: List<Int>,
+    intervals: List<IntRange>,
+    negated: Boolean,
+    condText: String,
+) {
+    if (unique.size == 1) {
+        postCondition(intArrayOf(1), intArrayOf(unique[0]), condText, allowDefined = false)
+        return
+    }
+    fun memberLiterals(x: Int): List<Int> = intervals.map { interval ->
+        val lo = interval.first.toLong()
+        val hi = interval.last.toLong()
+        if (lo == hi) {
+            reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, lo)
+        } else {
+            val lower = reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.GE, lo)
+            val upper = reifyLinear(longArrayOf(1L), intArrayOf(x), LinearOp.LE, hi)
+            tseitinAnd(listOf(lower, upper))
+        }
+    }
+    if (!negated) {
+        val allMembers = IntArrayList()
+        for (x in unique) for (lit in memberLiterals(x)) allMembers.add(lit)
+        factors.add(Clause(allMembers.toIntArray()))
+    } else {
+        val lits = IntArray(unique.size) { i ->
+            val members = memberLiterals(unique[i])
+            if (members.size == 1) Lit.negate(members[0]) else tseitinAnd(members.map(Lit::negate))
+        }
+        factors.add(Clause(lits))
     }
 }
 
@@ -144,42 +351,67 @@ private inline fun Compiler.Builder.selectElement(
     return output
 }
 
-private data class MatrixIndex(val row: Int, val col: Int, val rowOffset: Int, val colOffset: Int)
-
 private fun Compiler.Builder.matrixIndexVars(indexEl: XmlElement): Pair<Int, Int> {
     val idxTokens = indexEl.textContent.splitWhitespace()
     if (idxTokens.size != 2) throw UnsupportedXcsp3Exception("element: matrix needs a 2-D <index>")
     return singleTermVar(idxTokens[0]) to singleTermVar(idxTokens[1])
 }
 
+@Suppress("ThrowsCount") // one guard per missing value, empty matrix, or unsupported indexed condition
 internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     requireAnySelectionRank(e)
     val (rowOffset, colOffset) = matrixAxisOffsets(e, matrix)
     val indexEl = e.child("index")
-    val v = singleTermVar(requireNotNull(e.child("value")).textContent)
+    val condEl = e.child("condition")
+    val valueEl = if (condEl == null) {
+        e.child("value") ?: throw UnsupportedXcsp3Exception("element: missing <value> or <condition>")
+    } else {
+        null
+    }
     val constRows = constMatrixRows(matrix.textContent)
     val rows = constRows ?: matrixRows(matrix.textContent)
     if (rows.isEmpty()) throw UnsupportedXcsp3Exception("element: empty <matrix>")
-    val index = if (indexEl != null) {
-        val (i, j) = matrixIndexVars(indexEl)
-        MatrixIndex(i, j, rowOffset, colOffset)
-    } else {
-        val nCols = rows.maxOf { it.size }
-        require(constRows != null || (nCols > 0 && rows.all { it.size == nCols })) {
-            "element: empty or ragged <matrix>"
-        }
-        if (nCols == 0) {
-            postFalse()
-            return
-        }
-        MatrixIndex(newAuxVar(0L, (rows.size - 1).toLong()), newAuxVar(0L, (nCols - 1).toLong()), 0, 0)
+    if (indexEl == null) {
+        postElementMatrixMembership(constRows, rows, condEl, valueEl)
+        return
     }
+    if (condEl != null) {
+        throw UnsupportedXcsp3Exception("element: indexed <matrix> with <condition> is unsupported")
+    }
+    val v = singleTermVar(requireNotNull(valueEl).textContent)
+    val (i, j) = matrixIndexVars(indexEl)
     if (constRows != null) {
-        elementConstantMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
+        elementConstantMatrix(rows, i, j, v, rowOffset, colOffset)
     } else {
-        elementVarMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
+        elementVarMatrix(rows, i, j, v, rowOffset, colOffset)
     }
-    if (indexEl != null && rows.any { it.isNotEmpty() }) definedVars.add(v)
+    if (rows.any { it.isNotEmpty() }) definedVars.add(v)
+}
+
+private fun Compiler.Builder.postElementMatrixMembership(
+    constRows: List<IntArray>?,
+    rows: List<IntArray>,
+    condEl: XmlElement?,
+    valueEl: XmlElement?,
+) {
+    val nCols = rows.maxOf { it.size }
+    require(constRows != null || (nCols > 0 && rows.all { it.size == nCols })) {
+        "element: empty or ragged <matrix>"
+    }
+    val flatConst = constRows?.let { r ->
+        LongArrayList().also { out -> for (row in r) for (cell in row) out.add(cell.toLong()) }.toLongArray()
+    }
+    val flatVars = if (constRows == null) {
+        IntArrayList().also { out -> for (row in rows) for (cell in row) out.add(cell) }.toIntArray()
+    } else {
+        null
+    }
+    if ((flatConst != null && flatConst.isEmpty()) || (flatVars != null && flatVars.isEmpty())) {
+        valueEl?.let { singleTermVar(it.textContent) }
+        postFalse()
+        return
+    }
+    postElementMembership(flatConst, flatVars, condEl, valueEl?.textContent?.trim())
 }
 
 // Null for an array reference or a matrix with variable entries.
@@ -295,8 +527,8 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
     require(durations.size == starts.size && resources.size == starts.size) {
         "cumulative: <origins>/<lengths>/<heights> length mismatch"
     }
-    require(durations.all { it >= 0L }) { "cumulative: negative length" }
-    require(resources.all { it >= 0L }) { "cumulative: negative height" }
+    requireNonNegativeDims("length", durations, durationVars)
+    requireNonNegativeDims("height", resources, resourceVars)
     val condEl = e.child("condition")
         ?: throw UnsupportedXcsp3Exception("cumulative: unsupported form (no single <condition>)")
     val (op, cap, capVar) = sumCondition(condEl.textContent.trim())
@@ -364,6 +596,13 @@ internal fun Compiler.Builder.taskDims(text: String): Pair<LongArray, IntArray> 
     parseInts(text)?.let { return it.widenToLong() to IntArray(0) }
     val vars = refList(text)
     return LongArray(vars.size) { domains[vars[it]].max } to vars
+}
+
+private fun Compiler.Builder.requireNonNegativeDims(label: String, values: LongArray, vars: IntArray) {
+    require(values.all { it >= 0L }) { "cumulative: negative $label" }
+    if (vars.any { domains[it].min < 0L }) {
+        throw UnsupportedXcsp3Exception("cumulative: negative $label")
+    }
 }
 
 internal fun Compiler.Builder.circuit(e: XmlElement) {
@@ -548,9 +787,25 @@ internal fun Compiler.Builder.ordered(e: XmlElement) {
 }
 
 internal fun Compiler.Builder.allEqual(e: XmlElement) {
+    val unsupported = e.children.firstOrNull { it.tag != "list" && it.tag != "except" }
+    if (unsupported != null) throw UnsupportedXcsp3Exception("allEqual: unsupported <${unsupported.tag}>")
     // <except> weakens the constraint (listed values are exempt); dropping it would be unsound.
     if (e.child("except") != null) throw UnsupportedXcsp3Exception("allEqual with <except>")
-    val vars = refList(listText(e))
+    val lists = e.children.filter { it.tag == "list" }
+    if (lists.size > 1) {
+        val tuples = lists.map { refList(it.textContent) }
+        val width = tuples[0].size
+        require(tuples.all { it.size == width }) { "allEqual: <list> length mismatch" }
+        for (i in 0 until tuples.size - 1) {
+            for (j in 0 until width) {
+                if (tuples[i][j] != tuples[i + 1][j]) {
+                    factors.add(Linear(intArrayOf(1, -1), intArrayOf(tuples[i][j], tuples[i + 1][j]), LinearOp.EQ, 0))
+                }
+            }
+        }
+        return
+    }
+    val vars = refList(if (lists.size == 1) lists[0].textContent else e.textContent)
     for (i in 0 until vars.size - 1) {
         factors.add(Linear(intArrayOf(1, -1), intArrayOf(vars[i], vars[i + 1]), LinearOp.EQ, 0))
     }
@@ -740,8 +995,13 @@ internal fun Compiler.Builder.knapsack(e: XmlElement) {
     postCondition(profits, items, conditions[1].textContent.trim())
 }
 
+@Suppress("ThrowsCount")
 internal fun Compiler.Builder.nValues(e: XmlElement) {
-    val vars = listVars(e)
+    val unsupported = e.children.firstOrNull { it.tag != "list" && it.tag != "except" && it.tag != "condition" }
+    if (unsupported != null) throw UnsupportedXcsp3Exception("nValues: unsupported <${unsupported.tag}>")
+    val lists = e.children.filter { it.tag == "list" }
+    if (lists.size != 1) throw UnsupportedXcsp3Exception("nValues: expected a single <list>, got ${lists.size}")
+    val vars = refList(lists[0].textContent)
     val condText = requireNotNull(e.child("condition")).textContent.trim()
     val except = e.child("except")?.let {
         (parseInts(it.textContent) ?: throw UnsupportedXcsp3Exception("nValues: non-constant <except>")).toSet()
@@ -887,12 +1147,18 @@ private fun parseConstAxis(lengthTokens: List<List<String>>, axis: Int): LongArr
     return values
 }
 
-@Suppress("ThrowsCount") // one guard per malformed/unsupported shape (matrix, except, empty list)
+@Suppress("ReturnCount", "ThrowsCount") // guards per malformed or unsupported shape
 internal fun Compiler.Builder.allDifferent(e: XmlElement) {
+    val unsupported = e.children.firstOrNull { it.tag != "list" && it.tag != "matrix" && it.tag != "except" }
+    if (unsupported != null) throw UnsupportedXcsp3Exception("allDifferent: unsupported <${unsupported.tag}>")
     // `<matrix>` form: distinct per row and per column, not over the whole matrix.
-    e.child("matrix")?.let { m ->
+    val matrices = e.children.filter { it.tag == "matrix" }
+    if (matrices.isNotEmpty()) {
+        if (matrices.size > 1 || e.child("list") != null) {
+            throw UnsupportedXcsp3Exception("allDifferent: expected a single <matrix>")
+        }
         if (e.child("except") != null) throw UnsupportedXcsp3Exception("allDifferent: <matrix> with <except>")
-        val rows = matrixRows(m.textContent)
+        val rows = matrixRows(matrices[0].textContent)
         if (rows.isEmpty()) throw UnsupportedXcsp3Exception("allDifferent: empty <matrix>")
         val width = rows[0].size
         require(rows.all { it.size == width }) { "allDifferent: ragged <matrix>" }
@@ -908,7 +1174,10 @@ internal fun Compiler.Builder.allDifferent(e: XmlElement) {
         }
         return allDifferentLists(lists.map { refList(it.textContent) })
     }
-    val vars = refList(listText(e))
+    if (lists.isEmpty() && e.children.isNotEmpty()) {
+        throw UnsupportedXcsp3Exception("allDifferent: <except> requires <list>")
+    }
+    val vars = refList(if (lists.size == 1) lists[0].textContent else e.textContent)
     if (vars.isEmpty()) throw UnsupportedXcsp3Exception("allDifferent: empty list")
     // <except> weakens the constraint: variables taking an exempt value may repeat.
     e.child("except")?.let { exceptEl ->

@@ -15,7 +15,6 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.TWO_POW_63
 import com.eignex.util.arrays.emptyDoubleArray
@@ -28,15 +27,6 @@ import com.eignex.util.numbers.subExactOrNull
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.nextDown
-
-internal fun objectiveBoundOverlay(
-    problem: BakedProblem,
-    objective: LinearObjective,
-): Pair<BakedProblem, MutableObjectiveBound>? {
-    val bound = MutableObjectiveBound(objective.constant)
-    val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
-    return BakedProblem.withObjectiveBound(problem, factor) to bound
-}
 
 internal fun objectiveBoundOverlay(
     problem: Problem,
