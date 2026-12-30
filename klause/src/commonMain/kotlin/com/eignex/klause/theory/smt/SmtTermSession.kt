@@ -56,6 +56,7 @@ import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.unboundStopControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -670,20 +671,9 @@ class SmtTermSession internal constructor(
         if (args.size <= 1 || rootUnsat) return
         val sort = args[0].sort
         for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
-        if (sort == SmtTermSort.Bool && args.size > 2) {
+        if (neverDistinct(args)) {
             rootUnsat = true
             return
-        }
-        if (sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 && args.size > (1 shl sort.width)) {
-            rootUnsat = true
-            return
-        }
-        val seen = IntHashSet(args.size)
-        for (arg in args) {
-            if (!seen.add(arg.id)) {
-                rootUnsat = true
-                return
-            }
         }
         if (recorder != null && recordedDatatypes.nodeOrNull(args[0]) != null) return assertRecordedDistinct(args)
         if (recorder != null && (args.size > 2 || sort is SmtTermSort.Uninterpreted)) {
@@ -693,16 +683,7 @@ class SmtTermSession internal constructor(
                 return
             }
         }
-        val falseLit = trueLit xor 1
-        if (args.size == 2) {
-            val neqLit = resolveRootLiteral(termBoolLit[eq(args[0], args[1]).id] xor 1)
-            if (neqLit == falseLit) {
-                rootUnsat = true
-            } else if (neqLit != trueLit) {
-                addPermanentClause(intArrayOf(neqLit))
-            }
-            return
-        }
+        if (args.size == 2) return assertRootDifferent(args[0], args[1])
         val isAbstract = sort is SmtTermSort.Uninterpreted || sort is SmtTermSort.Datatype || sort is SmtTermSort.Array
         if (isAbstract && !recordsClauses) {
             val group = cc.allocateDistinctGroup()
@@ -723,18 +704,39 @@ class SmtTermSession internal constructor(
             assertRootBitVectorDistinct(args, sort.width)
             return
         }
-        for (i in args.indices) {
-            for (j in i + 1 until args.size) {
-                if (rootUnsat) return
+        forEachPair(args.size) { i, j ->
+            if (rootUnsat) return
+            assertRootDifferent(args[i], args[j])
+        }
+    }
+
+    // Whether some terms of [args], which have one sort, are the same or there are more than the sort has values.
+    private fun neverDistinct(args: List<SmtTerm>): Boolean {
+        val sort = args[0].sort
+        if (sort == SmtTermSort.Bool && args.size > 2) return true
+        if (sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 && args.size > (1 shl sort.width)) {
+            return true
+        }
+        val seen = IntHashSet(args.size)
+        return args.any { !seen.add(it.id) }
+    }
+
+    private inline fun forEachPair(count: Int, action: (Int, Int) -> Unit) {
+        for (i in 0 until count) {
+            for (j in i + 1 until count) {
                 combinedControl.charge(1L)
                 throwIfInterrupted()
-                val neqLit = resolveRootLiteral(termBoolLit[eq(args[i], args[j]).id] xor 1)
-                if (neqLit == falseLit) {
-                    rootUnsat = true
-                    return
-                }
-                if (neqLit != trueLit) addPermanentClause(intArrayOf(neqLit))
+                action(i, j)
             }
+        }
+    }
+
+    private fun assertRootDifferent(lhs: SmtTerm, rhs: SmtTerm) {
+        val different = resolveRootLiteral(termBoolLit[eq(lhs, rhs).id] xor 1)
+        if (different == (trueLit xor 1)) {
+            rootUnsat = true
+        } else if (different != trueLit) {
+            addPermanentClause(intArrayOf(different))
         }
     }
 
@@ -882,11 +884,15 @@ class SmtTermSession internal constructor(
         }
         require(scopeDepth == 0) { "assertRootBitVectorEqual requires root scope" }
         if (lhs.id == rhs.id || rootUnsat) return
-        val ccA = termCcNode[lhs.id]
-        val ccB = termCcNode[rhs.id]
-        if (ccA >= 0 && ccB >= 0) {
-            assertFormula(eq(lhs, rhs))
-        }
+        val linked = bothHaveCcNodes(lhs, rhs)
+        if (linked) assertFormula(eq(lhs, rhs))
+        assertRootBitsEqual(lhs, rhs, exempt = Lit.NONE, constantsOnly = linked)
+    }
+
+    // Two words agree on every bit, or on those that are constant in one of them, unless [exempt] holds.
+    private fun assertRootBitsEqual(lhs: SmtTerm, rhs: SmtTerm, exempt: Int, constantsOnly: Boolean) {
+        fun post(literals: IntArray) =
+            addPermanentClause(if (exempt == Lit.NONE) literals else intArrayOf(exempt) + literals)
         val bitsA = bvLiterals(lhs)
         val bitsB = bvLiterals(rhs)
         for (i in bitsA.indices) {
@@ -895,15 +901,15 @@ class SmtTermSession internal constructor(
             val b = resolveRootLiteral(bitsB[i])
             if (a == b) continue
             if (a == (b xor 1)) {
-                rootUnsat = true
+                if (exempt == Lit.NONE) rootUnsat = true else post(emptyIntArray())
                 return
             }
             val equal = equalityWithConstant(trueLit, a, b)
             if (equal != Lit.NONE) {
-                addPermanentClause(intArrayOf(equal))
-            } else if (ccA < 0 || ccB < 0) {
-                addPermanentClause(intArrayOf(a xor 1, b))
-                addPermanentClause(intArrayOf(a, b xor 1))
+                post(intArrayOf(equal))
+            } else if (!constantsOnly) {
+                post(intArrayOf(a xor 1, b))
+                post(intArrayOf(a, b xor 1))
             }
         }
     }
@@ -920,22 +926,7 @@ class SmtTermSession internal constructor(
         val exempt = resolveRootLiteral(termBoolLit[or(alternatives).id])
         if (exempt == trueLit) return
         if (exempt == (trueLit xor 1)) return assertRootBitVectorEqual(lhs, rhs)
-        val bitsA = bvLiterals(lhs)
-        val bitsB = bvLiterals(rhs)
-        for (i in bitsA.indices) {
-            if (rootUnsat) return
-            val a = resolveRootLiteral(bitsA[i])
-            val b = resolveRootLiteral(bitsB[i])
-            if (a == b) continue
-            if (a == (b xor 1)) return addPermanentClause(intArrayOf(exempt))
-            val equal = equalityWithConstant(trueLit, a, b)
-            if (equal != Lit.NONE) {
-                addPermanentClause(intArrayOf(exempt, equal))
-            } else {
-                addPermanentClause(intArrayOf(exempt, a xor 1, b))
-                addPermanentClause(intArrayOf(exempt, a, b xor 1))
-            }
-        }
+        assertRootBitsEqual(lhs, rhs, exempt, constantsOnly = false)
     }
 
     /** Apply uninterpreted function [symbol] to [args]. */
@@ -1339,29 +1330,18 @@ class SmtTermSession internal constructor(
         if (args.size <= 1) return boolConst(true)
         val sort = args[0].sort
         for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
-        if (sort == SmtTermSort.Bool && args.size > 2) return boolConst(false)
-        if (sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 && args.size > (1 shl sort.width)) {
-            return boolConst(false)
-        }
+        if (neverDistinct(args)) return boolConst(false)
         if (args.size == 2) return not(eq(args[0], args[1]))
-        val seen = IntHashSet(args.size)
-        for (arg in args) {
-            if (!seen.add(arg.id)) return boolConst(false)
-        }
-        if (sort is SmtTermSort.BitVector) {
-            return bitVectorDistinct(args, sort.width)
-        }
+        return if (sort is SmtTermSort.BitVector) bitVectorDistinct(args, sort.width) else pairwiseDistinct(args)
+    }
+
+    private fun pairwiseDistinct(args: List<SmtTerm>): SmtTerm {
         val pairs = ArrayList<SmtTerm>()
-        val falseLit = trueLit xor 1
-        for (i in args.indices) {
-            for (j in i + 1 until args.size) {
-                combinedControl.charge(1L)
-                throwIfInterrupted()
-                val neq = not(eq(args[i], args[j]))
-                val lit = termBoolLit[neq.id]
-                if (lit == falseLit) return boolConst(false)
-                if (lit != trueLit) pairs.add(neq)
-            }
+        forEachPair(args.size) { i, j ->
+            val neq = not(eq(args[i], args[j]))
+            val lit = termBoolLit[neq.id]
+            if (lit == (trueLit xor 1)) return boolConst(false)
+            if (lit != trueLit) pairs.add(neq)
         }
         return and(pairs)
     }
@@ -2342,15 +2322,18 @@ class SmtTermSession internal constructor(
 
     private fun linearTerm(sort: SmtTermSort, affine: AffineForm): SmtTerm = registerTerm(sort, affine = affine)
 
-    private fun shareIntVariable(variable: Int): Int = cc.addConstant(intSortId).also {
-        ccNodeToIntVar.put(it, variable)
-        sharer.shareIntTerm(it, variable)
+    private fun linkVariable(ccNode: Int, variable: Int, isReal: Boolean) {
+        if (isReal) {
+            ccNodeToRealVar.put(ccNode, variable)
+            sharer.shareRealTerm(ccNode, variable)
+        } else {
+            ccNodeToIntVar.put(ccNode, variable)
+            sharer.shareIntTerm(ccNode, variable)
+        }
     }
 
-    private fun shareRealVariable(variable: Int): Int = cc.addConstant(realSortId).also {
-        ccNodeToRealVar.put(it, variable)
-        sharer.shareRealTerm(it, variable)
-    }
+    private fun shareVariable(variable: Int, isReal: Boolean): Int =
+        cc.addConstant(if (isReal) realSortId else intSortId).also { linkVariable(it, variable, isReal) }
 
     private fun ensureCcNode(term: SmtTerm): Int {
         val existing = termCcNode[term.id]
@@ -2369,25 +2352,20 @@ class SmtTermSession internal constructor(
                 }
             }
 
-            SmtTermSort.Int -> {
+            SmtTermSort.Int, SmtTermSort.Real -> {
                 val affine = requireNotNull(termAffine[term.id])
-                if (affine.terms.isEmpty() && affine.constant.isInteger) {
-                    intConstCcCache.getOrPut(affine.constant.num) {
-                        shareIntVariable(lira.addIntVariable(lower = affine.constant.num, upper = affine.constant.num))
+                val constant = affine.constant
+                val isReal = term.sort == SmtTermSort.Real
+                if (affine.terms.isNotEmpty() || (!isReal && !constant.isInteger)) {
+                    shareVariable(materializeAffineVar(affine, isReal), isReal)
+                } else if (isReal) {
+                    realConstCcCache.getOrPut(constant) {
+                        shareVariable(lira.addRealVariable(lower = constant, upper = constant), isReal)
                     }
                 } else {
-                    shareIntVariable(materializeAffineVar(affine, isReal = false))
-                }
-            }
-
-            SmtTermSort.Real -> {
-                val affine = requireNotNull(termAffine[term.id])
-                if (affine.terms.isEmpty()) {
-                    realConstCcCache.getOrPut(affine.constant) {
-                        shareRealVariable(lira.addRealVariable(lower = affine.constant, upper = affine.constant))
+                    intConstCcCache.getOrPut(constant.num) {
+                        shareVariable(lira.addIntVariable(lower = constant.num, upper = constant.num), isReal)
                     }
-                } else {
-                    shareRealVariable(materializeAffineVar(affine, isReal = true))
                 }
             }
 
@@ -2432,15 +2410,13 @@ class SmtTermSession internal constructor(
                 registerTerm(sort, boolLit = lit, ccNode = ccNode)
             }
 
-            SmtTermSort.Int -> {
-                val existingVar = sharerIntVarOrAllocate(ccNode)
-                registerTerm(sort, ccNode = ccNode, affine = AffineForm.singleInt(existingVar))
-            }
+            SmtTermSort.Int -> registerTerm(
+                sort, ccNode = ccNode, affine = AffineForm.singleInt(sharedVariable(ccNode, isReal = false)),
+            )
 
-            SmtTermSort.Real -> {
-                val existingVar = sharerRealVarOrAllocate(ccNode)
-                registerTerm(sort, ccNode = ccNode, affine = AffineForm.singleReal(existingVar))
-            }
+            SmtTermSort.Real -> registerTerm(
+                sort, ccNode = ccNode, affine = AffineForm.singleReal(sharedVariable(ccNode, isReal = true)),
+            )
 
             is SmtTermSort.BitVector -> {
                 val sortId = internSortId(sort)
@@ -2461,28 +2437,18 @@ class SmtTermSession internal constructor(
         }
     }
 
-    private fun sharerIntVarOrAllocate(ccNode: Int): Int {
-        val existing = ccNodeToIntVar.getOrDefault(ccNode, -1)
+    private fun sharedVariable(ccNode: Int, isReal: Boolean): Int {
+        val existing = (if (isReal) ccNodeToRealVar else ccNodeToIntVar).getOrDefault(ccNode, -1)
         if (existing >= 0) return existing
-        val v = lira.addIntVariable()
-        ccNodeToIntVar.put(ccNode, v)
-        sharer.shareIntTerm(ccNode, v)
-        return v
-    }
-
-    private fun sharerRealVarOrAllocate(ccNode: Int): Int {
-        val existing = ccNodeToRealVar.getOrDefault(ccNode, -1)
-        if (existing >= 0) return existing
-        val v = lira.addRealVariable()
-        ccNodeToRealVar.put(ccNode, v)
-        sharer.shareRealTerm(ccNode, v)
-        return v
+        val variable = if (isReal) lira.addRealVariable() else lira.addIntVariable()
+        linkVariable(ccNode, variable, isReal)
+        return variable
     }
 
     private fun onDynamicTheoryTerm(ccNode: Int, sortId: Int) {
         when (sortId) {
-            intSortId -> sharerIntVarOrAllocate(ccNode)
-            realSortId -> sharerRealVarOrAllocate(ccNode)
+            intSortId -> sharedVariable(ccNode, isReal = false)
+            realSortId -> sharedVariable(ccNode, isReal = true)
             boolSortId -> if (!ensureBoolLiteral(ccNode)) pendingBoolCcNodes.add(ccNode)
 
             else -> {
@@ -2889,10 +2855,7 @@ class SmtTermSession internal constructor(
             return
         }
         val rec = recorder
-        if (rec != null &&
-            width <= SmtTuning.BV_DISTINCT_ALLDIFF_MAX_WIDTH &&
-            args.size >= SmtTuning.BV_DISTINCT_ALLDIFF_MIN_ARITY
-        ) {
+        if (rec != null && fitsAllDifferent(args.size, width)) {
             val columns = IntArray(args.size) { Term.ofIntVar(bvIntChannel(resolved[it], width).column) }
             rec.distinct(columns)
             return
@@ -2905,35 +2868,26 @@ class SmtTermSession internal constructor(
             }
             return
         }
-        val falseLit = trueLit xor 1
         val hasTheory = rec != null &&
             (functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() || recordedDatatypes.isDeclared)
-        for (i in args.indices) {
-            for (j in i + 1 until args.size) {
-                if (rootUnsat) return
-                combinedControl.charge(1L)
-                throwIfInterrupted()
-                if (bothHaveCcNodes(args[i], args[j]) || hasTheory) {
-                    val neqLit = resolveRootLiteral(termBoolLit[eq(args[i], args[j]).id] xor 1)
-                    if (neqLit == falseLit) {
-                        rootUnsat = true
-                        return
-                    }
-                    if (neqLit != trueLit) addPermanentClause(intArrayOf(neqLit))
-                } else {
-                    assertRootBitsDiffer(resolved[i], resolved[j])
-                }
+        forEachPair(args.size) { i, j ->
+            if (rootUnsat) return
+            if (bothHaveCcNodes(args[i], args[j]) || hasTheory) {
+                assertRootDifferent(args[i], args[j])
+            } else {
+                assertRootBitsDiffer(resolved[i], resolved[j])
             }
         }
     }
 
+    // Whether words of this width can go to an AllDifferent over one integer column each.
+    private fun fitsAllDifferent(count: Int, width: Int): Boolean =
+        width <= SmtTuning.BV_DISTINCT_ALLDIFF_MAX_WIDTH && count >= SmtTuning.BV_DISTINCT_ALLDIFF_MIN_ARITY
+
     private fun bitVectorDistinct(args: List<SmtTerm>, width: Int): SmtTerm {
         val resolved = resolveDistinctWordsOrNull(args) ?: return boolConst(false)
         val rec = recorder
-        if (rec != null &&
-            width <= SmtTuning.BV_DISTINCT_ALLDIFF_MAX_WIDTH &&
-            args.size >= SmtTuning.BV_DISTINCT_ALLDIFF_MIN_ARITY
-        ) {
+        if (rec != null && fitsAllDifferent(args.size, width)) {
             var domainMin = Long.MAX_VALUE
             var domainMax = Long.MIN_VALUE
             val columns = IntArray(args.size) { idx ->
@@ -2949,19 +2903,7 @@ class SmtTermSession internal constructor(
             val lit = BitVectorCircuit(bvSortGates()).distinct(resolved.map { it.asList() })
             return boolTermOf(lit)
         }
-        val pairs = ArrayList<SmtTerm>()
-        val falseLit = trueLit xor 1
-        for (i in args.indices) {
-            for (j in i + 1 until args.size) {
-                combinedControl.charge(1L)
-                throwIfInterrupted()
-                val neq = not(eq(args[i], args[j]))
-                val lit = termBoolLit[neq.id]
-                if (lit == falseLit) return boolConst(false)
-                if (lit != trueLit) pairs.add(neq)
-            }
-        }
-        return and(pairs)
+        return pairwiseDistinct(args)
     }
 
     // Channels a small-width bit-vector word into a bounded integer column `[minVal, maxVal]` for AllDifferent.
@@ -3015,7 +2957,6 @@ class SmtTermSession internal constructor(
 
     // Emits a single disjunction clause `∨_k (left[k] xor right[k])` asserting root-level word inequality.
     private fun assertRootBitsDiffer(left: List<Int>, right: List<Int>) {
-        val falseLit = trueLit xor 1
         val diffLits = IntArrayList(left.size)
         for (i in left.indices) {
             combinedControl.charge(1L)
@@ -3024,13 +2965,8 @@ class SmtTermSession internal constructor(
             val b = resolveRootLiteral(right[i])
             if (a == b) continue
             if (a == (b xor 1)) return
-            val diff = when {
-                a == trueLit -> b xor 1
-                a == falseLit -> b
-                b == trueLit -> a xor 1
-                b == falseLit -> a
-                else -> gateClauses.xor(a, b)
-            }
+            val equal = equalityWithConstant(trueLit, a, b)
+            val diff = if (equal == Lit.NONE) gateClauses.xor(a, b) else equal xor 1
             diffLits.add(diff)
         }
         if (diffLits.size == 0) {

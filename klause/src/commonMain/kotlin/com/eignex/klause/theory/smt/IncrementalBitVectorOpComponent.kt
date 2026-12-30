@@ -600,7 +600,6 @@ internal class IncrementalBitVectorOpComponent(
 
     companion object {
         internal val EMPTY_INT_ARRAY = IntArray(0)
-        private val BIG_TWO = bigIntOf(2L)
 
         fun shiftStageCount(width: Int): Int {
             var stages = 0
@@ -639,10 +638,8 @@ internal class IncrementalBitVectorOpComponent(
                 }
                 LazyBvOpKind.SUB -> if (ua >= ub) ua - ub else ua - ub + modulus
                 LazyBvOpKind.NEG -> if (ua == BIG_ZERO) BIG_ZERO else modulus - ua
-                LazyBvOpKind.AND -> evalBitwise(ua, ub, width) { a, b -> a && b }
-                LazyBvOpKind.OR -> evalBitwise(ua, ub, width) { a, b -> a || b }
-                LazyBvOpKind.XOR -> evalBitwise(ua, ub, width) { a, b -> a != b }
-                LazyBvOpKind.ITE -> error("evaluateExact is not defined for ternary ITE")
+                LazyBvOpKind.AND, LazyBvOpKind.OR, LazyBvOpKind.XOR, LazyBvOpKind.ITE ->
+                    error("$kind is evaluated bit by bit")
                 LazyBvOpKind.COMP -> if (ua == ub) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.REDOR -> if (ua != BIG_ZERO) BIG_ONE else BIG_ZERO
                 LazyBvOpKind.REDAND -> if (ua == mask) BIG_ONE else BIG_ZERO
@@ -734,21 +731,6 @@ internal class IncrementalBitVectorOpComponent(
                 else -> error("unexpected shift kind $kind")
             }
         }
-
-        private inline fun evalBitwise(
-            ua: BigInt,
-            ub: BigInt,
-            width: Int,
-            combine: (Boolean, Boolean) -> Boolean,
-        ): BigInt {
-            var acc = BIG_ZERO
-            for (i in width - 1 downTo 0) {
-                acc = (acc shl 1) + if (combine(testBit(ua, i), testBit(ub, i))) BIG_ONE else BIG_ZERO
-            }
-            return acc
-        }
-
-        fun testBit(value: BigInt, index: Int): Boolean = ((value shr index) % BIG_TWO) != BIG_ZERO
     }
 }
 
