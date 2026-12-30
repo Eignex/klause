@@ -480,6 +480,7 @@ object PortfolioBuilder {
             retainInitialProofCoverage = auxiliaryProof,
             improvementOnly = improvementOnly,
             standbyForLp = standbyForLp,
+            deferMaterialization = weighted == null || standbyForLp,
             restartingSearch = restartingSearch,
             controlsObjectiveCutoff = config is BacktrackWorkerConfig && objective != null,
             permitsSourceProofs = permitsSourceProofs,

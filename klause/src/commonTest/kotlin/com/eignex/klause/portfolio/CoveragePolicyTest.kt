@@ -511,57 +511,48 @@ class CoveragePolicyTest {
 
     @Test
     fun `strongly reserved zero reward complete peer should not taper neighborhood search until rewarded`() {
-        for (btRewarded in listOf(false, true)) {
-            val arms = listOf(
-                SchedulingArm(ArmFamily.Backtrack, setOf(Signal.Floor), restartingSearch = true),
-                SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS, startAfterIncumbent = true),
+        fun alnsElapsed(btRewarded: Boolean): Long {
+            val clock = TestTimeSource()
+            val elapsed = LongArray(2)
+            var btSlices = 0
+            val btBase = ScriptedSearch({ it == 0 }) {
+                btSlices++
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }
+            val bt = object : ResumableSearch by btBase {
+                override val stats: SolveStats
+                    get() = if (btRewarded && btSlices > 1) {
+                        SolveStats(search = SearchStats(glueClauses = SumResult((btSlices - 1).toDouble())))
+                    } else {
+                        SolveStats.EMPTY
+                    }
+            }
+            val workers = listOf(
+                trackingWorker("bt", 0, bt).also { it.restartingSearch = true },
+                trackingWorker("alns", 1, ScriptedSearch({ false }) {
+                    elapsed[1] += 100L
+                    clock += 100.milliseconds
+                }).also {
+                    it.family = ArmFamily.Lns
+                    it.startAfterIncumbent = true
+                },
             )
-            val roster = SchedulingRoster(
-                arms,
-                Array(2) { ArmSnapshot(hasResumableSearch = true) },
-                BooleanArray(2),
-                BooleanArray(2),
-            )
-            val settings = SchedulerSettings(
-                limits,
-                TestTimeSource(),
-                lanes = 1,
-                workScheduled = true,
+            Portfolio(
+                workers,
+                fixedBandit(2, 1),
+                reseedStaleThreshold = 0,
                 minShares = doubleArrayOf(ROUTE_COMPLETE_SHARE, 0.0),
-            )
-            val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
-            repeat(FAST_START_COMPLETE_PROBES) { turn ->
-                val bt = checkNotNull(scheduler.claim(0) { it == 0 })
-                scheduler.settle(bt, null, newSearch = turn == 0, work = bt.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(bt, 0L)
-            }
-            scheduler.endFeasibilityCoverage()
-            scheduler.incumbentImproved(0)
-            scheduler.startImprovementPhase()
-            repeat(6) {
-                val bt = checkNotNull(scheduler.claim(0) { it == 0 })
-                if (btRewarded) scheduler.credit(0, Signal.Floor, 1.0)
-                scheduler.settle(bt, null, newSearch = false, work = bt.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(bt, 0L)
-            }
-            repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) { turn ->
-                val alns = checkNotNull(scheduler.claim(0) { it == 1 })
-                scheduler.settle(alns, null, newSearch = turn == 0, work = alns.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(alns, 0L)
-            }
-            repeat(24) {
-                val bt = checkNotNull(scheduler.claim(0) { it == 0 })
-                scheduler.settle(bt, null, newSearch = false, work = bt.sliceWork, failed = false,
-                    initializationCancelled = false)
-                scheduler.finish(bt, 0L)
-            }
-
-            val next = checkNotNull(scheduler.claim(0))
-
-            assertEquals(if (btRewarded) 0 else 1, next.arm, "btRewarded=$btRewarded")
+            ).also { it.runTimeSource = clock }
+                .use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+            return elapsed[1]
         }
+
+        val unrewardedAlns = alnsElapsed(btRewarded = false)
+        val rewardedAlns = alnsElapsed(btRewarded = true)
+
+        assertTrue(unrewardedAlns >= 2_500L, "unrewardedAlns=$unrewardedAlns")
+        assertTrue(rewardedAlns <= 1_800L, "rewardedAlns=$rewardedAlns")
+        assertTrue(unrewardedAlns > 2 * rewardedAlns, "unrewarded=$unrewardedAlns rewarded=$rewardedAlns")
     }
 }

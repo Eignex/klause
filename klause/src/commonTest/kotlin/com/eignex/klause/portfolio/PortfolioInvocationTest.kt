@@ -261,4 +261,40 @@ class PortfolioInvocationTest {
         assertIs<SolveResult.Unsat>(result)
         assertEquals(listOf(0, 1), materialized)
     }
+
+    @Test
+    fun `parallel invocation should eagerly materialize descriptors that populate sharing on creation`() {
+        val materialized = mutableListOf<Int>()
+        val runtime = EngineInvocation(plan, ModelIdentity.of(source))
+        val boundEvidence = PortfolioEvidence(runtime.model, CandidateVerifier.trusting()).bindInvocation(runtime)
+        fun factory(armId: Int, defer: Boolean) = PortfolioArmFactory(
+            plan,
+            armId,
+            ArmFamily.Backtrack,
+            binding = { SourceWorkerBinding(runtime, sharingInvocation = runtime) },
+            descriptor = PortfolioWorkerDescriptor(
+                label = "arm-$armId",
+                armId = armId,
+                family = ArmFamily.Backtrack,
+                withInstructions = false,
+                deferMaterialization = defer,
+                evidenceModel = runtime.model,
+            ),
+        ) {
+            materialized += armId
+            PortfolioWorker.ofSolve("arm-$armId", armId) { _, _ -> SolveResult.Unsat() }
+        }
+        val invocation = PortfolioInvocation(
+            plan,
+            listOf(factory(0, defer = false), factory(1, defer = true)),
+            PortfolioInvocationControls(parallelism = 2),
+            boundEvidence,
+        )
+
+        try {
+            assertEquals(listOf(0), materialized)
+        } finally {
+            invocation.close()
+        }
+    }
 }

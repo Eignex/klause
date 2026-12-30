@@ -125,6 +125,12 @@ internal class CoveragePolicy(
         }
     }
 
+    fun startImprovementPhase() {
+        armRewarded.fill(false)
+        armStaleSegments.fill(0)
+        bestViolation.fill(Double.POSITIVE_INFINITY)
+    }
+
     private fun elapsedNanos(arm: Int): Double =
         if (workScheduled) armWork[arm] else
             armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)

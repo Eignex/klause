@@ -25,6 +25,7 @@ internal class PortfolioWorkerDescriptor(
     val startAfterIncumbent: Boolean = false,
     val improvementOnly: Boolean = false,
     val standbyForLp: Boolean = false,
+    val deferMaterialization: Boolean = true,
     val restartingSearch: Boolean = false,
     val atomicOptimizationOpening: Boolean = false,
     val controlsObjectiveCutoff: Boolean = false,

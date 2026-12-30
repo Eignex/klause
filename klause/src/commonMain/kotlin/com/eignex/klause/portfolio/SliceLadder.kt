@@ -150,16 +150,17 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
         }
         val worker = roster.workers[arm]
         val rate = nanosPerWork[arm]
-        val canScale = !workScheduled && !base && !continuingCore &&
+        val canScale = !workScheduled && !base && !continuingCore && limits.growth > 1.0 &&
             worker.family == ArmFamily.Backtrack && !worker.auxiliaryProof &&
             rate.isFinite() && rate > 0.0
         if (!canScale) return ordinary
         // Scale timed backtrack resumption work to cover the offered time slice so fast complete arms do not
-        // fragment into short work-capped segments while still respecting any remaining node budget.
+        // fragment into short work-capped segments while respecting lowered caller caps and any node budget.
         val targetNanos = timeMillis.milliseconds.inWholeNanoseconds.toDouble()
         val projected = ceil(targetNanos / rate)
-        val scaled = if (projected >= MAX_TIMED_BACKTRACK_WORK.toDouble()) {
-            MAX_TIMED_BACKTRACK_WORK
+        val upper = if (limits.maxWork < DEFAULT_MAX_SLICE_WORK) limits.maxWork else MAX_TIMED_BACKTRACK_WORK
+        val scaled = if (projected >= upper.toDouble()) {
+            upper
         } else {
             projected.toLong().coerceAtLeast(ordinary)
         }

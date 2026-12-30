@@ -172,4 +172,24 @@ class WeightedClauseWorkersTest {
             worker.close()
         }
     }
+
+    @Test
+    fun `multi core weighted factories should keep primary materialization eager for shared pools`() {
+        val source = prepareSource()
+        val baked = source.problem.bake()
+        val factories = PortfolioBuilder.factories(
+            baked,
+            PortfolioScenario.parallel(2, Kind.COP),
+            objective = null,
+            lsObjective = null,
+            definitionalSweep = null,
+            onEvent = null,
+            profile = problemProfileOf(baked, true),
+            weightedSource = source,
+        )
+
+        val primary = factories.filter { it.descriptor?.standbyForLp != true }
+        assertTrue(primary.isNotEmpty())
+        assertTrue(primary.all { it.descriptor?.deferMaterialization == false })
+    }
 }

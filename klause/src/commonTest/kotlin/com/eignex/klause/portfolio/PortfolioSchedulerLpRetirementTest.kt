@@ -252,7 +252,7 @@ class PortfolioSchedulerLpRetirementTest {
                 listOf(
                     SchedulingArm(
                         ArmFamily.Backtrack,
-                        setOf(Signal.RootFixings),
+                        setOf(Signal.ClauseUses),
                         backtrackArm = BacktrackArm.LpDefault,
                     ),
                     SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
@@ -261,10 +261,10 @@ class PortfolioSchedulerLpRetirementTest {
             )
 
             repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
-                val signal = if (rewarded) Signal.RootFixings else null
+                val signal = if (rewarded) Signal.ClauseUses else null
                 assertNull(runTurn(scheduler, stalled, newSearch = turn == 0, creditSignal = signal).retirement)
             }
-            val finalSignal = if (rewarded) Signal.RootFixings else null
+            val finalSignal = if (rewarded) Signal.ClauseUses else null
             val last = runTurn(scheduler, stalled, newSearch = false, creditSignal = finalSignal)
 
             if (rewarded) {
@@ -285,7 +285,7 @@ class PortfolioSchedulerLpRetirementTest {
             listOf(
                 SchedulingArm(
                     ArmFamily.Backtrack,
-                    setOf(Signal.RootFixings),
+                    setOf(Signal.ClauseUses),
                     backtrackArm = BacktrackArm.LpDefault,
                 ),
                 SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
@@ -296,7 +296,7 @@ class PortfolioSchedulerLpRetirementTest {
         repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
             assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
         }
-        assertNull(runTurn(scheduler, stalled, newSearch = false, creditSignal = Signal.RootFixings).retirement)
+        assertNull(runTurn(scheduler, stalled, newSearch = false, creditSignal = Signal.ClauseUses).retirement)
         repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) {
             assertNull(runTurn(scheduler, stalled, newSearch = false).retirement)
         }
