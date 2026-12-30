@@ -160,6 +160,10 @@ internal abstract class WatchedLiteralPool(
             val rank1 = watchRank(literalPool[physical(start + 1)], host)
             charge(1L)
             val secondBetter = rank1 > rank0
+            if (len == 2) {
+                if (secondBetter) swapLiterals(start, start + 1)
+                return true
+            }
             best0Offset = if (secondBetter) 1 else 0
             best0Rank = if (secondBetter) rank1 else rank0
             best1Offset = if (secondBetter) 0 else 1
