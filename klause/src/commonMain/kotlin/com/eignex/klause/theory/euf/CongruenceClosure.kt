@@ -32,8 +32,10 @@ internal class CongruenceClosure {
     private val proofEdgeP = IntArrayList()
     private val proofEdgeQ = IntArrayList()
 
-    private val lcaMarks = GenerationMarks(16)
-    private var lcaInUse = false
+    private val primaryExplainFrame = ExplainFrame()
+    private var primaryExplainInUse = false
+    private var nestedExplainFrames: ArrayList<ExplainFrame>? = null
+    private var nestedExplainDepth = 0
 
     private val pendingA = IntArrayList()
     private val pendingB = IntArrayList()
@@ -141,6 +143,11 @@ internal class CongruenceClosure {
 
     enum class MergeResult { Complete, Paused, Conflict }
 
+    // Keep work debits unboxed on per-edge proof and merge callbacks.
+    fun interface WorkCharger {
+        operator fun invoke(work: Long)
+    }
+
     // Keep representative ids unboxed on the per-merge callback.
     fun interface MergeHandler {
         operator fun invoke(absorbedRep: Int, survivingRep: Int): MergeResult
@@ -149,7 +156,7 @@ internal class CongruenceClosure {
     // The union and proof are already trailed when a notification pauses. Finish it before
     // consuming another merge, even when it was the last entry in the queue.
     fun propagate(
-        charge: (Long) -> Unit,
+        charge: WorkCharger,
         cancelled: () -> Boolean,
         onMerge: MergeHandler,
     ): Boolean {
@@ -226,7 +233,7 @@ internal class CongruenceClosure {
         absorbed: Int,
         survivor: Int,
         uses: IntArrayList,
-        charge: (Long) -> Unit,
+        charge: WorkCharger,
         cancelled: () -> Boolean,
         onMerge: MergeHandler,
     ): Boolean {
@@ -299,32 +306,44 @@ internal class CongruenceClosure {
     }
 
     /**
-     * Collect the negated premise literals (`lit xor 1`) of direct equality edges justifying `a == b`.
+     * Collect the negated premise literals (`lit xor 1`) of direct equality edges justifying `a == b`,
+     * optionally appending [extraLiteral] when non-negative and not already among the premises.
      *
      * Returns `null` if `a` and `b` are not currently in the same equivalence class.
      */
-    fun explainEquality(a: Int, b: Int, charge: (Long) -> Unit = {}): IntArray? {
+    fun explainEquality(
+        a: Int,
+        b: Int,
+        extraLiteral: Int = NO_EXTRA_LITERAL,
+        charge: WorkCharger = NO_WORK_CHARGE,
+    ): IntArray? {
         if (rep[a] != rep[b]) return null
-        if (a == b) return IntArray(0)
-        val result = IntHashSet()
-        val explainedPairs = LongHashSet()
-        val workA = IntArrayList()
-        val workB = IntArrayList()
-        workA.add(a)
-        workB.add(b)
-        var head = 0
-        while (head < workA.size) {
-            val x = workA[head]
-            val y = workB[head]
-            head++
-            if (x == y) continue
-            val pairKey = unorderedPair(x, y)
-            if (!explainedPairs.add(pairKey)) continue
-            val lca = lowestCommonAncestor(x, y, charge)
-            collectPathReasons(x, lca, result, workA, workB, charge)
-            collectPathReasons(y, lca, result, workA, workB, charge)
+        if (a == b) return if (extraLiteral >= 0) intArrayOf(extraLiteral) else EMPTY_EXPLANATION
+        val frame = acquireExplainFrame()
+        try {
+            val lca = lowestCommonAncestor(a, b, frame.lcaMarks, charge)
+            collectPathReasons(a, lca, frame, charge)
+            collectPathReasons(b, lca, frame, charge)
+            val workA = frame.workA
+            if (workA.size > 0) {
+                val workB = frame.workB
+                val explainedPairs = frame.explainedPairs
+                explainedPairs.add(unorderedPair(a, b))
+                var head = 0
+                while (head < workA.size) {
+                    val x = workA[head]
+                    val y = workB[head]
+                    head++
+                    if (!explainedPairs.add(unorderedPair(x, y))) continue
+                    val pairLca = lowestCommonAncestor(x, y, frame.lcaMarks, charge)
+                    collectPathReasons(x, pairLca, frame, charge)
+                    collectPathReasons(y, pairLca, frame, charge)
+                }
+            }
+            return materializeResult(frame.result, extraLiteral)
+        } finally {
+            releaseExplainFrame(frame)
         }
-        return result.toIntArray()
     }
 
     private fun indexAppAtLevel(id: Int, level: Int) {
@@ -424,40 +443,57 @@ internal class CongruenceClosure {
         trailProofNodes.truncateTo(start)
     }
 
-    private fun lowestCommonAncestor(x: Int, y: Int, charge: (Long) -> Unit): Int {
-        // A work meter callback can re-enter explainEquality during the walk; keep the shared marks exclusive.
-        if (lcaInUse) {
-            val marks = IntHashSet()
-            return findLowestCommonAncestor(x, y, charge) { marks.add(it) }
+    private fun acquireExplainFrame(): ExplainFrame {
+        if (!primaryExplainInUse) {
+            primaryExplainInUse = true
+            return primaryExplainFrame
         }
-        lcaInUse = true
-        try {
-            lcaMarks.ensureCapacity(nodeCount)
-            lcaMarks.clear()
-            return findLowestCommonAncestor(x, y, charge) { lcaMarks.add(it) }
-        } finally {
-            lcaInUse = false
+        val frames = nestedExplainFrames ?: ArrayList<ExplainFrame>().also { nestedExplainFrames = it }
+        val index = nestedExplainDepth++
+        if (index == frames.size) frames.add(ExplainFrame())
+        return frames[index]
+    }
+
+    private fun releaseExplainFrame(frame: ExplainFrame) {
+        frame.reset()
+        if (frame === primaryExplainFrame) {
+            primaryExplainInUse = false
+        } else {
+            nestedExplainDepth--
         }
     }
 
+    private fun materializeResult(result: IntHashSet, extraLiteral: Int): IntArray {
+        if (result.isEmpty()) return if (extraLiteral >= 0) intArrayOf(extraLiteral) else EMPTY_EXPLANATION
+        val appendExtra = extraLiteral >= 0 && extraLiteral !in result
+        if (!appendExtra) return result.toIntArray()
+        val out = IntArray(result.size + 1)
+        var index = 0
+        result.forEach { out[index++] = it }
+        out[index] = extraLiteral
+        return out
+    }
+
     // Climb both proof paths in lockstep so ancestor discovery visits O(dist(x, lca) + dist(y, lca)) nodes.
-    private inline fun findLowestCommonAncestor(
+    private fun lowestCommonAncestor(
         x: Int,
         y: Int,
-        charge: (Long) -> Unit,
-        mark: (Int) -> Boolean,
+        marks: GenerationMarks,
+        charge: WorkCharger,
     ): Int {
+        marks.ensureCapacity(nodeCount)
+        marks.clear()
         var cursorX = x
         var cursorY = y
         while (cursorX >= 0 || cursorY >= 0) {
             if (cursorX >= 0) {
                 charge(1L)
-                if (!mark(cursorX)) return cursorX
+                if (!marks.add(cursorX)) return cursorX
                 cursorX = proofParent[cursorX]
             }
             if (cursorY >= 0) {
                 charge(1L)
-                if (!mark(cursorY)) return cursorY
+                if (!marks.add(cursorY)) return cursorY
                 cursorY = proofParent[cursorY]
             }
         }
@@ -467,11 +503,12 @@ internal class CongruenceClosure {
     private fun collectPathReasons(
         start: Int,
         lca: Int,
-        result: IntHashSet,
-        workA: IntArrayList,
-        workB: IntArrayList,
-        charge: (Long) -> Unit,
+        frame: ExplainFrame,
+        charge: WorkCharger,
     ) {
+        val result = frame.result
+        val workA = frame.workA
+        val workB = frame.workB
         var cursor = start
         while (cursor != lca) {
             charge(1L)
@@ -479,14 +516,37 @@ internal class CongruenceClosure {
             if (reason == CONGRUENCE_REASON) {
                 val p = proofEdgeP[cursor]
                 val q = proofEdgeQ[cursor]
-                workA.add(left[p])
-                workB.add(left[q])
-                workA.add(right[p])
-                workB.add(right[q])
+                val lp = left[p]
+                val lq = left[q]
+                if (lp != lq) {
+                    workA.add(lp)
+                    workB.add(lq)
+                }
+                val rp = right[p]
+                val rq = right[q]
+                if (rp != rq) {
+                    workA.add(rp)
+                    workB.add(rq)
+                }
             } else if (reason >= 0) {
                 result.add(reason xor 1)
             }
             cursor = proofParent[cursor]
+        }
+    }
+
+    private class ExplainFrame {
+        val lcaMarks = GenerationMarks(16)
+        val result = IntHashSet()
+        val explainedPairs = LongHashSet()
+        val workA = IntArrayList()
+        val workB = IntArrayList()
+
+        fun reset() {
+            result.clearToInitialCapacity()
+            if (explainedPairs.size > 0) explainedPairs.clear()
+            workA.clear()
+            workB.clear()
         }
     }
 
@@ -507,6 +567,9 @@ internal class CongruenceClosure {
         private const val CONGRUENCE_REASON = -2
         private const val NO_PROOF_EDGE = -1
         private const val USES_ONLY = -2
+        private const val NO_EXTRA_LITERAL = -1
+        private val EMPTY_EXPLANATION = IntArray(0)
+        private val NO_WORK_CHARGE = WorkCharger {}
 
         fun packPair(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
 
