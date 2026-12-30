@@ -75,10 +75,7 @@ internal class SmtSessionArm(
         value: (SmtTerm) -> T,
     ): HashMap<Int, T> {
         val values = HashMap<Int, T>(columns.size)
-        for ((name, column) in columns) {
-            val term = constantTerm(name) ?: continue
-            if (term.sort == sort) values[column] = value(term)
-        }
+        forEachValue(columns, sort, value) { column, found -> values[column] = found }
         return values
     }
 
@@ -93,6 +90,19 @@ internal class SmtSessionArm(
             }
         }
         return values
+    }
+}
+
+// Visits the values of the constants of [sort] among [columns], by column.
+internal inline fun <T> SmtLibIncrementalBackend.forEachValue(
+    columns: Map<String, Int>,
+    sort: SmtTermSort,
+    value: (SmtTerm) -> T,
+    action: (Int, T) -> Unit,
+) {
+    for ((name, column) in columns) {
+        val term = constantTerm(name) ?: continue
+        if (term.sort == sort) action(column, value(term))
     }
 }
 
