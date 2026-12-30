@@ -375,7 +375,7 @@ internal class SearchAssertionQueue {
         data[head] = null
         head = (head + 1) % data.size
         size--
-        // Only a fully delivered range without a publisher can be retained between batches.
+        // A removed range with no publisher can be reused without retaining a component.
         if (assertion.position >= 0 && assertion.source == null) {
             assertion.decision = null
             assertion.nextComponent = 0
