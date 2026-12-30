@@ -216,8 +216,8 @@ internal class TableInvariant(
     ) {
         fun column(col: Int) {
             val posting = index.columns[col]
-            posting.forEachRow(oldValue, oldValue, { row -> s.setDistance(row, s.dist[row] + 1) })
-            posting.forEachRow(newValue, newValue, { row -> s.setDistance(row, s.dist[row] - 1) })
+            posting.forEachRow(oldValue, oldValue, s::loseMatch)
+            posting.forEachRow(newValue, newValue, s::gainMatch)
         }
         val col = singleColumnByVar[intVar]
         if (col >= 0) column(col) else for (position in multiColumnsByVar.getValue(intVar)) column(position)
@@ -252,8 +252,8 @@ internal class TableInvariant(
         } else {
             for (column in columns) {
                 val posting = index.columns[column]
-                yieldAll(posting.forEachRowSteps(oldValue, oldValue) { row -> s.setDistance(row, s.dist[row] + 1) })
-                yieldAll(posting.forEachRowSteps(newValue, newValue) { row -> s.setDistance(row, s.dist[row] - 1) })
+                yieldAll(posting.forEachRowSteps(oldValue, oldValue, s::loseMatch))
+                yieldAll(posting.forEachRowSteps(newValue, newValue, s::gainMatch))
             }
         }
     }
