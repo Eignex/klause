@@ -5,14 +5,17 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
@@ -21,7 +24,9 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -426,5 +431,79 @@ class ComparisonClauseFoldTest {
 
         assertFalse(res.changed)
         assertFalse(res.interrupted)
+    }
+
+    @Test
+    fun `a pinned reified indicator should not fold and must keep its fixed constraint`() {
+        for (pinned in listOf(true, false)) {
+            val model = problemOf(
+                2,
+                Array(2) { IntDomain(0, 3) },
+                listOf(
+                    reif(0, 0, LinearOp.GE, 2),
+                    reif(1, 1, LinearOp.GE, 2),
+                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                ),
+            )
+            val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+            matrix.pinBool(0, pinned)
+
+            val res = ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor())
+            val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+
+            assertFalse(res.changed, "pinned=$pinned")
+            val solutions = intSolutions(reduced)
+            assertTrue(solutions.isNotEmpty(), "pinned=$pinned")
+            if (pinned) {
+                assertEquals(2L, solutions.minOf { it[0] })
+            } else {
+                assertTrue(solutions.all { it[0] <= 1L && it[1] >= 2L })
+            }
+        }
+    }
+
+    @Test
+    fun `a pinned implied indicator should not fold and must keep its fixed constraint`() {
+        val model = impliedPair(implying = true, claused = true)
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        matrix.pinBool(0, true)
+
+        val res = ComparisonClauseFold.foldOnMatrix(matrix, matrix.newCursor())
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+
+        assertFalse(res.changed)
+        val solutions = intSolutions(reduced)
+        assertTrue(solutions.isNotEmpty())
+        assertTrue(solutions.all { it[0] <= 1L })
+    }
+
+    @Test
+    fun `interrupted strengthen followed by comparison clause folding should preserve fixed indicator optimum`() {
+        val fillers = List(30) {
+            Linear(IntArray(10) { 1 }, IntArray(10) { it + 2 }, LinearOp.LE, 25)
+        }
+        val model = problemOf(
+            numBool = 2,
+            domains = Array(12) { IntDomain(0, 3) },
+            factors = listOf(PseudoBoolean(longArrayOf(1L), intArrayOf(Lit.make(0, true)), PbOp.GE, 1L)) +
+                fillers +
+                listOf(
+                    reif(0, 0, LinearOp.GE, 2),
+                    reif(1, 1, LinearOp.GE, 2),
+                    Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                ),
+        )
+        val objective = LinearObjective(intCoefficients = LongArray(12) { if (it == 0) 1L else 0L })
+        val config = PresolveConfig.parse("off,+strengthen,+comparison-clause").withEffort(maxRounds = 1)
+        val context = PresolveContext.of(objective).withPresolveBudget(PresolveBudget(2_800L))
+
+        val presolved = Presolver.runSource(model, config, context)
+        val result = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(presolved.problem.bake()).minimize(objective, BacktrackParams(randomSeed = 0L)),
+        )
+        val restored = presolved.rebuild.asSampleLift()?.invoke(result.sample) ?: result.sample
+
+        assertEquals(2L, restored.ints[0])
+        assertTrue(restored.bools[0])
     }
 }
