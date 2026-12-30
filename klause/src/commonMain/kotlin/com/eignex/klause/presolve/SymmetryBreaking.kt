@@ -3,7 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -440,18 +440,16 @@ internal object SymmetryBreaking {
                 chainPrecedence && internal.size >= 2 -> {
                     val seq = internal.toIntArray()
                     val capped = orbit.size > seq.size + 1
-                    val chainCount = if (capped) seq.size - 1 else orbit.size - 1
+                    val chainLength = if (capped) seq.size else orbit.size
                     val boundCount = if (capped) seq.size else 0
                     val emitWork = saturatedAdd(
-                        saturatedMul(chainCount.toLong(), 1L + seq.size.toLong()),
+                        1L + seq.size.toLong() + chainLength.toLong(),
                         saturatedMul(boundCount.toLong(), 2L),
                     )
                     val totalWork = saturatedAdd(reservedWork, emitWork)
                     if (!cancellation.fitsOrStop(totalWork)) break
                     val sortedValues = if (isAscending(orbit)) orbit else orbit.sorted()
-                    for (i in 0 until chainCount) {
-                        extra.add(ValuePrecede(sortedValues[i], sortedValues[i + 1], seq))
-                    }
+                    extra.add(ValuePrecedeChain(LongArray(chainLength) { sortedValues[it] }, seq))
                     if (capped) {
                         val upper = sortedValues[seq.size - 1]
                         for (v in seq) {

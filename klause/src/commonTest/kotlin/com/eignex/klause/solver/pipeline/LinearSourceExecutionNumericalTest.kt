@@ -5,11 +5,13 @@ import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.mpsMagnitudes
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.ir.FloatSemantics
+import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
@@ -386,5 +388,39 @@ class LinearSourceExecutionNumericalTest {
             assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion, "$sense seed=$seed")
             assertEquals(expected, outcome.incumbent?.objective, "$sense seed=$seed")
         }
+    }
+
+    @Test
+    fun `numerical piecewise jump should recover the upper branch optimum after bound rounding`() {
+        val segments = listOf(
+            LinearSourceExtension.Piecewise.Segment(null, BigFraction.ONE, BigFraction.ofLong(2), BigFraction.ZERO),
+            LinearSourceExtension.Piecewise.Segment(
+                BigFraction.ONE, null, BigFraction.ZERO, BigFraction.MINUS_ONE,
+            ),
+        )
+        val source = LinearSourceProblem(
+            listOf(sourceVariable("x", false, -2, 3), sourceVariable("y", false, -10, 10)),
+            emptyList(),
+            LinearSourceObjective(sourceTerms(1 to 1L), sense = ObjectiveSense.MAXIMIZE),
+            mpsSemantics(SourceTolerance(absolute = oneOver(10_000_000))),
+            emptySet(),
+            listOf(LinearSourceExtension.Piecewise(0, 1, segments)),
+        )
+        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED, maximize = true)
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation,
+                ExecutionOptions(ExecutionOption.reproducible(true)),
+                cores = 1,
+                randomSeed = 1L,
+                nodeBudget = NodeBudget(10_000),
+            ),
+        )
+
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val witness = assertNotNull(outcome.incumbent)
+        assertEquals(1.0, witness.values[0].toDouble(), 1e-6)
+        assertEquals(2.0, witness.values[1].toDouble(), 1e-6)
     }
 }

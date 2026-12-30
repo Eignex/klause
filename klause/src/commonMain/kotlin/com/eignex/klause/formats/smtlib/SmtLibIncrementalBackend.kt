@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.arithmetic.real.toExactRealValue
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
@@ -56,6 +55,8 @@ internal class SmtLibIncrementalBackend(
     private val handoffLimits: SmtProbeLimits = SmtProbeLimits.None,
     // Takes what the session states, which then only lowers.
     recorder: ProblemRecorder? = null,
+    // Whether the recorded script has a function that is undefined somewhere, which only an unselected branch permits.
+    private val guardsDomains: Boolean = false,
 ) : AutoCloseable {
     private val termSession = SmtTermSession(cancellation, recorder, datatypeLayout = ::datatypeLayout)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
@@ -64,8 +65,10 @@ internal class SmtLibIncrementalBackend(
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )
+    val realFunctions = SmtRealFunctions(termSession)
     private val arithmetic = SmtIncrementalArithmetic(
         termSession = termSession,
+        realFunctions = realFunctions,
         poll = { pollLowering(activeQueryStop) },
         bail = ::bail,
     )
@@ -84,9 +87,11 @@ internal class SmtLibIncrementalBackend(
 
     private class QueryInterrupted : RuntimeException()
 
-    private sealed interface LowerWork {
-        class Eval(val expr: SExpr, val expectedSort: SmtTermSort?) : LowerWork
-        class Run(val action: () -> Unit) : LowerWork
+    private sealed class LowerWork(val guard: SmtTerm?) {
+        class Eval(val expr: SExpr, val expectedSort: SmtTermSort?, guard: SmtTerm?) : LowerWork(guard)
+
+        // Continues the lowering of [source].
+        class Run(val action: () -> Unit, val source: SExpr?, guard: SmtTerm?) : LowerWork(guard)
     }
 
     private sealed interface RootAssertWork {
@@ -106,9 +111,13 @@ internal class SmtLibIncrementalBackend(
         val paramSorts: List<SmtSort>,
         val resultSort: SmtSort,
         val body: SExpr,
-        var cachedNullary: SmtTerm? = null,
-        var cachedApplications: HashMap<List<SmtTerm>, SmtTerm>? = null,
+        var cachedNullary: LoweredCall? = null,
+        var cachedApplications: HashMap<List<SmtTerm>, LoweredCall>? = null,
     )
+
+    // The body of a definition for one list of arguments. [entry] guards the domains in it, and every further call
+    // has to imply it. It is null when the body has none, or was first lowered where it is always evaluated.
+    private class LoweredCall(val result: SmtTerm, val entry: SmtTerm?)
 
     private data class DeclaredConstant(
         val declaration: SmtSourceDeclaration,
@@ -158,12 +167,13 @@ internal class SmtLibIncrementalBackend(
 
     val hasOpenPowers: Boolean get() = arithmetic.hasOpenPowers
 
-    // States the powers whose exponent has a value by [numberOf], and answers whether that was possible for any.
-    fun statePowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = try {
-        arithmetic.statePowers(numberOf)
-    } catch (_: Bailout) {
-        false
-    }
+    // Whether a power is open that has no value without the value of its exponent.
+    val needsExponents: Boolean get() = arithmetic.needsExponents
+
+    // States the powers whose exponent has a value by [numberOf], and answers whether there was one.
+    fun stateFixedPowers(numberOf: (SmtTerm) -> BigFraction?): Boolean = arithmetic.stateFixedPowers(numberOf)
+
+    fun stateUnknownPowers() = arithmetic.stateUnknownPowers()
 
     fun equality(left: SmtTerm, right: SmtTerm): SmtTerm =
         if (left.sort is SmtTermSort.BitVector) bitVectors.equal(left, right) else termSession.eq(left, right)
@@ -200,6 +210,7 @@ internal class SmtLibIncrementalBackend(
         termSession.reset()
         bitVectors.reset()
         arithmetic.reset()
+        realFunctions.reset()
     }
 
     fun onSetLogic(logicName: String) {
@@ -254,6 +265,7 @@ internal class SmtLibIncrementalBackend(
         termSession.reset()
         bitVectors.reset()
         arithmetic.reset()
+        realFunctions.reset()
         datatypes = SmtDatatypes(cancellation)
         termSortToSmtSort.clear()
         frames.clear()
@@ -842,8 +854,10 @@ internal class SmtLibIncrementalBackend(
 
                         unshadowed && !negated && rawHead == "ite" && list.items.size == 4 -> {
                             val cond = lowerFormula(list.items[1], locals)
-                            val thenTerm = lowerFormula(list.items[2], locals)
-                            val elseTerm = lowerFormula(list.items[3], locals)
+                            val thenTerm = lowerFormula(list.items[2], locals, guard = branchGuard(null, cond))
+                            val elseTerm = lowerFormula(
+                                list.items[3], locals, guard = branchGuard(null, termSession.not(cond)),
+                            )
                             termSession.assertRootClause(listOf(termSession.not(cond), thenTerm))
                             termSession.assertRootClause(listOf(cond, elseTerm))
                         }
@@ -975,8 +989,9 @@ internal class SmtLibIncrementalBackend(
         locals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
         negated: Boolean = false,
         queryStop: ExecutionControl = ExecutionControl.Never,
+        guard: SmtTerm? = null,
     ): SmtTerm {
-        val formula = lowerExpr(expr, SmtTermSort.Bool, queryStop, locals)
+        val formula = lowerExpr(expr, SmtTermSort.Bool, queryStop, locals, guard)
         if (formula.sort != SmtTermSort.Bool) bail()
         return if (negated) termSession.not(formula) else formula
     }
@@ -986,37 +1001,62 @@ internal class SmtLibIncrementalBackend(
         expectedSort: SmtTermSort? = null,
         queryStop: ExecutionControl = ExecutionControl.Never,
         initialLocals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
-    ): SmtTerm = Lowering(queryStop, initialLocals ?: HashMap()).lower(root, expectedSort)
+        guard: SmtTerm? = null,
+    ): SmtTerm = Lowering(queryStop, initialLocals ?: HashMap(), guard).lower(root, expectedSort)
+
+    private fun branchGuard(outer: SmtTerm?, condition: SmtTerm): SmtTerm? =
+        if (guardsDomains) smtBranchGuard(termSession, outer, condition) else null
 
     // Lowers a term without recursion, however deeply it nests. Work is last in, first out, and each piece polls once.
     private inner class Lowering(
         private val queryStop: ExecutionControl,
         private var locals: HashMap<String, ArrayDeque<SmtTerm>>,
+        // The condition under which the current term is evaluated, or null when it always is.
+        private var guard: SmtTerm?,
     ) {
         private val work = ArrayDeque<LowerWork>()
         private val results = ArrayDeque<SmtTerm>()
+        private var source: SExpr? = null
 
         fun lower(root: SExpr, expectedSort: SmtTermSort?): SmtTerm {
             schedule(root, expectedSort)
-            while (work.isNotEmpty()) {
-                pollLowering(queryStop)
-                when (val step = work.removeLast()) {
-                    is LowerWork.Run -> step.action()
-                    is LowerWork.Eval -> when (val expr = step.expr) {
+            try {
+                while (work.isNotEmpty()) advance(work.removeLast())
+            } catch (declined: Bailout) {
+                // A live session has a fallback for the term, and a recorded script has none.
+                if (!termSession.recordsClauses) throw declined
+                smtUnsupported("unsupported use of '${source?.let(::operatorOf)}'")
+            }
+            return results.removeLast()
+        }
+
+        private fun advance(step: LowerWork) {
+            pollLowering(queryStop)
+            guard = step.guard
+            when (step) {
+                is LowerWork.Run -> {
+                    source = step.source
+                    step.action()
+                }
+                is LowerWork.Eval -> {
+                    source = step.expr
+                    when (val expr = step.expr) {
                         is SExpr.Atom -> atom(expr.text, step.expectedSort)
                         is SExpr.SList -> list(expr.items, step.expectedSort)
                     }
                 }
             }
-            return results.removeLast()
         }
 
-        private fun schedule(expr: SExpr, expectedSort: SmtTermSort?) {
-            work.addLast(LowerWork.Eval(expr, expectedSort))
+        private fun operatorOf(expr: SExpr): String =
+            (expr as? SExpr.SList)?.items?.firstOrNull()?.smtText() ?: expr.smtText()
+
+        private fun schedule(expr: SExpr, expectedSort: SmtTermSort?, guard: SmtTerm? = this.guard) {
+            work.addLast(LowerWork.Eval(expr, expectedSort, guard))
         }
 
         private fun defer(action: () -> Unit) {
-            work.addLast(LowerWork.Run(action))
+            work.addLast(LowerWork.Run(action, source, guard))
         }
 
         private fun push(term: SmtTerm, target: SmtTermSort? = null) {
@@ -1074,7 +1114,10 @@ internal class SmtLibIncrementalBackend(
             locals[name]?.lastOrNull()?.let { return push(it, target) }
             findDefinition(name)?.let { return call(it, emptyList(), target) }
             findConstant(name)?.let { return push(it.term, target) }
-            if (!datatypes.hasOperator(name)) bail()
+            if (!datatypes.hasOperator(name)) {
+                if (name == "pi" && termSession.recordsClauses) return push(realFunctions.pi(), target)
+                bail()
+            }
             val op = datatypes.resolve(name, emptyList(), target?.let(::toSmtSort))
             if (op == null || op.selector != null || op.tester) bail()
             push(construct(op, emptyList()), target)
@@ -1097,8 +1140,11 @@ internal class SmtLibIncrementalBackend(
                     push(bitVectors.parseIndexedLiteral(numeral, widthText))
                 }
                 raw == "!" -> schedule(args.firstOrNull() ?: bail(), target)
-                raw == "as" && items.size == 3 ->
-                    schedule(items[1], toTermSort(resolveSmtSort(items[2], emptyMap())))
+                raw == "as" && items.size == 3 -> {
+                    val sort = toTermSort(resolveSmtSort(items[2], emptyMap()))
+                    if (sort == SmtTermSort.Int) coerceLater(target)
+                    schedule(items[1], sort)
+                }
                 raw == "match" && items.size == 3 -> {
                     defer { match(results.removeLast(), items[2], target) }
                     schedule(items[1], null)
@@ -1114,6 +1160,7 @@ internal class SmtLibIncrementalBackend(
                 "as" -> {
                     if (head.items.size != 3) bail()
                     val sort = toTermSort(resolveSmtSort(head.items[2], emptyMap()))
+                    if (sort == SmtTermSort.Int) coerceLater(target)
                     val inner = head.items[1]
                     if (inner is SExpr.SList && inner.headText == "_") {
                         indexedCall(inner, args, sort, qualified = true)
@@ -1130,6 +1177,11 @@ internal class SmtLibIncrementalBackend(
                 }
                 else -> bail()
             }
+        }
+
+        // The context of a qualified integer may expect a real.
+        private fun coerceLater(target: SmtTermSort?) {
+            if (target == SmtTermSort.Real) defer { push(results.removeLast(), target) }
         }
 
         private fun bindLet(bindings: SExpr, body: SExpr, target: SmtTermSort?) {
@@ -1153,10 +1205,11 @@ internal class SmtLibIncrementalBackend(
             }
             if (cases.isEmpty()) bail()
             defer { push(selectCase(scrutinee, cases, popArgs(cases.size)), target) }
-            for (case in cases.asReversed()) {
+            val guards = caseGuards(scrutinee, cases)
+            for ((index, case) in cases.withIndex().reversed()) {
                 val variables = case.variables
                 if (variables.isNotEmpty()) defer { locals.unbind(variables) }
-                schedule(case.body, target)
+                schedule(case.body, target, guards[index])
                 if (variables.isNotEmpty()) {
                     defer {
                         val constructor = case.constructor
@@ -1166,6 +1219,24 @@ internal class SmtLibIncrementalBackend(
                         }
                         bind(variables, fields)
                     }
+                }
+            }
+        }
+
+        // Where each case is evaluated: the first one that matches is.
+        private fun caseGuards(scrutinee: SmtTerm, cases: List<SmtDatatypeCase>): List<SmtTerm?> {
+            if (!guardsDomains) return List(cases.size) { null }
+            var remaining = guard
+            return cases.map { case ->
+                val reached = remaining
+                val constructor = case.constructor
+                if (constructor == null) {
+                    remaining = termSession.boolConst(false)
+                    reached
+                } else {
+                    val matches = termSession.isConstructor(scrutinee, constructor)
+                    remaining = branchGuard(reached, termSession.not(matches))
+                    branchGuard(reached, matches)
                 }
             }
         }
@@ -1185,7 +1256,7 @@ internal class SmtLibIncrementalBackend(
         private fun call(definition: FunDefinition, args: List<SExpr>, target: SmtTermSort?) {
             if (definition.params.size != args.size) bail()
             if (args.isEmpty()) {
-                definition.cachedNullary?.let { return push(it, target) }
+                definition.cachedNullary?.let { return reuse(it, target) }
                 return enter(definition, toTermSort(definition.resultSort), target) { definition.cachedNullary = it }
             }
             val sorts = definition.paramSorts.map { toTermSort(it) }
@@ -1194,11 +1265,11 @@ internal class SmtLibIncrementalBackend(
                 val values = popArgs(args.size)
                 val cached = definition.cachedApplications?.get(values)
                 if (cached != null) {
-                    push(cached, target)
+                    reuse(cached, target)
                 } else {
                     enter(definition, resultSort, target) { result ->
                         val cache = definition.cachedApplications
-                            ?: HashMap<List<SmtTerm>, SmtTerm>().also { definition.cachedApplications = it }
+                            ?: HashMap<List<SmtTerm>, LoweredCall>().also { definition.cachedApplications = it }
                         cache[values] = result
                     }
                     bind(definition.params, values)
@@ -1207,19 +1278,33 @@ internal class SmtLibIncrementalBackend(
             for (i in args.indices.reversed()) schedule(args[i], sorts[i])
         }
 
+        private fun reuse(call: LoweredCall, target: SmtTermSort?) {
+            if (call.entry != null) realFunctions.reenter(call.entry, guard)
+            push(call.result, target)
+        }
+
         // Lowers the body of [definition] in an empty scope, and hands its term to [remember] before the coercion.
         private inline fun enter(
             definition: FunDefinition,
             resultSort: SmtTermSort,
             target: SmtTermSort?,
-            crossinline remember: (SmtTerm) -> Unit,
+            crossinline remember: (LoweredCall) -> Unit,
         ) {
+            val entry = guard?.let { caller ->
+                termSession.declareConst("", SmtTermSort.Bool).also {
+                    termSession.assertRootClause(listOf(termSession.not(caller), it))
+                }
+            }
+            val domainsBefore = realFunctions.domainCount
             if (target != null) defer { push(results.removeLast(), target) }
-            defer { remember(results.last()) }
+            defer {
+                val needsEntry = realFunctions.domainCount > domainsBefore
+                remember(LoweredCall(results.last(), if (needsEntry) entry else null))
+            }
             val caller = locals
             defer { locals = caller }
             locals = HashMap()
-            schedule(definition.body, resultSort)
+            schedule(definition.body, resultSort, entry)
         }
 
         // A call of an indexed identifier such as `(_ extract 3 0)`, whose [target] sort is [qualified] by `as` or only
@@ -1272,19 +1357,24 @@ internal class SmtLibIncrementalBackend(
 
         private fun datatypeOperation(head: String, args: List<SmtTerm>, target: SmtTermSort?): SmtTerm {
             val sorts = args.map { toSmtSort(it.sort) }
-            val op = datatypes.resolve(head, sorts, target?.let(::toSmtSort)) ?: bail()
+            val op = datatypes.resolve(head, sorts, target?.let(::toSmtSort))
+                ?: integerSelector(head, sorts, target) ?: bail()
             val coerced = args.indices.map { coerceIfNeeded(args[it], toTermSort(op.arguments[it])) }
             return if (op.selector != null) termSession.selectField(coerced.single(), op.constructor, op.selector)
             else construct(op, coerced)
         }
 
+        // An integer field may stand where a real is expected.
+        private fun integerSelector(head: String, sorts: List<SmtSort>, target: SmtTermSort?): SmtDatatypeOperator? =
+            if (target == SmtTermSort.Real) datatypes.resolve(head, sorts, SmtSort.Int) else null
+
         private fun builtin(head: String, args: List<SExpr>, target: SmtTermSort?) {
             val admitted = when (head) {
-                "not", "abs", "to_int", "is_int", "to_real" -> args.size == 1
+                "not", "abs", "to_int", "is_int", "to_real", "exp", "log", "sin", "cos" -> args.size == 1
                 "mod", "^", "**", "select" -> args.size == 2
                 "ite", "store" -> args.size == 3
-                "+", "-" -> args.isNotEmpty()
-                "xor", "=>", "=", "*", "/", "div", "<", "<=", ">", ">=" -> args.size >= 2
+                "+", "-", "*" -> args.isNotEmpty()
+                "xor", "=>", "=", "/", "div", "<", "<=", ">", ">=" -> args.size >= 2
                 else -> true
             }
             if (!admitted) bail()
@@ -1302,8 +1392,17 @@ internal class SmtLibIncrementalBackend(
                         val (alignedYes, alignedNo) = alignArithmeticPair(yes, no)
                         push(choice(condition, alignedYes, alignedNo))
                     }
-                    schedule(args[2], target)
-                    schedule(args[1], target)
+                    if (guardsDomains) {
+                        defer {
+                            val condition = results.last()
+                            if (condition.sort != SmtTermSort.Bool) bail()
+                            schedule(args[2], target, branchGuard(guard, termSession.not(condition)))
+                            schedule(args[1], target, branchGuard(guard, condition))
+                        }
+                    } else {
+                        schedule(args[2], target)
+                        schedule(args[1], target)
+                    }
                     schedule(args[0], SmtTermSort.Bool)
                 }
                 "=" -> combine(args, null) { terms -> chain(terms) { left, right -> equality(left, right) } }
@@ -1351,6 +1450,14 @@ internal class SmtLibIncrementalBackend(
                     withArray(args[0]) {
                         schedule(args[2], it.element)
                         schedule(args[1], it.index)
+                    }
+                }
+                "exp", "log", "sin", "cos" -> {
+                    if (!termSession.recordsClauses) bail()
+                    val function = checkNotNull(SmtRealFunctions.named(head))
+                    combine(args, SmtTermSort.Real, target) { (argument) ->
+                        if (argument.sort != SmtTermSort.Real) bail()
+                        realFunctions.apply(function, argument, guard)
                     }
                 }
                 "concat", in SMT_WORD_OPERATORS, in SMT_WORD_TO_INT_OPERATORS ->
@@ -1447,8 +1554,8 @@ internal class SmtLibIncrementalBackend(
         val authorities = HashMap<SmtValue.Real, ExactRealValue>()
         fun realValue(term: SmtTerm): SmtValue = when (val number = termModel.realNumber(term)) {
             is SmtModelReal.Rational -> SmtValue.Real(smtRealTerm(number.value.toString()))
-            is SmtModelReal.Algebraic -> SmtValue.Real(smtAlgebraicTerm(number.value, control)).also {
-                authorities[it] = number.value.toExactRealValue()
+            is SmtModelReal.Irrational -> SmtValue.Real(smtSymbolicTerm(number.value, control)).also {
+                authorities[it] = number.value
             }
         }
 

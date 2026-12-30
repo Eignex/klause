@@ -2,9 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -12,13 +10,9 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.solve
-import com.eignex.klause.solver.pipeline.integer.execute
-import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.source
-import com.eignex.klause.solver.pipeline.transcendental.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.prepareSource
@@ -183,22 +177,14 @@ class SmtLibBitVectorTest {
         )
 
         for (body in bodies) {
-            val parsed = admitSmt("(declare-const b (_ BitVec 1)) $body")
-            val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
-
-            assertIs<OpenTheoryResult.Unsat>(OpenTheoryPipeline.execute(source.pipelineRequest(),
-                engine = FiniteEngine.BACKTRACK).result)
+            assertSolves<OpenTheoryResult.Unsat>("(declare-const b (_ BitVec 1)) $body")
         }
     }
 
     @Test
     fun `inactive bitvector helper branches should retain local scalar domains`() {
-        val parsed = admitSmt("(define-fun f ((x Real)) (_ BitVec 1) #b0) " +
+        assertSolves<OpenTheoryResult.Sat>("(define-fun f ((x Real)) (_ BitVec 1) #b0) " +
             "(assert (= (ite true #b1 (f (log 0))) #b1))")
-        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
-
-        assertIs<OpenTheoryResult.Sat>(OpenTheoryPipeline.execute(source.pipelineRequest(),
-            engine = FiniteEngine.BACKTRACK).result)
     }
 
     @Test
@@ -276,22 +262,12 @@ class SmtLibBitVectorTest {
 
     @Test
     fun `bitvector ite with false logarithmic guard should reject the then branch`() {
-        val parsed = admitSmt("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b1))")
-        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
-
-        assertIs<OpenTheoryResult.Unsat>(
-            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
-        )
+        assertSolves<OpenTheoryResult.Unsat>("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b1))")
     }
 
     @Test
     fun `bitvector ite with false logarithmic guard should satisfy the else branch`() {
-        val parsed = admitSmt("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b0))")
-        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
-
-        assertIs<OpenTheoryResult.Sat>(
-            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
-        )
+        assertSolves<OpenTheoryResult.Sat>("(assert (= (ite (> (log 1.0) 0.0) #b1 #b0) #b0))")
     }
 
     @Test
@@ -299,20 +275,12 @@ class SmtLibBitVectorTest {
         val parsed = admitAssertions(
             "(= x 0.0)", "(= (ite (> x 0.0) (ite (> (log x) 0.0) #b1 #b0) #b1) #b1)", reals = "x",
         )
-        val source = assertIs<TranscendentalProblem>(parsed.source.originalSource)
 
-        assertIs<OpenTheoryResult.Sat>(
-            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
-        )
+        assertIs<OpenTheoryResult.Sat>(parsed.solveThroughSetup())
     }
 
     @Test
     fun `int to bitvector conversion with logarithmic argument should enforce its value`() {
-        val parsed = admitSmt("(assert (= ((_ int2bv 1) (to_int (log 1.0))) #b1))")
-        val source = assertIs<NonlinearIntegerProblem>(parsed.source.originalSource)
-
-        assertIs<OpenTheoryResult.Unsat>(
-            OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK).result,
-        )
+        assertSolves<OpenTheoryResult.Unsat>("(assert (= ((_ int2bv 1) (to_int (log 1.0))) #b1))")
     }
 }

@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class IncrementalBitVectorOpComponentTest {
     @Test
@@ -359,5 +360,31 @@ class IncrementalBitVectorOpComponentTest {
             BIG_ONE,
             IncrementalBitVectorOpComponent.evaluateExact(LazyBvOpKind.SDIVO, minSigned, minusOne, width),
         )
+    }
+
+    @Test
+    fun `multi violation leaf checks should bound lazy blast funding per check and keep exact semantics`() {
+        SmtTermSession().use { s ->
+            val wide = SmtTermSort.BitVector(64)
+            val a = s.declareConst("a", wide)
+            val factors = List(12) { s.declareConst("b$it", wide) }
+            val products = factors.map { b ->
+                s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.MUL, s.bvLiterals(a), s.bvLiterals(b)))
+            }
+            // Constrain in a pushed scope so root literals stay non-constant and each 64-bit MUL keeps its full
+            // estimated circuit size while `a in 0..7` and `b_k = 1` force 8 leaf conflicts with bit 3 always zero.
+            s.push()
+            for (i in 3 until 64) s.assertFormula(s.not(s.bvBits(a)[i]))
+            for (b in factors) {
+                s.assertFormula(s.bvBits(b)[0])
+                for (i in 1 until 64) s.assertFormula(s.not(s.bvBits(b)[i]))
+            }
+            for (prod in products) s.assertFormula(s.bvBits(prod)[3])
+            val before = s.permanentClauseCount
+
+            assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
+            assertTrue(s.permanentClauseCount - before < SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT)
+            s.pop()
+        }
     }
 }

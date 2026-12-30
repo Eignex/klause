@@ -138,8 +138,13 @@ The heuristics follow a few well-tested ideas.
 
 - **Go where the trouble is.** Variables that take part in conflicts gain activity, and
   older activity fades (Moskewicz et al. 2001). The search stays with the hard core of the
-  problem. A variant puts weights on constraints that often fail and relates them to
-  domain size.
+  problem. On models with integers, conflict analysis also tracks activity and saved
+  polarity on the individual bound and equality facts that appear in learned clauses, so
+  the search can split directly on an active conflict threshold or value instead of picking
+  an unrelated cut of the variable's domain. When a stored fact is already decided in the
+  current domain it is skipped and restored on backtracking, falling back to the variable's
+  value ordering whenever no tracked conflict literal remains open. A variant puts weights
+  on constraints that often fail and relates them to domain size.
 - **Fail early.** Picking the variable with the smallest domain keeps the tree narrow near
   the top.
 - **Return to what worked.** In optimization, trying the values of the best known solution

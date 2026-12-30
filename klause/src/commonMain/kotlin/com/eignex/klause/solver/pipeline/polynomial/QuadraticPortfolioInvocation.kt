@@ -10,6 +10,8 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.portfolio.ArmFamily
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioIncumbents
@@ -45,7 +47,6 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticCertificate
@@ -105,7 +106,7 @@ internal class QuadraticPortfolioInvocation(
         onAccepted: ((VerifiedIncumbent<Sample, QuadraticIncumbent>) -> Unit)? = null,
         sources: QuadraticSourceArms? = null,
         create: (
-            ExecutionStrategy, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
+            StrategyArmSpec, PortfolioWorkerSlot, QuadraticNativeScope, () -> QuadraticIncumbent?,
         ) -> PortfolioWorker,
     ): QuadraticOptimizationResult {
         val admission = plan.capabilities.admission(engine, ExecutionOperation.OPTIMIZE)
@@ -113,8 +114,21 @@ internal class QuadraticPortfolioInvocation(
             return QuadraticOptimizationResult.Unknown(
                 null, TerminationReason.Unsupported, sense, SolveStats.EMPTY)
         }
-        val strategies = admission.portfolioArms(engine)
-        val engines = strategies.map { strategy ->
+        val sourceProblem = plan.originalSource as? Problem
+        val hasRealColumns = sourceProblem?.let { it.numRealVars > 0 } ?: true
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.nonlinearArms(Kind.COP),
+            hasRealColumns = hasRealColumns,
+            linearObjective = false,
+        )
+        val armSpecs = expandStrategyArms(
+            admission.portfolioArms(engine),
+            if (engine == FiniteEngine.FIXED) 1 else cores,
+            "quadratic",
+            lsArms,
+        )
+        val engines = armSpecs.map { spec ->
+            val strategy = spec.strategy
             strategyArmFactory(
                 plan, strategy, route = "quadratic", identity, assumptions,
                 binding = {
@@ -123,13 +137,15 @@ internal class QuadraticPortfolioInvocation(
                     )
                 },
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
+                armId = spec.armId,
+                label = spec.label,
             ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
-                create(strategy, slot, scope, ::acceptedIncumbent)
+                create(spec, slot, scope, ::acceptedIncumbent)
             }
         }
         // Behind the engines, whose seeds follow their places.
-        val firstSource = strategies.maxOf { it.arm } + 1
+        val firstSource = armSpecs.maxOf { it.armId } + 1
         val factories = engines + sources?.arms.orEmpty().mapIndexed { index, arm ->
             PortfolioArmFactory(plan, firstSource + index, ArmFamily.Backtrack) { slot ->
                 sourceWorker(arm, firstSource + index, slot, requireNotNull(sources))

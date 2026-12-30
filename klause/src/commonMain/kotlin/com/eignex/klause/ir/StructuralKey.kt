@@ -106,6 +106,7 @@ internal enum class FactorKind {
     CONFLICT_TABLE,
     SPARSE_REGULAR,
     BOX_PACKING,
+    VALUE_PRECEDE_CHAIN,
 }
 
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a

@@ -33,6 +33,7 @@ import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.alnsNativeInstructions
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
@@ -160,12 +161,19 @@ internal fun OpenTheoryPipeline.minimize(
                     .execute(
                         onAccepted = { publication.accepted(it.objective, it.version) },
                         sources = sources,
-                    ) { strategy, slot, scope, read ->
+                    ) { spec, slot, scope, read ->
+                        val strategy = spec.strategy
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective,
                             local(slot, scope), strategy.engine, sense, scope, request.preparedPlan,
                             slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), tuning))
                         worker.readIncumbent = read
-                        worker.worker(strategy, operation)
+                        worker.worker(
+                            strategy,
+                            operation,
+                            armId = spec.armId,
+                            labelOverride = if (spec.lsArm != null) spec.label else null,
+                            lsArm = spec.lsArm,
+                        )
                     }
             }
         }
@@ -629,7 +637,7 @@ internal class QuadraticIntegerOptimization(
             }
         }
 
-    override fun openLocalSearch(): InstructionSlicedSearch {
+    override fun openLocalSearch(lsArm: LocalSearchArm?): InstructionSlicedSearch {
         initialize()
         val worker = controls.strategy.localSearch
         val stop = neighborhoodStop()
@@ -694,7 +702,8 @@ internal class QuadraticIntegerOptimization(
             ),
             assumptions, completionStop, budget,
         )
-        return built.searchEngine(completion, tuning.localSearch, optimizing = true).resumable(guideObjective, lsParams)
+        return built.searchEngine(completion, tuning.localSearch, optimizing = true, arm = lsArm)
+            .resumable(guideObjective, lsParams)
     }
 
     private fun tryExactPoint(

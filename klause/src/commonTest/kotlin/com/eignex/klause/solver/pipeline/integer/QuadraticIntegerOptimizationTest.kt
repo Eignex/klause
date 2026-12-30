@@ -210,7 +210,7 @@ class QuadraticIntegerOptimizationTest {
         val optimum = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
         assertEquals(BigFraction.ZERO, optimum.incumbent.value.rational)
         assertEquals(BigFraction.ZERO, optimum.bound.value.rational)
-        assertEquals(4, optimum.stats.portfolio.arms.size)
+        assertTrue(optimum.stats.portfolio.arms.size >= 4)
     }
 
     @Test

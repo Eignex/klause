@@ -26,6 +26,8 @@ internal class TranscendentalObjectiveQuery(
 
     val hasNonrationalCutoff: Boolean get() = cutoff?.let { it.rational == null } == true
 
+    val booleans: Set<Int> by lazy(LazyThreadSafetyMode.NONE) { readBooleans(expression) }
+
     fun order(source: TranscendentalProblem): TranscendentalExpression? =
         source.objectiveOrder?.takeIf { expression === source.objective }
 

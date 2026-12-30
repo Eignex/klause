@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -27,7 +29,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.admission
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
@@ -147,7 +148,17 @@ internal class PolynomialStrategyAdapters(
         ) {
             listOf(ExecutionStrategy.COMPLETE)
         } else admission.portfolioArms(engine)
-        val factories = selected.map { strategy ->
+        val profile = problemProfileOf(model.source, optimizing = objective != null)
+        val kind = if (objective != null) Kind.COP else Kind.CSP
+        val pureRealGuide = model.finite.numBoolVars == 0 && model.finite.numIntVars == 0 && objective == null
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            if (pureRealGuide) LocalSearchCatalog.nonlinearArms(kind) else LocalSearchCatalog.rankedArms(kind, profile),
+            hasRealColumns = pureRealGuide,
+            linearObjective = true,
+        )
+        val armSpecs = expandStrategyArms(selected, parallelism, "exact-nra", lsArms)
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             val executionAssumptions = if (strategy == ExecutionStrategy.COMPLETE) {
                 params.backtrack.withAssumptions(params.assumptions).assumptions
             } else params.localSearch.withAssumptions(params.assumptions).assumptions
@@ -156,15 +167,17 @@ internal class PolynomialStrategyAdapters(
                 plan, strategy, route = "exact-nra", identity, executionAssumptions,
                 binding = { SourceWorkerBinding(workerBinding, provesResults = it) },
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
+                armId = spec.armId,
+                label = spec.label,
             ) { slot ->
-                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot)
+                adapter(slot, workerParams(slot), workerBinding)
+                    .worker(strategy, objective, slot, spec.armId, spec.label, spec.lsArm)
             }
         }
-        val sources = if (objective == null) sourceFactories(selected.maxOf { it.arm } + 1, binding) else emptyList()
+        val sources = if (objective == null) sourceFactories(armSpecs.maxOf { it.armId } + 1, binding) else emptyList()
         val complete = engine == FiniteEngine.BACKTRACK
         val seed = if (complete) params.backtrack.randomSeed else params.localSearch.randomSeed
         val budget = params.nodeBudget(engine)
-        val profile = problemProfileOf(model.source, optimizing = objective != null)
         return PortfolioInvocation(plan, factories + sources,
             PortfolioInvocationControls(parallelism = parallelism,
                 seed = seed ?: 0, cancellation = cancellation,

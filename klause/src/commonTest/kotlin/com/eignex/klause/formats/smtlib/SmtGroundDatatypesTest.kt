@@ -555,15 +555,11 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `datatype field capture rejects partial real log expressions`() {
-        val source = """
+    fun `a datatype field in an unselected branch should not evaluate its logarithm`() {
+        assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Real))))
             (assert (= (ite true (box 1.0) (box (log 0.0))) (box 1.0)))
-        """.trimIndent()
-
-        assertFailsWith<UnsupportedSmtException> {
-            admitSmt(source)
-        }
+        """.trimIndent())
     }
 
     @Test

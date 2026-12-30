@@ -12,6 +12,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
+import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -230,8 +231,9 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch(): LocalSearchSolver =
-        LocalSearchCatalog.leadRecipe(finite, optimizing = false).solver(finite, completion, tuning.localSearch)
+    private fun localSearch(lsArm: LocalSearchArm? = null): LocalSearchSolver =
+        (lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing = false))
+            .solver(finite, completion, tuning.localSearch)
 
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
@@ -243,16 +245,23 @@ internal class FiniteTranscendentalWorker(
     }
 
     fun worker(
-        strategy: ExecutionStrategy, slot: PortfolioWorkerSlot, identity: ModelIdentity,
+        strategy: ExecutionStrategy,
+        slot: PortfolioWorkerSlot,
+        identity: ModelIdentity,
+        armId: Int = strategy.arm,
+        lsArm: LocalSearchArm? = null,
     ): PortfolioWorker = when (strategy) {
         ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
-            "${strategy.labelPrefix}+finite-functions", strategy.arm,
+            "${strategy.labelPrefix}+finite-functions", armId,
             exactBacktrack().session().deepeningSource(), backtrack,
         ).bindEvidence(identity)
-        ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
-            "${strategy.labelPrefix}+finite-functions", strategy.arm, localSearch().session().publishingSource(), local,
-            withInstructionBudget = { p, units -> p.withinInstructions(units) })
-            .bindEvidence(identity, provesResults = false)
+        ExecutionStrategy.LOCAL_SEARCH -> {
+            val label = lsArm?.let { "ls/${it.label}+finite-functions" } ?: "${strategy.labelPrefix}+finite-functions"
+            PortfolioWorker.of(
+                label, armId, localSearch(lsArm).session().publishingSource(), local,
+                withInstructionBudget = { p, units -> p.withinInstructions(units) })
+                .bindEvidence(identity, provesResults = false)
+        }
         ExecutionStrategy.ALNS -> {
             val inner = localSearch()
             val session = slot.own(inner.session())
@@ -260,7 +269,7 @@ internal class FiniteTranscendentalWorker(
                 backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
                 maxIterations = WITNESS_ITERATIONS,
                 rng = kotlin.random.Random(local.randomSeed ?: 0))
-            PortfolioWorker.ofSolve("${strategy.labelPrefix}+finite-functions", strategy.arm, countsInstructions = true,
+            PortfolioWorker.ofSolve("${strategy.labelPrefix}+finite-functions", armId, countsInstructions = true,
                 resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)).publishSource() },
             ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
         }

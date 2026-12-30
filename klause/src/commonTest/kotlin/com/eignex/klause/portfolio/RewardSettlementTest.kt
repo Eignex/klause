@@ -184,4 +184,214 @@ class RewardSettlementTest {
 
         assertEquals(states.first(), states.last())
     }
+
+    @Test
+    fun `a slow zero reward turn on a single local search or lns arm should weigh more than a brief one`() {
+        val mixedLimits = SliceLimits(
+            baseMillis = 2_000,
+            maxMillis = 10_000,
+            baseWork = 10_000,
+            maxWork = 150_000,
+            growth = 2.0,
+            probeMillis = 300,
+            probeWork = 1_250,
+        )
+        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
+            val failures = listOf(10L, mixedLimits.baseMillis).map { duration ->
+                val mixed = SchedulingRoster(
+                    listOf(
+                        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                        SchedulingArm(family, COUNTED_SIGNALS),
+                    ),
+                    Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                    BooleanArray(2),
+                    BooleanArray(2),
+                )
+                val bandit = DiscountedThompson(2, Random(0), 200.0)
+                val scheduler = PortfolioScheduler(mixed, SchedulerSettings(mixedLimits, clock, 1, false), bandit)
+                scheduler.endFeasibilityCoverage()
+                scheduler.startImprovementPhase()
+                val probe = checkNotNull(scheduler.claim(0) { it == 1 })
+                clock += duration.milliseconds
+                scheduler.settle(probe, null, newSearch = true, work = 10,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(probe, probe.started.elapsedNow().inWholeNanoseconds)
+                checkNotNull((bandit.exportState() as DiscountedThompsonState).failures)[1]
+            }
+
+            assertTrue(failures.last() > failures.first())
+        }
+    }
+
+    @Test
+    fun `a stalled single local search or lns arm should be bounded by its least served peer`() {
+        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
+            val mixed = SchedulingRoster(
+                listOf(
+                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                    SchedulingArm(family, COUNTED_SIGNALS),
+                ),
+                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
+            val mixedLimits = SliceLimits(
+                baseMillis = 2_000,
+                maxMillis = 10_000,
+                baseWork = 5_000,
+                maxWork = 150_000,
+                growth = 2.0,
+                probeMillis = 300,
+                probeWork = 1_250,
+            )
+            val scheduler = PortfolioScheduler(
+                mixed,
+                SchedulerSettings(mixedLimits, clock, 1, false),
+                fixedBandit(2, 1),
+            )
+            scheduler.endFeasibilityCoverage()
+            scheduler.startImprovementPhase()
+            val btProbe = checkNotNull(scheduler.claim(0) { it == 0 })
+            clock += 50.milliseconds
+            scheduler.settle(btProbe, null, newSearch = true, work = btProbe.sliceWork,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(btProbe, btProbe.started.elapsedNow().inWholeNanoseconds)
+
+            val obsProbe = checkNotNull(scheduler.claim(0) { it == 1 })
+            clock += 500.milliseconds
+            scheduler.settle(obsProbe, null, newSearch = true, work = 100,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(obsProbe, obsProbe.started.elapsedNow().inWholeNanoseconds)
+
+            val btTurn = checkNotNull(scheduler.claim(0) { it == 0 })
+            clock += 50.milliseconds
+            scheduler.settle(btTurn, null, newSearch = false, work = btTurn.sliceWork,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(btTurn, btTurn.started.elapsedNow().inWholeNanoseconds)
+
+            val next = checkNotNull(scheduler.claim(0) { it == 1 })
+            assertEquals(mixedLimits.probeMillis, next.sliceMillis)
+        }
+    }
+
+    @Test
+    fun `a productive single local search or lns arm should earn its full grown turn`() {
+        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
+            val mixed = SchedulingRoster(
+                listOf(
+                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                    SchedulingArm(family, COUNTED_SIGNALS),
+                ),
+                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
+            val mixedLimits = SliceLimits(
+                baseMillis = 2_000,
+                maxMillis = 10_000,
+                baseWork = 5_000,
+                maxWork = 150_000,
+                growth = 2.0,
+                probeMillis = 300,
+                probeWork = 1_250,
+            )
+            val scheduler = PortfolioScheduler(
+                mixed,
+                SchedulerSettings(mixedLimits, clock, 1, false),
+                fixedBandit(2, 1),
+            )
+            scheduler.endFeasibilityCoverage()
+            scheduler.startImprovementPhase()
+            val btProbe = checkNotNull(scheduler.claim(0) { it == 0 })
+            clock += 50.milliseconds
+            scheduler.settle(btProbe, null, newSearch = true, work = btProbe.sliceWork,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(btProbe, btProbe.started.elapsedNow().inWholeNanoseconds)
+
+            val obsProbe = checkNotNull(scheduler.claim(0) { it == 1 })
+            clock += 500.milliseconds
+            scheduler.credit(obsProbe.arm, Signal.Improvement, 1.0)
+            scheduler.settle(obsProbe, null, newSearch = true, work = 100,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(obsProbe, obsProbe.started.elapsedNow().inWholeNanoseconds)
+
+            val btTurn = checkNotNull(scheduler.claim(0) { it == 0 })
+            clock += 50.milliseconds
+            scheduler.settle(btTurn, null, newSearch = false, work = btTurn.sliceWork,
+                failed = false, initializationCancelled = false)
+            scheduler.finish(btTurn, btTurn.started.elapsedNow().inWholeNanoseconds)
+
+            val next = checkNotNull(scheduler.claim(0) { it == 1 })
+            assertTrue(next.sliceMillis > mixedLimits.baseMillis)
+        }
+    }
+
+    @Test
+    fun `a mixed portfolio should score shared signals by elapsed time when not work scheduled`() {
+        val mixed = SchedulingRoster(
+            listOf(
+                SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            ),
+            Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
+        val scheduler = PortfolioScheduler(mixed, timed, fixedBandit(2, 0))
+        scheduler.endFeasibilityCoverage()
+        scheduler.startImprovementPhase()
+
+        val slowLs = checkNotNull(scheduler.claim(0) { it == 1 })
+        clock += 1_000.milliseconds
+        scheduler.credit(slowLs.arm, Signal.Improvement, 1.0)
+        scheduler.settle(slowLs, null, newSearch = true, work = 30, failed = false, initializationCancelled = false)
+        scheduler.finish(slowLs, slowLs.started.elapsedNow().inWholeNanoseconds)
+
+        val fastBt = checkNotNull(scheduler.claim(0) { it == 0 })
+        clock += 100.milliseconds
+        scheduler.credit(fastBt.arm, Signal.Improvement, 1.0)
+        val result = scheduler.settle(fastBt, null, newSearch = true, work = fastBt.sliceWork,
+            failed = false, initializationCancelled = false)
+
+        assertTrue(result.reward > 0.5)
+    }
+
+    @Test
+    fun `work scheduled mixed portfolios should ignore the clock for single local search and lns arms`() {
+        for (family in listOf(ArmFamily.LocalSearch, ArmFamily.Lns)) {
+            val mixedLimits = SliceLimits(2_000, 10_000, 5_000, 150_000, 2.0, probeMillis = 300, probeWork = 1_250)
+            val settings = SchedulerSettings(mixedLimits, clock, lanes = 1, workScheduled = true)
+            val runs = listOf(10, 2_000).map { duration ->
+                val mixed = SchedulingRoster(
+                    listOf(
+                        SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                        SchedulingArm(family, COUNTED_SIGNALS),
+                    ),
+                    Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                    BooleanArray(2),
+                    BooleanArray(2),
+                )
+                val bandit = DiscountedThompson(2, Random(0), 200.0)
+                val scheduler = PortfolioScheduler(mixed, settings, bandit)
+                scheduler.endFeasibilityCoverage()
+                scheduler.startImprovementPhase()
+                val btProbe = checkNotNull(scheduler.claim(0) { it == 0 })
+                clock += 50.milliseconds
+                scheduler.settle(btProbe, null, newSearch = true, work = btProbe.sliceWork,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(btProbe, btProbe.started.elapsedNow().inWholeNanoseconds)
+
+                val obsProbe = checkNotNull(scheduler.claim(0) { it == 1 })
+                clock += duration.milliseconds
+                scheduler.settle(obsProbe, null, newSearch = true, work = 100,
+                    failed = false, initializationCancelled = false)
+                scheduler.finish(obsProbe, obsProbe.started.elapsedNow().inWholeNanoseconds)
+
+                val next = checkNotNull(scheduler.claim(0) { it == 1 })
+                bandit.exportState() to next.sliceMillis
+            }
+
+            assertEquals(runs.first(), runs.last())
+        }
+    }
 }

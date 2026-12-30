@@ -169,6 +169,29 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
+    fun `an integer power with a negative exponent should count as a real`() {
+        assertSolves<OpenTheoryResult.Unsat>(
+            "$REAL_FUNCTION (declare-const n Int) (assert (= n 2)) (assert (distinct (f (** n (- 1))) (f 0.0)))",
+        )
+    }
+
+    @Test
+    fun `an exponent that no integer satisfies should refute the script`() {
+        assertSolves<OpenTheoryResult.Unsat>(
+            "$REAL_FUNCTION (declare-const b Int) (declare-const n Int) (assert (= (* 2 n) 1)) " +
+                "(assert (= (f (** b n)) 0.0))",
+        )
+    }
+
+    @Test
+    fun `a qualified integer should count as a real`() {
+        assertSolves<OpenTheoryResult.Unsat>(
+            "$REAL_FUNCTION (declare-const n Int) (assert (= n 2)) " +
+                "(assert (or (distinct (f (as n Int)) (f 2.0)) (distinct (f ((as + Int) n 1)) (f 3.0))))",
+        )
+    }
+
+    @Test
     fun `an objective should keep a coefficient that no double holds`() {
         val parsed = export(
             "(declare-fun f (Int) Int) (declare-const r Real) (assert (<= r (to_real (f 1)))) (maximize (/ r 3))",
@@ -189,6 +212,10 @@ class SmtBitVectorExportArithmeticTest {
         val coefficient = assertNotNull(parsed.quadraticObjective).terms.single().coefficient
 
         assertEquals("100000000000000000000", coefficient.numerator.toString())
+    }
+
+    private companion object {
+        const val REAL_FUNCTION = "(declare-fun f (Real) Real)"
     }
 
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =

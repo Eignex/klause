@@ -487,4 +487,44 @@ class SmtTermSessionTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
+
+    @Test
+    fun `learned clause reduction bounds retained clauses across restarts and push pop`() {
+        fun assertPigeonhole(smt: SmtTermSession, pigeons: Int, holes: Int): List<List<SmtTerm>> {
+            val vars = List(pigeons) { p -> List(holes) { h -> smt.declareConst("p_${p}_$h", SmtTermSort.Bool) } }
+            for (p in 0 until pigeons) smt.assertFormula(smt.or(vars[p]))
+            for (h in 0 until holes) {
+                for (p1 in 0 until pigeons) {
+                    for (p2 in p1 + 1 until pigeons) {
+                        smt.assertFormula(smt.or(listOf(smt.not(vars[p1][h]), smt.not(vars[p2][h]))))
+                    }
+                }
+            }
+            return vars
+        }
+
+        fun runPigeonhole(limit: Int): Int = SmtTermSession(
+            ExecutionControl.Never,
+            recorder = null,
+            learnedClauseLimit = limit,
+        ).use { smt ->
+            val guard = smt.declareConst("g", SmtTermSort.Bool)
+            smt.assertFormula(guard)
+            smt.push()
+            assertPigeonhole(smt, pigeons = 7, holes = 6)
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            assertTrue(smt.lastCheckRestarts > 0L)
+            val retained = smt.learnedClauseCount
+            smt.pop()
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(true, sat.model.boolValue(guard))
+            retained
+        }
+
+        val uncappedRetained = runPigeonhole(limit = 100_000)
+        val cappedRetained = runPigeonhole(limit = 4)
+
+        assertTrue(cappedRetained < uncappedRetained)
+    }
 }

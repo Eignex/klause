@@ -58,6 +58,10 @@ internal class TranscendentalWitness(
     val reals: List<ExactRealValue> get() = realValues.toList()
     val coordinates: List<ExactRealValue> get() = numericValues.toList()
 
+    // The same numbers beside [bools], which may differ only in Booleans that nothing checked here reads.
+    fun withBooleans(bools: BooleanArray): TranscendentalWitness =
+        TranscendentalWitness(bools, integerValues, realValues, numericValues, objectiveValue)
+
     fun sourceCheck(arithmetic: ExactRealArithmetic): TranscendentalSourceCheck =
         TranscendentalSourceCheck(arithmetic, numericValues, booleanValues)
 }
@@ -93,9 +97,18 @@ internal class TranscendentalTheoryService(
     private val equalities = TranscendentalEqualityOrder(source.formula, arithmetic)
     private val integerCoordinates = source.integerCoordinates.toSet()
 
+    // The Booleans that the source's own expressions read. The other ones belong to its factors.
+    private val sourceBooleans: Set<Int> by lazy(LazyThreadSafetyMode.NONE) {
+        readBooleans(source.formula) + source.objectiveOrder?.let(::readBooleans).orEmpty()
+    }
+
     init {
         require(maximumWork == null || maximumWork >= 0)
     }
+
+    // The Booleans whose values a check of [condition] can depend on.
+    fun booleansOf(condition: TranscendentalCondition): Set<Int> =
+        sourceBooleans + condition.objective?.booleans.orEmpty() + condition.rational.bools.keys
 
     fun clearCaches() {
         subresultantCache.clear()
@@ -279,8 +292,11 @@ internal class TranscendentalTheoryService(
         bools: BooleanArray,
         condition: TranscendentalCondition,
     ): TranscendentalWitness? {
-        val incumbent = condition.objective?.incumbent ?: return null
-        if (!incumbent.bools.contentEquals(bools)) return null
+        val objective = condition.objective ?: return null
+        val incumbent = objective.incumbent ?: return null
+        val held = incumbent.bools
+        fun agree(ids: Set<Int>): Boolean = ids.all { held[it] == bools[it] }
+        if (!agree(sourceBooleans) || !agree(objective.booleans)) return null
         val center = incumbent.coordinates.map { it.rational ?: return null }
         if (source.integerCoordinates.any { point[it] != center[it] }) return null
         // Move toward the known feasible point if the relaxation's point violates a source function.

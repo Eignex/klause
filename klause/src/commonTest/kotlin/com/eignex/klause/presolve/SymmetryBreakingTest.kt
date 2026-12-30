@@ -6,7 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
@@ -85,10 +85,11 @@ class SymmetryBreakingTest {
             IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 2),
         ).bake()
 
-        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
+        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecedeChain>()
 
-        assertEquals(setOf(0L to 1L, 1L to 2L), chains.map { it.s to it.t }.toSet())
-        assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 2)) })
+        assertEquals(1, chains.size)
+        assertEquals(listOf(0L, 1L, 2L), chains.single().values.toList())
+        assertTrue(chains.single().xs.contentEquals(intArrayOf(0, 2)))
     }
 
     @Test
@@ -96,10 +97,11 @@ class SymmetryBreakingTest {
         val holed = IntDomain(0, 4).excludeValue(1).excludeValue(3)
         val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), holed, holed, IntDomain(0, 4)).bake()
 
-        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecede>()
+        val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecedeChain>()
 
-        assertEquals(setOf(0L to 2L, 2L to 4L), chains.map { it.s to it.t }.toSet())
-        assertTrue(chains.all { it.xs.contentEquals(intArrayOf(0, 1)) })
+        assertEquals(1, chains.size)
+        assertEquals(listOf(0L, 2L, 4L), chains.single().values.toList())
+        assertTrue(chains.single().xs.contentEquals(intArrayOf(0, 1)))
     }
 
     @Test
@@ -471,10 +473,12 @@ class SymmetryBreakingTest {
         assertTrue(funded.changed)
         assertFalse(funded.infeasible)
         val reduced = checkNotNull(PresolveMatrixCodec.materialize(fundedMatrix))
-        val precedes = reduced.factors.filterIsInstance<ValuePrecede>()
-        assertEquals(n - 1, precedes.size)
+        val precedes = reduced.factors.filterIsInstance<ValuePrecedeChain>()
+        assertEquals(1, precedes.size)
+        assertEquals(n, precedes.single().values.size)
+        assertEquals(n, precedes.single().xs.size)
 
-        val tightLimit = fundedBudget.spent() - 1_000L
+        val tightLimit = fundedBudget.spent() - 10L
         val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
         val tightBudget = PresolveBudget(tightLimit)
         val tight = SymmetryBreaking.breakOnMatrix(
@@ -488,7 +492,7 @@ class SymmetryBreakingTest {
         assertTrue(tight.interrupted)
         assertTrue(tightBudget.spent() <= tightLimit)
         val tightMaterialized = checkNotNull(PresolveMatrixCodec.materialize(tightMatrix))
-        assertTrue(tightMaterialized.factors.filterIsInstance<ValuePrecede>().isEmpty())
+        assertTrue(tightMaterialized.factors.filterIsInstance<ValuePrecedeChain>().isEmpty())
     }
 
     @Test

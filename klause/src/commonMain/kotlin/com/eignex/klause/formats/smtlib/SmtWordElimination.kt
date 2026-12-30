@@ -273,9 +273,7 @@ private class SmtWordElimination(private val source: SmtReduction, cancellation:
     // The guard of a branch that [condition] selects here, or null when it is always reached.
     private fun activation(condition: SmtTerm): SExpr? {
         val outer = guard?.let { session.boolTermOf(checkNotNull(literalOf(it))) }
-        val reached = if (outer == null) condition else session.and(listOf(outer, condition))
-        val literal = session.resolveRootLiteral(session.boolLiteralOf(reached))
-        return if (literal == session.trueLiteral) null else nameOf(literal)
+        return smtBranchGuard(session, outer, condition)?.let { nameOf(session.boolLiteralOf(it)) }
     }
 
     private fun applyRetained(node: SExpr.SList, arguments: List<Value>): Value {
