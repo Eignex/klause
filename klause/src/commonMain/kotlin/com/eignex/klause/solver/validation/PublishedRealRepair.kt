@@ -148,7 +148,7 @@ private fun evaluateFunctionalReal(
         is Power -> {
             val base = factor.base as? Power.Coordinate.Real ?: return false
             val result = factor.result as? Power.Coordinate.Real ?: return false
-            assignIfValid(source, reals, result.id.value, binary64IntPower(reals[base.id.value], factor.exponent))
+            assignIfValid(source, reals, result.id.index, binary64IntPower(reals[base.id.index], factor.exponent))
         }
         is Abs -> {
             val coords = factor.storage as? AbsStorage.Coordinates
