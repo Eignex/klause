@@ -84,7 +84,7 @@ internal object ComponentRootBake {
                     deductions = unsat,
                     complete = true,
                     refuted = true,
-                    alreadyFolded = true,
+                    alreadyFolded = false,
                     cancellation = token,
                     selection = selected,
                 ),
@@ -112,7 +112,7 @@ internal object ComponentRootBake {
                     deductions = PropagationResult.Unsat(),
                     complete = true,
                     refuted = true,
-                    alreadyFolded = true,
+                    alreadyFolded = false,
                     cancellation = token,
                     selection = selected,
                 ),
@@ -136,7 +136,7 @@ internal object ComponentRootBake {
                     deductions = priorImplied ?: PropagationResult.Implied.EMPTY,
                     complete = true,
                     refuted = false,
-                    alreadyFolded = true,
+                    alreadyFolded = false,
                     cancellation = token,
                     selection = selected,
                 ),
@@ -164,7 +164,7 @@ internal object ComponentRootBake {
                     deductions = outcome.result,
                     complete = true,
                     refuted = outcome.result is PropagationResult.Unsat,
-                    alreadyFolded = true,
+                    alreadyFolded = false,
                     cancellation = token,
                     selection = selected,
                 ),
@@ -213,6 +213,7 @@ internal object ComponentRootBake {
         columns: MatrixColumns,
         budget: PresolveBudget?,
         token: ExecutionControl,
+        keepProbingEligible: Boolean = false,
     ): ComponentBakeResult {
         if (!base.rootBakeComplete || !supportsDefault(base.factorProjections, base)) {
             return ComponentBakeResult.Fallback
@@ -279,32 +280,36 @@ internal object ComponentRootBake {
             )
             if (!anyDirtyFactor && !anyDirtyVar) {
                 return ComponentBakeResult.Ready(
-                    BakedProblem.fromPresolvedRoot(
+                    BakedProblem.overSameColumns(
                         base = base,
                         domains = domains,
-                        factors = materialized.factors.asList(),
-                        deductions = boolFixings,
-                        cancellation = token,
+                        factors = materialized.factors,
+                        trustedRootDeductions = boolFixings,
+                        trustedRootBakeComplete = true,
+                        alreadyFolded = !keepProbingEligible,
+                        numBoolVars = numBools,
+                        hasSymmetryBreaking = false,
                         realLower = materialized.realLower,
                         realUpper = materialized.realUpper,
-                        numBoolVars = numBools,
-                        rootBakeComplete = true,
+                        cancellation = token,
                     ),
                 )
             }
 
             if (numFactors == 0) {
                 return ComponentBakeResult.Ready(
-                    BakedProblem.fromPresolvedRoot(
+                    BakedProblem.overSameColumns(
                         base = base,
                         domains = domains,
-                        factors = emptyList(),
-                        deductions = boolFixings,
-                        cancellation = token,
+                        factors = emptyArray(),
+                        trustedRootDeductions = boolFixings,
+                        trustedRootBakeComplete = true,
+                        alreadyFolded = !keepProbingEligible,
+                        numBoolVars = numBools,
+                        hasSymmetryBreaking = false,
                         realLower = materialized.realLower,
                         realUpper = materialized.realUpper,
-                        numBoolVars = numBools,
-                        rootBakeComplete = true,
+                        cancellation = token,
                     ),
                 )
             }
@@ -336,16 +341,18 @@ internal object ComponentRootBake {
 
             if (partition.activeFactors.isEmpty()) {
                 return ComponentBakeResult.Ready(
-                    BakedProblem.fromPresolvedRoot(
+                    BakedProblem.overSameColumns(
                         base = base,
                         domains = domains,
-                        factors = materialized.factors.asList(),
-                        deductions = boolFixings,
-                        cancellation = token,
+                        factors = materialized.factors,
+                        trustedRootDeductions = boolFixings,
+                        trustedRootBakeComplete = true,
+                        alreadyFolded = !keepProbingEligible,
+                        numBoolVars = numBools,
+                        hasSymmetryBreaking = false,
                         realLower = materialized.realLower,
                         realUpper = materialized.realUpper,
-                        numBoolVars = numBools,
-                        rootBakeComplete = true,
+                        cancellation = token,
                     ),
                 )
             }
@@ -815,6 +822,7 @@ internal object ComponentRootBake {
                 val cid = entry ushr 1
                 val slot = entry and 1
                 val lits = activeLits[cid]
+                val curIdx = if (slot == 0) watchPos0[cid] else watchPos1[cid]
                 val otherIdx = if (slot == 0) watchPos1[cid] else watchPos0[cid]
                 val otherLit = lits[otherIdx]
                 if (isTrue(otherLit)) {
@@ -823,11 +831,20 @@ internal object ComponentRootBake {
                     continue
                 }
                 var replacement = -1
-                for (k in lits.indices) {
-                    if (k != otherIdx && !isFalse(lits[k])) {
-                        replacement = k
+                val len = lits.size
+                var offset = 1
+                while (offset < len) {
+                    if (!checkBudget(1L)) {
+                        flushBudget()
+                        return RootBakeOutcome(exportBools(truth, numBoolVars), complete = false)
+                    }
+                    val k = curIdx + offset
+                    val idx = if (k < len) k else k - len
+                    if (idx != otherIdx && !isFalse(lits[idx])) {
+                        replacement = idx
                         break
                     }
+                    offset++
                 }
                 if (replacement >= 0) {
                     if (slot == 0) watchPos0[cid] = replacement else watchPos1[cid] = replacement

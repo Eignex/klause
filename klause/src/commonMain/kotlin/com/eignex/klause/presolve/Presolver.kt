@@ -758,6 +758,7 @@ object Presolver {
                 columns = m.columns,
                 budget = ctx.presolveBudget,
                 token = token,
+                keepProbingEligible = ctx.bakeConfig.anyEnabled,
             )
             when (byComponent) {
                 is ComponentBakeResult.Ready -> {

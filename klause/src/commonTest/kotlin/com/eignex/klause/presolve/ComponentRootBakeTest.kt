@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -190,5 +191,53 @@ class ComponentRootBakeTest {
         val fullBudget = PresolveBudget(1_000_000L)
         Problem(0, problem.numIntVars, domains, factors).bake(fullBudget.orSpent(ExecutionControl.Never))
         assertTrue(probeBudget.rootConstructionEntries < fullBudget.rootConstructionEntries / 4L)
+    }
+
+    @Test
+    fun `multi component clausal root bake should remain eligible for explicit failed literal probing`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        )
+
+        val outcome = PresolvePipeline.run(
+            problem,
+            linearObjective = null,
+            config = PresolveConfig.parse("off,+probe-failed-literals"),
+            solutionSetSensitive = false,
+        )
+
+        assertTrue(outcome.stats.infeasible)
+    }
+
+    @Test
+    fun `clausal root bake should meter replacement literal scans and honor tight budgets`() {
+        val n = 600
+        val clauses = buildList {
+            // Long clause whose first n-2 literals are falsified by a unit implication chain.
+            add(Clause(IntArray(n) { Lit.make(it, true) }))
+            add(Clause(intArrayOf(Lit.make(0, false))))
+            for (i in 0 until n - 3) {
+                add(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, false))))
+            }
+        }.toTypedArray<Factor>()
+        val fullBudget = PresolveBudget(Long.MAX_VALUE)
+        val full = ComponentRootBake.clausalRootBake(
+            clauses, n, null, fullBudget.orSpent(ExecutionControl.Never),
+        )
+        assertTrue(full.complete)
+        assertTrue(fullBudget.spent() > n.toLong() * CLAUSAL_ROOT_BCP_WORK_WEIGHT)
+
+        val tightLimit = fullBudget.spent() / 4L
+        val tightBudget = PresolveBudget(tightLimit)
+        val partial = ComponentRootBake.clausalRootBake(
+            clauses, n, null, tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(partial.complete)
+        assertTrue(tightBudget.spent() <= tightLimit + 256L * CLAUSAL_ROOT_BCP_WORK_WEIGHT)
     }
 }
