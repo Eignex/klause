@@ -11,8 +11,13 @@ import com.eignex.klause.solver.search.SearchRestartPolicy
 internal class SmtSearchRestart(
     decisionBase: Long = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
     private val clauseGrowthLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
-    private val clauseCount: () -> Int,
+    private val clauseCount: ClauseCount,
 ) : SearchRestartPolicy {
+    // Restart checks read the count at every decision. Keep the result unboxed.
+    fun interface ClauseCount {
+        operator fun invoke(): Int
+    }
+
     private val ema = EmaSearchRestart()
     private val decisionSchedule = LubySearchRestart(decisionBase)
     private var clausesAtRunStart = 0
