@@ -34,6 +34,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class TablePropagatorTest {
@@ -668,5 +669,123 @@ class TablePropagatorTest {
         assertEquals(listOf(10L, 11L, 12L, 15L, 16L, 17L), (10L..17L).filter { it in state.intDomains[1] })
         assertEquals(10L, state.intDomains[1].min)
         assertEquals(17L, state.intDomains[1].max)
+    }
+
+    @Test
+    fun `unsupported columns without deductions should preserve domains and skip coarse antecedents`() {
+        for (base in listOf(0L, 5_000_000_000L)) {
+            for (interval in listOf(false, true)) {
+                val tuples = longArrayOf(0, base, base, 0, base + 1L, base + 1L, 1, base + 2L, base + 2L)
+                val problem = intProblem(
+                    Table(intArrayOf(0, 1, 2), tuples, hi = if (interval) tuples else null),
+                    IntDomain(0, 1),
+                    IntDomain(base, base + 2L),
+                    IntDomain(base, base + 2L),
+                )
+                for (undoLogging in listOf(false, true)) {
+                    val state = PropagationState(problem, Assumptions.None)
+                    assertNull(state.runToFixpoint(allFactors = true))
+                    state.undoLogging = undoLogging
+                    state.currentLevel = 1
+                    check(state.tightenIntMax(0, 0L))
+                    check(state.tightenIntMax(1, base + 1L))
+                    check(state.tightenIntMax(2, base + 1L))
+                    val atomsBefore = state.atoms.intVar.size
+                    state.currentFactor = 0
+
+                    assertTrue(state.factorAt(0).propagate(state, 0))
+
+                    assertEquals(IntDomain(base, base + 1L), state.intDomains[1])
+                    assertEquals(IntDomain(base, base + 1L), state.intDomains[2])
+                    assertEquals(atomsBefore, state.atoms.intVar.size)
+                    assertNull(state.intMinAntecedents[1])
+                    assertNull(state.intMaxAntecedents[1])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `an unsupported column with unchanged bounds should record sound reasons for interior exclusions`() {
+        for (base in listOf(0L, 5_000_000_000L)) {
+            for (interval in listOf(false, true)) {
+                val tuples = longArrayOf(0, base, 0, base + 2L, 1, base + 1L)
+                val problem = intProblem(
+                    Table(intArrayOf(0, 1), tuples, hi = if (interval) tuples else null),
+                    IntDomain(0, 1),
+                    IntDomain(base, base + 2L),
+                )
+
+                val label = "hole-only-$base-$interval"
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
+                    state.tightenIntMax(0, 0L)
+                }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
+            }
+        }
+    }
+
+    @Test
+    fun `a table sweep without undo logging should record coarse reasons after a no-op column`() {
+        for (base in listOf(0L, 5_000_000_000L)) {
+            for (interval in listOf(false, true)) {
+                val tuples = longArrayOf(
+                    0, 0, base + 1L,
+                    1, 0, base + 3L,
+                    0, 1, base,
+                    1, 1, base + 2L,
+                    0, 1, base + 4L,
+                )
+                val problem = intProblem(
+                    Table(intArrayOf(0, 1, 2), tuples, hi = if (interval) tuples else null),
+                    IntDomain(0, 1),
+                    IntDomain(0, 1),
+                    IntDomain(base, base + 4L),
+                )
+                val state = PropagationState(problem, Assumptions.None)
+                assertNull(state.runToFixpoint(allFactors = true))
+                state.currentLevel = 1
+                check(state.tightenIntMax(1, 0L))
+                state.currentFactor = 0
+
+                assertTrue(state.factorAt(0).propagate(state, 0))
+
+                assertEquals(IntDomain(0, 1), state.intDomains[0])
+                assertEquals(base + 1L, state.intDomains[2].min)
+                assertEquals(base + 3L, state.intDomains[2].max)
+                assertFalse((base + 2L) in state.intDomains[2])
+                val minReason = assertNotNull(state.intMinAntecedents[2])
+                val maxReason = assertNotNull(state.intMaxAntecedents[2])
+                val holeReason = assertNotNull(state.holeReasonFor(2, base + 2L))
+                assertSame(minReason, maxReason)
+                assertSame(minReason, holeReason)
+                assertEquals(listOf(Triple(1, AtomKind.LE, 0L)), state.citedAtoms(minReason))
+            }
+        }
+    }
+
+    @Test
+    fun `an interval column should share one lazy reason across bound tightening and interior exclusions`() {
+        for (base in listOf(0L, 5_000_000_000L)) {
+            val tuples = longArrayOf(0, base + 1L, 0, base + 3L, 1, base, 1, base + 2L, 1, base + 4L)
+            val problem = intProblem(
+                Table(intArrayOf(0, 1), tuples, hi = tuples),
+                IntDomain(0, 1),
+                IntDomain(base, base + 4L),
+            )
+            val state = recordingState(problem, level = 1)
+            check(state.tightenIntMax(0, 0L))
+            state.currentFactor = 0
+
+            assertTrue(state.factorAt(0).propagate(state, 0))
+
+            val minReason = assertNotNull(state.intMinAntecedents[1])
+            val maxReason = assertNotNull(state.intMaxAntecedents[1])
+            val holeReason = assertNotNull(state.holeReasonFor(1, base + 2L))
+            assertSame(minReason, maxReason)
+            assertSame(minReason, holeReason)
+            assertEquals(listOf(Triple(0, AtomKind.LE, 0L)), state.citedAtoms(minReason))
+        }
     }
 }
