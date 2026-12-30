@@ -81,9 +81,9 @@ object Xcsp3 {
                         while (reader.nextChildTag() != null) declareVar(reader.materializeChild())
                     }
 
-                    "constraints" -> if (reader.enterPeeked()) streamConstraints(reader)
+                    "constraints" -> if (reader.enterPeeked(::requireSupportedAttribute)) streamConstraints(reader)
 
-                    "objectives" -> if (reader.enterPeeked()) {
+                    "objectives" -> if (reader.enterPeeked(::requireSupportedAttribute)) {
                         while (reader.nextChildTag() != null) {
                             if (objective != null) throw UnsupportedXcsp3Exception("multiple objectives")
                             objective(reader.materializeChild())

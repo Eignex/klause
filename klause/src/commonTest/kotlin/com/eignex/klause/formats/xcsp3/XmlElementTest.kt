@@ -28,6 +28,16 @@ class XmlElementTest {
     }
 
     @Test
+    fun `explicitParamIndices should not merge parameter digits across element borders`() {
+        assertEquals(setOf(0, 1), parseXml("<sum><list>%0 %1</list><coeffs>1 2</coeffs></sum>").explicitParamIndices())
+        assertEquals(
+            setOf(0),
+            parseXml("<element><list>%...</list><index>%0</index><value>2</value></element>").explicitParamIndices(),
+        )
+        assertEquals(setOf(0, 2), parseXml("<t><a>%0</a><b>..%2</b></t>").explicitParamIndices())
+    }
+
+    @Test
     fun `a mismatched closing tag should be rejected`() {
         assertFailsWith<IllegalArgumentException> { parseXml("<a><b>1</c></a>") }
         parseXml("<a><b>1</b></a>")
