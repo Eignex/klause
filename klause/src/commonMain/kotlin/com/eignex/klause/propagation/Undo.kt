@@ -4,7 +4,9 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 internal fun PropagationState.logBoolPin(v: Int) {
     booleanReasons.recordPosition(v, undo.size)
-    undo.add(0, v)
+    val entries = undo.boolEntries
+    if (entries != null) return entries.add(v)
+    undo.addTagged(0, v)
     if (problem.numIntVars == 0) return
     undo.level.add(0)
     undo.minLvl.add(0)
@@ -21,7 +23,7 @@ internal fun PropagationState.logBoolPin(v: Int) {
 // Must be called before the mutation.
 internal fun PropagationState.logIntChange(v: Int) {
     boundHistory.recordMove(v, undo.size, intDomains[v])
-    undo.add(1, v)
+    undo.addTagged(1, v)
     undo.level.add(intLevel[v])
     undo.minLvl.add(intMinLevel[v])
     undo.maxLvl.add(intMaxLevel[v])
@@ -38,7 +40,7 @@ internal fun PropagationState.logIntChange(v: Int) {
 // deep searches on wide hole-list domains quadratic in retained heap. `UndoLog.maxReason` carries the prior
 // hole-history length.
 internal fun PropagationState.logIntCarve(v: Int, value: Long) {
-    undo.add(2, v)
+    undo.addTagged(2, v)
     undo.level.add(intLevel[v])
     undo.minLvl.add(intMinLevel[v])
     undo.maxLvl.add(intMaxLevel[v])
@@ -144,11 +146,12 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
     val retracting = retractingListener
     val parities = attachedParities
     val native = nativeEngine
-    if (native != null && problem.numIntVars == 0 && undo.isPureBool &&
+    val entries = undo.boolEntries
+    if (native != null && entries != null &&
         assignments.denseTruth != null && booleanReasons.denseLevels != null && booleanReasons.denseFactors != null &&
         parities == null && retracting == null
     ) {
-        replayPureBoolNativeUndo(undoSize, mayRetractRoot, native, unassigned)
+        replayPureBoolNativeUndo(entries, undoSize, mayRetractRoot, native, unassigned)
         return
     }
     val pins = assignments
@@ -202,6 +205,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
 }
 
 private fun PropagationState.replayPureBoolNativeUndo(
+    entries: BooleanUndoEntries,
     undoSize: Int,
     mayRetractRoot: Boolean,
     native: NativeSatState,
@@ -217,7 +221,7 @@ private fun PropagationState.replayPureBoolNativeUndo(
     val clearPremises = reasons.hasPremises
     val clearPositions = reasons.tracksPositions
     var cleared = 0
-    undo.forEachBoolReversedFrom(undoSize) { v ->
+    entries.forEachReversedFrom(undoSize) { v ->
         val saved = truth[v]
         if (saved != 0.toByte()) {
             if (phaseSink != null) phaseSink[v] = saved

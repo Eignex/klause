@@ -37,21 +37,10 @@ internal class UndoLog(pagedBool: Boolean = false) {
         pendingCarves ?: PendingCarveBatch().also { pendingCarves = it }
 
     val size: Int get() = boolEntries?.size ?: checkNotNull(tags).size
-    internal val isPureBool: Boolean get() = boolEntries != null
 
-    internal inline fun forEachBoolReversedFrom(undoSize: Int, action: (Int) -> Unit) {
-        checkNotNull(boolEntries).forEachReversedFrom(undoSize, action)
-    }
-
-    fun add(tag: Int, variable: Int) {
-        val entries = boolEntries
-        if (entries == null) {
-            checkNotNull(tags).add(tag)
-            checkNotNull(variableIds).add(variable)
-        } else {
-            check(tag == 0)
-            entries.add(variable)
-        }
+    fun addTagged(tag: Int, variable: Int) {
+        checkNotNull(tags).add(tag)
+        checkNotNull(variableIds).add(variable)
     }
 
     fun tagAt(index: Int): Int {
@@ -63,9 +52,9 @@ internal class UndoLog(pagedBool: Boolean = false) {
     fun variableAt(index: Int): Int = boolEntries?.get(index) ?: checkNotNull(variableIds)[index]
 
     fun truncateTo(n: Int) {
-        boolEntries?.truncateTo(n)
-        tags?.truncateTo(n)
-        variableIds?.truncateTo(n)
+        if (boolEntries != null) return boolEntries.truncateTo(n)
+        checkNotNull(tags).truncateTo(n)
+        checkNotNull(variableIds).truncateTo(n)
         level.truncateTo(n)
         minLvl.truncateTo(n)
         maxLvl.truncateTo(n)
