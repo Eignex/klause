@@ -594,8 +594,14 @@ class ExactLiraSearchComponent internal constructor(
                 operationAccounting?.charge(row.columns.size.toLong() + 1L)
                 if (operationStop()) return ComponentResult.Indeterminate
                 val terms = row.columns.indices.map { sourceBoundTerm(row.columns[it], row.coefficients[it]) }
-                val atom = SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
-                    ?: return agreementDeclined(context)
+                val integral = !row.strict && row.columns.isNotEmpty() && row.columns.indices.all {
+                    row.columns[it] >= model.numRealVars && row.coefficients[it].isInteger
+                }
+                val atom = (if (integral) {
+                    SourceBoundAtom.integerSplit(context, terms, row.rhs)
+                } else {
+                    SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
+                }) ?: return agreementDeclined(context)
                 if (context.litTruth(atom.positive.literal) != true) {
                     val result = context.publish(SearchDecision.Theory(atom.positive))
                     if (result != ComponentResult.Consistent) return result
