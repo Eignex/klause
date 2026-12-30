@@ -112,8 +112,9 @@ private inline fun LocalSearchState.refreshFactors(
     rollback: (applied: Int) -> Unit,
 ) {
     val work = if (chargeFactorRefreshes) inspectionWork else null
-    if (work == null) {
+    if (work == null && !probe.checksWork) {
         for (factorId in touchedFactors) {
+            probe.recordCumulativeBeforeRefresh(factorId)
             updateViolation(factorId, applyToFactor(factorId))
         }
         return
@@ -123,6 +124,7 @@ private inline fun LocalSearchState.refreshFactors(
         while (applied < touchedFactors.size) {
             probe.checkWork()
             val factorId = touchedFactors[applied]
+            probe.recordCumulativeBeforeRefresh(factorId)
             updateViolation(factorId, applyToFactor(factorId))
             applied++
         }
@@ -130,7 +132,7 @@ private inline fun LocalSearchState.refreshFactors(
         rollback(applied)
         throw interrupted
     }
-    if (!probe.active && touchedFactors.isNotEmpty()) work.charge(touchedFactors.size.toLong())
+    if (!probe.active && touchedFactors.isNotEmpty()) work?.charge(touchedFactors.size.toLong())
 }
 
 private inline fun LocalSearchState.rollbackRefreshed(

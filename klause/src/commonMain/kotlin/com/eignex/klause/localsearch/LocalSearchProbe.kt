@@ -10,7 +10,6 @@ import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
-import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -64,7 +63,10 @@ internal class LocalSearchProbe(
         problem.factors.indices.filter { problem.factors[it] is Cumulative }.toIntArray()
     }
     val hasCumulativeFactors: Boolean get() = cumulativeFactors.isNotEmpty()
-    private var cumulativeFractions: DoubleArray = emptyDoubleArray()
+    private var refiningCumulative = false
+    private var cumulativeTouched: BooleanArray? = null
+    private var savedCumulativeRaw: IntArray? = null
+    private val touchedCumulative = IntArrayList()
     val hasVariableElements: Boolean by lazy(LazyThreadSafetyMode.NONE) {
         problem.factors.any { it is Element && !it.isReal && it.arrIsVars }
     }
@@ -105,6 +107,10 @@ internal class LocalSearchProbe(
 
     // The stop condition of the open pick, for work inside it that polls on its own.
     val scoringControl: ExecutionControl get() = scoringCancellation
+
+    val checksWork: Boolean
+        get() = (phase == Phase.PREPARING || cancellable) &&
+            (scoringWork != null || scoringCancellation !== ExecutionControl.Never)
 
     fun checkScoringWork() = chargeAndPollScoring()
 
@@ -298,23 +304,21 @@ internal class LocalSearchProbe(
             } else {
                 null
             }
-            if (refineCumulative) {
-                if (cumulativeFractions.size < cumulativeFactors.size) {
-                    cumulativeFractions = DoubleArray(cumulativeFactors.size)
-                }
-                for (i in cumulativeFactors.indices) cumulativeFractions[i] = cumulativeFraction(cumulativeFactors[i])
-            }
             val affected = saveProbeCoordinates(move)
             touchedFactors.clear()
+            touchedCumulative.clear()
+            refiningCumulative = refineCumulative && hasCumulativeFactors
             phase = Phase.APPLYING
             try {
                 state.applyWithDefinitions(move, affected)
                 capture?.invoke()
                 phase = Phase.READING
+                checkWork()
                 var breakCount = 0
                 var makeCount = 0
                 var newlyViolated = 0
                 for (i in 0 until touchedFactors.size) {
+                    checkWork()
                     val fid = touchedFactors[i]
                     val degree = factorDegree[fid]
                     if (degree > 0 && !wasViolated[fid]) newlyViolated++
@@ -347,10 +351,12 @@ internal class LocalSearchProbe(
                 return Evaluation(breaks, makeCount, delta, weighted, objectiveDelta, cumulativeDelta, elementRepairs)
             } finally {
                 phase = Phase.RESTORING
+                refiningCumulative = false
                 restoreProbeCoordinates()
                 // Every probed coordinate holds its committed value again, so scores cached for the revision stand.
                 state.assignmentRevision = revision
                 for (i in 0 until touchedFactors.size) touched[touchedFactors[i]] = false
+                clearTouchedCumulative()
             }
         } finally {
             phase = Phase.IDLE
@@ -385,6 +391,7 @@ internal class LocalSearchProbe(
         // Keep factor-id order so floating-point accumulation matches a full degree scan.
         touchedFactors.borrowBackingArray().sort(0, touchedFactors.size)
         for (p in 0 until touchedFactors.size) {
+            checkWork()
             val i = touchedFactors[p]
             val d = factorDegree[i] - degBefore[i]
             if (d != 0) delta += w[i] * d
@@ -408,6 +415,22 @@ internal class LocalSearchProbe(
         wasViolated[factorId] = oldDegree > 0
         savedDegrees?.set(factorId, oldDegree)
         touchedFactors.add(factorId)
+    }
+
+    fun recordCumulativeBeforeRefresh(factorId: Int) {
+        if (!refiningCumulative || phase != Phase.APPLYING || problem.factors[factorId] !is Cumulative) return
+        val marks = cumulativeTouched ?: BooleanArray(problem.numFactors).also { cumulativeTouched = it }
+        if (marks[factorId]) return
+        marks[factorId] = true
+        val saved = savedCumulativeRaw ?: IntArray(problem.numFactors).also { savedCumulativeRaw = it }
+        saved[factorId] = state.intPayload[factorId]
+        touchedCumulative.add(factorId)
+    }
+
+    private fun clearTouchedCumulative() {
+        val marks = cumulativeTouched ?: return
+        for (i in 0 until touchedCumulative.size) marks[touchedCumulative[i]] = false
+        touchedCumulative.clear()
     }
 
     fun cumulativeRepairFraction(): Double {
@@ -467,11 +490,24 @@ internal class LocalSearchProbe(
         cumulativeOverageFraction(state.intPayload[factorId], state.violationSoftCap)
 
     private fun cumulativeFractionDelta(weighted: Boolean): Double {
+        if (touchedCumulative.size == 0) return 0.0
         val w = if (weighted && weights.allocated) weights.factorWeights else null
+        val saved = checkNotNull(savedCumulativeRaw)
+        val softCap = state.violationSoftCap
+        if (touchedCumulative.size > 1) {
+            // Keep factor-id order so floating-point accumulation matches a full schedule scan.
+            touchedCumulative.borrowBackingArray().sort(0, touchedCumulative.size)
+        }
         var delta = 0.0
-        for (i in cumulativeFactors.indices) {
-            val fid = cumulativeFactors[i]
-            delta += (w?.get(fid) ?: 1.0) * (cumulativeFraction(fid) - cumulativeFractions[i])
+        for (i in 0 until touchedCumulative.size) {
+            checkWork()
+            val fid = touchedCumulative[i]
+            val after = state.intPayload[fid]
+            val before = saved[fid]
+            if (after != before) {
+                val diff = cumulativeOverageFraction(after, softCap) - cumulativeOverageFraction(before, softCap)
+                delta += (w?.get(fid) ?: 1.0) * diff
+            }
         }
         return delta
     }

@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -18,9 +19,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LocalSearchProbeTest {
     @Test
@@ -221,5 +224,109 @@ class LocalSearchProbeTest {
         assertEquals(11.0, afterWrap.objectiveDelta)
         assertEquals(0L, state.assignment.intValue(0))
         assertEquals(1L, state.assignment.intValue(1))
+    }
+
+    @Test
+    fun `a cumulative repair probe should honor cancellation immediately after applying a move`() {
+        val (state, move) = disjointSchedulesWithOutsideVars(scheduleCount = 512)
+        val before = state.assignment.snapshot()
+        var cancelled = false
+        var pollsAfterCancel = 0
+        val control = ExecutionControl(
+            Cancellation {
+                if (cancelled) pollsAfterCancel++
+                cancelled
+            },
+        )
+
+        val result = state.probe.scoringUnder(control) {
+            state.evaluateMove(move, refineCumulative = true, capture = { cancelled = true })
+        }
+
+        assertNull(result)
+        assertTrue(pollsAfterCancel > 0)
+        assertEquals(before, state.assignment.snapshot())
+    }
+
+    @Test
+    fun `a cumulative repair probe should not scale work with unrelated schedules`() {
+        fun probeWork(scheduleCount: Int): Long {
+            val (state, move) = disjointSchedulesWithOutsideVars(scheduleCount)
+            val before = state.assignment.snapshot()
+            var charged = 0L
+            val result = state.probe.scoringUnder(ExecutionControl(accounting = WorkMeter { charged += it })) {
+                state.evaluateMove(move, refineCumulative = true)
+            }
+            assertEquals(0.0, assertNotNull(result).cumulativeDelta)
+            assertEquals(before, state.assignment.snapshot())
+            return charged
+        }
+
+        assertEquals(probeWork(1), probeWork(512))
+    }
+
+    @Test
+    fun `a cumulative repair probe touching many schedules should stop on cancellation and stay exact`() {
+        val scheduleCount = 256
+        val domains = Array(1 + scheduleCount) { IntDomain(0, 60) }
+        val factors = Array<Factor>(scheduleCount) { i ->
+            Cumulative(intArrayOf(0, i + 1), longArrayOf(50, 50), longArrayOf(2, 2), capacity = 2)
+        }
+        val state = LocalSearchState(LocalSearchModel.open(Problem(0, domains.size, domains, factors)), Random(5))
+        state.violationSoftCap = 16
+        state.recompute()
+        state.weights.factorWeights.fill(1.5)
+        val before = state.assignment.snapshot()
+        val degreesBefore = state.factorDegree.copyOf()
+        val payloadsBefore = state.intPayload.copyOf()
+        val costBefore = state.cost
+        val move = Move.Compound(listOf(Move.IntSet(0, 10L), Move.IntSet(1, 5L)))
+
+        var fullCharged = 0L
+        val full = assertNotNull(
+            state.probe.scoringUnder(ExecutionControl(accounting = WorkMeter { fullCharged += it })) {
+                state.evaluateMove(move, refineCumulative = true, weightedResidual = true)
+            },
+        )
+        assertEquals(before, state.assignment.snapshot())
+
+        var stoppedCharged = 0L
+        val stop = ExecutionControl(Cancellation { stoppedCharged >= 32L }, WorkMeter { stoppedCharged += it })
+        val interrupted = state.probe.scoringUnder(stop) {
+            state.evaluateMove(move, refineCumulative = true, weightedResidual = true)
+        }
+
+        assertNull(interrupted)
+        assertTrue(stoppedCharged < fullCharged)
+        assertEquals(before, state.assignment.snapshot())
+        assertContentEquals(degreesBefore, state.factorDegree)
+        assertContentEquals(payloadsBefore, state.intPayload)
+        assertEquals(costBefore, state.cost)
+
+        val retry = state.evaluateMove(move, refineCumulative = true, weightedResidual = true)
+        assertEquals(full.cumulativeDelta, retry.cumulativeDelta, 1e-9)
+        assertEquals(full.weightedNetDelta, retry.weightedNetDelta, 1e-9)
+        val expectedDelta = (0 until scheduleCount).sumOf { fid ->
+            val beforeRaw = state.intPayload[fid]
+            val afterRaw = if (fid == 0) 90 else 80
+            val diff = cumulativeOverageFraction(afterRaw, state.violationSoftCap) -
+                cumulativeOverageFraction(beforeRaw, state.violationSoftCap)
+            1.5 * diff
+        }
+        assertEquals(expectedDelta, retry.cumulativeDelta, 1e-9)
+        assertEquals(before, state.assignment.snapshot())
+    }
+
+    private fun disjointSchedulesWithOutsideVars(scheduleCount: Int): Pair<LocalSearchState, Move.Compound> {
+        val outside0 = scheduleCount * 2
+        val outside1 = outside0 + 1
+        val domains = Array(outside1 + 1) { IntDomain(0, 4) }
+        val factors = Array<Factor>(scheduleCount) { i ->
+            Cumulative(intArrayOf(i * 2, i * 2 + 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1)
+        }
+        val state = LocalSearchState(LocalSearchModel.open(Problem(0, domains.size, domains, factors)), Random(7))
+        state.recompute()
+        val move = Move.Compound(listOf(Move.IntSet(outside0, 1L), Move.IntSet(outside1, 1L)))
+        return state to move
     }
 }
