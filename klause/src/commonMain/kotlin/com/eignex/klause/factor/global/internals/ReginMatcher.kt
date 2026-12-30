@@ -94,6 +94,7 @@ internal class ReginCache(
     private var lastDoms: Array<IntDomain?> = emptyArray()
 
     fun fixpointHolds(state: PropagationState, vars: IntArray): Boolean {
+        if (pendingCuts != null && holdsPendingCuts(state, vars)) return false
         val lv = lastVars ?: return false
         if (lv !== vars && !lv.contentEquals(vars)) return false
         for (i in vars.indices) if (lastDoms[i] !== state.intDomains[vars[i]]) return false
@@ -111,6 +112,38 @@ internal class ReginCache(
     var matching: ReginMatching? = null
     var seed: IntArray? = null
         private set
+    private var pendingCuts: ReginHallCuts? = null
+    private var pauseCounter = 0
+
+    internal fun holdsPendingCuts(state: PropagationState, vars: IntArray): Boolean {
+        val cuts = pendingCuts ?: return false
+        if (cuts.inc === inc && cuts.inc.pauseEpoch.value == cuts.epoch && cuts.holdsDomains(state, vars)) return true
+        pendingCuts = null
+        return false
+    }
+
+    internal fun resumeCuts(state: PropagationState, vars: IntArray, premises: IntArray): ReginHallCuts? {
+        val cuts = pendingCuts ?: return null
+        if (cuts.inc === inc && cuts.inc.pauseEpoch.value == cuts.epoch && cuts.holds(state, vars, premises)) {
+            return cuts
+        }
+        pendingCuts = null
+        return null
+    }
+
+    internal fun pauseCuts(state: PropagationState, cuts: ReginHallCuts, prevLabelsValid: Int) {
+        val epoch = ++pauseCounter
+        cuts.epoch = epoch
+        cuts.restoreLabelsValid = prevLabelsValid
+        cuts.captureDomains(state)
+        cuts.inc.pauseEpoch.set(epoch)
+        cuts.inc.labelsValid.set(0)
+        pendingCuts = cuts
+    }
+
+    internal fun clearPendingCuts() {
+        pendingCuts = null
+    }
 
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
         val old = rows
@@ -140,6 +173,7 @@ internal class ReginCache(
     fun newlyFixed(state: PropagationState, vars: IntArray): IntArrayList {
         fixed.clear()
         if (rows?.holds(state, vars) == true) return fixed
+        if (holdsPendingCuts(state, vars)) return fixed
         val prior = inc?.takeIf { it.valid.value != 0 && (it.vars === vars || it.vars.contentEquals(vars)) }
         for (i in vars.indices) {
             val current = state.intDomains[vars[i]]
@@ -156,6 +190,7 @@ internal class ReginCache(
     fun finish() {
         seed = null
         matching = null
+        pendingCuts = null
         val built = rows ?: return
         if (!retainMatchingRows(built.vars.size) { built.values[it].size }) rows = null
     }
@@ -289,6 +324,9 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
 
     // A free-path proof can certify every edge without computing the partition.
     val labelsValid = RevInt(state, 0)
+
+    // Matches a paused pruning pass so undo rolls it back and discards stale cuts.
+    val pauseEpoch = RevInt(state, 0)
 
     // Each component labelled by its minimum node id.
     val sccId = RevIntArray(state, total, -1)
@@ -525,6 +563,7 @@ internal fun reginTryAugment(
 internal class ReginTarjanScratch(capacity: Int) {
     val sccId = IntArray(capacity)
     val components = StrongComponentScratch(capacity)
+    var count: Int = 0
 }
 
 private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
@@ -536,8 +575,14 @@ private fun PropagationState.tarjanScratch(total: Int): ReginTarjanScratch {
 }
 
 // The first total labels belong to the caller until the next traversal on this state.
-internal fun PropagationState.reginTarjanScc(adj: Array<IntArrayList>, total: Int): IntArray {
+internal fun PropagationState.reginTarjanComponents(adj: Array<IntArrayList>, total: Int): ReginTarjanScratch {
     val scratch = tarjanScratch(total)
-    labelStrongComponents(adj, total, scratch.components, scratch.sccId) { it }
-    return scratch.sccId
+    scratch.count = labelStrongComponents(adj, total, scratch.components, scratch.sccId, root = {
+        finiteWork.check()
+    }) { it }
+    return scratch
 }
+
+// The first total labels belong to the caller until the next traversal on this state.
+internal fun PropagationState.reginTarjanScc(adj: Array<IntArrayList>, total: Int): IntArray =
+    reginTarjanComponents(adj, total).sccId

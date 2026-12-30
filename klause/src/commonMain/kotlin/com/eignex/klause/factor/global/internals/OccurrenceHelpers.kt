@@ -55,19 +55,39 @@ internal fun hasUnexplainableHoleGap(state: PropagationState, variable: Int): Bo
 internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntArray): IntArray? {
     val now = state.undo.size
     val reason = if (hall.size == 1 && premises.isEmpty() && state.intDomains[hall[0]].isFixed) {
+        state.work += 1L
+        state.finiteWork.check()
         state.fixedHallReason(hall[0], state.intDomains[hall[0]].min, now, state.currentLevel)
     } else {
         state.withHallScratch {
-            for (x in hall) state.intDomains[x].values.forEachValue { values.add(it) }
             for (x in hall) {
+                state.work += 1L
+                state.finiteWork.check()
+                state.intDomains[x].values.forEachValue {
+                    state.work += 1L
+                    state.finiteWork.check()
+                    values.add(it)
+                }
+            }
+            for (x in hall) {
+                state.work += 1L
+                state.finiteWork.check()
                 val d = state.intDomains[x]
                 val root = state.rootDomains[x]
                 if (d === root) continue
                 var lo = d.min
-                while (lo > root.min && root.lower(lo) in values) lo = root.lower(lo)
+                while (lo > root.min && root.lower(lo) in values) {
+                    state.work += 1L
+                    state.finiteWork.check()
+                    lo = root.lower(lo)
+                }
                 if (lo > root.min) add(state.boundLiteral(x, true, lo, now, state.currentLevel))
                 var hi = d.max
-                while (hi < root.max && root.higher(hi) in values) hi = root.higher(hi)
+                while (hi < root.max && root.higher(hi) in values) {
+                    state.work += 1L
+                    state.finiteWork.check()
+                    hi = root.higher(hi)
+                }
                 if (hi < root.max) add(state.boundLiteral(x, false, hi, now, state.currentLevel))
                 if (d.holeCount == 0L) continue
                 citeHallHoles(state, x, now)
@@ -88,10 +108,14 @@ private fun HallReasonScratch.citeHallHoles(state: PropagationState, x: Int, now
         val members = root.spanOrNull(d.holeCount)
         if (members != null) {
             members.forEachValue { k ->
+                state.work += 1L
+                state.finiteWork.check()
                 if (k > d.min && k < d.max && k !in d && k !in values) holes.cite(k)
             }
         } else {
             d.forEachHole { k ->
+                state.work += 1L
+                state.finiteWork.check()
                 if (k !in values && k in root) holes.cite(k)
             }
         }

@@ -148,6 +148,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             if (lit != Lit.NONE) out.add(lit)
         }
         for (v in positions.map { vars[it] }.distinct()) {
+            state.finiteWork.check()
             val d = state.domainAt(v, atTrail)
             val root = state.rootDomains[v]
             add(state.boundLiteral(v, true, d.min, atTrail, atLevel))
@@ -181,9 +182,11 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
         val wide = if (shifts == null) HashSet<BigInt>() else null
         return state.withHallScratch {
             for (k in positions.indices) {
+                state.finiteWork.check()
                 val i = positions[k]
                 val d = domains[k]
                 roots[k].forEachValue { value ->
+                    state.finiteWork.check()
                     if (value in d.min..d.max && state.inDomainAt(vars[i], value, atTrail, d)) {
                         if (shifts != null) values.add(value + shifts[i])
                         else checkNotNull(wide).add(bigIntOf(value) + offsets[i])
@@ -195,17 +198,25 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
 
             // Values occupied by the Hall witness need no exclusion premise.
             for (k in positions.indices) {
+                state.finiteWork.check()
                 val i = positions[k]
                 val v = vars[i]
                 val d = domains[k]
                 val root = state.rootDomains[v]
                 var lower = d.min
-                while (lower > root.min && occupied(i, root.lower(lower))) lower = root.lower(lower)
+                while (lower > root.min && occupied(i, root.lower(lower))) {
+                    state.finiteWork.check()
+                    lower = root.lower(lower)
+                }
                 var upper = d.max
-                while (upper < root.max && occupied(i, root.higher(upper))) upper = root.higher(upper)
+                while (upper < root.max && occupied(i, root.higher(upper))) {
+                    state.finiteWork.check()
+                    upper = root.higher(upper)
+                }
                 add(state.boundLiteral(v, true, lower, atTrail, atLevel))
                 add(state.boundLiteral(v, false, upper, atTrail, atLevel))
                 roots[k].forEachValue { value ->
+                    state.finiteWork.check()
                     if (value in d.min..d.max && !state.inDomainAt(v, value, atTrail, d) && !occupied(i, value)) {
                         add(state.exclusionLiteral(v, value, atTrail, d))
                     }
