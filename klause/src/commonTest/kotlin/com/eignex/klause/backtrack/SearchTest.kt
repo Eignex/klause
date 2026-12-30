@@ -14,7 +14,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationResult
@@ -153,7 +152,6 @@ class SearchTest {
             intColumns(IntDomain(0, 1)).bake(),
             BacktrackParams(randomSeed = 0L, clauseExchange = exchange),
             sink = null,
-            solveContext = LpSolveContext.Production,
             slice = TraversalSlice(pauses = { true }, beforeBranch = { true }),
         ).use { it.next() }
 

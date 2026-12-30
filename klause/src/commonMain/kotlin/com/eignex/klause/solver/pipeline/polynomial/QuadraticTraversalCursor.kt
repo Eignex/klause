@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.CpSatisfactionTraversal
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.TraversalSlice
+import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
@@ -47,7 +48,7 @@ internal class QuadraticTraversalCursor(
         params.copy(cancellation = if (repair) JoinedStop(lifetime) { turnEnd } else cancelledWhen({
             earlierDeadline(global.deadline(), turnEnd.deadline())
         }) { global() || turnEnded() }),
-        sink, LpSolveContext.Production.copy(tuning = tuning.lpEngine),
+        sink, LpBacktrackRelaxationProvider(LpSolveContext.Production.copy(tuning = tuning.lpEngine)),
         propagationCancellation = if (repair) lifetime else ExecutionControl { global() },
         slice = TraversalSlice(pauses = { !global() }, beforeBranch = {
             slice.charge()
