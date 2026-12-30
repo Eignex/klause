@@ -434,6 +434,9 @@ class PropagationState private constructor(
     internal var holeReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
+    // Count of parked compact linear scans so completed fires skip factor and payload lookups.
+    internal var pausedCompactScans: Int = 0
+
     internal var affineDistinctGraph: ReginGraphScratch? = null
 
     internal var affineMatchingScratch: AffineMatchingScratch? = null

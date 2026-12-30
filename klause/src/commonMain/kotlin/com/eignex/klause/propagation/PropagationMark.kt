@@ -36,12 +36,14 @@ internal abstract class PausedScan<S : Any> : Trailed {
     private var pending: S? = null
     private val mark = PropagationMark()
 
+    protected val hasPending: Boolean get() = pending != null
+
     fun resume(state: PropagationState): S? {
         if (!mark.holds(state)) restore()
         return pending
     }
 
-    fun park(state: PropagationState, scan: S) {
+    open fun park(state: PropagationState, scan: S) {
         if (pending == null && state.undoLogging) state.logReversible(this)
         pending = scan
         mark.set(state)

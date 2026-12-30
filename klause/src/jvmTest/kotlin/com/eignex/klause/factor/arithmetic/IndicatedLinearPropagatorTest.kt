@@ -224,6 +224,112 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         assertTrue(state.intDomains.all { it.max == 9L })
     }
 
+    @Test
+    fun `short indicated linear row pauses and resumes all bounds settling after fast summation`() {
+        val n = 16
+        val guard = Lit.make(0, true)
+        val coeffs = LongArray(n) { 1L }
+        val vars = IntArray(n) { it }
+        val row = if (reified) {
+            Linear.reified(guard, coeffs, vars, LinearOp.NE, n.toLong())
+        } else {
+            Linear.implied(guard, coeffs, vars, LinearOp.NE, n.toLong())
+        }
+        val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1), level = 1)
+        for (v in 0 until n) assertTrue(state.setInt(v, 1L))
+        state.currentFactor = 0
+        val factor = state.factorAt(0)
+        state.workLimit = state.work + n + 2L
+
+        assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
+        assertNull(state.boolValues[0])
+
+        var finished = false
+        for (attempt in 1..32) {
+            state.workLimit = state.work + 8L
+            try {
+                assertTrue(factor.propagate(state, 0))
+                finished = true
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
+            }
+        }
+        assertTrue(finished)
+        assertEquals(false, state.boolValues[0])
+    }
+
+    @Test
+    fun `short indicated linear row pauses and resumes slack skip pass after fast summation`() {
+        val n = 16
+        val guard = Lit.make(0, true)
+        val coeffs = LongArray(n) { 1L }
+        val vars = IntArray(n) { it }
+        val row = if (reified) {
+            Linear.reified(guard, coeffs, vars, LinearOp.LE, 100L)
+        } else {
+            Linear.implied(guard, coeffs, vars, LinearOp.LE, 100L)
+        }
+        val state = recordingState(intProblem(Array(n) { IntDomain(0L, 2L) }, row, numBoolVars = 1))
+        assertTrue(state.pinBool(0, true))
+        state.currentFactor = 0
+        val factor = state.factorAt(0)
+        state.workLimit = state.work + n + 4L
+
+        assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
+
+        var finished = false
+        for (attempt in 1..8) {
+            state.workLimit = state.work + 8L
+            try {
+                assertTrue(factor.propagate(state, 0))
+                finished = true
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
+            }
+        }
+        assertTrue(finished)
+        assertTrue(state.intDomains.all { it == IntDomain(0L, 2L) })
+    }
+
+    @Test
+    fun `short indicated linear row completes while another indicated row is paused`() {
+        val longSize = 64
+        val shortSize = 4
+        val longGuard = Lit.make(0, true)
+        val shortGuard = Lit.make(1, true)
+        val longRow = if (reified) {
+            Linear.reified(longGuard, LongArray(longSize) { 1L }, IntArray(longSize) { it }, LinearOp.LE, 32L)
+        } else {
+            Linear.implied(longGuard, LongArray(longSize) { 1L }, IntArray(longSize) { it }, LinearOp.LE, 32L)
+        }
+        val shortCoeffs = LongArray(shortSize) { 1L }
+        val shortVars = IntArray(shortSize) { longSize + it }
+        val shortRow = if (reified) {
+            Linear.reified(shortGuard, shortCoeffs, shortVars, LinearOp.LE, 6L)
+        } else {
+            Linear.implied(shortGuard, shortCoeffs, shortVars, LinearOp.LE, 6L)
+        }
+        val domains = Array(longSize + shortSize) { if (it < longSize) IntDomain(1L, 2L) else IntDomain(0L, 2L) }
+        val state = recordingState(intProblem(domains, longRow, shortRow, numBoolVars = 2))
+        val longFactor = state.factorAt(0)
+        val shortFactor = state.factorAt(1)
+
+        state.workLimit = state.work + 8L
+        assertFailsWith<FinitePropagationInterrupted> { longFactor.propagate(state, 0) }
+        assertNull(state.boolValues[0])
+
+        state.workLimit = Long.MAX_VALUE
+        assertTrue(shortFactor.propagate(state, 1))
+        assertNull(state.boolValues[1])
+
+        // Resuming the paused row after an intervening non-mutating fire preserves its partial prefix.
+        state.workLimit = state.work + (longSize - 8)
+        assertTrue(longFactor.propagate(state, 0))
+        assertEquals(false, state.boolValues[0])
+    }
+
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "reified={0}")
