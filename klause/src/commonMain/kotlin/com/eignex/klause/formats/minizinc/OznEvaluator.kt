@@ -75,14 +75,15 @@ internal class OznEvaluator(items: List<OznItem>) {
     // Evaluate top-level initializers in the lexical top-level scope, never under a caller's locals.
     private fun resolveTopLevelDecl(decl: OznItem.VarDecl, ctx: Context): OznValue? {
         ctx.globals[decl.name]?.let { return it }
+        val resolvedType = typeInferrer.resolveType(decl.type, emptyMap(), emptyMap(), ctx.bindings)
         val initializer = decl.initializer ?: return ctx.bindings(decl.name)
-            ?.let { coerceValue(it, decl.type, ctx.work.cancellation) }
+            ?.let { coerceValue(it, resolvedType, ctx.work.cancellation) }
         if (!ctx.evaluatingGlobals.add(decl.name)) {
             throw OznParseException("cyclic declaration `${decl.name}`")
         }
         val topLevel = Context(ctx.bindings, HashMap(), HashMap(), ctx.globals, ctx.evaluatingGlobals, ctx.work)
         val value = try {
-            coerceValue(eval(initializer, topLevel), decl.type, ctx.work.cancellation)
+            coerceValue(eval(initializer, topLevel), resolvedType, ctx.work.cancellation)
         } finally {
             ctx.evaluatingGlobals.remove(decl.name)
         }
@@ -179,7 +180,7 @@ internal class OznEvaluator(items: List<OznItem>) {
                             ?: ctx.bindings(d.name)
                             ?: throw OznParseException("let-binding `${d.name}` has no value")
                         val declaredType = if (d.type != OznType.Any) {
-                            d.type
+                            typeInferrer.resolveType(d.type, ctx.localTypes, ctx.locals, ctx.bindings)
                         } else {
                             d.initializer?.let { typeInferrer.infer(it, ctx.localTypes, ctx.locals, ctx.bindings) }
                                 ?: runtimeOznType(v)
@@ -441,30 +442,35 @@ internal class OznEvaluator(items: List<OznItem>) {
             refineOznType(typeInferrer.infer(argExprs[it], ctx.localTypes, ctx.locals, ctx.bindings), args[it])
         }
         var chosen: OznItem.FunDecl? = null
-        var bestScore = Int.MIN_VALUE
+        var chosenResolved: ResolvedOverload? = null
         var ambiguous = false
         for (decl in overloads) {
-            val score = matchOverloadScore(decl.params, argTypes) ?: continue
-            if (chosen == null || score > bestScore) {
-                bestScore = score
+            val resolved = resolveOverload(decl, argTypes) {
+                typeInferrer.resolveType(it, emptyMap(), emptyMap(), ctx.bindings)
+            } ?: continue
+            val current = chosenResolved
+            if (current == null || resolved.score > current.score) {
                 chosen = decl
+                chosenResolved = resolved
                 ambiguous = false
-            } else if (score == bestScore) {
+            } else if (resolved.score == current.score) {
                 ambiguous = true
             }
         }
         if (ambiguous) failOzn("ambiguous overload for `$name` with ${args.size} argument(s)")
         val target = chosen ?: failOzn("no matching overload for `$name` with ${args.size} argument(s)")
+        val resolved = checkNotNull(chosenResolved)
         ctx.work.charge(1L)
         val locals = HashMap<String, OznValue>(target.params.size)
         val localTypes = HashMap<String, OznType>(target.params.size)
         for (i in target.params.indices) {
             val param = target.params[i]
-            locals[param.name] = coerceValue(args[i], param.type, ctx.work.cancellation)
-            localTypes[param.name] = param.type
+            val paramType = resolved.paramTypes[i]
+            locals[param.name] = coerceValue(args[i], paramType, ctx.work.cancellation)
+            localTypes[param.name] = paramType
         }
         val callCtx = Context(ctx.bindings, locals, localTypes, ctx.globals, ctx.evaluatingGlobals, ctx.work)
-        return coerceValue(eval(checkNotNull(target.body), callCtx), target.returnType, ctx.work.cancellation)
+        return coerceValue(eval(checkNotNull(target.body), callCtx), resolved.returnType, ctx.work.cancellation)
     }
 
     private fun reshapeArray(name: String, args: List<OznValue>): OznValue.ArrayV {

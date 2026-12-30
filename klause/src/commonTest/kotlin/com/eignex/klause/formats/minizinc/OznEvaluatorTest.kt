@@ -536,8 +536,11 @@ class OznEvaluatorTest {
                 show(asFloatArray([2])), " ", pickEmpty([]), " ",
                 forwardOpt(1), " ", forwardDeopt(1), " ", pickOpt(returnOpt()), " ",
                 f(if true then 1 else 2.0 endif), " ", pickOpt(if true then 1 else <> endif), " ",
-                f([1, 2.0][1])
+                f([1, 2.0][1]), " ", show(first(1, 2.0)), " ", f(first(1, 2.0)), " ",
+                showInRange(1)
             ];
+            float: lo = 0.0;
+            float: hi = 2.0;
             function string : f(int: x) = "int";
             function string : f(bool: x) = "bool";
             function string : f(float: x) = "float";
@@ -553,9 +556,11 @@ class OznEvaluatorTest {
             function string : forwardOpt(opt int: x) = pickOpt(x);
             function string : forwardDeopt(opt int: x) = pickOpt(deopt(x));
             function opt int : returnOpt() = 1;
+            function ${"$"}T : first(${"$"}T: x, ${"$"}T: y) = x;
+            function string : showInRange(lo..hi: x) = show(x);
         """.trimIndent()
         assertEquals(
-            "int bool float string float float 1.0 [2.0] nonopt opt int opt float opt float\n",
+            "int bool float string float float 1.0 [2.0] nonopt opt int opt float opt float 1.0 float 1.0\n",
             render(overloaded),
         )
 
@@ -565,6 +570,18 @@ class OznEvaluatorTest {
             function string : g(int: x) = "second";
         """.trimIndent()
         assertFailsWith<OznParseException> { render(ambiguous) }
+
+        val mismatchedTypeVar = """
+            output [show(first(1, "a"))];
+            function ${"$"}T : first(${"$"}T: x, ${"$"}T: y) = x;
+        """.trimIndent()
+        assertFailsWith<OznParseException> { render(mismatchedTypeVar) }
+
+        val unresolvedDomain = """
+            output [h(1)];
+            function string : h(UnknownDomain: x) = show(x);
+        """.trimIndent()
+        assertFailsWith<OznParseException> { render(unresolvedDomain) }
     }
 
     @Test

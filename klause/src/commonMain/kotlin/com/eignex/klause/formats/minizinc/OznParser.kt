@@ -133,9 +133,9 @@ internal class OznParser(private val tokens: List<OznToken>) {
             else -> {
                 val expr = parseExpr()
                 when {
-                    isAny || (expr is OznExpr.Ident && expr.name.startsWith("$")) -> OznType.Any
-                    isFloatTypeExpr(expr) -> OznType.Float
-                    else -> OznType.Int
+                    expr is OznExpr.Ident && expr.name.startsWith("$") -> OznType.TypeVar(expr.name, allowOpt = isAny)
+                    isAny -> OznType.Any
+                    else -> OznType.Domain(expr)
                 }
             }
         }
@@ -487,13 +487,6 @@ internal class OznParser(private val tokens: List<OznToken>) {
         }
         return value
     }
-}
-
-private fun isFloatTypeExpr(expr: OznExpr): Boolean = when (expr) {
-    is OznExpr.FloatLit -> true
-    is OznExpr.Unary -> isFloatTypeExpr(expr.operand)
-    is OznExpr.Range -> isFloatTypeExpr(expr.lo) || isFloatTypeExpr(expr.hi)
-    else -> false
 }
 
 /** Raised when parsing or evaluating MiniZinc `.ozn` output fails. */
