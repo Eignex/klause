@@ -37,6 +37,26 @@ internal class TableLsState private constructor(
     fun setDistance(row: Int, distance: Int) {
         val old = dist[row]
         if (old == distance) return
+        moveRow(row, old, distance)
+        minimum = minOf(minimum, distance)
+        // The moved row bounds the gap when it leaves the last occupied minimum.
+        while (counts[minimum] == 0) minimum++
+    }
+
+    fun loseMatch(row: Int) {
+        val old = dist[row]
+        moveRow(row, old, old + 1)
+        // An emptied minimum has the moved row in the very next bucket.
+        if (counts[minimum] == 0) minimum++
+    }
+
+    fun gainMatch(row: Int) {
+        val old = dist[row]
+        moveRow(row, old, old - 1)
+        minimum = minOf(minimum, old - 1)
+    }
+
+    private fun moveRow(row: Int, old: Int, distance: Int) {
         val after = next[row]
         if (heads[old] == row) {
             heads[old] = after
@@ -48,9 +68,6 @@ internal class TableLsState private constructor(
         counts[old]--
         dist[row] = distance
         link(row, distance)
-        minimum = minOf(minimum, distance)
-        // The moved row bounds the gap when it leaves the last occupied minimum.
-        while (counts[minimum] == 0) minimum++
     }
 
     inline fun rescan(commit: Boolean, distance: (Int) -> Int): Int {
