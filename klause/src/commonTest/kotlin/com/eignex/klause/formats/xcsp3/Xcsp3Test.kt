@@ -368,6 +368,18 @@ class Xcsp3Test {
     }
 
     @Test
+    fun `maximizing a minimum word affine expression objective should materialize without overflow`() {
+        val parsed = Xcsp3.parse(
+            """<instance type="COP"><variables><var id="x">0..1</var></variables>
+              <objectives><maximize>mul(x,mul(-2147483648,-2147483648,-2))</maximize></objectives></instance>""",
+        )
+
+        val result = parsed.minimizeObjective()
+
+        assertEquals(0.0, assertIs<MinimizeResult.Optimal>(result).objective)
+    }
+
+    @Test
     fun `expression objective with child elements should be rejected`() {
         assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse(

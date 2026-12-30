@@ -196,6 +196,7 @@ internal object Compiler {
                 declareSparseCells(e, id, shape)
             } else {
                 val mixed = checkNotNull(mixedCellDomains(e, id, shape))
+                mixed.firstOrNull()?.let { first -> if (mixed.all { it == first }) arrayUniformDomains[id] = first }
                 declareDenseCells(id, shape) { flat, _ -> checkNotNull(mixed[flat]) }
             }
         }
@@ -295,6 +296,22 @@ internal object Compiler {
                 cells.indices.add(indices)
                 addVar(name, selected.getValue(name))
             }
+            val first = selected.values.firstOrNull()
+            if (first != null && selected.size.toLong() == exactCellCountOrNull(shape.dims) &&
+                selected.values.all { it == first }
+            ) {
+                arrayUniformDomains[id] = first
+            }
+        }
+
+        private fun exactCellCountOrNull(dims: IntArray): Long? {
+            var total = 1L
+            for (d in dims) {
+                if (d == 0) return 0L
+                if (total > Long.MAX_VALUE / d) return null
+                total *= d
+            }
+            return total
         }
 
         private fun compareCoordinates(a: IntArray, b: IntArray): Int {
@@ -534,27 +551,29 @@ internal object Compiler {
             return when (val node = FExpr.parse(expr)) {
                 is FExpr.Ref -> singleVarObjective(ref(node.name), maximize)
 
-                is FExpr.Num -> LinearObjectiveSpec(constant = signedObjectiveLong(node.value.toLong(), maximize))
+                is FExpr.Num -> {
+                    val constant = node.value.toLong()
+                    LinearObjectiveSpec(constant = if (maximize) -constant else constant)
+                }
 
                 else -> {
                     val lin = linear(node)
-                    if (lin is IntComb.Narrow) {
-                        val arr = LongArray(domains.size)
-                        for ((v, coeff) in lin.lin.coeffs) arr[v] = signedObjectiveLong(coeff, maximize)
-                        val constant = signedObjectiveLong(lin.lin.constant, maximize)
-                        LinearObjectiveSpec(intCoefficients = arr, constant = constant)
-                    } else {
-                        singleVarObjective(materializeVar(lin), maximize)
-                    }
+                    narrowObjectiveOrNull(lin, maximize) ?: singleVarObjective(materializeVar(lin), maximize)
                 }
             }
         }
 
-        private fun signedObjectiveLong(value: Long, maximize: Boolean): Long {
-            if (maximize && value == Long.MIN_VALUE) {
-                throw UnsupportedXcsp3Exception("objective coefficient out of 64-bit range")
+        // Direct linear coefficients avoid an auxiliary variable; returns null to materialize when wide or when
+        // maximizing a Long.MIN_VALUE coefficient or constant would overflow signed negation.
+        private fun narrowObjectiveOrNull(lin: IntComb, maximize: Boolean): LinearObjectiveSpec? {
+            if (lin !is IntComb.Narrow) return null
+            if (maximize && (lin.lin.constant == Long.MIN_VALUE || lin.lin.coeffs.values.any { it == Long.MIN_VALUE })) {
+                return null
             }
-            return if (maximize) -value else value
+            val arr = LongArray(domains.size)
+            for ((v, coeff) in lin.lin.coeffs) arr[v] = if (maximize) -coeff else coeff
+            val constant = if (maximize) -lin.lin.constant else lin.lin.constant
+            return LinearObjectiveSpec(intCoefficients = arr, constant = constant)
         }
 
         internal fun singleVarObjective(v: Int, maximize: Boolean): LinearObjectiveSpec {

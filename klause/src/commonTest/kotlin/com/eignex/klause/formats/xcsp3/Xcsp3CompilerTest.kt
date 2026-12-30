@@ -522,10 +522,20 @@ class Xcsp3CompilerTest {
         val uniformAlias = Xcsp3.parse(
             """<instance><variables>
                 <array id="u" size="[2]">0..1</array>
+                <array id="uOthers" size="[2]"><domain for="others">0..1</domain></array>
+                <array id="uAll" size="[2]"><domain for="uAll[]">0..1</domain></array>
                 <array id="w" size="[3]" startIndex="1" as="u"/>
-                <var id="v" as="u"/></variables></instance>""",
+                <var id="v" as="u"/>
+                <var id="vOthers" as="uOthers"/>
+                <var id="vAll" as="uAll"/></variables></instance>""",
         )
-        assertEquals(setOf("u[0]", "u[1]", "w[1]", "w[2]", "w[3]", "v"), uniformAlias.intVarNames.keys)
+        assertEquals(
+            setOf(
+                "u[0]", "u[1]", "uOthers[0]", "uOthers[1]", "uAll[0]", "uAll[1]",
+                "w[1]", "w[2]", "w[3]", "v", "vOthers", "vAll",
+            ),
+            uniformAlias.intVarNames.keys,
+        )
     }
 
     @Test
