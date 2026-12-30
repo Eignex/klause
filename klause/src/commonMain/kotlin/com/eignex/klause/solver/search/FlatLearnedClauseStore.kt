@@ -36,10 +36,10 @@ internal class FlatLearnedClauseStore(
     // What watching, implying and undoing a literal touch stays out of the rows, in one dense array a field: reaching a
     // row costs several cache misses once a search holds many clauses.
     private val coreIds = DynamicBits()
-    private var marks = ByteArray(0)
+    private var markBits = ByteArray(0)
 
     // How many current assignments cite each clause as their reason.
-    private var reasons = IntArray(0)
+    private var reasonCounts = IntArray(0)
 
     // Clause c has the posting indices of its two watched literals at 2c and 2c + 1, kept aligned across watch-list
     // swaps and compactions so watch replacement is O(1).
@@ -170,14 +170,14 @@ internal class FlatLearnedClauseStore(
     val hasPermanent: Boolean get() = permanentClauses.size > 0
     val reclaimActive: Boolean get() = reclaimPhase != RECLAIM_IDLE
 
-    private fun hasMark(id: Int, mark: Int): Boolean = marks[id].toInt() and mark != 0
+    private fun hasMark(id: Int, mark: Int): Boolean = markBits[id].toInt() and mark != 0
 
     private fun addMark(id: Int, mark: Int) {
-        marks[id] = (marks[id].toInt() or mark).toByte()
+        markBits[id] = (markBits[id].toInt() or mark).toByte()
     }
 
     private fun clearMark(id: Int, mark: Int) {
-        marks[id] = (marks[id].toInt() and mark.inv()).toByte()
+        markBits[id] = (markBits[id].toInt() and mark.inv()).toByte()
     }
 
     // True on the first mark of the clause's lifetime.
@@ -199,14 +199,14 @@ internal class FlatLearnedClauseStore(
     fun markAsserted(id: Int): Boolean = markOnce(id, Mark.ASSERTED)
     fun markConsumed(id: Int): Boolean = markOnce(id, Mark.CONSUMED)
     fun lbdOf(id: Int): Int = rows[id, LearnedRowColumn.LBD]
-    private fun reasonCountOf(id: Int): Int = reasons[id]
+    private fun reasonCountOf(id: Int): Int = reasonCounts[id]
     fun lengthOf(id: Int): Int = clauses.length(id)
     fun incrementReasonCount(id: Int) {
-        reasons[id]++
+        reasonCounts[id]++
     }
 
     fun decrementReasonCount(id: Int) {
-        reasons[id]--
+        reasonCounts[id]--
     }
 
     fun explanationOf(id: Int): SearchExplanation {
@@ -261,12 +261,12 @@ internal class FlatLearnedClauseStore(
             freeClauseIds.truncateTo(freeClauseIds.size - 1)
             rows.renew(id, lbd, permanent, nextSerial++)
         } else {
-            val held = marks.size
+            val held = markBits.size
             val grown = if (id < held) held else maxOf(id + 1, held * 2)
             meter?.charge(rows.growthWork + if (grown == held) 0L else (held.toLong() + grown) * DENSE_SLOTS)
             if (grown != held) {
-                marks = marks.copyOf(grown)
-                reasons = reasons.copyOf(grown)
+                markBits = markBits.copyOf(grown)
+                reasonCounts = reasonCounts.copyOf(grown)
                 watchPositions = watchPositions.copyOf(2 * grown)
             }
             rows.add(0, lbd, permanent, OWN_ORIGIN, nextSerial++, null)
@@ -281,8 +281,8 @@ internal class FlatLearnedClauseStore(
         row[at + Column.BUCKET_NEXT] = -1
         row[at + Column.BUCKET] = -1
         coreIds[id] = false
-        reasons[id] = 0
-        marks[id] = 0
+        reasonCounts[id] = 0
+        markBits[id] = 0
         forgetWatches(id)
 
         linkSignature(id, hash)
