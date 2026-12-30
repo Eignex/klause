@@ -521,6 +521,40 @@ class PolynomialArithmeticTest {
         assertEquals(0, product.exponent(3))
     }
 
+    @Test
+    fun `multi step charging should match equivalent single step work`() {
+        for (insideOperation in listOf(false, true)) {
+            val singleBudget = ArithmeticBudget(ExecutionControl.Never, 1_000L)
+            val single = PolynomialArithmetic(singleBudget).also { singleBudget.execution = it.execution }
+            val bulkBudget = ArithmeticBudget(ExecutionControl.Never, 1_000L)
+            val bulk = PolynomialArithmetic(bulkBudget).also { bulkBudget.execution = it.execution }
+            if (insideOperation) {
+                single.execution.operation { repeat(256) { single.step() } }
+                bulk.execution.operation { bulk.steps(256L) }
+            } else {
+                repeat(256) { single.step() }
+                bulk.steps(256L)
+            }
+            assertEquals(singleBudget.spent, bulkBudget.spent)
+        }
+    }
+
+    @Test
+    fun `multi step charging should stop when a tight work limit is exhausted`() {
+        for (insideOperation in listOf(false, true)) {
+            val tightBudget = ArithmeticBudget(ExecutionControl.Never, 50L)
+            val tight = PolynomialArithmetic(tightBudget).also { tightBudget.execution = it.execution }
+            assertFailsWith<PolynomialInterrupted> {
+                if (insideOperation) {
+                    tight.execution.operation { tight.steps(256L) }
+                } else {
+                    tight.steps(256L)
+                }
+            }
+            assertTrue(tightBudget.limitReached)
+        }
+    }
+
     private fun fraction(value: Long): BigFraction = BigFraction.ofLong(value)
     private fun constant(value: Long): Polynomial = Polynomial.constant(fraction(value))
 }

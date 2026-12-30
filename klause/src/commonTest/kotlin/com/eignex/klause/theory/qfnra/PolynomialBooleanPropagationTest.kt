@@ -218,6 +218,91 @@ class PolynomialBooleanPropagationTest {
         }
     }
 
+    @Test
+    fun `learned clause watch batch charges work proportional to watch visits`() {
+        val measured = LongArray(2)
+        val counts = intArrayOf(1, 256)
+        for (idx in counts.indices) {
+            val watchCount = counts[idx]
+            var spent = 0L
+            val control = ExecutionControl({ false }, WorkMeter { spent += it })
+            val nodes = ArrayList<FormulaNode>(watchCount + 2)
+            for (i in 0..watchCount) nodes.add(FormulaNode.BooleanVariable(i))
+            val root = nodes.size
+            nodes.add(FormulaNode.Constant(true))
+            val propagation = PolynomialBooleanPropagation(
+                nodes,
+                root = root,
+                arithmetic = PolynomialArithmetic(control),
+            )
+            assertTrue(propagation.initialize())
+            assertTrue(propagation.propagate())
+            for (i in 1..watchCount) {
+                propagation.enter(PolynomialBooleanPropagation.lit(0, TRUE), implied = false)
+                propagation.enter(PolynomialBooleanPropagation.lit(i, FALSE), implied = false)
+                assertTrue(
+                    propagation.addExternalConflict(
+                        intArrayOf(
+                            PolynomialBooleanPropagation.lit(0, FALSE),
+                            PolynomialBooleanPropagation.lit(i, TRUE),
+                        ),
+                    ),
+                )
+                propagation.backtrackTo(0)
+            }
+            assertTrue(propagation.propagate())
+            for (i in 1..watchCount) {
+                propagation.enter(PolynomialBooleanPropagation.lit(i, TRUE), implied = false)
+            }
+            assertTrue(propagation.propagate())
+            val before = spent
+            propagation.enter(PolynomialBooleanPropagation.lit(0, TRUE), implied = false)
+            assertTrue(propagation.propagate())
+            measured[idx] = spent - before
+        }
+
+        assertTrue(measured[1] > measured[0] * 50L)
+    }
+
+    @Test
+    fun `learned clause watch batch interrupts when work budget is exhausted`() {
+        val watchCount = 256
+        var spent = 0L
+        var limit = Long.MAX_VALUE
+        val control = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
+        val nodes = ArrayList<FormulaNode>(watchCount + 2)
+        for (i in 0..watchCount) nodes.add(FormulaNode.BooleanVariable(i))
+        val root = nodes.size
+        nodes.add(FormulaNode.Constant(true))
+        val propagation = PolynomialBooleanPropagation(nodes, root = root, arithmetic = PolynomialArithmetic(control))
+        assertTrue(propagation.initialize())
+        assertTrue(propagation.propagate())
+        for (i in 1..watchCount) {
+            propagation.enter(PolynomialBooleanPropagation.lit(0, TRUE), implied = false)
+            propagation.enter(PolynomialBooleanPropagation.lit(i, FALSE), implied = false)
+            assertTrue(
+                propagation.addExternalConflict(
+                    intArrayOf(
+                        PolynomialBooleanPropagation.lit(0, FALSE),
+                        PolynomialBooleanPropagation.lit(i, TRUE),
+                    ),
+                ),
+            )
+            propagation.backtrackTo(0)
+        }
+        assertTrue(propagation.propagate())
+        for (i in 1..watchCount) {
+            propagation.enter(PolynomialBooleanPropagation.lit(i, TRUE), implied = false)
+        }
+        assertTrue(propagation.propagate())
+        limit = spent + 50L
+
+        assertFailsWith<PolynomialInterrupted> {
+            propagation.enter(PolynomialBooleanPropagation.lit(0, TRUE), implied = false)
+            propagation.propagate()
+        }
+    }
+
     private fun pinnedBooleansWithConflictAndAtoms(pinnedBoolCount: Int, atomCount: Int): Pair<List<FormulaNode>, Int> {
         val nodes = ArrayList<FormulaNode>(pinnedBoolCount + atomCount + 7)
         // Guard g (0) and conflict variable c (1) come before pinned Booleans so the initial scan hits g first.

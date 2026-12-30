@@ -72,6 +72,7 @@ class SearchRun internal constructor(
     private var surfaceSkip = false
     private var pendingCancellation = false
     private var pendingCheck = false
+    private var pendingLeafConflict: SearchExplanation? = null
     private var retryingAssertion = false
     private var pendingLearnedPropagation: SearchPendingLearnedPropagation? = null
     internal val learnedPropagationPending: Boolean
@@ -243,7 +244,9 @@ class SearchRun internal constructor(
                 ComponentResult.Indeterminate -> return pauseLearnedPropagation()
             }
         }
-        if (!pendingCheck) lifecycle.onResume(session).toEvent(SearchComponentStop.Site.Resume)?.let { return it }
+        if (!pendingCheck && pendingLeafConflict == null) {
+            lifecycle.onResume(session).toEvent(SearchComponentStop.Site.Resume)?.let { return it }
+        }
         if (retryingAssertion) {
             if (session.cancelled()) return cancelledAssertion()
             retryingAssertion = false
@@ -281,6 +284,10 @@ class SearchRun internal constructor(
 
         override fun evaluate(): SearchStep {
             if (pendingCheck) return checkLeaf()
+            pendingLeafConflict?.let { pending ->
+                pendingLeafConflict = null
+                return conflict(pending)
+            }
             if (session.decisionLevel > queryRoot && restartBeforeBranch()) return SearchStep.Restart
             when (val node = nodePolicy.beforeBranch(session)) {
                 SearchNodeDisposition.Expand -> Unit
@@ -335,9 +342,14 @@ class SearchRun internal constructor(
         }
 
         private fun conflict(explanation: SearchExplanation?): SearchStep {
+            val resolution = if (session.hasNativeConflictResolver) null else session.explainedConflict(explanation)
+            if (resolution == null && session.consumeCancellationPollRequest() && session.cancelled()) {
+                pendingLeafConflict = explanation
+                return cancelled()
+            }
             observer.onConflict(null)
             if (session.decisionLevel == queryRoot) session.recordQueryRootConflict(explanation)
-            when (resolveExplainedConflict(explanation)) {
+            when (applyExplainedResolution(resolution)) {
                 LearnedOutcome.RESUMED -> return if (restartDue()) SearchStep.Restart else SearchStep.Next
                 LearnedOutcome.ABANDONED -> return SearchStep.Refuted
                 LearnedOutcome.UNAPPLIED -> retainExplanation(explanation)
@@ -540,18 +552,18 @@ class SearchRun internal constructor(
                 if (session.consumeCancellationPollRequest() && session.cancelled()) {
                     // Conflict analysis was cut by cancellation: retract and retry on the next slice so learning
                     // is preserved instead of falling back chronologically.
-                    session.popTo(level)
-                    pendingAdvance = true
-                    pendingCancellation = true
-                    retryingAssertion = true
-                    return TrailAdvance.Cancelled
+                    return cancelAssertion(level)
+                }
+                val resolution = if (session.hasNativeConflictResolver) {
+                    null
+                } else {
+                    session.explainedConflict(result.explanation)
+                }
+                if (resolution == null && session.consumeCancellationPollRequest() && session.cancelled()) {
+                    return cancelAssertion(level)
                 }
                 observer.onConflict(decision)
-                val outcome = if (session.hasNativeConflictResolver) {
-                    LearnedOutcome.UNAPPLIED
-                } else {
-                    resolveExplainedConflict(result.explanation)
-                }
+                val outcome = applyExplainedResolution(resolution)
                 if (outcome == LearnedOutcome.RESUMED) return TrailAdvance.Expanded
                 if (session.decisionLevel < level) return TrailAdvance.Exhausted
                 // Only an unapplied learned conflict leaves the original conflict for chronological resolvers.
@@ -562,6 +574,14 @@ class SearchRun internal constructor(
             }
         }
         return null
+    }
+
+    private fun cancelAssertion(level: Int): TrailAdvance {
+        session.popTo(level)
+        pendingAdvance = true
+        pendingCancellation = true
+        retryingAssertion = true
+        return TrailAdvance.Cancelled
     }
 
     private fun SearchDecision.tightens(context: SearchContext): Boolean = when (this) {
@@ -594,9 +614,7 @@ class SearchRun internal constructor(
         session.learn(explanation)
     }
 
-    private fun resolveExplainedConflict(explanation: SearchExplanation?): LearnedOutcome {
-        if (session.hasNativeConflictResolver) return LearnedOutcome.UNAPPLIED
-        val resolution = session.explainedConflict(explanation)
+    private fun applyExplainedResolution(resolution: SearchConflictResolution?): LearnedOutcome {
         if (resolution !is SearchConflictResolution.Backjump) return LearnedOutcome.UNAPPLIED
         val result = applyLearnedConflict(resolution.conflict)
         return when {
@@ -785,7 +803,8 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            pendingCancellation || pendingCheck || retryingAssertion || learnedPropagationPending ||
+            pendingCancellation || pendingCheck || pendingLeafConflict != null ||
+            retryingAssertion || learnedPropagationPending ||
             budgetInterrupted) return false
         if (!frontier.retainBooleanRoot(literal, minimumDecisionLevel)) return false
         queryRoot = minimumDecisionLevel + 1
@@ -794,6 +813,7 @@ class SearchRun internal constructor(
 
     internal fun releasePendingPropagation() {
         pendingLearnedPropagation = null
+        pendingLeafConflict = null
         leafRetries?.clear()
         pendingRetryBlock = null
     }
@@ -835,6 +855,7 @@ class SearchRun internal constructor(
         surfaceSkip = false
         pendingCancellation = false
         pendingCheck = false
+        pendingLeafConflict = null
         retryingAssertion = false
         pendingLearnedPropagation = null
         started = false
