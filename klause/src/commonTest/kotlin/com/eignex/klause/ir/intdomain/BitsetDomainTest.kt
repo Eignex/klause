@@ -1,9 +1,11 @@
 package com.eignex.klause.ir.intdomain
 
+import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -153,5 +155,33 @@ class BitsetDomainTest {
         assertEquals(195, wideOut.values.size)
         assertEquals(62, wideOut.lower(66))
         assertEquals(66, wideOut.higher(62))
+    }
+
+    @Test
+    fun `includeInteriorValues should restore single-word and multi-word bitset holes`() {
+        val small = ContiguousDomain(0L, 30L).excludeValue(5L).excludeValue(12L).excludeValue(25L)
+        val smallPartial = small.includeInteriorValues(longArrayOf(5L, 25L))
+        assertTrue(smallPartial is BitsetDomain)
+        assertTrue(5L in smallPartial && 25L in smallPartial && 12L !in smallPartial)
+        assertEquals(30L, smallPartial.valueCount)
+
+        val smallFull = small.includeInteriorValues(longArrayOf(5L, 12L, 25L))
+        assertTrue(smallFull is ContiguousDomain)
+        assertEquals(ContiguousDomain(0L, 30L), smallFull)
+
+        val wideHoles = longArrayOf(63L, 64L, 127L, 128L, 190L)
+        val wide = ContiguousDomain(0L, 200L).excludeValues(wideHoles)!!
+        val widePartial = wide.includeInteriorValues(longArrayOf(63L, 128L, 190L))
+        assertTrue(widePartial is BitsetDomain)
+        assertTrue(63L in widePartial && 128L in widePartial && 190L in widePartial)
+        assertFalse(64L in widePartial || 127L in widePartial)
+        assertEquals(199L, widePartial.valueCount)
+
+        val wideFull = wide.includeInteriorValues(wideHoles)
+        assertTrue(wideFull is ContiguousDomain)
+        assertEquals(ContiguousDomain(0L, 200L), wideFull)
+
+        assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(longArrayOf(128L, 64L)) }
+        assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(longArrayOf(0L, 64L)) }
     }
 }

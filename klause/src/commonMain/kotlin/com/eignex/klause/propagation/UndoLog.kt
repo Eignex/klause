@@ -1,8 +1,11 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.storage.borrowBackingArray
 
 // Column-wise undo journal: each record captures a cell's prior value, so a pop costs O(changes since the mark)
 // rather than a snapshot's O(numVars). Tags: 0 bool pin (prior is always unassigned; int columns are padding),
@@ -26,6 +29,12 @@ internal class UndoLog(pagedBool: Boolean = false) {
     // Kept apart from the domain columns so the hot mutation path pays nothing; each cell holds its own typed
     // prior-value stack, so restore is box-free.
     val revTrail = ArrayList<Trailed>()
+
+    // Lazily created on the first interior-carve replay so non-carve paths pay no allocation.
+    private var pendingCarves: PendingCarveBatch? = null
+
+    internal fun carveBatch(): PendingCarveBatch =
+        pendingCarves ?: PendingCarveBatch().also { pendingCarves = it }
 
     val size: Int get() = boolEntries?.size ?: checkNotNull(tags).size
     internal val isPureBool: Boolean get() = boolEntries != null
@@ -126,5 +135,64 @@ internal class BooleanUndoEntries {
         const val PAGE_SHIFT = 10
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
+    }
+}
+
+// Buffers interior-carve restores per variable during one undo replay so sparse and run-backed domains merge
+// all restored values in a single linear pass rather than copying the whole representation per carve.
+internal class PendingCarveBatch {
+    private val heads = MutableIntIntMap()
+    private val touchedVars = IntArrayList()
+    private val values = LongArrayList()
+    private val next = IntArrayList()
+    private val scratch = LongArrayList()
+
+    fun add(v: Int, value: Long) {
+        val node = values.size
+        values.add(value)
+        val prevHead = heads.getOrDefault(v, -1)
+        next.add(prevHead)
+        if (prevHead == -1) touchedVars.add(v)
+        heads.put(v, node)
+    }
+
+    fun discard(v: Int) {
+        if (heads.getOrDefault(v, -1) != -1) heads.remove(v)
+    }
+
+    fun flush(intDomains: Array<IntDomain>) {
+        for (ti in 0 until touchedVars.size) {
+            val v = touchedVars[ti]
+            val head = heads.getOrDefault(v, -1)
+            if (head == -1) continue
+            heads.remove(v)
+            if (next[head] == -1) {
+                intDomains[v] = intDomains[v].includeInteriorValue(values[head])
+                continue
+            }
+            scratch.clear()
+            var cur = head
+            while (cur != -1) {
+                scratch.add(values[cur])
+                cur = next[cur]
+            }
+            val sorted = scratch.borrowBackingArray()
+            val count = scratch.size
+            sorted.sort(0, count)
+            intDomains[v] = intDomains[v].includeInteriorValues(sorted, count)
+        }
+        touchedVars.clear()
+        values.clear()
+        next.clear()
+        scratch.clear()
+    }
+
+    fun clear() {
+        if (touchedVars.size == 0) return
+        for (ti in 0 until touchedVars.size) heads.remove(touchedVars[ti])
+        touchedVars.clear()
+        values.clear()
+        next.clear()
+        scratch.clear()
     }
 }
