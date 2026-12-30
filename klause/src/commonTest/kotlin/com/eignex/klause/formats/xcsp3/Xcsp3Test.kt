@@ -349,6 +349,35 @@ class Xcsp3Test {
     }
 
     @Test
+    fun `expression objectives with whitespace or explicit expression type should optimize accurately`() {
+        for ((objectiveXml, expected) in listOf(
+            "<minimize> add( x , mul(y,2) ) </minimize>" to 5.0,
+            """<minimize type="expression"> add( x , mul(y,2) ) </minimize>""" to 5.0,
+            """<maximize type="expression"> add( x , mul(y,2) , 1 ) </maximize>""" to -12.0,
+            """<minimize type="expression"> max( x , y ) </minimize>""" to 2.0,
+        )) {
+            val parsed = Xcsp3.parse(
+                """<instance type="COP"><variables><var id="x">1..3</var><var id="y">2..4</var></variables>
+                  <objectives>$objectiveXml</objectives></instance>""",
+            )
+
+            val result = parsed.minimizeObjective()
+
+            assertEquals(expected, assertIs<MinimizeResult.Optimal>(result).objective, objectiveXml)
+        }
+    }
+
+    @Test
+    fun `expression objective with child elements should be rejected`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            Xcsp3.parse(
+                """<instance type="COP"><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                  <objectives><minimize type="expression"><list>x y</list></minimize></objectives></instance>""",
+            )
+        }
+    }
+
+    @Test
     fun `a star column over a wide domain should parse as a short support below the cap`() {
         // Expanding '*' over a's 1.5M values would exceed the 1M tuple cap.
         val xml = """

@@ -369,4 +369,180 @@ class Xcsp3CompilerTest {
             assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
         }
     }
+
+    @Test
+    fun `slide template parameters should not merge with digits in following child elements`() {
+        val parsed = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="x" size="[3]">0..3</array></variables>
+                <constraints><slide><list>x[]</list><sum><list>%0 %1</list><coeffs>1 2</coeffs>
+                <condition>(eq,3)</condition></sum></slide></constraints></instance>""",
+        )
+
+        assertEquals(setOf(listOf(1L, 1L, 1L)), parsed.problem.solutions(3))
+    }
+
+    @Test
+    fun `group template parameters should not merge with digits in following child elements`() {
+        val parsed = Xcsp3.parse(
+            """<instance type="CSP"><variables>
+                <var id="i">0..2</var><var id="a">1</var><var id="b">2</var><var id="c">1</var></variables>
+                <constraints><group>
+                <element><list>%...</list><index>%0</index><value>2</value></element>
+                <args>i a b c</args></group></constraints></instance>""",
+        )
+
+        assertEquals(setOf(listOf(1L, 1L, 2L, 1L)), parsed.problem.solutions(4))
+    }
+
+    @Test
+    fun `list restriction attributes should be rejected`() {
+        val docs = listOf(
+            """<instance><variables><array id="x" size="[3]">0..2</array></variables>
+                <constraints><allDifferent><list restriction="symmetric">x[]</list>
+                </allDifferent></constraints></instance>""",
+            """<instance><variables><array id="x" size="[3]">0..2</array></variables>
+                <constraints><sum><list restriction="strictlyIncreasing">x[]</list>
+                <condition>(eq,3)</condition></sum></constraints></instance>""",
+            """<instance><variables><array id="x" size="[3]">0..2</array></variables>
+                <constraints><slide><list restriction="symmetric">x[]</list>$NE</slide></constraints></instance>""",
+            """<instance><variables><array id="x" size="[3]">0..2</array></variables>
+                <constraints><group><allDifferent><list restriction="symmetric">%0 %1 %2</list></allDifferent>
+                <args>x[]</args></group></constraints></instance>""",
+            """<instance type="COP"><variables><array id="x" size="[3]">0..2</array></variables>
+                <objectives><minimize type="sum"><list restriction="symmetric">x[]</list>
+                </minimize></objectives></instance>""",
+        )
+        for (xml in docs) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+        val accepted = Xcsp3.parse(
+            """<instance><variables><array id="x" size="[3]">0..2</array></variables>
+                <constraints><allDifferent><list>x[]</list></allDifferent></constraints></instance>""",
+        )
+        assertEquals(6, accepted.problem.solutions(3).size)
+    }
+
+    @Test
+    fun `element aliases outside variables should be rejected`() {
+        val docs = listOf(
+            """<instance><variables><var id="x">0..1</var></variables>
+                <constraints><intension id="c1">eq(x,0)</intension><intension as="c1"/></constraints></instance>""",
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                <constraints><group id="g1">$NE<args>x y</args></group><group as="g1"/></constraints></instance>""",
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                <constraints><group>$NE<args id="a1">x y</args><args as="a1"/></group></constraints></instance>""",
+            """<instance><variables><var id="x">0..1</var></variables>
+                <constraints><block id="b1"><intension>eq(x,0)</intension></block>
+                <block as="b1"/></constraints></instance>""",
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                <constraints><allDifferent><list id="l1">x y</list></allDifferent>
+                <allDifferent><list as="l1"/></allDifferent></constraints></instance>""",
+            """<instance><variables><var id="x">0..1</var></variables>
+                <constraints as="c1"/></instance>""",
+            """<instance type="COP"><variables><var id="x">0..1</var></variables>
+                <objectives><minimize as="o1"/></objectives></instance>""",
+            """<instance type="COP"><variables><var id="x">0..1</var></variables>
+                <objectives><minimize type="sum"><list as="l1"/></minimize></objectives></instance>""",
+            """<instance type="COP"><variables><var id="x">0..1</var></variables>
+                <objectives as="o1"/></instance>""",
+        )
+        for (xml in docs) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+    }
+
+    @Test
+    fun `an aliased array should preserve per-cell domains of its source array`() {
+        val sparse = Xcsp3.parse(
+            """<instance type="CSP"><variables>
+                <array id="y" size="[2]"><domain for="y[0]">0..1</domain><domain for="y[1]">2..3</domain></array>
+                <array id="w" size="[2]" as="y"/>
+                </variables><constraints>
+                <intension>eq(y[0],w[0])</intension><intension>eq(y[1],w[1])</intension>
+                </constraints></instance>""",
+        )
+        assertEquals(4, sparse.problem.solutions(4).size)
+
+        val denseWithOthers = Xcsp3.parse(
+            """<instance type="CSP"><variables>
+                <array id="y" size="[2]"><domain for="y[0]">0..1</domain><domain for="others">2..3</domain></array>
+                <array id="w" size="[2]" as="y"/>
+                <array id="z" size="[2]" as="w"/>
+                </variables></instance>""",
+        )
+        val denseBounds = denseWithOthers.intVarNames.mapValues { (_, v) ->
+            denseWithOthers.problem.intDomainOrNull(v)!!.let { it.min to it.max }
+        }
+        assertEquals(
+            mapOf(
+                "y[0]" to (0L to 1L), "y[1]" to (2L to 3L),
+                "w[0]" to (0L to 1L), "w[1]" to (2L to 3L),
+                "z[0]" to (0L to 1L), "z[1]" to (2L to 3L),
+            ),
+            denseBounds,
+        )
+
+        val partialShifted = Xcsp3.parse(
+            """<instance type="CSP"><variables>
+                <array id="y" size="[3]" startIndex="1">
+                <domain for="y[1]">0..1</domain><domain for="y[3]">4..5</domain></array>
+                <array id="w" size="[3]" startIndex="1" as="y"/>
+                </variables></instance>""",
+        )
+        val partialBounds = partialShifted.intVarNames.mapValues { (_, v) ->
+            partialShifted.problem.intDomainOrNull(v)!!.let { it.min to it.max }
+        }
+        assertEquals(
+            mapOf(
+                "y[1]" to (0L to 1L), "y[3]" to (4L to 5L),
+                "w[1]" to (0L to 1L), "w[3]" to (4L to 5L),
+            ),
+            partialBounds,
+        )
+    }
+
+    @Test
+    fun `aliasing a mixed array with a mismatched shape or single variable should be rejected`() {
+        val docs = listOf(
+            """<instance><variables>
+                <array id="y" size="[2]"><domain for="y[0]">0..1</domain><domain for="y[1]">2..3</domain></array>
+                <array id="w" size="[3]" as="y"/></variables></instance>""",
+            """<instance><variables>
+                <array id="y" size="[2]"><domain for="y[0]">0..1</domain><domain for="y[1]">2..3</domain></array>
+                <array id="w" size="[2]" startIndex="1" as="y"/></variables></instance>""",
+            """<instance><variables>
+                <array id="y" size="[2]"><domain for="y[0]">0..1</domain><domain for="y[1]">2..3</domain></array>
+                <var id="v" as="y"/></variables></instance>""",
+            """<instance><variables><array id="w" size="[2]" as="w"/></variables></instance>""",
+        )
+        for (xml in docs) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+
+        val uniformAlias = Xcsp3.parse(
+            """<instance><variables>
+                <array id="u" size="[2]">0..1</array>
+                <array id="w" size="[3]" startIndex="1" as="u"/>
+                <var id="v" as="u"/></variables></instance>""",
+        )
+        assertEquals(setOf("u[0]", "u[1]", "w[1]", "w[2]", "w[3]", "v"), uniformAlias.intVarNames.keys)
+    }
+
+    @Test
+    fun `intension groups should accept expression arguments`() {
+        val parsed = Xcsp3.parse(
+            """<instance type="CSP"><variables>
+                <var id="x">0..4</var><var id="y">0..4</var><var id="z">0..4</var></variables>
+                <constraints><group>
+                <intension>eq(%0,%1)</intension>
+                <args>add(x,1) y</args>
+                <args>mul(x,2) z</args>
+                </group></constraints></instance>""",
+        )
+
+        assertEquals(
+            setOf(listOf(0L, 1L, 0L), listOf(1L, 2L, 2L), listOf(2L, 3L, 4L)),
+            parsed.problem.solutions(3),
+        )
+    }
 }
