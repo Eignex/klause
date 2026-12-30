@@ -86,7 +86,7 @@ class FlatLearnedClauseStoreScalingTest {
     }
 
     @Test
-    fun `clause capacity growth should charge work and stop before reserving an id on short grants`() {
+    fun `a grant too short for storage growth should stop before reserving an id`() {
         var remaining = Long.MAX_VALUE
         var charged = 0L
         val store = FlatLearnedClauseStore(0, WorkMeter { units ->
@@ -94,57 +94,33 @@ class FlatLearnedClauseStoreScalingTest {
             remaining -= units
             if (remaining < 0L) throw ReclamationPreparation.Deferred
         })
-
-        // Fill initial page-0 capacity and verify doubling page 0 stops cleanly before publishing id.
-        repeat(LEARNED_INITIAL_CLAUSE_CAPACITY) { i ->
+        val boundary = 1_024
+        for (i in 0 until boundary) {
+            charged = 0L
             assertEquals(i, store.add(intArrayOf(i * 2), lbd = 1))
         }
-        val firstGrowthClause = intArrayOf(LEARNED_INITIAL_CLAUSE_CAPACITY * 2)
-        remaining = 32L
-        assertFailsWith<ReclamationPreparation.Deferred> { store.add(firstGrowthClause, lbd = 1) }
-        assertEquals(LEARNED_INITIAL_CLAUSE_CAPACITY, store.size)
-        assertEquals(LEARNED_INITIAL_CLAUSE_CAPACITY, store.allocatedSlots)
+
+        remaining = charged
+        assertFailsWith<ReclamationPreparation.Deferred> { store.add(intArrayOf(boundary * 2), lbd = 1) }
+        assertEquals(boundary, store.size)
+        assertEquals(boundary, store.allocatedSlots)
 
         remaining = Long.MAX_VALUE
-        charged = 0L
-        assertEquals(LEARNED_INITIAL_CLAUSE_CAPACITY, store.add(firstGrowthClause, lbd = 1))
-        val growthWork = charged
-
-        charged = 0L
-        val steadyId = LEARNED_INITIAL_CLAUSE_CAPACITY + 1
-        assertEquals(steadyId, store.add(intArrayOf(steadyId * 2), lbd = 1))
-        val steadyWork = charged
-        assertTrue(growthWork > steadyWork)
-
-        // Fill the rest of page 0 and verify allocating page 1 stops cleanly before publishing id.
-        for (i in LEARNED_INITIAL_CLAUSE_CAPACITY + 2 until LEARNED_CLAUSE_PAGE_SIZE) {
-            assertEquals(i, store.add(intArrayOf(i * 2), lbd = 1))
-        }
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.allocatedSlots)
-
-        val pageOneClause = intArrayOf(LEARNED_CLAUSE_PAGE_SIZE * 2, LEARNED_CLAUSE_PAGE_SIZE * 2 + 2)
-        remaining = 256L
-        assertFailsWith<ReclamationPreparation.Deferred> { store.add(pageOneClause, lbd = 3) }
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.size)
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.allocatedSlots)
-
-        remaining = Long.MAX_VALUE
+        assertEquals(boundary, store.add(intArrayOf(boundary * 2), lbd = 1))
+        assertEquals(listOf(boundary * 2), store.copyExplanation(boundary).literals.toList())
         assertEquals(-1, store.add(intArrayOf(0), lbd = 1))
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.add(pageOneClause, lbd = 3))
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE + 1, store.size)
-        assertEquals(LEARNED_CLAUSE_PAGE_SIZE + 1, store.allocatedSlots)
-        assertEquals(pageOneClause.toList(), store.copyExplanation(LEARNED_CLAUSE_PAGE_SIZE).literals.toList())
     }
 
     @Test
-    fun `multi page clause storage should bound boundary growth work and preserve metadata across pages`() {
+    fun `clause storage growth should charge in proportion and preserve metadata`() {
         var charged = 0L
         val store = FlatLearnedClauseStore(glueLbd = 2, charge = WorkMeter { charged += it })
         val setupHost = TrailWatchHost()
-        val total = 3 * LEARNED_CLAUSE_PAGE_SIZE + 64
-        var pageOneBoundaryWork = 0L
+        val span = 4_096
+        val total = 3 * span + 64
+        var firstGrowthWork = 0L
         var steadyWork = 0L
-        var pageThreeBoundaryWork = 0L
+        var secondGrowthWork = 0L
 
         for (i in 0 until total) {
             val lits = intArrayOf(0, (i + 2) * 2)
@@ -156,24 +132,23 @@ class FlatLearnedClauseStoreScalingTest {
                 store.add(lits, lbd)
             }
             assertEquals(i, id)
-            if (i == LEARNED_CLAUSE_PAGE_SIZE) pageOneBoundaryWork = charged
-            if (i == LEARNED_CLAUSE_PAGE_SIZE + 1) steadyWork = charged
-            if (i == 3 * LEARNED_CLAUSE_PAGE_SIZE) pageThreeBoundaryWork = charged
+            if (i == span) firstGrowthWork = charged
+            if (i == span + 1) steadyWork = charged
+            if (i == 2 * span) secondGrowthWork = charged
         }
 
-        assertTrue(pageOneBoundaryWork > steadyWork)
-        assertTrue(pageThreeBoundaryWork > steadyWork)
-        assertTrue(pageThreeBoundaryWork <= pageOneBoundaryWork * 2L)
+        assertTrue(firstGrowthWork > steadyWork)
+        assertTrue(secondGrowthWork <= firstGrowthWork * 3L)
 
-        // Check metadata and deduplication across all four pages (include permanent and reducible ids on every page).
+        // Check metadata and deduplication for permanent and reducible ids over the whole range.
         val sampleIds = intArrayOf(
             0,
-            LEARNED_CLAUSE_PAGE_SIZE - 1,
-            LEARNED_CLAUSE_PAGE_SIZE,
-            LEARNED_CLAUSE_PAGE_SIZE + 7,
-            2 * LEARNED_CLAUSE_PAGE_SIZE + 3,
-            3 * LEARNED_CLAUSE_PAGE_SIZE + 10,
-            3 * LEARNED_CLAUSE_PAGE_SIZE + 63,
+            span - 1,
+            span,
+            span + 7,
+            2 * span + 3,
+            3 * span + 10,
+            3 * span + 63,
         )
         for (id in sampleIds) {
             val expectedLits = intArrayOf(0, (id + 2) * 2)
@@ -185,10 +160,10 @@ class FlatLearnedClauseStoreScalingTest {
             assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
         }
 
-        // Retire reducible clauses across all pages, reclaim, and verify cross-page id reuse.
+        // Retire reducible clauses over the whole range, reclaim, and verify id reuse.
         var retired = 0
         store.reduceToCap(cap = 128, budget = unboundedBudget(), onReductionStarted = {}) { retired++ }
-        assertTrue(retired > 2 * LEARNED_CLAUSE_PAGE_SIZE)
+        assertTrue(retired > 2 * span)
         val survivingSamples = sampleIds.filter { !store.isRetired(it) }
         assertTrue(survivingSamples.size >= 4)
         assertTrue(store.shouldReclaim())

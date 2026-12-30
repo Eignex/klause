@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.compactRelaxationSupported
@@ -21,19 +22,19 @@ import com.eignex.klause.lp.engine.withTuning
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 
-internal fun BakedProblem.admitsPresolveComponentProof(
+internal fun Problem.admitsPresolveComponentProof(
     token: ExecutionControl = ExecutionControl.Never,
     tuning: LpBoundingTuning = LpBoundingTuning.DEFAULT,
 ): Boolean {
     if (numRealVars != 0 || numBoolVars != 0 || intBounds.hasOpenSides ||
-        factorProjections?.builtInRelaxation == false
+        attachedFactorProjections()?.builtInRelaxation == false
     ) return false
     // Source validation can accept points outside the nominal integer relaxation.
     if (semantics.relaxesFeasibility) return false
@@ -59,7 +60,7 @@ internal fun BakedProblem.admitsPresolveComponentProof(
 }
 
 internal fun presolveComponentProof(
-    problem: BakedProblem,
+    problem: Problem,
     token: ExecutionControl,
     randomSeed: Long?,
     stats: LpStatsSink,
@@ -126,7 +127,7 @@ internal fun presolveComponentProof(
     }
 }
 
-private fun BakedProblem.hasCompactSourceBlock(token: ExecutionControl, tuning: LpBoundingTuning): Boolean {
+private fun Problem.hasCompactSourceBlock(token: ExecutionControl, tuning: LpBoundingTuning): Boolean {
     if (!token.reserveProofWork(8L * numIntVars + 3L * numFactors)) return false
     val connected = IntDisjointSet(numIntVars)
     val present = BooleanArray(numIntVars)
@@ -177,7 +178,7 @@ private fun Factor.proofRowVariables(token: ExecutionControl): IntArray? = when 
 private fun Factor.proofRowCount(): Int =
     if (this is Linear && isRange) 2 else 1
 
-private fun prepareProofParent(problem: BakedProblem, token: ExecutionControl, lpTuning: LpTuning): LpModel {
+private fun prepareProofParent(problem: Problem, token: ExecutionControl, lpTuning: LpTuning): LpModel {
     // The proof query owns no objective, template or mutable search state.
     val relaxer = CpToLpRelaxation(
         problem, objective = null, deferred = true, reuseSourceTemplates = false, lpTuning = lpTuning,

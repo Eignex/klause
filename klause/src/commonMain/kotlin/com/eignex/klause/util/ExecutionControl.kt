@@ -42,6 +42,11 @@ open class ExecutionControl(
 
     internal open fun nonQuotaCancelled(): Boolean = isCancelled()
 
+    // Number of checkpoints this control can pass without polling a live limit or meter.
+    internal open fun unmeteredSteps(): Int = 0
+
+    internal open fun consumeUnmeteredSteps(steps: Int): Unit = Unit
+
     /** Observe the live stop predicate. */
     @Suppress("NOTHING_TO_INLINE") // Keep callable forwarding out of bounded C1 inlining depth.
     inline operator fun invoke(): Boolean = this !== Never && isCancelled()

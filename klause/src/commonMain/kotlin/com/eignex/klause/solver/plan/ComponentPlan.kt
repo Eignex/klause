@@ -14,7 +14,6 @@ import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpIntId
 import com.eignex.klause.stats.PresolveLane
@@ -31,7 +30,9 @@ import com.eignex.klause.theory.qflra.supportsExactBooleanRelations
 import com.eignex.klause.theory.qflra.supportsExactLira
 import com.eignex.klause.theory.qflra.supportsExactLra
 import com.eignex.klause.theory.rebindEncoding
+import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 

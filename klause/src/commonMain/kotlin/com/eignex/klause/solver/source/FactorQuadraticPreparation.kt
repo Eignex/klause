@@ -6,7 +6,6 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.presolve.OpenPresolveResult
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -17,6 +16,7 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.observedPolynomialPlan
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withPreparationStop
 
 internal fun prepareFactorQuadratic(
     request: SourceSetupRequest,

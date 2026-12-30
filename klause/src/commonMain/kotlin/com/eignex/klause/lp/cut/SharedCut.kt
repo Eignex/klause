@@ -32,6 +32,9 @@ interface CutSharing {
     /** This worker's globally-valid cuts, in portable form. */
     fun exportGlobalCuts(): List<SharedCut>
 
+    /** Globally-valid cuts added since the previous export of new cuts. */
+    fun exportNewGlobalCuts(): List<SharedCut> = exportGlobalCuts()
+
     /** Fold [cuts] published by other workers into this worker's local pool (skipping any whose
      *  variables it has no column for). [origins], parallel to [cuts], names the worker each came from, a
      *  negative entry naming none. */

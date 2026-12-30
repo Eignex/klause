@@ -28,6 +28,8 @@ import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.LeafLinearEncoding
+import com.eignex.klause.solver.validation.LeafLinearEncodingProvider
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.stats.LpRoute

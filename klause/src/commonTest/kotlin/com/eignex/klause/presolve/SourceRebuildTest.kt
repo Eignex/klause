@@ -314,4 +314,50 @@ class SourceRebuildTest {
         assertContentEquals(longArrayOf(14L, 4L), liftedFull.ints)
         assertContentEquals(doubleArrayOf(24.0, 5.0), liftedFull.reals)
     }
+
+    @Test
+    fun `direction lift should clear integer denominators from quotient elimination`() {
+        val rebuild = SourceRebuilds(
+            listOf(
+                RebuildStep.QuotientValue(
+                    1, 2L, intArrayOf(0), longArrayOf(-3L), 7L, roundDown = false, clamp = 0L,
+                ),
+            ),
+        )
+
+        val (reals, ints) = assertNotNull(
+            rebuild.liftDirection(
+                realDirection = emptyList(),
+                intDirection = listOf(BigFraction.MINUS_ONE, BigFraction.ZERO),
+                numSourceReals = 0,
+                numSourceInts = 2,
+            ),
+        )
+
+        assertEquals(emptyList(), reals)
+        assertEquals(listOf(BigFraction.ofLong(-7L), BigFraction.ofLong(3L)), ints)
+    }
+
+    @Test
+    fun `direction lift should scale real and integer steps by the least common integer denominator`() {
+        val rebuild = SourceRebuilds(
+            listOf(
+                RebuildStep.AffineValue(1, 0L, intArrayOf(0), longArrayOf(3L), divisor = 4L),
+                RebuildStep.QuotientValue(2, 0L, intArrayOf(0), longArrayOf(5L), divisor = 6L,
+                    roundDown = false, clamp = null),
+            ),
+        )
+
+        val (reals, ints) = assertNotNull(
+            rebuild.liftDirection(
+                realDirection = listOf(BigFraction.of(1L, 2L)),
+                intDirection = listOf(BigFraction.ONE, BigFraction.ZERO, BigFraction.ZERO),
+                numSourceReals = 1,
+                numSourceInts = 3,
+            ),
+        )
+
+        assertEquals(listOf(BigFraction.ofLong(6L)), reals)
+        assertEquals(listOf(BigFraction.ofLong(12L), BigFraction.ofLong(9L), BigFraction.ofLong(10L)), ints)
+    }
 }

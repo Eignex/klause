@@ -5,6 +5,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.validation.LeafLinearEncoding
+import com.eignex.klause.solver.validation.LeafLinearEncodingProvider
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

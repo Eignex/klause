@@ -3,11 +3,11 @@ package com.eignex.klause.theory
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.lp.relaxation.LeafLinearEncoding
-import com.eignex.klause.lp.relaxation.LeafLinearEncodingProvider
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.validation.LeafLinearEncoding
+import com.eignex.klause.solver.validation.LeafLinearEncodingProvider
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 

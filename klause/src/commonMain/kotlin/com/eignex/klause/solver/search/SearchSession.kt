@@ -158,6 +158,8 @@ class SearchSession(
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
+    internal fun denseBoolAssignmentsOrNull(): LongArray? = trail.denseAssignmentsOrNull()
+
     internal fun booleansWithFalseDefault(count: Int): BooleanArray {
         val literals = trail.boolTrail
         // Other theories can assign auxiliary Booleans outside the prefix paid for by the caller.

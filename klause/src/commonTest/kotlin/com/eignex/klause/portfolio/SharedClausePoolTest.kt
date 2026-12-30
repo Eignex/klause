@@ -485,6 +485,38 @@ class SharedClausePoolTest {
         assertTrue(drained.any { it.atomQuads.isNotEmpty() })
     }
 
+    @Test
+    fun `unit only exchange should skip multi literal clauses and cap imports per session`() {
+        for (native in listOf(false, true)) {
+            val seed = listOf(Clause(intArrayOf(Lit.make(22, true), Lit.make(23, true))))
+            val problem = Problem(24, 0, emptyArray(), seed)
+            val pool = SharedClausePool(booleanOnly = true)
+            val nonUnits = (0 until 10).map { i ->
+                SharedClause(intArrayOf(Lit.make(10 + i, true), Lit.make(11 + i, true)), LongArray(0), lbd = 1)
+            }
+            val units = (0 until 8).map { i ->
+                SharedClause(intArrayOf(Lit.make(i, true)), LongArray(0), lbd = 1)
+            }
+            pool.publish(nonUnits + units, origin = 2)
+            val exchange = PoolClauseExchange(pool, origin = 1, unitsOnly = true, maxSessionImports = 3)
+
+            val session = PropagationSession(problem, nativeSat = native)
+            exchange.onSearchStart(session)
+            assertEquals(3, session.learnedClauseCount)
+            assertTrue((0 until session.learnedClauseCount).all { session.learnedClauseLiterals(it).size == 1 })
+
+            // Further restarts on the same session respect the per-session cap.
+            exchange.onRestart(session)
+            assertEquals(3, session.learnedClauseCount)
+
+            // A fresh session resets the cap and still skips non-unit clauses.
+            val fresh = PropagationSession(problem, nativeSat = native)
+            exchange.onSearchStart(fresh)
+            assertEquals(3, fresh.learnedClauseCount)
+            assertTrue((0 until fresh.learnedClauseCount).all { fresh.learnedClauseLiterals(it).size == 1 })
+        }
+    }
+
     private class PortfolioExchangeFixture(problem: Problem, pool: SharedClausePool) {
         val session = PropagationSession(problem)
         val exchange = PoolClauseExchange(pool)

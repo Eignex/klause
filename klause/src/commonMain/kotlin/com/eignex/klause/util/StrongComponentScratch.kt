@@ -27,6 +27,10 @@ internal class StrongComponentScratch(val capacity: Int) {
     fun reset(total: Int) {
         index.fill(-1, 0, total)
         onStack.fill(false, 0, total)
+        beginSparse(total)
+    }
+
+    fun beginSparse(total: Int) {
         activeTotal = total
         start = 0
         depth = -1

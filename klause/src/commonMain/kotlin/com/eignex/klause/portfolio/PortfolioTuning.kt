@@ -137,6 +137,19 @@ internal const val CLAUSE_RECLAMATION_SCRATCH: Int = 2_000_000
 internal const val CLAUSE_SHARE_MAX_LBD: Int = 6
 internal const val CLAUSE_SHARE_MAX_LEN: Int = 12
 
+// Direct bucket table dimensions for O(N) shared-clause-pool compaction: covers LBD 0..15 and exact lengths 0..14
+// (comfortably above CLAUSE_SHARE_MAX_LBD and CLAUSE_SHARE_MAX_LEN) without sorting. Clauses exceeding either range
+// fall into the overflow bucket and are sorted with heapSort only when that bucket straddles the compaction cutoff,
+// preserving identical eviction order.
+internal const val CLAUSE_COMPACT_FAST_LBD_BUCKETS: Int = 16
+internal const val CLAUSE_COMPACT_FAST_LEN_BUCKETS: Int = 16
+
+// Cap on peer unit clauses imported per short-lived ALNS repair session. Unit clauses fix literals or tighten domains
+// at root with zero watch overhead, whereas draining multi-literal glue clauses into throwaway repair sessions
+// (rebuilt on each stale reseed) wastes import work without improving short bounded repairs. Exceeding the cap stops
+// importing further units for that repair session while retaining already-imported units and keeping the repair sound.
+internal const val ALNS_REPAIR_MAX_IMPORT_CLAUSES: Int = 512
+
 // Buffered learned clauses before a search-session bridge flushes early to the shared pool, avoiding a pool lock per
 // conflict while bounding memory between restarts and pauses; reaching it triggers an export flush (or drops further
 // buffering while cancelled).

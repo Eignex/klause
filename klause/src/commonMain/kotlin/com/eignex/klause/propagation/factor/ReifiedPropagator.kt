@@ -8,25 +8,23 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.localsearch.Invariant
-import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.localsearch.LocalSearchState
-import com.eignex.klause.localsearch.invariantProjection
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.OptionalPresence
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.solution.Assumptions
 import com.eignex.util.arrays.binarySearchLong
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import kotlin.random.Random
 
 private class GenericLeafEvaluator(
     val bodyBools: IntArray,
     val bodyInts: IntArray,
-    val state: LocalSearchState,
-    val invariant: Invariant,
+    val localBody: Factor,
 )
 
 internal class ReifiedPropagator(
@@ -227,16 +225,33 @@ internal class ReifiedPropagator(
         val eval = (state.refPayload[factorId] as? GenericLeafEvaluator) ?: buildLeafEvaluator().also {
             state.refPayload[factorId] = it
         }
-        for (i in eval.bodyBools.indices) {
+        val domains = Array(eval.bodyInts.size) { i ->
             state.checkFiniteWork()
-            eval.state.assignment.setBool(i, state.boolValues[eval.bodyBools[i]] == true)
+            val value = state.intDomains[eval.bodyInts[i]].min
+            IntDomain(value, value)
         }
-        for (i in eval.bodyInts.indices) {
+        val boolKeys = IntArray(eval.bodyBools.size) { it }
+        val boolVals = BooleanArray(eval.bodyBools.size) { i ->
             state.checkFiniteWork()
-            eval.state.assignment.setInt(i, state.intDomains[eval.bodyInts[i]].min)
+            state.boolValues[eval.bodyBools[i]] == true
         }
-        eval.invariant.initialize(eval.state, 0)
-        return !eval.invariant.isViolated(eval.state, 0)
+        val localProblem = Problem(eval.bodyBools.size, eval.bodyInts.size, domains, arrayOf(eval.localBody))
+        val localState = PropagationState(
+            localProblem,
+            Assumptions(boolKeys, boolVals, emptyIntArray(), emptyLongArray()),
+            nativeSat = false,
+        )
+        val remaining = state.workLimit - state.work
+        if (remaining <= 0L) throw FinitePropagationInterrupted()
+        localState.workLimit = remaining
+        val conflict = if (!localState.seeded) {
+            emptyIntArray()
+        } else {
+            localState.runToFixpoint(allFactors = true, cancellation = state.finiteWork.cancellation)
+        }
+        state.work += localState.work
+        if (localState.runCancelled) throw FinitePropagationInterrupted()
+        return conflict == null
     }
 
     private fun buildLeafEvaluator(): GenericLeafEvaluator {
@@ -247,10 +262,7 @@ internal class ReifiedPropagator(
         val intTable = if (maxInt >= 0) IntArray(maxInt + 1) { -1 } else IntArray(0)
         for (i in bodyInts.indices) intTable[bodyInts[i]] = i
         val localBody = body.remap(VarRemap.takeCoordinates(boolTable, intTable))
-        val domains = Array(bodyInts.size) { IntDomain(Long.MIN_VALUE, Long.MAX_VALUE) }
-        val localProblem = Problem(bodyBools.size, bodyInts.size, domains, arrayOf(localBody))
-        val localState = LocalSearchState(LocalSearchModel.open(localProblem), Random(0))
-        return GenericLeafEvaluator(bodyBools, bodyInts, localState, localBody.invariantProjection(domains))
+        return GenericLeafEvaluator(bodyBools, bodyInts, localBody)
     }
 
     private fun collectAntecedents(state: PropagationState, includeAux: Boolean): IntArray? {

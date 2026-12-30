@@ -42,6 +42,8 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchValueKey
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.rawBoolValue
+import com.eignex.klause.solver.search.rawLiteralTruth
 import com.eignex.klause.theory.euf.ArrayTheoryComponent
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.CongruenceModel
@@ -272,7 +274,9 @@ class SmtTermSession internal constructor(
         sharer = EqualitySharingComponent(cc, lira)
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, sharer, ::syncAllocatedBools)
-        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { completeBooleans { combinedControl() } }
+        lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { variable ->
+            !arithmeticVariables.isEmpty() && variable in arithmeticVariables && lira.comparisonValue(variable shl 1)
+        }
         bvDomain = BitVectorDomainComponent(
             cc = cc,
             onBoolAllocated = ::syncAllocatedBools,
@@ -1836,7 +1840,7 @@ class SmtTermSession internal constructor(
 
             override fun onModel(model: AssembledSearchModel) {
                 // An accepted leaf keeps its model even when the query is stopped now.
-                val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                val boolVals = completeAcceptedBooleans()
                 // The snapshot may add arithmetic columns, which the point does not cover.
                 capturedCell = cost?.let { captureCell(it, boolVals) }
                 capturedModel = captureModelSnapshot(boolVals)
@@ -2549,31 +2553,41 @@ class SmtTermSession internal constructor(
         return boolTerm(lit)
     }
 
-    // Completes the assignment of the current leaf. An open comparison reads the arithmetic point, and any other open
-    // Boolean is false.
-    private inline fun completeBooleans(stopped: () -> Boolean): BooleanArray? {
+    // Materializes an independent Boolean snapshot for an accepted leaf. Unassigned variables filled by lazy
+    // bit-vector checks keep their computed values, open comparisons read the arithmetic point, and any other
+    // open Boolean is false.
+    private fun completeAcceptedBooleans(): BooleanArray {
         combinedControl.charge(allocatedBoolCount.toLong())
-        if (stopped()) return null
-        if (arithmeticVariables.isEmpty()) return search.booleansWithFalseDefault(allocatedBoolCount)
-        val values = BooleanArray(allocatedBoolCount)
-        for (variable in values.indices) {
-            val assigned = search.boolValue(variable)
-            if (assigned != null) {
-                values[variable] = assigned
-            } else if (variable in arithmeticVariables) {
-                if (stopped()) return null
-                values[variable] = lira.comparisonValue(variable shl 1)
+        val values = if (arithmeticVariables.isEmpty()) {
+            search.booleansWithFalseDefault(allocatedBoolCount)
+        } else {
+            BooleanArray(allocatedBoolCount).also { array ->
+                for (variable in array.indices) {
+                    val assigned = search.rawBoolValue(variable)
+                    if (assigned >= 0) {
+                        array[variable] = assigned == 1
+                    } else if (variable in arithmeticVariables) {
+                        array[variable] = lira.comparisonValue(variable shl 1)
+                    }
+                }
             }
         }
+        lazyBv.applyCompletedValues(search, values)
         return values
     }
 
     // Reads one literal of the completion, so that a few words do not take every Boolean of the session.
     private fun completedTruth(literal: Int): Boolean {
-        lazyBv.completedValues?.let { return it.truth(literal) }
+        val assigned = search.rawLiteralTruth(literal)
+        if (assigned >= 0) return assigned == 1
         val variable = literal ushr 1
-        val value = search.boolValue(variable)
-            ?: (variable in arithmeticVariables && lira.comparisonValue(variable shl 1))
+        val filled = lazyBv.completedBoolValue(search, variable)
+        val value = when {
+            filled >= 0 -> filled == 1
+            !arithmeticVariables.isEmpty() && variable in arithmeticVariables ->
+                lira.comparisonValue(variable shl 1)
+            else -> false
+        }
         return value == Lit.isPositive(literal)
     }
 

@@ -13,7 +13,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
@@ -26,7 +25,9 @@ import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction

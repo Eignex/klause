@@ -5,8 +5,8 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.OWN_ORIGIN
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayList

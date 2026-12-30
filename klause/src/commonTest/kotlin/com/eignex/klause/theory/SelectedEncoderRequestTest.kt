@@ -1,4 +1,4 @@
-package com.eignex.klause.projection
+package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
@@ -7,15 +7,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.theory.BuiltInEncoderProvider
-import com.eignex.klause.theory.EncodedTheoryFactor
-import com.eignex.klause.theory.Encoder
-import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.theory.EncoderFailure
-import com.eignex.klause.theory.EncoderProvider
-import com.eignex.klause.theory.EncoderSupport
-import com.eignex.klause.theory.EncodingTarget
-import com.eignex.klause.theory.linearTheoryModel
+import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter

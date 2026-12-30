@@ -1,34 +1,16 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
+import com.eignex.klause.solver.search.LearnedPolicyRows
+import com.eignex.klause.solver.search.LearnedRowColumn
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
-
-// The policy columns every learned row store keeps, whichever engine owns the row's payload and watches.
-internal object LearnedRowColumn {
-    const val LBD = 0
-    const val PERMANENT = 1
-    const val TIER = 2
-    const val BOOL_REASONS = 3
-    const val STAGES = 4
-    const val ORIGIN = 5
-}
-
-// The bits of [LearnedRowColumn.STAGES].
-internal object LearnedRowStage {
-    const val ASSERTED = 1
-    const val CONSUMED = 2
-    const val PENDING_ATTACH = 4
-    const val RETIRED = 8
-    const val PURE_BOOL = 16
-    const val USED = 32
-    const val MISMATCHED_LEVEL_PIN = 64
-    const val RECHECK_QUEUED = 128
-}
 
 // The quality, lifetime and use marks of one engine's learned rows, and the resumable cap pass that retires them.
 // The engine keeps the payloads, watches and pending work, and decides which rows a reason still holds.
@@ -59,17 +41,9 @@ internal open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle:
     fun retiredOf(index: Int): Boolean = hasStage(index, LearnedRowStage.RETIRED)
     fun usedOf(index: Int): Boolean = hasStage(index, LearnedRowStage.USED)
 
-    fun hasStage(index: Int, stage: Int): Boolean = rows[index, LearnedRowColumn.STAGES] and stage != 0
-
-    fun addStage(index: Int, stage: Int) {
-        rows[index, LearnedRowColumn.STAGES] = rows[index, LearnedRowColumn.STAGES] or stage
-    }
-
-    // A released row reads as retired with no other stage set and has no slot to write.
-    fun clearStage(index: Int, stage: Int) {
-        if (!hasStage(index, stage)) return
-        rows[index, LearnedRowColumn.STAGES] = rows[index, LearnedRowColumn.STAGES] and stage.inv()
-    }
+    fun hasStage(index: Int, stage: Int): Boolean = rows.hasStage(index, stage)
+    fun addStage(index: Int, stage: Int) = rows.addStage(index, stage)
+    fun clearStage(index: Int, stage: Int) = rows.clearStage(index, stage)
 
     // Lowers the row's LBD to [lbd]; false when it was already as good.
     fun lowerLbd(index: Int, lbd: Int): Boolean {

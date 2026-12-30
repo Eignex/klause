@@ -2,7 +2,10 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ClausePages
+import com.eignex.klause.solver.search.LEARNED_POLICY_INITIAL_ROWS
 import com.eignex.klause.solver.search.LearnedKind
+import com.eignex.klause.solver.search.LearnedRowColumn
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.ExecutionControl

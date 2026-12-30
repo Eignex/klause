@@ -52,6 +52,9 @@ internal class SearchTrail {
     val rootFixedCount: Int get() = levelEnd(0)
     val booleanCount: Int get() = boolTrail.size
 
+    fun denseAssignmentsOrNull(): LongArray? =
+        if (sparseBoolAssignments == null) denseBoolAssignments else null
+
     // One entry per Boolean assignment and per integer variable whose facts changed at a level, the trail a
     // restart policy compares against its recent average.
     val size: Int get() = boolTrail.size + intFactEntries

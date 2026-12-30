@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingScrat
 import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.propagation.factor.table.TablePropagator
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -27,6 +28,7 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
@@ -435,6 +437,7 @@ class PropagationState private constructor(
     internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
 
     internal var holeReasonScratch: ReasonScratch? = null
+    internal var divModReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     // Count of parked compact linear scans so completed fires skip factor and payload lookups.
@@ -486,6 +489,7 @@ class PropagationState private constructor(
 
     // Retained DivMod cells have a state-wide allowance; replaced payloads reuse their reservation.
     internal var divModSupportCells: Int = 0
+    internal var divModSupportScratch: Array<LongHashSet>? = null
 
     internal var mddPathWeightCells: Int = 0
 

@@ -258,11 +258,18 @@ internal data class AlnsWorkerConfig(
         tally: ContributionTally? = null,
         lpConfig: LpConfig? = null,
     ): BacktrackParams {
-        // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies
-        // inbound peer clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
-        val exchange = PoolClauseExchange(
-            clauses ?: SharedClausePool(), origin = origin, tally = tally, meter = meter,
-        ).conditioned()
+        // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies a bounded
+        // set of peer unit clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
+        val exchange = clauses?.let {
+            PoolClauseExchange(
+                it,
+                origin = origin,
+                tally = tally,
+                meter = meter,
+                unitsOnly = true,
+                maxSessionImports = ALNS_REPAIR_MAX_IMPORT_CLAUSES,
+            ).conditioned()
+        }
         return BacktrackParams(
             randomSeed = seed,
             clauseExchange = exchange,

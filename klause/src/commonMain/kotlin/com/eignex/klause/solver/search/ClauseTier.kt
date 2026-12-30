@@ -1,4 +1,4 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solver.search
 
 // Three-tier learned-clause classification (C. Oh, "Between SAT and UNSAT: The Fundamental Difference in CDCL
 // SAT", SAT 2015, https://doi.org/10.1007/978-3-319-24318-4_23). The tier is persistent per-clause state rather

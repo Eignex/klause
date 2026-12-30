@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.smt
 
-import com.eignex.klause.propagation.PagedPropagationInts
 import com.eignex.klause.solver.search.BooleanVariableBranching
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.BranchingState
@@ -8,6 +7,7 @@ import com.eignex.klause.solver.search.DYNAMIC_BOOL_GROWTH_SLACK
 import com.eignex.klause.solver.search.TRAIL_DENSE_BOOL_LIMIT
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.Vsids
+import com.eignex.klause.util.PagedIntColumn
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.random.Random
@@ -19,7 +19,7 @@ internal class SmtBranching : BooleanVariableBranching, BranchingState {
     private val variables = IntArrayList()
 
     // Match the trail's dense range, but leave pages of irrelevant gate variables unallocated.
-    private val slots = PagedPropagationInts(0, default = -1)
+    private val slots = PagedIntColumn(0, default = -1)
     private var slotCapacity = 0
     private val sparseSlots = MutableIntIntMap()
     private lateinit var trail: BranchingState
