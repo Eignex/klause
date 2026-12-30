@@ -20,14 +20,15 @@ import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.functionFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

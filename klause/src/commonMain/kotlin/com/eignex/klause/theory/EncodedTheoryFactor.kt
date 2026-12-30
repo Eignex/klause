@@ -16,7 +16,6 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.lowering.LinearEncodingInterrupted
 import com.eignex.klause.lowering.LinearFormulaLowering
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.SelectedEncoderRequest
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.pollStop

@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.circuit.Circuit
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -94,6 +95,23 @@ class ReifiedFactorTest {
         assertEquals(PropagationReasonOracle.Outcome.DEDUCTION, refute(sub = false) { true })
         assertEquals(PropagationReasonOracle.Outcome.UNCHANGED, refute(sub = true) { true })
         assertEquals(PropagationReasonOracle.Outcome.DEDUCTION, refute(sub = true) { it.excludeIntValue(2, 2L) })
+    }
+
+    @Test
+    fun `reified generic discrete body should enforce both directions at a pinned leaf`() {
+        val problem = Problem(
+            1,
+            3,
+            Array(3) { IntDomain(0, 2) },
+            arrayOf<Factor>(Reified(0, AllDifferent(intArrayOf(0, 1, 2)))),
+        )
+
+        FactorPropagationOracle.assertCompleteChecks(problem, "reified-alldiff") { sample ->
+            val distinct = sample.ints[0] != sample.ints[1] &&
+                sample.ints[0] != sample.ints[2] &&
+                sample.ints[1] != sample.ints[2]
+            sample.bools[0] == distinct
+        }
     }
 
     private fun cases(): Map<String, List<Pair<Problem, (Sample) -> Int>>> = linkedMapOf(

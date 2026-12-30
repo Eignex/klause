@@ -29,6 +29,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.DomainView
+import com.eignex.klause.solver.validation.LeafLinearEncoding
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
@@ -261,14 +262,6 @@ internal class SessionDomains(private val session: DomainView) : RelaxationDomai
 private class SampleDomains(private val sample: Sample) : RelaxationDomains {
     override fun intDomain(varId: Int): IntDomain = sample.intValue(varId).let { IntDomain(it, it) }
     override fun boolValue(varId: Int): Boolean = sample.boolValue(varId)
-}
-
-internal interface LeafLinearEncoding {
-    fun verify(point: Sample, cancellation: ExecutionControl): Boolean
-}
-
-internal fun interface LeafLinearEncodingProvider {
-    fun resolve(sample: Sample, cancellation: ExecutionControl): LeafLinearEncoding?
 }
 
 internal class DirectLeafLinearEncoding(private val problem: Problem) : LeafLinearEncoding {

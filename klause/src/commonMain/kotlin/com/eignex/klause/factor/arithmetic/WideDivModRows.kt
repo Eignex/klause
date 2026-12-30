@@ -1,10 +1,5 @@
-package com.eignex.klause.lowering
+package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.arithmetic.DivMod
-import com.eignex.klause.factor.arithmetic.DivisionConvention
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.WideAffineInt
-import com.eignex.klause.factor.arithmetic.scaledSum
 import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO

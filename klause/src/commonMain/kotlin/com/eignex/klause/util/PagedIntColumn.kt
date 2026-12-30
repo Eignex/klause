@@ -1,9 +1,7 @@
-package com.eignex.klause.propagation
-
-import com.eignex.klause.util.ContiguousColumnPromotion
+package com.eignex.klause.util
 
 // Untouched pages read as the column default. The last page fits the actual variable or literal range.
-internal class PagedPropagationInts(
+internal class PagedIntColumn(
     private var size: Int,
     private val default: Int = 0,
     promotion: ContiguousColumnPromotion? = null,

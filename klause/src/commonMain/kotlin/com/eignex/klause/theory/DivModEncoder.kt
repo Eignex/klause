@@ -2,8 +2,8 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
+import com.eignex.klause.factor.arithmetic.wideDivModRows
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.lowering.wideDivModRows
 
 internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = when {
     factor.isWide -> when (target) {
