@@ -409,6 +409,7 @@ internal class BasePbRows(
                 if (initialConflict != null || paused || state.runCancelled) return initialConflict
             }
         }
+        if (state.levelToDecisionVar.size == 0) initialCheckedAtRoot = true
         return null
     }
 
@@ -452,10 +453,15 @@ internal class BasePbRows(
             val rowId = initialRows[initialCheckCursor]
             val rowSlack = slack[rowId]
             if (rowSlack < 0L) return beginConflict(rowId, -rowSlack - 1L, fromTrail = false, cancellation)
-            if (nextWeight[rowId] > rowSlack) {
-                undoFrame { if (!pinHeavierThan(rowId, rowSlack, cancellation)) return null }
-            }
             initialCheckCursor++
+            if (nextWeight[rowId] > rowSlack) {
+                undoFrame {
+                    if (!pinHeavierThan(rowId, rowSlack, cancellation)) {
+                        resumeRow = rowId
+                        return null
+                    }
+                }
+            }
         }
         if (state.levelToDecisionVar.size == 0) initialCheckedAtRoot = true
         return null
