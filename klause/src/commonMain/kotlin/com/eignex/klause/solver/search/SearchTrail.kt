@@ -242,10 +242,11 @@ internal class SearchTrail {
         return ComponentResult.Consistent
     }
 
-    private fun packedAssignment(variable: Int): Long {
-        if (variable in denseBoolAssignments.indices) return denseBoolAssignments[variable]
-        return sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
-    }
+    private fun packedAssignment(variable: Int): Long =
+        if (variable in denseBoolAssignments.indices) denseBoolAssignments[variable] else sparseAssignment(variable)
+
+    private fun sparseAssignment(variable: Int): Long =
+        sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
 
     private fun putPackedAssignment(variable: Int, packed: Long) {
         if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
