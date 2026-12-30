@@ -1219,18 +1219,14 @@ internal class NativeSatState(
                 val lIdx = if (slot0IsFalse) i0 else i1
                 val otherIdx = if (slot0IsFalse) i1 else i0
                 val otherLit = lits[litStart + otherIdx]
-                // Charge the second watch even when the blocker already supplied its truth.
+                val otherTruth = watchTruth(otherLit, truthPage)
                 work++
-                var otherTruth = blockerTruth
-                if (otherLit != blocker) {
-                    otherTruth = watchTruth(otherLit, truthPage)
-                    if (otherTruth == 2 - (otherLit and 1)) {
-                        if (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L) {
-                            work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
-                        }
-                        wi++
-                        continue
+                if (otherTruth == 2 - (otherLit and 1)) {
+                    if (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L) {
+                        work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
                     }
+                    wi++
+                    continue
                 }
                 val workBeforeScan = if (len > 3 && pollable) state.work else 0L
                 val replacement = findNonFalse(
