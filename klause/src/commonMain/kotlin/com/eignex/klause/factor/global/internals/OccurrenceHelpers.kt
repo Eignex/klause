@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.isLazyReason
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 internal inline fun PropagationState.withHallScratch(build: HallReasonScratch.() -> Unit): IntArray {
     val scratch = hallReasonScratch ?: HallReasonScratch()
@@ -47,31 +48,6 @@ internal fun PropagationState.fixedHallReason(v: Int, value: Long, trail: Int, l
 }
 
 private fun singleLitOrEmpty(lit: Int): IntArray = if (lit == Lit.NONE) emptyIntArray() else intArrayOf(lit)
-
-// Unwraps an unlifted bound whose live eager explanation is a single literal (or root-empty) so shared
-// fixed-owner causes collapse across variables in the same Hall set.
-@Suppress("LongParameterList")
-internal fun HallReasonScratch.citeHallBound(
-    state: PropagationState,
-    x: Int,
-    lower: Boolean,
-    need: Long,
-    liveBound: Long,
-    atTrail: Int,
-    atLevel: Int,
-) {
-    if (need == liveBound && atTrail == state.undo.size) {
-        val ant = if (lower) state.intMinAntecedents[x] else state.intMaxAntecedents[x]
-        if (ant != null && !isLazyReason(ant)) {
-            if (ant.isEmpty()) return
-            if (ant.size == 1) {
-                add(ant[0])
-                return
-            }
-        }
-    }
-    add(state.boundLiteral(x, lower, need, atTrail, atLevel))
-}
 
 // A scoped set assumption has no literal for whole-set membership; skip matching when citing its exclusions
 // would walk past the domain-walk cap.
@@ -115,14 +91,14 @@ internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntAr
                     state.finiteWork.check()
                     lo = root.lower(lo)
                 }
-                if (lo > root.min) citeHallBound(state, x, true, lo, d.min, now, state.currentLevel)
+                if (lo > root.min) holes.citeBound(x, true, lo, d.min, state.currentLevel)
                 var hi = d.max
                 while (hi < root.max && root.higher(hi) in values) {
                     state.work += 1L
                     state.finiteWork.check()
                     hi = root.higher(hi)
                 }
-                if (hi < root.max) citeHallBound(state, x, false, hi, d.max, now, state.currentLevel)
+                if (hi < root.max) holes.citeBound(x, false, hi, d.max, state.currentLevel)
                 if (d.holeCount == 0L) continue
                 citeHallHoles(state, x, holes)
             }
@@ -176,8 +152,39 @@ internal class HallHoles(
         }
     }
 
+    private class BoundBatch {
+        val vars = IntArrayList()
+        val lowers = IntArrayList()
+        val needs = LongArrayList()
+        val levels = IntArrayList()
+
+        fun add(x: Int, lower: Boolean, need: Long, level: Int) {
+            vars.add(x)
+            lowers.add(if (lower) 1 else 0)
+            needs.add(need)
+            levels.add(level)
+        }
+    }
+
     private var batches: LinkedHashMap<IntArray, HoleBatch>? = null
+    private var boundBatches: MutableIntObjectMap<BoundBatch>? = null
     private val liveTrail = atTrail == state.undo.size
+
+    fun citeBound(x: Int, lower: Boolean, need: Long, liveBound: Long, atLevel: Int) {
+        if (need == liveBound && liveTrail) {
+            val ant = if (lower) state.intMinAntecedents[x] else state.intMaxAntecedents[x]
+            if (ant != null && !isLazyReason(ant)) {
+                if (ant.isEmpty()) return
+                if (ant.size == 1) {
+                    val lit = ant[0]
+                    val groups = boundBatches ?: MutableIntObjectMap<BoundBatch>().also { boundBatches = it }
+                    groups.getOrPut(lit) { BoundBatch() }.add(x, lower, need, atLevel)
+                    return
+                }
+            }
+        }
+        out.add(state.boundLiteral(x, lower, need, atTrail, atLevel))
+    }
 
     fun cite(x: Int, k: Long, d: IntDomain) {
         if (!liveTrail) {
@@ -200,6 +207,11 @@ internal class HallHoles(
     }
 
     fun finish() {
+        finishHoles()
+        finishBounds()
+    }
+
+    private fun finishHoles() {
         for ((reason, batch) in batches ?: return) {
             var added = 0
             for (lit in reason) if (lit != Lit.NONE && lit !in out) added++
@@ -208,6 +220,28 @@ internal class HallHoles(
             } else {
                 for (i in 0 until batch.vars.size) {
                     out.add(state.absenceLiteral(batch.vars[i], batch.values[i], atTrail, batch.domains[i]))
+                }
+            }
+        }
+    }
+
+    private fun finishBounds() {
+        val groups = boundBatches ?: return
+        groups.forEach { lit, batch ->
+            val added = if (lit != Lit.NONE && lit !in out) 1 else 0
+            if (added < batch.vars.size) {
+                out.add(lit)
+            } else {
+                for (i in 0 until batch.vars.size) {
+                    out.add(
+                        state.boundLiteral(
+                            batch.vars[i],
+                            batch.lowers[i] != 0,
+                            batch.needs[i],
+                            atTrail,
+                            batch.levels[i],
+                        )
+                    )
                 }
             }
         }

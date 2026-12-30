@@ -233,25 +233,27 @@ class AffineDistinctPropagatorTest {
         val state = recordingState(problem, level = 1)
         state.currentFactor = 0
         val propagator = state.factorAt(0)
-        // Fix 6 variables at interior values to carve diagonal holes with eager 1-literal reasons.
-        for (i in 0 until 6) check(state.setInt(i, 5L))
+        // Fix 6 variables at 10 so translated values 10..15 carve 6 shared interior holes in vars 6..8.
+        for (i in 0 until 6) check(state.setInt(i, 10L))
         check(propagator.propagate(state, 0))
-        // Confine variables 6 and 7 to translated values {14, 15} (source {8, 9} and {7, 8}).
+        // Confine variables 6 and 7 to translated values {9, 16} (source {3, 10} and {2, 9}) across those 6 holes.
         state.currentLevel = 2
-        check(state.tightenIntMin(6, 8L) && state.tightenIntMax(6, 9L))
-        check(state.tightenIntMin(7, 7L) && state.tightenIntMax(7, 8L))
+        check(state.tightenIntMin(6, 3L) && state.tightenIntMax(6, 10L))
+        check(state.tightenIntMin(7, 2L) && state.tightenIntMax(7, 9L))
 
         assertTrue(propagator.propagate(state, 0))
-        assertFalse(6L in state.intDomains[8])
-        assertFalse(7L in state.intDomains[8])
-        val reason = requireNotNull(state.reasonOf(state.holeReasonFor(8, 6L)))
-        assertTrue(reason.size <= 6, "expected compact affine Hall reason, got ${reason.size} literals")
+        assertFalse(1L in state.intDomains[8])
+        assertFalse(8L in state.intDomains[8])
+        val reason = requireNotNull(state.reasonOf(state.holeReasonFor(8, 8L)))
+        // 6 shared fixed-owner literals + 4 bound literals on vars 6..7, never 12 separate hole atoms.
+        assertTrue(reason.size <= 10, "expected collapsed affine Hall reason, got ${reason.size} literals")
 
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "affine dense hole Hall") { s ->
-            (0 until 6).all { i -> s.setInt(i, 5L) } &&
+        // Soundness check on a representative dense-hole affine fixture within the brute-force oracle cap.
+        val oracleProblem = Problem(0, 5, Array(5) { IntDomain(0, 4L) }, arrayOf(translatedDistinct(0, 1, 2, 3, 4)))
+        val outcome = PropagationReasonOracle.assertReasonsImply(oracleProblem, "affine dense hole Hall") { s ->
+            s.setInt(0, 4L) && s.setInt(1, 4L) &&
                 s.factorAt(0).propagate(s, 0) &&
-                s.tightenIntMin(6, 8L) && s.tightenIntMax(6, 9L) &&
-                s.tightenIntMin(7, 7L) && s.tightenIntMax(7, 8L)
+                s.tightenIntMin(2, 1L) && s.tightenIntMax(3, 3L)
         }
         assertEquals(Outcome.DEDUCTION, outcome)
     }

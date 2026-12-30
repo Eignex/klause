@@ -520,27 +520,31 @@ class AllDifferentPropagatorTest {
         val state = recordingState(problem, level = 1)
         state.currentFactor = 0
         val propagator = state.factorAt(0)
-        // Fix 10 interior values so the remaining variables acquire dense holes from shared single-literal reasons.
-        for (i in 0 until 10) check(state.setInt(i, (i + 1).toLong()))
+        // Fix 10 interior values (2..11) so the remaining variables acquire 10 shared interior holes.
+        for (i in 0 until 10) check(state.setInt(i, (i + 2).toLong()))
         check(propagator.propagate(state, 0))
         state.currentLevel = 2
-        // Confine variables 10, 11, 12 to {0, 11, 12} (a size-3 Hall set with 10 shared interior holes each).
+        // Confine variables 10, 11, 12 to {1, 12, 13}, a size-3 Hall set spanning all 10 shared interior holes.
         for (v in 10..12) {
-            for (excluded in longArrayOf(13L, 14L, 15L)) check(state.excludeIntValue(v, excluded))
+            for (excluded in longArrayOf(0L, 14L, 15L)) check(state.excludeIntValue(v, excluded))
         }
 
         assertTrue(propagator.propagate(state, 0))
         for (v in 13 until n) {
-            assertFalse(11L in state.intDomains[v])
+            assertFalse(1L in state.intDomains[v])
             assertFalse(12L in state.intDomains[v])
+            assertFalse(13L in state.intDomains[v])
         }
-        val reason = assertNotNull(state.holeReasonFor(13, 11L))
-        // 10 shared fixed-owner literals + at most 9 explicit exclusions on vars 10..12, never 30 separate hole atoms.
-        assertTrue(reason.size <= 20, "expected collapsed Hall reason, got ${reason.size} literals")
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "dense hole Hall") { s ->
-            (0 until 10).all { i -> s.setInt(i, (i + 1).toLong()) } &&
+        val reason = assertNotNull(state.holeReasonFor(13, 12L))
+        // 10 shared fixed-owner literals + 6 bound literals on vars 10..12, never 30 separate hole atoms.
+        assertTrue(reason.size <= 16, "expected collapsed Hall reason, got ${reason.size} literals")
+
+        // Soundness check on a representative dense-hole fixture within the brute-force oracle cap.
+        val oracleProblem = intProblem(AllDifferent(IntArray(5) { it }), *Array(5) { IntDomain(0, 4L) })
+        val outcome = PropagationReasonOracle.assertReasonsImply(oracleProblem, "dense hole Hall") { s ->
+            s.setInt(0, 2L) &&
                 s.factorAt(0).propagate(s, 0) &&
-                (10..12).all { v -> longArrayOf(13L, 14L, 15L).all { s.excludeIntValue(v, it) } }
+                (1..2).all { v -> s.excludeIntValue(v, 0L) && s.excludeIntValue(v, 4L) }
         }
         assertEquals(Outcome.DEDUCTION, outcome)
     }

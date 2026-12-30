@@ -4,7 +4,6 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.global.internals.HallHoles
 import com.eignex.klause.factor.global.internals.ReginCache
 import com.eignex.klause.factor.global.internals.ReginValueIndex
-import com.eignex.klause.factor.global.internals.citeHallBound
 import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.factor.global.internals.fixedHallReason
 import com.eignex.klause.factor.global.internals.reginIncremental
@@ -247,8 +246,8 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                     state.finiteWork.check()
                     upper = root.higher(upper)
                 }
-                citeHallBound(state, v, true, lower, d.min, atTrail, atLevel)
-                citeHallBound(state, v, false, upper, d.max, atTrail, atLevel)
+                if (lower > root.min) holes.citeBound(v, true, lower, d.min, atLevel)
+                if (upper < root.max) holes.citeBound(v, false, upper, d.max, atLevel)
                 roots[k].forEachValue { value ->
                     state.finiteWork.check()
                     if (value in d.min..d.max && !state.inDomainAt(v, value, atTrail, d) && !occupied(i, value)) {

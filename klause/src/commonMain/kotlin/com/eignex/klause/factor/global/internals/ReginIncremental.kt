@@ -123,7 +123,7 @@ private fun tryFastPreservedDelta(
         state.checkFiniteWork()
         val preserved = prev.forEachRemovedValue(cur) { v ->
             val vid = cache.findId(i, v)
-            vid >= 0 && vid != matchedId && hasDetourDirect(inc, state, cache, i, vid)
+            vid in 0 until inc.valueCap && vid != matchedId && hasDetourDirect(inc, state, cache, i, vid)
         }
         if (!preserved) return false
     }
@@ -144,7 +144,7 @@ private fun hasDetourDirect(
     var probes = 0
     curI.values.forEachValue { rawW ->
         val w = cache.findId(i, rawW)
-        if (w >= 0) {
+        if (w in 0 until inc.valueCap) {
             val j = inc.matchVal[w]
             if (j < 0) {
                 if (isFree) return true
