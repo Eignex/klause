@@ -10,6 +10,12 @@ import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.lowering.ProblemRecorder
+import com.eignex.klause.lowering.SliceTree
+import com.eignex.klause.lowering.allBits
+import com.eignex.klause.lowering.asIntArrayOrNull
+import com.eignex.klause.lowering.forEachBit
+import com.eignex.klause.lowering.intBitSliceOf
+import com.eignex.klause.lowering.toIntArray
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -562,7 +568,7 @@ class SmtTermSession internal constructor(
             combinedControl.charge(1L)
             throwIfInterrupted()
         }
-        termBits[term.id] = IntBitSlice.of(flat)
+        termBits[term.id] = intBitSliceOf(flat)
         return flat
     }
 
@@ -584,7 +590,7 @@ class SmtTermSession internal constructor(
         for (part in parts) {
             slices.add(bvBitSlice(part))
         }
-        val joined = IntBitSlice.concatAll(slices) {
+        val joined = SliceTree.concatAll(slices) {
             combinedControl.charge(1L)
             throwIfInterrupted()
         }
@@ -596,7 +602,7 @@ class SmtTermSession internal constructor(
         checkOpen()
         val slice = bvBitSlice(word)
         if (low == 0 && high == slice.size - 1) return word
-        val sub = IntBitSlice.extract(slice, high, low) {
+        val sub = slice.extract(high, low) {
             combinedControl.charge(1L)
             throwIfInterrupted()
         }
@@ -2325,7 +2331,7 @@ class SmtTermSession internal constructor(
         termBoolLit.add(boolLit)
         termCcNode.add(ccNode)
         termAffine.add(affine)
-        termBits.add(bitSlice ?: bits?.let(IntBitSlice::of))
+        termBits.add(bitSlice ?: bits?.let(::intBitSliceOf))
         if (ccNode >= 0 && ccNodeToTermId.getOrDefault(ccNode, -1) < 0) {
             ccNodeToTermId.put(ccNode, id)
         }

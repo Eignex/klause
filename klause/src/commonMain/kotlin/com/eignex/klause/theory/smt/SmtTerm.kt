@@ -2,6 +2,7 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lowering.IntBitSlice
+import com.eignex.klause.lowering.forEachBit
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
