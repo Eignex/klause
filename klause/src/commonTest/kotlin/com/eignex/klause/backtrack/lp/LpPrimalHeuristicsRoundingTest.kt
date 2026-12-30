@@ -6,6 +6,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBoundingTuning
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
@@ -15,9 +17,17 @@ import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
+import com.eignex.klause.lp.engine.LpEngineFactory
+import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpModel
+import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
+import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -496,6 +506,78 @@ class LpPrimalHeuristicsRoundingTest {
             assertNotNull(secondWarm)
             assertEquals(listOf(4_000L, 50_000L), observedLimits)
         }
+    }
+
+    @Test
+    fun `unproductive root rounding dual LP bails out at its work cap while productive solve continues`() {
+        var unproductiveAdvances = 0
+        var productiveAdvances = 0
+        for (productive in listOf(false, true)) {
+            val problem = coveredPair()
+            val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
+            var advances = 0
+            val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+                override fun newTableauSolver(
+                    model: LpModel,
+                    cancellation: ExecutionControl,
+                    iterationLimit: Int,
+                    workLimit: Long,
+                    trackDegeneracy: Boolean,
+                    pricing: LpPricingOptions,
+                    feasibilityTolerance: Double,
+                ): TableauCutSolver {
+                    val delegate = ProductionLpEngineFactory.newTableauSolver(
+                        model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
+                    )
+                    val solved = assertNotNull(delegate.solve())
+                    return object : TableauCutSolver by delegate, ResumableLpSolver {
+                        private var pausedWork = 0L
+                        override val currentWork: Long get() = pausedWork
+                        override val lastMetrics: LpSolveMetrics
+                            get() = LpSolveMetrics(workOps = pausedWork, pivots = advances)
+                        override fun pausedDualProposal(cancellation: ExecutionControl): DoubleArray? =
+                            if (productive) solved.duals.copyOf() else DoubleArray(model.m)
+
+                        override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = solved
+
+                        override fun openSolve(
+                            allowance: LpFloatAllowance?,
+                            retainFundingStop: Boolean,
+                        ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
+                            advances++
+                            pausedWork += 5_000L
+                            pauseAt(pausedWork)
+                            advances++
+                            pausedWork += 5_000L
+                            solved
+                        }
+                    }
+                }
+            }
+            val lpTuning = LpTuning(bounding = LpBoundingTuning(rootRoundingUnproductiveWorkDivisor = 20L))
+            LpEngine(
+                problem,
+                objective,
+                LpParams(
+                    lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = 100_000L),
+                ).withTuning(lpTuning),
+                SolveStatsSink("unproductive-root-rounding-$productive"),
+                LpSolveContext(factory, numericalDeductions = true),
+            ).use { engine ->
+                val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
+                if (productive) {
+                    assertEquals(listOf(1L, 0L), assertNotNull(sample).ints.toList())
+                    productiveAdvances = advances
+                } else {
+                    assertNull(sample)
+                    assertTrue(engine.rootRoundingAbandoned)
+                    assertTrue(!engine.rootRoundingInterrupted)
+                    assertNull(engine.rootRoundingWarmStart)
+                    unproductiveAdvances = advances
+                }
+            }
+        }
+        assertTrue(unproductiveAdvances < productiveAdvances)
     }
 
     // Tasks of unit length and demand that never compete, with unused unit-interval real columns beside them.

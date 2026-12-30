@@ -1434,7 +1434,7 @@ internal class ResumableMinimize(
         rootStage = if (rounded == null && canResumeRootRounding()) RootStage.RoundingPending else RootStage.Complete
         if (rootStage == RootStage.RoundingPending) return null
         lpEngine.rootRoundingWarmStart = null
-        if (rounded == null) {
+        if (rounded == null && !lpEngine.rootRoundingAbandoned) {
             lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept,
                 tuning = solver.tuning)
         }
@@ -1482,7 +1482,9 @@ internal class ResumableMinimize(
             val domain = lpEngine.linearLowerBound(objective, session)
                 .takeUnless { it == Long.MIN_VALUE }?.floorDouble()
             val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
-            rootBoundHandoffBaseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
+            val baseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
+            rootBoundHandoffBaseline = baseline
+            lpEngine.rootRoundingBaseline = baseline
         }
         val relaxer = lpEngine.harvestRootRelaxation(token) ?: return false
         val rootBound = lpEngine.rootLpRelaxationBound(relaxer, lpEngine.lpGlobalCuts, token)
@@ -1496,7 +1498,9 @@ internal class ResumableMinimize(
 
     private fun captureRootHandoffFloor(rootBound: Double) {
         if (!lpEngine.rootBoundHandoffTracked || rootBoundHandoffFloorCaptured || !rootBound.isFinite()) return
-        rootBoundHandoffBaseline = maxOf(rootBound, rootBoundHandoffBaseline?.takeIf { it.isFinite() } ?: rootBound)
+        val captured = maxOf(rootBound, rootBoundHandoffBaseline?.takeIf { it.isFinite() } ?: rootBound)
+        rootBoundHandoffBaseline = captured
+        lpEngine.rootRoundingBaseline = captured
         rootBoundHandoffFloorCaptured = true
     }
 

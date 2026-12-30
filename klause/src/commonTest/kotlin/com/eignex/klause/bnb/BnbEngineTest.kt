@@ -29,6 +29,7 @@ import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -497,6 +498,117 @@ class BnbEngineTest {
 
         assertEquals(40.0, expected.objective, 1e-6)
         assertEquals(expected.objective, sliced.objective, 1e-6)
+    }
+
+    @Test
+    fun `single indeterminate node LP or check keeps searching siblings instead of retiring the tree`() {
+        for (mode in listOf("lp", "check", "node-cuts")) {
+            var visitedRight = false
+            var failedLeft = false
+            val adapter = object : BnbLpAdapter {
+                override val numColumns = 1
+                override val integralObjective = true
+                override val numericalMode = true
+                override fun columnKind(column: Int) = BnbColumnKind.INTEGER
+                override fun columnLower(column: Int) = 0.0
+                override fun columnUpper(column: Int) = 1.0
+                override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+                override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+                    if (node.depth == 0) {
+                        return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(0.5), doubleArrayOf(), null, 1)
+                    }
+                    val upper = node.boundChanges.single().upper
+                    if (upper) {
+                        if (mode == "lp") {
+                            failedLeft = true
+                            return BnbNodeLpResult.Indeterminate(reason = TerminationReason.RepresentationDeclined)
+                        }
+                        return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(0.0), doubleArrayOf(), null, 1)
+                    }
+                    visitedRight = true
+                    return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(1.0), doubleArrayOf(), null, 1)
+                }
+
+                override fun separateNodeCuts(
+                    node: BnbNode,
+                    initial: BnbNodeLpResult.Optimal,
+                    stop: ExecutionControl,
+                ): BnbNodeLpResult {
+                    if (mode == "node-cuts" && node.depth == 1 && node.boundChanges.single().upper) {
+                        failedLeft = true
+                        return BnbNodeLpResult.Indeterminate(reason = TerminationReason.RepresentationDeclined)
+                    }
+                    return initial
+                }
+
+                override fun checkPrimalPoint(
+                    node: BnbNode,
+                    result: BnbNodeLpResult.Optimal,
+                    stop: ExecutionControl,
+                ): BnbIncumbentCheck {
+                    if (node.depth == 0) return BnbIncumbentCheck.NeedsBranching()
+                    val upper = node.boundChanges.single().upper
+                    if (upper && mode == "check") {
+                        failedLeft = true
+                        return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
+                    }
+                    return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, doubleArrayOf(result.primal[0]))
+                }
+            }
+            BnbEngine(adapter, BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false))
+                .use { engine ->
+                    val terminal = engine.run(ExecutionControl.Never)
+                    assertTrue(failedLeft, "expected left child to trigger $mode indeterminate")
+                    val optimal = assertIs<BnbTerminal.Optimal>(terminal)
+                    assertEquals(0.0, optimal.objective, 1e-9)
+                    if (mode != "node-cuts") {
+                        assertTrue(visitedRight, "expected sibling to run after $mode indeterminate")
+                    }
+                }
+        }
+    }
+
+    @Test
+    fun `indeterminate non-closed node still explores siblings and retains their incumbent`() {
+        var visitedRight = false
+        val adapter = object : BnbLpAdapter {
+            override val numColumns = 1
+            override val integralObjective = true
+            override val numericalMode = true
+            override fun columnKind(column: Int) = BnbColumnKind.INTEGER
+            override fun columnLower(column: Int) = 0.0
+            override fun columnUpper(column: Int) = 1.0
+            override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+                if (node.depth == 0) {
+                    return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(0.5), doubleArrayOf(), null, 1)
+                }
+                if (node.boundChanges.single().upper) {
+                    return BnbNodeLpResult.Indeterminate(reason = TerminationReason.RepresentationDeclined)
+                }
+                visitedRight = true
+                return BnbNodeLpResult.Optimal(1.0, 1.0, null, doubleArrayOf(1.0), doubleArrayOf(), null, 1)
+            }
+
+            override fun checkPrimalPoint(
+                node: BnbNode,
+                result: BnbNodeLpResult.Optimal,
+                stop: ExecutionControl,
+            ): BnbIncumbentCheck {
+                if (node.depth == 0) return BnbIncumbentCheck.NeedsBranching()
+                return BnbIncumbentCheck.Feasible(1.0, BigFraction.ONE, doubleArrayOf(1.0))
+            }
+        }
+        BnbEngine(adapter, BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false))
+            .use { engine ->
+                val stopped = assertIs<BnbTerminal.Stopped>(engine.run(ExecutionControl.Never))
+                assertTrue(visitedRight)
+                assertEquals(TerminationReason.RepresentationDeclined, stopped.reason)
+                assertEquals(1.0, stopped.incumbentObjective)
+                assertEquals(0.0, stopped.dualBound, 1e-9)
+            }
     }
 
     private class SimpleMipAdapter(

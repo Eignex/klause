@@ -60,9 +60,15 @@ internal data class LpBoundingTuning(
     val gatedUpdateLimit: Int = 400,
 
     // Root primal guidance and handoff: exceeding rootPrimalGuidanceBytes declines retained primal guidance;
-    // rootProgressCheckWork stops handoff deferral when remaining root work is no larger.
+    // rootProgressCheckWork stops handoff deferral when remaining root work is no larger;
+    // rootRoundingUnproductiveWorkDivisor caps a root rounding dual LP solve at
+    // `rootWorkLimit / rootRoundingUnproductiveWorkDivisor` (4_000_000 ops at default `rootMaxWork = 200_000_000`)
+    // when it neither reaches optimality nor raises the root lower bound above the initial baseline, retiring the
+    // unfinished rounding cursor and skipping the root feasibility pump so search proceeds without burning the
+    // full root LP allowance.
     val rootPrimalGuidanceBytes: Long = 1024L * 1024L,
     val rootProgressCheckWork: Long = 16L,
+    val rootRoundingUnproductiveWorkDivisor: Long = 50L,
 
     // Cut rounds: Gomory cuts cap one round (later rounds can add more); root cut rounds live on
     // `CutTuning.defaultRootCutRounds`.
@@ -127,6 +133,7 @@ internal data class LpBoundingTuning(
         require(gatedUpdateLimit >= 1) { "gatedUpdateLimit must be >= 1" }
         require(rootPrimalGuidanceBytes >= 0L) { "rootPrimalGuidanceBytes must be >= 0" }
         require(rootProgressCheckWork >= 0L) { "rootProgressCheckWork must be >= 0" }
+        require(rootRoundingUnproductiveWorkDivisor >= 1L) { "rootRoundingUnproductiveWorkDivisor must be >= 1" }
         require(gomoryCutsPerRound >= 0) { "gomoryCutsPerRound must be >= 0" }
         require(searchCutRounds >= 0) { "searchCutRounds must be >= 0" }
         require(minRowGenerationBatch >= 1) { "minRowGenerationBatch must be >= 1" }

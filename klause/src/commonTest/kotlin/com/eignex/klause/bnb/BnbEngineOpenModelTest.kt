@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
 import com.eignex.klause.intProblem
@@ -39,6 +40,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -188,6 +190,48 @@ class BnbEngineOpenModelTest {
         assertFalse(isLinearBnbModel(model(conditional(guard, LinearOp.NE, 5))))
         assertFalse(isLinearBnbModel(model(Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE),
             LinearOp.LE, BigFraction.ofLong(5), reification = Linear.Reification.EQUIVALENT, activatorLit = guard))))
+    }
+
+    @Test
+    fun `linear MIP with symmetry handling is admitted to native branch and bound`() {
+        val swap = intArrayOf(2, 3, 0, 1) to IntArray(0)
+        val symmetry = SymmetryHandling(listOf(swap))
+        val symOnly = Problem(0, 4, Array(4) { IntDomain(0, 1) }, arrayOf<Factor>(symmetry))
+        assertFalse(isLinearBnbModel(symOnly))
+
+        // Compact b-ball structure: 4 binaries, 3 nonnegative reals (y0, y1, z), minimize -z.
+        // 2*y0 = x0 + x1, 2*y1 = x2 + x3, x0 + x2 = 1, x1 + x3 = 1, z <= y0, z <= y1.
+        // Optimal z = 0.5 (objective -0.5); symmetry breaking requires (x0, x1) <=lex (x2, x3).
+        val problem = realProblem(
+            Linear(longArrayOf(-1, -1), intArrayOf(0, 1), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 0L),
+            Linear(longArrayOf(-1, -1), intArrayOf(2, 3), doubleArrayOf(2.0), intArrayOf(1), LinearOp.EQ, 0L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.EQ, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.EQ, 1),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(-1.0, 1.0), intArrayOf(0, 2), LinearOp.LE, 0L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(-1.0, 1.0), intArrayOf(1, 2), LinearOp.LE, 0L),
+            symmetry,
+            intDomains = Array(4) { IntDomain(0, 1) },
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        assertTrue(isLinearBnbModel(problem))
+
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, -1.0))
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) { sample ->
+                val x = sample.ints
+                val y0 = sample.approximateRealValue(0)
+                val y1 = sample.approximateRealValue(1)
+                val z = sample.approximateRealValue(2)
+                x[0] + x[2] == 1L && x[1] + x[3] == 1L &&
+                    abs(2.0 * y0 - (x[0] + x[1])) <= 1e-6 &&
+                    abs(2.0 * y1 - (x[2] + x[3])) <= 1e-6 &&
+                    z <= y0 + 1e-6 && z <= y1 + 1e-6
+            }
+            assertEquals(-0.5, optimum.objective, 1e-6)
+            val x = optimum.assignment.ints
+            assertTrue(x[0] < x[2] || (x[0] == x[2] && x[1] <= x[3]), "expected lex-leader witness, got ${x.toList()}")
+        }
     }
 
     @Test
