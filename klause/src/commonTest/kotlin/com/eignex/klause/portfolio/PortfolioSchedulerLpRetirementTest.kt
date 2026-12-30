@@ -154,13 +154,16 @@ class PortfolioSchedulerLpRetirementTest {
                 backtrackArm = BacktrackArm.SatOptimized,
             ),
         )
-        val modes = listOf("prune", "bnb-infeasible", "fix", "backjump", "root-bound", "bnb-floor", "cut-use", "bound-use")
+        val modes = listOf(
+            "prune", "bnb-infeasible", "fix", "backjump", "root-bound", "bnb-floor", "cut-use", "bound-use",
+        )
         for (mode in modes) {
             val scheduler = schedulerFor(arms)
             repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
                 val count = (turn + 1).toDouble()
+                val backend = if (mode == "bnb-floor" || mode == "bnb-infeasible") "bnb" else "backtrack"
                 val stats = SolveStats(
-                    run = RunStats(backend = if (mode == "bnb-floor" || mode == "bnb-infeasible") "bnb" else "backtrack"),
+                    run = RunStats(backend = backend),
                     search = SearchStats(fails = SumResult(if (mode == "bnb-infeasible") count else 0.0)),
                     lp = LpStats(
                         nodePasses = SumResult(count),
