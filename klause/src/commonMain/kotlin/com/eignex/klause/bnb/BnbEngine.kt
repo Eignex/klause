@@ -362,9 +362,7 @@ internal class BnbEngine(
 
         override fun afterNode(): SearchStep {
             refreshDualBound()
-            checkGapClosed()?.let { return emit(it) }
-            if (shared.isExhaustedIdle()) return SearchStep.Exhausted
-            return SearchStep.Next
+            return checkGapClosed()?.let(::emit) ?: SearchStep.Next
         }
 
         override fun exhausted(): BnbTerminal = shared.finishExhausted(adapter)
@@ -457,7 +455,7 @@ internal class BnbEngine(
 
             is BnbNodeEvaluation.Stopped -> {
                 if (!stop() && (sliceStop() || shouldPauseLp?.invoke() == true)) return NodeOutcome.PauseSlice
-                if (stop() || evaluation.reason == TerminationReason.BudgetExhausted) {
+                if (isFatalStop(evaluation.reason, stop)) {
                     stats.unresolvedLeaves++
                     return NodeOutcome.Done(shared.finishStopped(evaluation.reason))
                 }
@@ -548,7 +546,7 @@ internal class BnbEngine(
                                 if (!stop() && (separated.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
                                     return NodeOutcome.PauseSlice
                                 }
-                                if (stop() || separated.reason == TerminationReason.BudgetExhausted) {
+                                if (isFatalStop(separated.reason, stop)) {
                                     stats.unresolvedLeaves++
                                     return NodeOutcome.Done(shared.finishStopped(separated.reason))
                                 }
@@ -632,7 +630,7 @@ internal class BnbEngine(
                     stats.totalLpIterations += tightened.iterations
                     val keepPreCut = (tightened is BnbNodeLpResult.Optimal && tightened.isFallback) ||
                         (tightened is BnbNodeLpResult.Indeterminate && !tightened.paused && !sliceStop() &&
-                            tightened.reason != TerminationReason.BudgetExhausted)
+                            !isFatalStop(tightened.reason, stop))
                     if (!keepPreCut) {
                         lpResult = tightened
                     }
@@ -665,7 +663,12 @@ internal class BnbEngine(
         return leaveUnresolved(node, bound, exactBound, TerminationReason.Unsupported)
     }
 
-    // Pause when only this slice ran out, stop on global cancellation or budget exhaustion, and otherwise
+    // Global cancellation, budget exhaustion, or model-wide unsupported authority stops the worker;
+    // node-local numerical declines only mark the current node unresolved.
+    private fun isFatalStop(reason: TerminationReason, stop: ExecutionControl): Boolean =
+        stop() || reason == TerminationReason.BudgetExhausted || reason == TerminationReason.Unsupported
+
+    // Pause when only this slice ran out, stop on fatal worker termination, and otherwise
     // keep the tree running by recording only this node as unresolved.
     @Suppress("LongParameterList")
     private fun interruptNode(
@@ -677,7 +680,7 @@ internal class BnbEngine(
         sliceStop: ExecutionControl,
     ): NodeOutcome {
         if (sliceStop() && !stop()) return NodeOutcome.PauseSlice
-        if (stop() || reason == TerminationReason.BudgetExhausted) {
+        if (isFatalStop(reason, stop)) {
             stats.unresolvedLeaves++
             return NodeOutcome.Done(shared.finishStopped(reason))
         }
