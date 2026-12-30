@@ -164,32 +164,40 @@ class LpSolverTest {
     }
 
     @Test
-    fun `newLpSolver should share one work limit across disconnected components`() {
-        fun copies(count: Int): LpModel = LpBuilder().apply {
-            repeat(count) {
-                val x = addVar(0L, 5L, cost = 1L)
-                addRow(intArrayOf(x), longArrayOf(2L), Relation.GE, 1L)
-            }
-        }.build(Sense.MINIMIZE)
-
-        val singleWork = newLpSolver(copies(1)).use { solver ->
+    fun `newLpSolver should stop when disconnected components exhaust one shared work limit`() {
+        val singleWork = newLpSolver(disconnectedCopies(1)).use { solver ->
             assertTrue(assertNotNull(solver.solve()).optimal)
             solver.lastWorkOps
         }
         assertTrue(singleWork > 0L)
 
-        newLpSolver(copies(3), workLimit = singleWork + 1L).use { solver ->
+        newLpSolver(disconnectedCopies(3), workLimit = singleWork + 1L).use { solver ->
             val result = solver.solve()
             assertTrue(result?.optimal != true)
             assertEquals(LpFloatTermination.WORK, solver.lastTermination)
         }
+    }
 
-        newLpSolver(copies(3), workLimit = 4L * singleWork + 16L).use { solver ->
+    @Test
+    fun `newLpSolver should finish disconnected components when the shared work limit covers every block`() {
+        val singleWork = newLpSolver(disconnectedCopies(1)).use { solver ->
+            assertTrue(assertNotNull(solver.solve()).optimal)
+            solver.lastWorkOps
+        }
+
+        newLpSolver(disconnectedCopies(3), workLimit = 4L * singleWork + 16L).use { solver ->
             val result = assertNotNull(solver.solve())
             assertTrue(result.optimal)
             assertEquals(LpFloatTermination.OPTIMAL_CANDIDATE, solver.lastTermination)
         }
     }
+
+    private fun disconnectedCopies(count: Int): LpModel = LpBuilder().apply {
+        repeat(count) {
+            val x = addVar(0L, 5L, cost = 1L)
+            addRow(intArrayOf(x), longArrayOf(2L), Relation.GE, 1L)
+        }
+    }.build(Sense.MINIMIZE)
 
     private fun twoComponentModel(): LpModel {
         val builder = LpBuilder()

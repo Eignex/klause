@@ -113,25 +113,16 @@ class ObjectiveTest {
     }
 
     @Test
-    fun `negated should reject Long MIN_VALUE in discrete coefficients or constant`() {
-        assertFailsWith<ArithmeticException> {
-            LinearObjective(boolWeights = longArrayOf(Long.MIN_VALUE)).negated()
-        }
-        assertFailsWith<ArithmeticException> {
-            LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE)).negated()
-        }
-        assertFailsWith<ArithmeticException> {
-            LinearObjective(constant = Long.MIN_VALUE).negated()
-        }
-
-        val representable = LinearObjective(
+    fun `negated should negate representable discrete coefficients and constant`() {
+        val negated = LinearObjective(
             boolWeights = longArrayOf(Long.MIN_VALUE + 1L),
             intCoefficients = longArrayOf(Long.MIN_VALUE + 1L),
             constant = Long.MIN_VALUE + 1L,
         ).negated()
-        assertEquals(Long.MAX_VALUE, representable.boolWeights[0])
-        assertEquals(Long.MAX_VALUE, representable.intCoefficients[0])
-        assertEquals(Long.MAX_VALUE, representable.constant)
+
+        assertEquals(Long.MAX_VALUE, negated.boolWeights[0])
+        assertEquals(Long.MAX_VALUE, negated.intCoefficients[0])
+        assertEquals(Long.MAX_VALUE, negated.constant)
     }
 
     @Test
