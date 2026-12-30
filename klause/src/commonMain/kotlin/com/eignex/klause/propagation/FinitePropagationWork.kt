@@ -45,15 +45,15 @@ internal class FinitePropagationWork {
     }
 
     fun check() {
-        if (never) return
         val cursor = polling
-        if (cursor != null) {
-            if (cursor.due(1) && cancellation()) throw FinitePropagationInterrupted()
-            return
-        }
-        if ( remaining-- > 0) return
+        val due = if (cursor != null) cursor.due(1) else localPollDue()
+        if (due && current()) throw FinitePropagationInterrupted()
+    }
+
+    private fun localPollDue(): Boolean {
+        if (never || remaining-- > 0) return false
         remaining = 63
-        if (cancellation()) throw FinitePropagationInterrupted()
+        return true
     }
 
     fun checkNow(visits: Int = 1) {
