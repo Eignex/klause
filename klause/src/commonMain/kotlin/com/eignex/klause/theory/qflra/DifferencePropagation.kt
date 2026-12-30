@@ -78,11 +78,13 @@ internal class DifferencePropagation private constructor(
     private var checkedDiseq = 0
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
-    private var activeDiseqFlag = BooleanArray(diseqSource.size)
 
     // Active disequalities linked by source node in LIFO activation order so retraction unlinks the head in O(1).
     private val activeDiseqBySourceHead = IntArray(engine.numNodes) { -1 }
-    private var activeDiseqBySourceNext = IntArray(diseqSource.size) { -1 }
+
+    // A rescan follows the high word to the next entry and tests the low word's target.
+    // Targets are nonnegative, so even the last link in a chain is distinct from the inactive -1L.
+    private var activeDiseqLinks = LongArray(diseqSource.size) { -1L }
 
     // Tight non-strict edges whose newly merged SCCs still need their checked active disequalities rechecked.
     private val pendingTightEdges = IntArrayList()
@@ -143,9 +145,8 @@ internal class DifferencePropagation private constructor(
             val nextSize = maxOf(index + 1, diseqSource.size * 2)
             diseqSource = diseqSource.copyOf(nextSize)
             diseqTarget = diseqTarget.copyOf(nextSize)
-            activeDiseqFlag = activeDiseqFlag.copyOf(nextSize)
-            val prevNext = activeDiseqBySourceNext
-            activeDiseqBySourceNext = IntArray(nextSize) { if (it < prevNext.size) prevNext[it] else -1 }
+            val links = activeDiseqLinks
+            activeDiseqLinks = links.copyOf(nextSize).also { it.fill(-1L, links.size) }
         }
         diseqSource[index] = s
         diseqTarget[index] = t
@@ -205,10 +206,9 @@ internal class DifferencePropagation private constructor(
             val dIdx = activeDiseq.last()
             activeDiseq.truncateTo(activeDiseq.size - 1)
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
-            activeDiseqFlag[dIdx] = false
             val s = diseqSource[dIdx]
-            activeDiseqBySourceHead[s] = activeDiseqBySourceNext[dIdx]
-            activeDiseqBySourceNext[dIdx] = -1
+            activeDiseqBySourceHead[s] = nextDisequality(dIdx)
+            activeDiseqLinks[dIdx] = -1L
         }
         retractPendingTightEdges(decisionLevel)
         if (processedTrailPos >= newBoolTrailSize) {
@@ -342,14 +342,15 @@ internal class DifferencePropagation private constructor(
     }
 
     private fun activateDisequality(dIdx: Int, level: Int) {
-        if (activeDiseqFlag[dIdx]) return
-        activeDiseqFlag[dIdx] = true
+        if (activeDiseqLinks[dIdx] != -1L) return
         activeDiseq.add(dIdx)
         activeDiseqLevels.add(level)
         val s = diseqSource[dIdx]
-        activeDiseqBySourceNext[dIdx] = activeDiseqBySourceHead[s]
+        activeDiseqLinks[dIdx] = (activeDiseqBySourceHead[s].toLong() shl 32) or diseqTarget[dIdx].toLong()
         activeDiseqBySourceHead[s] = dIdx
     }
+
+    private fun nextDisequality(index: Int): Int = (activeDiseqLinks[index] shr 32).toInt()
 
     private inline fun forEachEdgeOfGuard(guard: Int, visit: (Int) -> Unit) {
         edges.forEach(guard, visit)
@@ -436,7 +437,7 @@ internal class DifferencePropagation private constructor(
     }
 
     private fun disequalityConsistent(source: Int, scc: Int, dIdx: Int): Boolean {
-        val target = diseqTarget[dIdx]
+        val target = activeDiseqLinks[dIdx].toInt()
         return engine.zeroReducedSccOf(target) != scc || !engine.matchesDisequalityBound(source, target, dIdx)
     }
 
@@ -478,13 +479,13 @@ internal class DifferencePropagation private constructor(
         while (recheckDiseq >= 0) {
             recheckDiseq = stop.advanceChainUnmetered(
                 recheckDiseq,
-                nextOf = { activeDiseqBySourceNext[it] },
+                nextOf = { nextDisequality(it) },
                 matches = { disequalityConsistent(source, scc, it) },
             )
             if (recheckDiseq < 0) break
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
             if (disequalityConsistent(source, scc, recheckDiseq)) {
-                recheckDiseq = activeDiseqBySourceNext[recheckDiseq]
+                recheckDiseq = nextDisequality(recheckDiseq)
                 continue
             }
             return buildDisequalityConflict(recheckDiseq, stop)
