@@ -206,22 +206,25 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `growing a promoted list to full capacity should double without intermediate copies`() {
+    fun `growing a promoted list to full capacity should double on each reallocation`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
         watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        var reallocations = 0
+        val capacities = ArrayList<Int>()
         var lastFlat: LongArray? = null
 
         for (index in 1 until NATIVE_POSTING_SIZE) {
             watches.append(0, packNativeWatch(index, 4), Long.MAX_VALUE)
             val current = watches.borrowContiguous(0)
             if (current != null && current !== lastFlat) {
-                reallocations++
+                capacities.add(current.size)
                 lastFlat = current
             }
         }
 
         assertEquals(NATIVE_POSTING_SIZE, assertNotNull(lastFlat).size)
-        assertTrue(reallocations <= 6)
+        assertTrue(capacities.size >= 2)
+        for (i in 1 until capacities.size) {
+            assertEquals(minOf(NATIVE_POSTING_SIZE, capacities[i - 1] * 2), capacities[i])
+        }
     }
 }

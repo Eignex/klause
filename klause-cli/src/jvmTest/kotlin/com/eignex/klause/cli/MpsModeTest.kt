@@ -623,11 +623,26 @@ class MpsModeTest {
 
     @Test
     fun `exact cp solve should complete an open mps model across a small lp work quantum`() {
+        val mps = """
+            NAME T
+            OBJSENSE
+             MIN
+            ROWS
+             N COST
+             G LOWER
+             L UPPER
+            COLUMNS
+             X COST 1 LOWER 3
+             X UPPER 3
+            RHS
+             RHS LOWER 1 UPPER 2
+            BOUNDS
+             FR B X
+            ENDATA
+        """.trimIndent() + "\n"
         val text = solveSource(
             ".mps",
-            "NAME T\nOBJSENSE\n MIN\nROWS\n N COST\n G LOWER\n L UPPER\n" +
-                "COLUMNS\n X COST 1 LOWER 3\n X UPPER 3\nRHS\n RHS LOWER 1 UPPER 2\n" +
-                "BOUNDS\n FR B X\nENDATA\n",
+            mps,
             "--exact", "-e", "cp", "-p", "1", "--tune", "lp.source-lp-work-quantum=1",
         )
 

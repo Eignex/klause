@@ -249,8 +249,6 @@ class LinearOptimizationExecutionTest {
         val x = intArrayOf(Term.ofRealVar(0))
         val three = listOf(BigFraction.ofLong(3))
         val model = realProblem(
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
             ExactSearchRow.of(x, three, LinearOp.GE, BigFraction.ONE),
             ExactSearchRow.of(x, three, LinearOp.LE, BigFraction.ofLong(2)),
         )

@@ -308,9 +308,8 @@ class WatchedLiteralPoolTest {
         var completed = false
         for (grant in 1..16) {
             work = 0L
-            if (learning.propagate(host, host.trail) { work >= CANCELLATION_POLL_MAX_INTERVAL }
-                is ComponentResult.Consistent
-            ) {
+            val result = learning.propagate(host, host.trail) { work >= CANCELLATION_POLL_MAX_INTERVAL }
+            if (result is ComponentResult.Consistent) {
                 completed = true
                 break
             }
