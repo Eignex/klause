@@ -163,8 +163,8 @@ class DualSimplexPhaseSmallPivotTest {
                         delegate.btran(x, expectedDensity)
                         if (unitRhs) {
                             val dense = x.toDoubleArray()
-                            if (abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6) {
-                                dense[2] = dense[0] * 1e-16
+                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
+                                dense[2] = -5e-11
                                 x.scatter(dense)
                                 if (delegate.updateCount == 0) injectedOnFreshBasis = true
                             }
@@ -197,8 +197,8 @@ class DualSimplexPhaseSmallPivotTest {
                         delegate.btran(x, expectedDensity)
                         if (unitRhs) {
                             val dense = x.toDoubleArray()
-                            if (abs(abs(dense[0]) - 1.0) < 1e-6 && abs(dense[0] + dense[1]) < 1e-6) {
-                                dense[2] = dense[0] * 1e-16
+                            if (abs(dense[0] + 1e5) < 1e2 && abs(dense[1] - 1.0) < 1e-6) {
+                                dense[2] = -5e-11
                                 x.scatter(dense)
                                 if (delegate.updateCount == 0) injectedFreshBtran = true
                             }
@@ -209,8 +209,8 @@ class DualSimplexPhaseSmallPivotTest {
                         delegate.ftran(x, expectedDensity)
                         if (injectedFreshBtran && delegate.updateCount == 0) {
                             val dense = x.toDoubleArray()
-                            dense[0] = 1e-5
-                            dense[1] = 1e-5
+                            dense[0] = -1e-5
+                            dense[1] = -1e-5
                             x.scatter(dense)
                             injectedFtran = true
                             injectedFreshBtran = false
@@ -248,7 +248,7 @@ class DualSimplexPhaseSmallPivotTest {
                         delegate.btran(x, expectedDensity)
                         if (unitRhs) {
                             val dense = x.toDoubleArray()
-                            if (abs(dense[0] + 0.5) < 1e-6 && abs(dense[1] - 1.0) < 1e-6) {
+                            if (abs(dense[0] - 0.5) < 1e-6 && abs(dense[1] - 1.0) < 1e-6) {
                                 dense[1] += 1e-15
                                 x.scatter(dense)
                                 if (delegate.updateCount == 0) injectedOnFreshBasis = true
@@ -333,8 +333,8 @@ class DualSimplexPhaseSmallPivotTest {
         val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
         val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
         val z = addRealVar(0.0, 10.0, cost = 0.0)
+        addRealRow(intArrayOf(x, y), doubleArrayOf(1e-5, 1e-5), Relation.EQ, 2.0)
         addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 1.0)
-        addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.EQ, 2.0)
         addRealRow(intArrayOf(z), doubleArrayOf(1.0), Relation.GE, 3.0)
     }.build(Sense.MINIMIZE)
 }
