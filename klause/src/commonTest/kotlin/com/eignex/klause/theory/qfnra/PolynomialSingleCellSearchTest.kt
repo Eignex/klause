@@ -439,11 +439,25 @@ class PolynomialSingleCellSearchTest {
 
     @Test
     fun `quadratic discriminant division refutes positive quadratic with non monomial leading coefficient`() {
-        val unsat = unprobedSource(
-            "(assert (<= (+ (* (+ (* x0 x0) 1) x1 x1) x1 1) 0))",
-        ).solve()
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val lead = arithmetic.add(arithmetic.power(x0, 4), Polynomial.ONE)
+        val quad = arithmetic.add(
+            arithmetic.add(arithmetic.multiply(lead, arithmetic.power(x1, 2)), x1),
+            Polynomial.ONE,
+        )
+        val atoms = listOf(PolynomialAtom(quad, PolynomialRelation.LE))
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
 
-        assertIs<QfNraResult.Unsatisfiable>(unsat)
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
     }
 
     @Test
@@ -492,31 +506,90 @@ class PolynomialSingleCellSearchTest {
 
     @Test
     fun `section projection without redundant leading coefficient refutes coupled conflict`() {
-        val unsat = unprobedSource(
-            "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (> (+ (* x0 x1 x1) (* x0 x0) 2) 5)))",
-        ).solve()
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val circle = arithmetic.subtract(
+            arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)),
+            Polynomial.ONE,
+        )
+        val bound = arithmetic.subtract(
+            arithmetic.add(
+                arithmetic.multiply(x0, arithmetic.power(x1, 2)),
+                arithmetic.power(x0, 2),
+            ),
+            constant(3),
+        )
+        val atoms = listOf(
+            PolynomialAtom(circle, PolynomialRelation.EQ),
+            PolynomialAtom(bound, PolynomialRelation.GT),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
 
-        assertIs<QfNraResult.Unsatisfiable>(unsat)
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
     }
 
     @Test
-    fun `multi level guard tower reuse refutes inconsistent system`() {
-        val unsat = unprobedSource(
-            "(assert (and (>= x0 (- 2)) (<= x0 2) (>= x1 (* x0 x0)) (<= x1 (- 1)) " +
-                "(<= x2 (+ x1 1)) (>= (* x2 x2) (+ (* x0 x0) 2))))",
-        ).solve()
+    fun `multi level guard tower reuse refutes coupled three variable system`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val sphere = arithmetic.subtract(
+            arithmetic.add(arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)), arithmetic.power(x2, 2)),
+            Polynomial.ONE,
+        )
+        val plane = arithmetic.subtract(arithmetic.add(arithmetic.add(x0, x1), x2), constant(2))
+        val atoms = listOf(
+            PolynomialAtom(sphere, PolynomialRelation.LE),
+            PolynomialAtom(plane, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
 
-        assertIs<QfNraResult.Unsatisfiable>(unsat)
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 3, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
     }
 
     @Test
-    fun `multi level guard tower reuse preserves satisfiable witness`() {
-        val sat = unprobedSource(
-            "(assert (and (>= x0 (- 2)) (<= x0 2) (> x1 (- (* x0 x0) 5)) (< x1 (+ (* x0 x0) 5)) " +
-                "(> x1 (- x0 1)) (= (+ (* x2 x2) (- (* x1 x1))) 1) (> x2 0)))",
-        ).satisfyingAssignment()
+    fun `multi level guard tower reuse finds witness after backtracking across three levels`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val sphere = arithmetic.subtract(
+            arithmetic.add(arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)), arithmetic.power(x2, 2)),
+            constant(4),
+        )
+        val plane = arithmetic.subtract(arithmetic.add(arithmetic.add(x0, x1), x2), constant(3))
+        val atoms = listOf(
+            PolynomialAtom(sphere, PolynomialRelation.LE),
+            PolynomialAtom(plane, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
 
-        assertTrue(algebraic.sign(sat.realValue(2)) > 0)
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 3, searchArithmetic, searchAlgebraic, work, emptyMap(),
+        ).complete()
+
+        val point = assertNotNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
     }
 
     @Test
