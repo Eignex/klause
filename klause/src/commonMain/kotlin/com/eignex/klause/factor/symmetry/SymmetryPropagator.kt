@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.symmetry
 
+import com.eignex.klause.factor.global.internals.LexOrderFilter
+import com.eignex.klause.factor.global.internals.TypedBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
@@ -16,13 +18,11 @@ import com.eignex.util.collections.IntArrayList
 // representative per orbit survives.
 //
 // Generators are kind-preserving, so each lex position compares a variable against its image of the same kind.
-// The filtering is the `α`/`β` lex rule (α = first undecided position, β = start of the forced `≥` suffix) of
-// Frisch, Hnich, Kiziltan, Miguel and Walsh, "Propagation algorithms for lexicographic ordering constraints",
-// Artificial Intelligence 170(10), 2006, https://doi.org/10.1016/j.artint.2006.03.002, generalised over typed
-// positions: a Boolean reads as the domain `[0,1]`, so a bound tightening at a Boolean position is a pin.
+// [LexOrderFilter] filters it with a Boolean read as the domain `[0,1]`, so a bound tightening at a Boolean
+// position is a pin.
 @Suppress("TooManyFunctions")
 internal class SymmetryPropagator(
-    private val generators: List<Generator>,
+    generators: List<Generator>,
     private val unified: List<IntArray>,
     private val nInt: Int,
     private val supportOrder: IntArray,
@@ -30,6 +30,11 @@ internal class SymmetryPropagator(
 
     // Position k compares left(k) against its image right(k). Ids are unified: integer v is v, Boolean v is nInt + v.
     class Generator(val left: IntArray, val right: IntArray)
+
+    private val bounds = TypedBounds(firstBool = nInt)
+    private val lexLeaders = generators.map {
+        LexOrderFilter(it.left, it.right, it.left.size, equalityAllowed = true, bounds)
+    }
 
     private class OrbitCache(
         state: PropagationState,
@@ -103,7 +108,7 @@ internal class SymmetryPropagator(
         val cache = (state.refPayload[factorId] as? OrbitCache)
         val resuming = cache != null && cache.parked && parkedBoundsMatch(state, cache)
         if (!resuming) {
-            for (g in generators) if (!propagateLexLeader(state, g)) return false
+            for (order in lexLeaders) if (!propagateLexLeader(state, order)) return false
         }
         return orbitalFix(state, factorId, resuming)
     }
@@ -439,12 +444,16 @@ internal class SymmetryPropagator(
     private fun tightenPair(state: PropagationState, k: Int, jCompact: Int, prefix: IntArray?): Boolean {
         val j = supportOrder[jCompact]
         val jHi = hi(state, j)
-        if (jHi < hi(state, k) && !tightenHi(state, k, jHi, orbitalBoundReason(state, prefix, j, upper = true))) {
+        if (jHi < hi(state, k) &&
+            !bounds.tightenMax(state, k, jHi, orbitalBoundReason(state, prefix, j, upper = true))
+        ) {
             state.failureReason = orbitalConflictReason(state, prefix, k, j)
             return false
         }
         val kLo = lo(state, k)
-        if (kLo > lo(state, j) && !tightenLo(state, j, kLo, orbitalBoundReason(state, prefix, k, upper = false))) {
+        if (kLo > lo(state, j) &&
+            !bounds.tightenMin(state, j, kLo, orbitalBoundReason(state, prefix, k, upper = false))
+        ) {
             state.failureReason = orbitalConflictReason(state, prefix, k, j)
             return false
         }
@@ -511,118 +520,18 @@ internal class SymmetryPropagator(
         return cited.literals()
     }
 
-    // Returns a recorded orbital-fixing contradiction when present, otherwise finds the generator whose
-    // fixed-equal prefix forces `V >lex σ(V)` with no equal-tail rescue and cites the prefix and scanned suffix;
-    // every surviving solution has `V ≤lex σ(V)`, so the clause is entailed.
-    @Suppress("ReturnCount", "NestedBlockDepth")
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
-        state.failureReason?.let { return it }
-        for (g in generators) {
-            val len = g.left.size
-            val a = skipFixedEqual(state, g, 0)
-            if (a == len) continue
-            if (hi(state, g.left[a]) < lo(state, g.right[a])) continue
-            val i = firstExceeding(state, g, a)
-            if (i < len && equalRunStart(state, g, a, i) == a) return reason(state, g, a, i, strictHere = true)
-        }
-        return null
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? = state.failureReason
+
+    // Every surviving solution has `V ≤lex σ(V)`, so the bounds that refute it are a sound reason.
+    private fun propagateLexLeader(state: PropagationState, order: LexOrderFilter): Boolean {
+        val refuted = order.propagate(state) ?: return true
+        state.failureReason = bounds.reason(state, refuted)
+        return false
     }
 
-    // The first position from [from] whose sides are not pinned to a common value.
-    private fun skipFixedEqual(state: PropagationState, g: Generator, from: Int): Int {
-        var a = from
-        while (a < g.left.size) {
-            val low = lo(state, g.left[a])
-            if (low != hi(state, g.left[a]) || low != lo(state, g.right[a]) || low != hi(state, g.right[a])) break
-            a++
-        }
-        return a
-    }
+    private fun lo(state: PropagationState, v: Int): Long = bounds.min(state, v)
 
-    // The first position from [from] whose left side must exceed its right side, or the length when there is none.
-    private fun firstExceeding(state: PropagationState, g: Generator, from: Int): Int {
-        var i = from
-        while (i < g.left.size && lo(state, g.left[i]) <= hi(state, g.right[i])) i++
-        return i
-    }
-
-    // The most significant position of the run before [end] in which no left side can be below its right side.
-    private fun equalRunStart(state: PropagationState, g: Generator, from: Int, end: Int): Int {
-        for (b in end - 1 downTo from) {
-            if (lo(state, g.left[b]) != hi(state, g.right[b])) return b + 1
-        }
-        return from
-    }
-
-    private fun propagateLexLeader(state: PropagationState, g: Generator): Boolean {
-        val len = g.left.size
-        var a = 0
-        while (true) {
-            a = skipFixedEqual(state, g, a)
-            if (a == len) return true // whole sequence forced equal: V = σ(V) satisfies ≤lex
-            if (hi(state, g.left[a]) < lo(state, g.right[a])) return true
-
-            // β is the most significant index from which the suffix is forced x ≥ y.
-            val i = firstExceeding(state, g, a)
-            // Equal length, non-strict: without an exceeding position the tail may stay equal.
-            val b = if (i == len) Int.MAX_VALUE else equalRunStart(state, g, a, i)
-            if (b <= a) return false
-
-            val strictHere = b == a + 1
-            val laLo = lo(state, g.left[a])
-            val raHi = hi(state, g.right[a])
-            val newLeftHi = if (strictHere) raHi - 1 else raHi
-            val newRightLo = if (strictHere) laLo + 1 else laLo
-            val ant = reason(state, g, a, i, strictHere)
-            if (!tightenHi(state, g.left[a], newLeftHi, ant)) return false
-            if (!tightenLo(state, g.right[a], newRightLo, ant)) return false
-
-            // Re-examine α after the tightening.
-            if (hi(state, g.left[a]) < lo(state, g.right[a])) return true
-            if (skipFixedEqual(state, g, a) == a) return true
-            a++
-        }
-    }
-
-    private fun lo(state: PropagationState, v: Int): Long =
-        if (v >= nInt) (if (state.boolValues[v - nInt] == true) 1L else 0L) else state.intDomains[v].min
-
-    private fun hi(state: PropagationState, v: Int): Long =
-        if (v >= nInt) (if (state.boolValues[v - nInt] == false) 0L else 1L) else state.intDomains[v].max
-
-    private fun tightenHi(state: PropagationState, v: Int, newHi: Long, ant: IntArray?): Boolean =
-        if (v >= nInt) (newHi >= 1 || state.pinBool(v - nInt, false, ant)) else state.tightenIntMax(v, newHi, ant)
-
-    private fun tightenLo(state: PropagationState, v: Int, newLo: Long, ant: IntArray?): Boolean =
-        if (v >= nInt) (newLo <= 0 || state.pinBool(v - nInt, true, ant)) else state.tightenIntMin(v, newLo, ant)
-
-    // The fixed-equal prefix, the α pair and, when strict, the scanned suffix. A superset is sound.
-    private fun reason(state: PropagationState, g: Generator, a: Int, scanStop: Int, strictHere: Boolean): IntArray? {
-        val intVars = IntArrayList()
-        val boolVars = IntArrayList()
-        fun add(pos: Int) {
-            val isBool = g.left[pos] >= nInt
-            val vars = if (isBool) boolVars else intVars
-            val offset = if (isBool) nInt else 0
-            vars.add(g.left[pos] - offset)
-            vars.add(g.right[pos] - offset)
-        }
-        for (j in 0 until a) add(j)
-        add(a)
-        if (strictHere) {
-            val last = minOf(scanStop, g.left.size - 1)
-            for (j in a + 1..last) add(j)
-        }
-        val intPart = state.composeIntVarAtomAntecedents(intVars)
-        val out = IntArrayList()
-        if (intPart != null) out.addAll(intPart)
-        for (k in 0 until boolVars.size) {
-            val v = boolVars[k]
-            val value = state.boolValues[v] ?: continue
-            out.add(Lit.make(v, !value))
-        }
-        return if (out.size == 0) null else out.toIntArray()
-    }
+    private fun hi(state: PropagationState, v: Int): Long = bounds.max(state, v)
 
     private companion object {
         const val SWEEP_INIT = 0
