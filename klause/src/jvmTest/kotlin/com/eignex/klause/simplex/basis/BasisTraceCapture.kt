@@ -11,9 +11,10 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.asFraction
+import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -27,13 +28,12 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.RevisedSimplex
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpRelaxation
-import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.maximizeInt
 import com.eignex.klause.solver.objective.minimizeInt
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BIG_ONE

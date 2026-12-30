@@ -1,7 +1,7 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

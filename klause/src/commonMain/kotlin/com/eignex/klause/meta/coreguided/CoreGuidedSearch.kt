@@ -26,7 +26,6 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -36,6 +35,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
+import com.eignex.klause.solver.resources.RootWorkMeter
 import com.eignex.klause.stats.CoreGuidedStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

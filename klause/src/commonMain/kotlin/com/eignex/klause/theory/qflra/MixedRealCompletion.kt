@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.sourceLpPoint
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntDisjointSet

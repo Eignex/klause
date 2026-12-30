@@ -5,7 +5,7 @@ import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lp.asFraction
+import com.eignex.klause.ir.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy

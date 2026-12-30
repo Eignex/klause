@@ -9,11 +9,17 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
+import com.eignex.klause.ir.add
+import com.eignex.klause.ir.asFraction
+import com.eignex.klause.ir.exactColumnLower
+import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactComparison
+import com.eignex.klause.ir.exactRow
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SourceLpWorkStats
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

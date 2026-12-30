@@ -6,6 +6,7 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
+import com.eignex.klause.solver.resources.RootWorkMeter
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyBooleanArray

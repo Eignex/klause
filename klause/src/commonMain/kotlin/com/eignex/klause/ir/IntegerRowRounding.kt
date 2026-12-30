@@ -1,9 +1,6 @@
-package com.eignex.klause.lp
+package com.eignex.klause.ir
 
-import com.eignex.klause.ir.ExactComparison
-import com.eignex.klause.ir.ExactOrderedTerms
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.commonRowDenominator
 import com.eignex.klause.util.rowDivisor
 import com.eignex.klause.util.scaledRowCoefficient

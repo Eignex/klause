@@ -12,9 +12,10 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.integerPinBounds
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+
 internal class LinearAuthorityQuery private constructor(
     private val source: SourceProofContext,
     val coordinates: List<SourceCoordinate>,

@@ -1,5 +1,6 @@
 package com.eignex.klause.simplex.exact
 
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 // Multipliers orient the equality so its RHS is below the minimum selected by the cited bounds.
@@ -11,20 +12,6 @@ internal class BigRationalConflict(
 )
 
 internal data class ExactSimplexBound(val column: Int, val upper: Boolean)
-
-internal class ExactRationalInequality(
-    val columns: IntArray,
-    val coefficients: List<BigFraction>,
-    val rhs: BigFraction,
-    val strict: Boolean = false,
-) {
-    init {
-        require(columns.size == coefficients.size) { "exact row columns and coefficients differ in size" }
-        for (index in 1 until columns.size) {
-            require(columns[index - 1] < columns[index]) { "exact row columns must be strictly ascending" }
-        }
-    }
-}
 
 internal class ExactDoubleBoundedRow(val index: Int, val inequality: ExactRationalInequality, val lower: BigFraction)
 

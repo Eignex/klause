@@ -1,12 +1,12 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.SourceLpFunding
-import com.eignex.klause.lp.exactColumnLower
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

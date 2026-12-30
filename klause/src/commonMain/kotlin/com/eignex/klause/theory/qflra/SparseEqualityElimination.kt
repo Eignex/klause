@@ -1,7 +1,7 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.exactRow
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.ir.exactRow
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.heapInsert
 import com.eignex.klause.util.heapRemoveLeast

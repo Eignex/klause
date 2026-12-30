@@ -1,14 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.ir.Problem
+import com.eignex.klause.solver.resources.RootWorkMeter
+import com.eignex.klause.solver.resources.rootConstructionEntries
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
-
-internal interface RootWorkMeter : WorkMeter {
-    fun admitsNativeConstruction(problem: Problem, token: ExecutionControl): Boolean = true
-    fun construction(entries: Long)
-    fun propagation(units: Long)
-}
 
 internal class RootWorkAccounting(
     private val outer: ExecutionControl,
@@ -48,7 +42,3 @@ internal class RootWorkAccounting(
         }
     }
 }
-
-internal fun Problem.rootConstructionEntries(
-    factorEntries: Long = numFactors.toLong() + factors.sumOf { it.structuralKeyWeight.toLong() },
-): Long = numBoolVars.toLong() + numIntVars + numRealVars + factorEntries

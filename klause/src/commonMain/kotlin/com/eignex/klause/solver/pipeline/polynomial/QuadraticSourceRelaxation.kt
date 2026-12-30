@@ -26,7 +26,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.source.EngineTuning
@@ -52,6 +51,7 @@ import com.eignex.klause.theory.qfnra.tryConvexCompactOptimum
 import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.theory.qfnra.verifyExactAssignment
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.awaitNext
