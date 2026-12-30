@@ -9,6 +9,8 @@ import com.eignex.klause.bound.LagrangianDualBound
 import com.eignex.klause.bound.SchedulingFeasibilityBound
 import com.eignex.klause.bound.StripEnergyFloor
 import com.eignex.klause.bound.StripEnergyMakespanBound
+import com.eignex.klause.bound.linearBoundDominates
+import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
@@ -110,13 +112,11 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
-import com.eignex.klause.util.linearRowActivity
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.saturatedAdd
@@ -1592,44 +1592,6 @@ internal class LpEngine(
         return false
     }
 
-    internal fun linearBoundDominates(session: PropagationSession, cutoff: Double): Boolean {
-        if (cutoff.isNaN() || cutoff == Double.POSITIVE_INFINITY) return false
-        if (cutoff == Double.NEGATIVE_INFINITY) return true
-        if (abs(cutoff) < MAX_EXACT_INTEGER_DOUBLE) {
-            val lower = linearLowerBound(objective, session)
-            return lower != Long.MIN_VALUE && lower >= cutoff
-        }
-
-        return linearBoundDominates(session, checkNotNull(BigFraction.ofDouble(cutoff)))
-    }
-
-    internal fun linearBoundDominates(session: PropagationSession, cutoff: BigFraction): Boolean {
-        if (session.problem.numBoolVars == 0 && objective.boolWeightValues.isEmpty()) {
-            val compact = linearLowerBound(objective, session)
-            if (compact != Long.MIN_VALUE) return BigFraction.ofLong(compact) >= cutoff
-        }
-        var lower = BigFraction.ofLong(objective.constant)
-        for (b in 0 until minOf(session.problem.numBoolVars, objective.boolWeightValues.size)) {
-            val weight = objective.boolWeightValues[b]
-            val value = session.boolValue(b)
-            if (value == true || (value == null && weight < 0L)) {
-                lower += BigFraction.ofLong(weight)
-            }
-        }
-        val integerTerms = minOf(session.problem.numIntVars, objective.intCoefficientValues.size)
-        val activity = linearRowActivity(
-            integerTerms, lower, maximum = false,
-            coefficient = { objective.intCoefficientValues[it] },
-            bound = { index, upper ->
-                val domain = session.intDomain(index)
-                if (upper) domain.max else domain.min
-            },
-        ) { total, coefficient, endpoint ->
-            total + BigFraction.ofLong(coefficient) * BigFraction.ofLong(endpoint)
-        }
-        return activity >= cutoff
-    }
-
     private inner class LinearBound(override val applicable: Boolean) : RelaxationBound {
 
         override fun prune(
@@ -1640,7 +1602,7 @@ internal class LpEngine(
         ): Boolean {
             if (effectiveBound >= heldObjectiveCutoff) return false
             if (!effectiveBound.isFinite() || abs(effectiveBound) >= MAX_EXACT_INTEGER_DOUBLE) {
-                return linearBoundDominates(session, effectiveBound)
+                return linearBoundDominates(objective, session, effectiveBound)
             }
             val lower = linearLowerBound(objective, session)
             if (lower == Long.MIN_VALUE || lower < effectiveBound) return false

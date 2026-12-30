@@ -4,6 +4,9 @@ import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rowDivisor
+import com.eignex.klause.util.scaledRowCoefficient
 import com.eignex.util.numbers.BigFraction
 
 // Every activity of a row over integer columns is a multiple of its coefficients' common factor. Dividing by the

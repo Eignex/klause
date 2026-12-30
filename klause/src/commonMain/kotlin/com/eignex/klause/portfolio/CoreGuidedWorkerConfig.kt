@@ -3,7 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackPresets
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
@@ -16,6 +15,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.SharingChannel
 
 internal data class CoreGuidedWorkerConfig(

@@ -1,6 +1,6 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.SolveStats
 import kotlin.random.Random

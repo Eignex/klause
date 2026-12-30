@@ -22,11 +22,11 @@ import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.IntegerRowRounding
-import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample

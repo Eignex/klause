@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.LpTuning
@@ -15,6 +14,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.AttachedSourceFormula
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOption

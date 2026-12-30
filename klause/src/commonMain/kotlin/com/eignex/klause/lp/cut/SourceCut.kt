@@ -1,6 +1,5 @@
 package com.eignex.klause.lp.cut
 
-import com.eignex.klause.lp.commonRowDenominator
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutAuxiliaryDefinition
 import com.eignex.klause.lp.engine.CutExpression
@@ -26,10 +25,11 @@ import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
-import com.eignex.klause.lp.rowDivisor
-import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.commonRowDenominator
+import com.eignex.klause.util.rowDivisor
+import com.eignex.klause.util.scaledRowCoefficient
 import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction

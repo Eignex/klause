@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -31,6 +30,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.remapped
+import com.eignex.klause.solver.resources.stopReason
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic

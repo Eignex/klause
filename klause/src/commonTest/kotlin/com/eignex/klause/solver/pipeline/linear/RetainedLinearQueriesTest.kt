@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
@@ -24,6 +23,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchCandidateHints

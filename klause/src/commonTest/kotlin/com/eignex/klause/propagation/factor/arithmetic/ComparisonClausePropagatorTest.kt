@@ -2,7 +2,6 @@ package com.eignex.klause.propagation.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
@@ -17,6 +16,7 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.execution
 
-import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchComponentSet

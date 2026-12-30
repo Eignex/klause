@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.backtrack.BacktrackTuning
+import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.lp.bounding.LpEngine
@@ -9,7 +10,6 @@ import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootRoundingStage
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.checkOrdinaryRootBound
-import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination

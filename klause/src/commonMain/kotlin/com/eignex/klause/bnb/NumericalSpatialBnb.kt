@@ -1,7 +1,6 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.simplexToleranceFor
@@ -13,6 +12,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.stopReason
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink

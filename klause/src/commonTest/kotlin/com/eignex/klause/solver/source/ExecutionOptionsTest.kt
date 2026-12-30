@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.AxisToken
@@ -12,6 +11,7 @@ import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
 import com.eignex.klause.solver.pipeline.finite.FixedBacktrackPlanRequest
 import com.eignex.klause.solver.pipeline.finite.planFixedBacktrack
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
