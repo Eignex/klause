@@ -50,7 +50,7 @@ internal fun refineOznType(staticType: OznType, value: OznValue): OznType = when
     }
     is OznType.Array -> if (
         (staticType.element == OznType.Bottom || staticType.element == OznType.Any) &&
-            value is OznValue.ArrayV && value.elements.isNotEmpty()
+        value is OznValue.ArrayV && value.elements.isNotEmpty()
     ) {
         runtimeOznType(value)
     } else {
