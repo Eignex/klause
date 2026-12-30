@@ -449,4 +449,44 @@ class SmtFunctionsTest : RuntimeInitializedTest() {
 
         assertIs<OpenTheoryResult.Unsat>(parsed.solveSource())
     }
+
+    @Test
+    fun `thirty two distinct literal function applications check without quadratic work`() {
+        val count = 32
+        val script = buildString {
+            appendLine("(declare-fun f (Int) Int)")
+            for (i in 0 until count) appendLine("(assert (= (f $i) $i))")
+            appendLine("(minimize (f 0))")
+        }
+
+        val parsed = admitSmt(script)
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 20_000L }, WorkMeter { work += it })
+        val model = parsed.reconstructModel(sat.assignment, control)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+
+        assertEquals(count, fValue.entries.size)
+        assertTrue(work < 20_000L)
+    }
+
+    @Test
+    fun `thirty two distinct datatype argument function applications check without quadratic work`() {
+        val count = 32
+        val script = buildString {
+            appendLine("(declare-datatype Box ((box (val Int))))")
+            appendLine("(declare-fun f (Box) Int)")
+            for (i in 0 until count) appendLine("(assert (= (f (box $i)) $i))")
+        }
+
+        val parsed = admitSmt(script)
+        val sat = assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 20_000L }, WorkMeter { work += it })
+        val model = parsed.reconstructModel(sat.assignment, control)
+        val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
+
+        assertEquals(count, fValue.entries.size)
+        assertTrue(work < 20_000L)
+    }
 }
