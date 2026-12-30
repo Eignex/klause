@@ -97,6 +97,11 @@ class CongruenceClosureComponent : SearchComponent {
     private val distinctConstantListeners = ArrayList<(term: Int, group: Int) -> Unit>()
     private val applicationListeners = ArrayList<(symbol: Int, args: IntArray) -> Unit>()
     private var context: SearchContext? = null
+    private val chargeWork = CongruenceClosure.WorkCharger(::chargeContext)
+    private val checkCancelled: () -> Boolean = { context?.cancelled() == true }
+    private val mergeHandler = CongruenceClosure.MergeHandler { repA, repB ->
+        handleMerge(repA, repB, checkNotNull(context))
+    }
     private var pendingInitRecheck = false
     private var lastLookupCancelled = false
 
@@ -263,7 +268,7 @@ class CongruenceClosureComponent : SearchComponent {
     /**
      * Negated premise literals justifying `a == b`, or `null` when [a] and [b] are not currently equal.
      */
-    fun explainEquality(a: Int, b: Int): IntArray? = cc.explainEquality(a, b, ::chargeContext)
+    fun explainEquality(a: Int, b: Int): IntArray? = cc.explainEquality(a, b, charge = chargeWork)
 
     /**
      * Negated premise literals justifying `a != b`, or `null` when no active disequality or distinct
@@ -483,9 +488,9 @@ class CongruenceClosureComponent : SearchComponent {
             }
             if (cc.hasPendingMerges()) {
                 val ok = cc.propagate(
-                    charge = ::chargeContext,
-                    cancelled = context::cancelled,
-                    onMerge = { repA, repB -> handleMerge(repA, repB, context) },
+                    charge = chargeWork,
+                    cancelled = checkCancelled,
+                    onMerge = mergeHandler,
                 )
                 if (!ok) {
                     takePendingConflict()?.let { return it }
@@ -629,7 +634,7 @@ class CongruenceClosureComponent : SearchComponent {
         if (termA < 0) return null
         val termB = groupMap.getOrDefault(repB, -1)
         if (termB >= 0 && termB != termA) {
-            return SearchExplanation(cc.explainEquality(termA, termB, ::chargeContext) ?: IntArray(0))
+            return SearchExplanation(cc.explainEquality(termA, termB, charge = chargeWork) ?: IntArray(0))
         }
         groupMap.remove(repA)
         groupMap.put(repB, termA)
@@ -734,11 +739,9 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun buildDiseqConflict(watch: EqualityWatch): SearchExplanation {
-        val eqProof = cc.explainEquality(watch.lhs, watch.rhs, ::chargeContext) ?: IntArray(0)
-        for (lit in eqProof) {
-            if (lit == watch.literal) return SearchExplanation(eqProof)
-        }
-        return SearchExplanation(eqProof + watch.literal)
+        val clause = cc.explainEquality(watch.lhs, watch.rhs, extraLiteral = watch.literal, charge = chargeWork)
+            ?: intArrayOf(watch.literal)
+        return SearchExplanation(clause)
     }
 
     private fun queuePropagation(literal: Int, lhs: Int, rhs: Int) {
@@ -861,8 +864,9 @@ class CongruenceClosureComponent : SearchComponent {
             val rhs = pendingPropB[index]
             val truth = context.litTruth(literal)
             if (truth == true) continue
-            val proof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: continue
-            val res = context.implyProven(literal, proof, falsified = truth != null)
+            val clause = cc.explainEquality(lhs, rhs, extraLiteral = literal, charge = chargeWork) ?: continue
+            val explanation = SearchExplanation(clause)
+            val res = if (truth == null) context.imply(literal, explanation) else ComponentResult.Conflict(explanation)
             if (res !is ComponentResult.Consistent) {
                 if (res is ComponentResult.Conflict) clearPendingPropagations() else nextPropagation = index
                 return res
