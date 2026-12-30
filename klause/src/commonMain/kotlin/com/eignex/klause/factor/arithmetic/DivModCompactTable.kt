@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -26,13 +27,18 @@ private const val STEP_MINUS_HIGH = 4
 private const val STEP_MINUS_INT = 5
 private const val STEP_SCAN_COL = 6
 
+private const val PRUNE_MODE_NONE = 0
+private const val PRUNE_MODE_LIVE = 1
+private const val PRUNE_MODE_KILLED = 2
+private const val PRUNE_MODE_SCAN = 3
+
 private const val PRUNE_SCAN_RESIDUES = 0
 private const val PRUNE_APPLY = 1
 private const val PRUNE_UNINDEXED = 2
 
 // Reversible Compact-Table support maintainer for cached DivMod tables (at most DIV_MOD_MAX_PAIRS tuples).
-// Stores live tuples in a <=64-word bitset so domain narrowings update words directly without iterating dead
-// tuples, and checks remaining supports through per-value residue words and small-table direct collection.
+// Stores live tuples in a <=64-word bitset so domain narrowings update words directly, then chooses the
+// cheapest pruning pass among scanning surviving tuples, checking newly killed tuples, or scanning column residues.
 internal class DivModCompactTable(
     private val roles: IntArray,
     private val variables: IntArray,
@@ -72,9 +78,11 @@ internal class DivModCompactTable(
     private val syncedDomains = arrayOfNulls<IntDomain>(numCols)
     private val colHasUnindexed = BooleanArray(numCols)
 
-    // Retained across non-undo pauses so an intervening propagator cannot hide words cleared before the pause.
+    // Retained across non-undo pauses so an intervening propagator cannot hide tuples killed before the pause.
     private var pendingDirtyWords = 0L
     private var pendingOnlyChangedCol = -1
+    private var killedBits = LongArray(0)
+    private var killedWordsMask = 0L
 
     // Undo frames pushed onto state.undo.revTrail.
     private val undoSynced = IntArrayList()
@@ -90,16 +98,12 @@ internal class DivModCompactTable(
 
     // Scratch buffers and resumable cursor state across finite work grants.
     private var scratchMask = LongArray(0)
-    private var smallMark = IntArray(0)
-    private var smallMarkGen = 0
-    private var smallStarted = false
-    private var smallWordMask = 0L
-    private var smallBits = 0L
-    private var smallWord = 0
-    private var smallCollected = false
-    private val smallColMin = LongArray(numCols)
-    private val smallColMax = LongArray(numCols)
-    private val smallColCount = IntArray(numCols)
+    private var markStamp = IntArray(0)
+    private var markGen = 0
+    private val pruneColActive = BooleanArray(numCols)
+    private val colBuf = Array(numCols) { LongArrayList() }
+    private val colMin = LongArray(numCols)
+    private val colMax = LongArray(numCols)
     private val toExclude = LongArrayList()
 
     private var filterPhase = CT_IDLE
@@ -120,6 +124,11 @@ internal class DivModCompactTable(
     private var removedSoFar = 0L
     private var targetRemoved = 0L
 
+    private var pruneMode = PRUNE_MODE_NONE
+    private var pruneCollectDone = false
+    private var tupleWordMask = 0L
+    private var tupleBits = 0L
+    private var tupleWord = 0
     private var pruneCol = 0
     private var pruneSubPhase = PRUNE_SCAN_RESIDUES
     private var pruneScanDomain = false
@@ -231,7 +240,7 @@ internal class DivModCompactTable(
         valWordIdx = IntArray(pairOffset)
         valWordMask = LongArray(pairOffset)
         residuePair = IntArray(totalVals) { valWordOffsets[it] }
-        smallMark = IntArray(totalVals)
+        markStamp = IntArray(totalVals)
         writeCursor = valWordOffsets.copyOf(totalVals)
         releaseBuildBuffers()
     }
@@ -240,6 +249,7 @@ internal class DivModCompactTable(
         wordCount = (tupleCount + 63) ushr 6
         tupleAlive = LongArray(wordCount) { fullWord(it) }
         activeWordsMask = if (wordCount == 64) -1L else (1L shl wordCount) - 1L
+        killedBits = LongArray(wordCount)
         scratchMask = LongArray(wordCount)
         writeCursor = IntArray(0)
         indexed = true
@@ -302,6 +312,17 @@ internal class DivModCompactTable(
         colHasUnindexed.fill(false)
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -2
+        clearKilledBits()
+    }
+
+    private fun clearKilledBits() {
+        var mask = killedWordsMask
+        while (mask != 0L) {
+            val w = mask.countTrailingZeroBits()
+            killedBits[w] = 0L
+            mask = mask and (mask - 1L)
+        }
+        killedWordsMask = 0L
     }
 
     private fun canResume(state: PropagationState): Boolean =
@@ -318,14 +339,14 @@ internal class DivModCompactTable(
         colIdx = 0
         colStep = STEP_START
         cursorPair = -1
-        smallStarted = false
-        smallCollected = false
+        pruneMode = PRUNE_MODE_NONE
+        pruneCollectDone = false
         if (!synced) {
             filterPhase = CT_INIT_KILL
             pendingOnlyChangedCol = -2
         } else {
             filterPhase = CT_DELTA
-            if (pendingDirtyWords != 0L) pendingOnlyChangedCol = -2 else pendingOnlyChangedCol = -1
+            pendingOnlyChangedCol = if (pendingDirtyWords != 0L) -2 else -1
         }
     }
 
@@ -333,7 +354,7 @@ internal class DivModCompactTable(
         if (filterPhase == CT_INIT_KILL) {
             if (!runInitialKill(state)) return false
             filterPhase = CT_PRUNE
-            startPrune()
+            pruneMode = PRUNE_MODE_NONE
         }
         if (filterPhase == CT_DELTA) {
             if (!runDelta(state)) return false
@@ -342,7 +363,7 @@ internal class DivModCompactTable(
                 return true
             }
             filterPhase = CT_PRUNE
-            startPrune()
+            pruneMode = PRUNE_MODE_NONE
         }
         if (!runPrune(state, limit)) return false
         completeSync(state)
@@ -354,6 +375,7 @@ internal class DivModCompactTable(
         for (c in 0 until numCols) syncedDomains[c] = state.intDomains[variables[c]]
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -1
+        clearKilledBits()
     }
 
     private fun runInitialKill(state: PropagationState): Boolean {
@@ -371,7 +393,7 @@ internal class DivModCompactTable(
             val allCovered = dom.min <= colMinVal[colIdx] && dom.max >= colMaxVal[colIdx] && dom.holeCount == 0L
             if (!allCovered) {
                 if (colStep == STEP_START) {
-                    if (dom.valueCount < (colValues / 2).toLong()) {
+                    if (dom.valueCount < (colValues / DIV_MOD_PLUS_SCAN_RATIO).toLong()) {
                         startPlus(dom)
                     } else {
                         cursorVid = start
@@ -513,14 +535,7 @@ internal class DivModCompactTable(
             cursorWordMask = cursorWordMask and bit.inv()
             val oldW = tupleAlive[w]
             val newW = oldW and scratchMask[w]
-            if (newW != oldW) {
-                tupleAlive[w] = newW
-                pendingDirtyWords = pendingDirtyWords or bit
-                if (newW == 0L) {
-                    activeWordsMask = activeWordsMask and bit.inv()
-                    if (activeWordsMask == 0L) return false
-                }
-            }
+            if (newW != oldW && !recordWordUpdate(w, bit, oldW, newW)) return false
         }
         return activeWordsMask != 0L
     }
@@ -598,27 +613,95 @@ internal class DivModCompactTable(
             val oldW = tupleAlive[w]
             if (oldW != 0L) {
                 val newW = oldW and valWordMask[p].inv()
-                if (newW != oldW) {
-                    val bit = 1L shl w
-                    tupleAlive[w] = newW
-                    pendingDirtyWords = pendingDirtyWords or bit
-                    if (newW == 0L) {
-                        activeWordsMask = activeWordsMask and bit.inv()
-                        if (activeWordsMask == 0L) return false
-                    }
-                }
+                if (newW != oldW && !recordWordUpdate(w, 1L shl w, oldW, newW)) return false
             }
         }
         cursorPair = -1
         return true
     }
 
-    private fun startPrune() {
+    private fun recordWordUpdate(w: Int, bit: Long, oldW: Long, newW: Long): Boolean {
+        tupleAlive[w] = newW
+        if (synced) {
+            killedBits[w] = killedBits[w] or (oldW and newW.inv())
+            killedWordsMask = killedWordsMask or bit
+        }
+        pendingDirtyWords = pendingDirtyWords or bit
+        if (newW == 0L) {
+            activeWordsMask = activeWordsMask and bit.inv()
+            if (activeWordsMask == 0L) return false
+        }
+        return true
+    }
+
+    private fun countBits(words: LongArray, maskInit: Long): Int {
+        var total = 0
+        var mask = maskInit
+        while (mask != 0L) {
+            val w = mask.countTrailingZeroBits()
+            total += words[w].countOneBits()
+            mask = mask and (mask - 1L)
+        }
+        return total
+    }
+
+    private fun nextMarkGen(): Int {
+        if (++markGen == 0) {
+            markStamp.fill(0)
+            markGen = 1
+        }
+        return markGen
+    }
+
+    private fun initPruneMode(state: PropagationState): Boolean {
+        var activeCols = 0
+        var anyActiveUnindexed = false
+        var scanCost = 0L
+        for (c in 0 until numCols) {
+            val dom = state.intDomains[variables[c]]
+            val skipSelf = synced && pendingOnlyChangedCol == c && !colHasUnindexed[c]
+            val active = !dom.isFixed && !skipSelf
+            pruneColActive[c] = active
+            if (active) {
+                activeCols++
+                if (colHasUnindexed[c]) anyActiveUnindexed = true
+                val colVals = (colValStart[c + 1] - colValStart[c]).toLong()
+                scanCost += if (dom.valueCount < colVals) dom.valueCount else colVals
+            } else if (!synced && dom.isFixed) {
+                colHasUnindexed[c] = false
+            }
+        }
+        if (activeCols == 0) return false
+        val liveTuples = countBits(tupleAlive, activeWordsMask).toLong()
+        val killedTuples = if (synced && !anyActiveUnindexed && killedWordsMask != 0L) {
+            countBits(killedBits, killedWordsMask).toLong()
+        } else {
+            Long.MAX_VALUE
+        }
         pruneCol = 0
-        pruneSubPhase = PRUNE_SCAN_RESIDUES
-        smallStarted = false
-        smallCollected = false
-        resetPruneCol()
+        pruneCollectDone = false
+        for (c in 0 until numCols) colBuf[c].clear()
+        when {
+            killedTuples <= liveTuples && killedTuples < scanCost -> {
+                pruneMode = PRUNE_MODE_KILLED
+                nextMarkGen()
+                tupleWordMask = killedWordsMask
+                tupleBits = 0L
+            }
+            liveTuples <= scanCost -> {
+                pruneMode = PRUNE_MODE_LIVE
+                nextMarkGen()
+                colMin.fill(Long.MAX_VALUE)
+                colMax.fill(Long.MIN_VALUE)
+                tupleWordMask = activeWordsMask
+                tupleBits = 0L
+            }
+            else -> {
+                pruneMode = PRUNE_MODE_SCAN
+                resetPruneCol()
+            }
+        }
+        return true
     }
 
     private fun resetPruneCol() {
@@ -631,107 +714,176 @@ internal class DivModCompactTable(
         pruneSupportedCount = 0
         pruneExcludeStarted = false
         toExclude.clear()
-    }
-
-    private fun countLiveTuplesUpTo(cap: Int): Int {
-        var total = 0
-        var mask = activeWordsMask
-        while (mask != 0L) {
-            val w = mask.countTrailingZeroBits()
-            total += tupleAlive[w].countOneBits()
-            if (total > cap) return total
-            mask = mask and (mask - 1L)
-        }
-        return total
-    }
-
-    private fun collectSmallLiveTuples(state: PropagationState) {
-        if (smallCollected) return
-        if (!smallStarted) {
-            if (++smallMarkGen == 0) {
-                smallMark.fill(0)
-                smallMarkGen = 1
-            }
-            smallColMin.fill(Long.MAX_VALUE)
-            smallColMax.fill(Long.MIN_VALUE)
-            smallColCount.fill(0)
-            smallWordMask = activeWordsMask
-            smallBits = 0L
-            smallStarted = true
-        }
-        val gen = smallMarkGen
-        while (smallBits != 0L || smallWordMask != 0L) {
-            if (smallBits == 0L) {
-                val w = smallWordMask.countTrailingZeroBits()
-                smallWordMask = smallWordMask and (smallWordMask - 1L)
-                smallWord = w
-                smallBits = tupleAlive[w]
-                if (smallBits == 0L) continue
-            }
-            state.checkFiniteWork()
-            val t = (smallWord shl 6) + smallBits.countTrailingZeroBits()
-            smallBits = smallBits and (smallBits - 1L)
-            val base = t * numCols
-            for (c in 0 until numCols) {
-                val vid = tupleValId[base + c]
-                if (smallMark[vid] != gen) {
-                    smallMark[vid] = gen
-                    smallColCount[c]++
-                    val v = valValue[vid]
-                    if (v < smallColMin[c]) smallColMin[c] = v
-                    if (v > smallColMax[c]) smallColMax[c] = v
-                }
-            }
-        }
-        smallStarted = false
-        smallCollected = true
+        if (pruneCol in 0 until numCols) colBuf[pruneCol].clear()
     }
 
     private fun runPrune(state: PropagationState, limit: Int): Boolean {
         if (activeWordsMask == 0L) return false
-        val useSmall = smallCollected || smallStarted ||
-            countLiveTuplesUpTo(DIV_MOD_SMALL_LIVE_COLLECT_MAX) <= DIV_MOD_SMALL_LIVE_COLLECT_MAX
-        if (useSmall) collectSmallLiveTuples(state)
+        if (pruneMode == PRUNE_MODE_NONE && !initPruneMode(state)) return true
+        return when (pruneMode) {
+            PRUNE_MODE_LIVE -> runPruneByLive(state, limit)
+            PRUNE_MODE_KILLED -> runPruneByKilled(state)
+            else -> runPruneByScan(state, limit)
+        }
+    }
+
+    private fun runPruneByLive(state: PropagationState, limit: Int): Boolean {
+        if (!pruneCollectDone) {
+            collectLiveTuples(state)
+            pruneCollectDone = true
+            pruneCol = 0
+        }
         while (pruneCol < numCols) {
-            val variable = variables[pruneCol]
-            val dom = state.intDomains[variable]
-            val skipSelf = synced && pendingOnlyChangedCol == pruneCol && !colHasUnindexed[pruneCol]
-            if (!dom.isFixed && !skipSelf) {
-                val ok = if (useSmall) {
-                    pruneColumnFromSmall(state, pruneCol, limit)
-                } else {
-                    pruneColumnFromResidues(state, pruneCol, limit)
-                }
-                if (!ok) return false
-            } else if (!synced && dom.isFixed) {
-                colHasUnindexed[pruneCol] = false
-            }
+            if (pruneColActive[pruneCol] && !applyLiveColumn(state, pruneCol, limit)) return false
             pruneCol++
-            resetPruneCol()
         }
         return true
     }
 
-    private fun pruneColumnFromSmall(state: PropagationState, col: Int, limit: Int): Boolean {
-        val supported = smallColCount[col]
+    private fun collectLiveTuples(state: PropagationState) {
+        val gen = markGen
+        while (tupleBits != 0L || tupleWordMask != 0L) {
+            if (tupleBits == 0L) {
+                val w = tupleWordMask.countTrailingZeroBits()
+                tupleWordMask = tupleWordMask and (tupleWordMask - 1L)
+                tupleWord = w
+                tupleBits = tupleAlive[w]
+                if (tupleBits == 0L) continue
+            }
+            state.checkFiniteWork()
+            val t = (tupleWord shl 6) + tupleBits.countTrailingZeroBits()
+            tupleBits = tupleBits and (tupleBits - 1L)
+            val base = t * numCols
+            for (c in 0 until numCols) {
+                if (!pruneColActive[c]) continue
+                val vid = tupleValId[base + c]
+                if (markStamp[vid] != gen) {
+                    markStamp[vid] = gen
+                    val v = valValue[vid]
+                    colBuf[c].add(v)
+                    if (v < colMin[c]) colMin[c] = v
+                    if (v > colMax[c]) colMax[c] = v
+                }
+            }
+        }
+    }
+
+    private fun applyLiveColumn(state: PropagationState, col: Int, limit: Int): Boolean {
+        val buf = colBuf[col]
+        val supported = buf.size
         if (supported == 0) return false
         val variable = variables[col]
-        if (pruneSubPhase == PRUNE_SCAN_RESIDUES) {
-            val dom = state.intDomains[variable]
-            if (dom.valueCount == supported.toLong()) {
-                colHasUnindexed[col] = false
-                return true
-            }
-            val reason = ensureReason(state)
-            if (!state.tightenIntMin(variable, smallColMin[col], reason) ||
-                !state.tightenIntMax(variable, smallColMax[col], reason)
-            ) {
-                return false
-            }
-            pruneSubPhase = PRUNE_UNINDEXED
-            pruneExcludeStarted = false
+        val dom = state.intDomains[variable]
+        if (dom.valueCount == supported.toLong()) {
+            colHasUnindexed[col] = false
+            return true
         }
-        return excludeUnsupportedInDomain(state, col, supported, limit) { vid -> smallMark[vid] == smallMarkGen }
+        val min = colMin[col]
+        val max = colMax[col]
+        val needTighten = min > dom.min || max < dom.max
+        val reason = ensureReason(state)
+        if (needTighten && (!state.tightenIntMin(variable, min, reason) ||
+                !state.tightenIntMax(variable, max, reason))
+        ) {
+            return false
+        }
+        val afterBounds = state.intDomains[variable]
+        if (afterBounds.valueCount == supported.toLong()) {
+            colHasUnindexed[col] = false
+            return true
+        }
+        if (afterBounds.spanOrNull(limit.toLong()) == null) {
+            colHasUnindexed[col] = true
+            return true
+        }
+        val survivors = buf.toLongArray()
+        if (survivors.size > 1) survivors.sort()
+        if (!state.restrictIntToSurvivors(variable, survivors, reason)) return false
+        colHasUnindexed[col] = false
+        return true
+    }
+
+    private fun runPruneByKilled(state: PropagationState): Boolean {
+        if (!pruneCollectDone) {
+            collectKilledTuples(state)
+            pruneCollectDone = true
+            pruneCol = 0
+        }
+        while (pruneCol < numCols) {
+            if (pruneColActive[pruneCol] && !applyKilledColumn(state, pruneCol)) return false
+            pruneCol++
+        }
+        return true
+    }
+
+    private fun collectKilledTuples(state: PropagationState) {
+        val gen = markGen
+        while (tupleBits != 0L || tupleWordMask != 0L) {
+            if (tupleBits == 0L) {
+                val w = tupleWordMask.countTrailingZeroBits()
+                tupleWordMask = tupleWordMask and (tupleWordMask - 1L)
+                tupleWord = w
+                tupleBits = killedBits[w]
+                if (tupleBits == 0L) continue
+            }
+            state.checkFiniteWork()
+            val t = (tupleWord shl 6) + tupleBits.countTrailingZeroBits()
+            tupleBits = tupleBits and (tupleBits - 1L)
+            val base = t * numCols
+            for (c in 0 until numCols) {
+                if (!pruneColActive[c]) continue
+                val vid = tupleValId[base + c]
+                if (markStamp[vid] != gen) {
+                    markStamp[vid] = gen
+                    val v = valValue[vid]
+                    if (v in state.intDomains[variables[c]] && !hasSupport(vid)) {
+                        colBuf[c].add(v)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun applyKilledColumn(state: PropagationState, col: Int): Boolean {
+        val buf = colBuf[col]
+        if (buf.size == 0) return true
+        val variable = variables[col]
+        val dom = state.intDomains[variable]
+        val arr = buf.toLongArray()
+        if (arr.size > 1) arr.sort()
+        var loIdx = 0
+        while (loIdx < arr.size && arr[loIdx] < dom.min) loIdx++
+        var hiIdx = arr.size - 1
+        while (hiIdx >= loIdx && arr[hiIdx] > dom.max) hiIdx--
+        if (loIdx > hiIdx) return true
+        var minCursor = dom.min
+        while (loIdx <= hiIdx && arr[loIdx] == minCursor) {
+            loIdx++
+            if (minCursor == dom.max) return false
+            minCursor = dom.higher(minCursor)
+        }
+        var maxCursor = dom.max
+        while (hiIdx >= loIdx && arr[hiIdx] == maxCursor) {
+            hiIdx--
+            maxCursor = dom.lower(maxCursor)
+        }
+        val reason = ensureReason(state)
+        if (minCursor > dom.min && !state.tightenIntMin(variable, minCursor, reason)) return false
+        if (maxCursor < dom.max && !state.tightenIntMax(variable, maxCursor, reason)) return false
+        if (loIdx <= hiIdx) {
+            val interior = if (loIdx == 0 && hiIdx == arr.size - 1) arr else arr.copyOfRange(loIdx, hiIdx + 1)
+            if (!state.excludeIntValues(variable, interior, reason)) return false
+        }
+        return true
+    }
+
+    private fun runPruneByScan(state: PropagationState, limit: Int): Boolean {
+        while (pruneCol < numCols) {
+            if (pruneColActive[pruneCol] && !pruneColumnFromResidues(state, pruneCol, limit)) return false
+            pruneCol++
+            resetPruneCol()
+        }
+        return true
     }
 
     private fun pruneColumnFromResidues(state: PropagationState, col: Int, limit: Int): Boolean {
@@ -742,7 +894,7 @@ internal class DivModCompactTable(
             pruneSubPhase = PRUNE_APPLY
         }
         if (pruneSubPhase == PRUNE_APPLY) {
-            if (!applyPruneResults(state, variable)) return false
+            if (!applyPruneResults(state, col, limit)) return false
             pruneSubPhase = PRUNE_UNINDEXED
             pruneExcludeStarted = false
         }
@@ -751,7 +903,7 @@ internal class DivModCompactTable(
             colHasUnindexed[col] = false
             return true
         }
-        return excludeUnsupportedInDomain(state, col, pruneSupportedCount, limit) { vid -> hasSupport(vid) }
+        return excludeUnsupportedInDomain(state, col, pruneSupportedCount, limit)
     }
 
     private fun scanResiduesForColumn(state: PropagationState, col: Int, dom: IntDomain) {
@@ -773,7 +925,7 @@ internal class DivModCompactTable(
                 state.checkFiniteWork()
                 val localId = map.getOrDefault(v, -1)
                 if (localId >= 0 && hasSupport(start + localId)) {
-                    recordSupportedValue(v)
+                    recordSupportedValue(col, v)
                 } else {
                     toExclude.add(v)
                 }
@@ -786,23 +938,25 @@ internal class DivModCompactTable(
                 state.checkFiniteWork()
                 val v = valValue[vid]
                 if (v in dom) {
-                    if (hasSupport(vid)) recordSupportedValue(v) else toExclude.add(v)
+                    if (hasSupport(vid)) recordSupportedValue(col, v) else toExclude.add(v)
                 }
                 pruneVid = vid + 1
             }
         }
     }
 
-    private fun recordSupportedValue(v: Long) {
+    private fun recordSupportedValue(col: Int, v: Long) {
         pruneSupportedCount++
+        colBuf[col].add(v)
         if (v < pruneMin) pruneMin = v
         if (v > pruneMax) pruneMax = v
     }
 
-    private fun applyPruneResults(state: PropagationState, variable: Int): Boolean {
+    private fun applyPruneResults(state: PropagationState, col: Int, limit: Int): Boolean {
+        val variable = variables[col]
         val dom = state.intDomains[variable]
         val needTighten = pruneMin > dom.min || pruneMax < dom.max
-        if (!needTighten && toExclude.size == 0) return true
+        if (!needTighten && dom.valueCount == pruneSupportedCount.toLong()) return true
         val reason = ensureReason(state)
         if (needTighten && (!state.tightenIntMin(variable, pruneMin, reason) ||
                 !state.tightenIntMax(variable, pruneMax, reason))
@@ -810,7 +964,15 @@ internal class DivModCompactTable(
             return false
         }
         val afterBounds = state.intDomains[variable]
-        if (toExclude.size > 0 && afterBounds.valueCount > pruneSupportedCount.toLong()) {
+        if (afterBounds.valueCount == pruneSupportedCount.toLong()) return true
+        if (afterBounds.spanOrNull(limit.toLong()) != null &&
+            pruneSupportedCount.toLong() < afterBounds.valueCount - pruneSupportedCount.toLong()
+        ) {
+            val survivors = colBuf[col].toLongArray()
+            if (survivors.size > 1) survivors.sort()
+            return state.restrictIntToSurvivors(variable, survivors, reason)
+        }
+        if (toExclude.size > 0) {
             val interior = collectSortedInterior(afterBounds)
             if (interior != null && !state.excludeIntValues(variable, interior, reason)) return false
         }
@@ -836,12 +998,11 @@ internal class DivModCompactTable(
         return out
     }
 
-    private inline fun excludeUnsupportedInDomain(
+    private fun excludeUnsupportedInDomain(
         state: PropagationState,
         col: Int,
         supportedCount: Int,
         limit: Int,
-        isSupported: (Int) -> Boolean,
     ): Boolean {
         val variable = variables[col]
         val dom = state.intDomains[variable]
@@ -870,7 +1031,7 @@ internal class DivModCompactTable(
             pruneExcludeNext = value
             state.checkFiniteWork()
             val localId = map.getOrDefault(value, -1)
-            if (localId < 0 || !isSupported(start + localId)) toExclude.add(value)
+            if (localId < 0 || !hasSupport(start + localId)) toExclude.add(value)
             value = if (value == dom.max) null else dom.higher(value)
         }
         if (toExclude.size > 0) {
@@ -933,6 +1094,7 @@ internal class DivModCompactTable(
         prevUnindexed.copyInto(colHasUnindexed)
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -1
+        clearKilledBits()
         clearCursor()
     }
 
@@ -947,8 +1109,9 @@ internal class DivModCompactTable(
         filterPhase = CT_IDLE
         filterReason = null
         filterReasonReady = false
-        smallStarted = false
-        smallCollected = false
+        pruneMode = PRUNE_MODE_NONE
+        pruneCollectDone = false
         toExclude.clear()
+        for (c in 0 until numCols) colBuf[c].clear()
     }
 }

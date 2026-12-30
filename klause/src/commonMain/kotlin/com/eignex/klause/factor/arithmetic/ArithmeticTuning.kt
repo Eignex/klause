@@ -13,9 +13,9 @@ internal const val DIV_MOD_MAX_PAIRS: Int = 4096
 // transiently without caching.
 internal const val DIV_MOD_MAX_CACHED_CELLS: Int = 1 shl 20
 
-// Live-tuple threshold below which the DivMod Compact-Table scans surviving tuples directly to compute every
-// column's supported values at once instead of checking per-value residues across each column.
-internal const val DIV_MOD_SMALL_LIVE_COLLECT_MAX: Int = 16
+// Initial Compact-Table kill selects domain-side union over indexed-value scanning when the live domain holds
+// fewer than 1/DIV_MOD_PLUS_SCAN_RATIO of the column's indexed values.
+internal const val DIV_MOD_PLUS_SCAN_RATIO: Int = 2
 
 // Terms of a linear row that one repair proposal samples; wider rows are sampled randomly up to this count.
 internal const val LINEAR_REPAIR_SAMPLE_CAP: Int = 256
