@@ -151,7 +151,7 @@ internal fun FinitePipeline.executeIndependent(
         )
         val composedBound = when {
             verdict == FiniteSolveVerdict.UNSAT -> null
-            allBlocksDecided -> bound
+            allBlocksDecided && bound != null -> bound
             weighted != null -> composeWeightedDualBound(baseBound, activeOptStates)
             else -> null
         }
