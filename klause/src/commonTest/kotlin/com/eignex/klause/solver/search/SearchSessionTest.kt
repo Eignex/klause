@@ -69,6 +69,64 @@ class SearchSessionTest {
     }
 
     @Test
+    fun `interrupted delivery should survive queue growth and re-queued ranges across waves`() {
+        var blocked = true
+        val firstReceived = mutableListOf<SearchDecision>()
+        val secondReceived = mutableListOf<SearchDecision>()
+        val first = onAssertion { decision, context ->
+            firstReceived.add(decision)
+            if (decision == SearchDecision.Bool(2)) {
+                repeat(10) { offset ->
+                    context.publish(SearchDecision.IntAtLeast(variable = offset, lower = offset.toLong()))
+                }
+            }
+            ComponentResult.Consistent
+        }
+        val second = onAssertion { decision, _ ->
+            secondReceived.add(decision)
+            if (blocked && decision == SearchDecision.Bool(2)) {
+                ComponentResult.Indeterminate
+            } else {
+                ComponentResult.Consistent
+            }
+        }
+        val session = SearchSession(listOf(first, second))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        assertIs<ComponentResult.Consistent>(session.publish(0))
+        assertIs<ComponentResult.Consistent>(session.publish(2))
+        assertIs<ComponentResult.Consistent>(session.publish(4))
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+
+        blocked = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.publish(6))
+        assertIs<ComponentResult.Consistent>(session.publish(8))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        val expectedFirst = listOf<SearchDecision>(
+            SearchDecision.Bool(0),
+            SearchDecision.Bool(2),
+            SearchDecision.Bool(4),
+            SearchDecision.Bool(6),
+            SearchDecision.Bool(8),
+        )
+        val expectedSecond = listOf<SearchDecision>(
+            SearchDecision.Bool(0),
+            SearchDecision.Bool(2),
+            SearchDecision.Bool(2),
+            SearchDecision.Bool(4),
+        ) + List<SearchDecision>(10) { offset ->
+            SearchDecision.IntAtLeast(variable = offset, lower = offset.toLong())
+        } + listOf<SearchDecision>(
+            SearchDecision.Bool(6),
+            SearchDecision.Bool(8),
+        )
+        assertEquals(expectedFirst, firstReceived)
+        assertEquals(expectedSecond, secondReceived)
+    }
+
+    @Test
     fun `retraction should discard an interrupted publication from the abandoned level`() {
         var attempts = 0
         val publisher = onAssertion { decision, context ->

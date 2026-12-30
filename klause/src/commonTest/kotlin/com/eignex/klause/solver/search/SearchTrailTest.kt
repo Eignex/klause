@@ -3,6 +3,8 @@ package com.eignex.klause.solver.search
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class SearchTrailTest {
     @Test
@@ -35,5 +37,120 @@ class SearchTrailTest {
         assertEquals(1, trail.levelOf(4))
         assertEquals(3, trail.levelEnd(1))
         assertEquals(1, trail.rootFixedCount)
+    }
+
+    @Test
+    fun `assertion queue should drain and re-queue Boolean ranges without leaking prior source or cursor`() {
+        val queue = SearchAssertionQueue()
+        val publisher = object : SearchComponent {}
+
+        queue.addBoolean(position = 0, source = publisher)
+        queue.addBoolean(position = 1, source = publisher)
+        assertEquals(0, queue.headPosition)
+        assertEquals(2, queue.headEnd)
+        assertSame(publisher, queue.headSource)
+        queue.headNextComponent = 3
+
+        queue.removeFirst()
+        assertEquals(1, queue.headPosition)
+        assertEquals(0, queue.headNextComponent)
+        assertSame(publisher, queue.headSource)
+        queue.headNextComponent = 2
+
+        queue.removeFirst()
+        assertTrue(queue.isEmpty())
+        assertEquals(0, queue.headNextComponent)
+
+        queue.addBoolean(position = 5, source = null)
+        queue.addBoolean(position = 6, source = null)
+        assertEquals(5, queue.headPosition)
+        assertEquals(7, queue.headEnd)
+        assertNull(queue.headSource)
+        assertEquals(0, queue.headNextComponent)
+    }
+
+    @Test
+    fun `assertion queue should split ranges across sources gaps and explicit decisions`() {
+        val queue = SearchAssertionQueue()
+        val first = object : SearchComponent {}
+        val second = object : SearchComponent {}
+        val bound = SearchDecision.IntAtLeast(variable = 1, lower = 4L)
+
+        queue.addBoolean(position = 0, source = first)
+        queue.addBoolean(position = 1, source = first)
+        queue.addBoolean(position = 2, source = second)
+        queue.addBoolean(position = 4, source = second)
+        queue.addDecision(bound, source = first)
+        queue.addBoolean(position = 5, source = first)
+
+        assertEquals(0, queue.headPosition)
+        assertEquals(2, queue.headEnd)
+        assertSame(first, queue.headSource)
+        queue.removeFirst()
+        assertEquals(1, queue.headPosition)
+        queue.removeFirst()
+
+        assertEquals(2, queue.headPosition)
+        assertEquals(3, queue.headEnd)
+        assertSame(second, queue.headSource)
+        queue.removeFirst()
+
+        assertEquals(4, queue.headPosition)
+        assertEquals(5, queue.headEnd)
+        assertSame(second, queue.headSource)
+        queue.removeFirst()
+
+        assertEquals(-1, queue.headPosition)
+        assertEquals(bound, queue.headDecision)
+        assertSame(first, queue.headSource)
+        queue.removeFirst()
+
+        assertEquals(5, queue.headPosition)
+        assertEquals(6, queue.headEnd)
+        assertSame(first, queue.headSource)
+        queue.removeFirst()
+        assertTrue(queue.isEmpty())
+    }
+
+    @Test
+    fun `assertion queue should preserve head cursor across wraparound growth and clear`() {
+        val queue = SearchAssertionQueue()
+        val publisher = object : SearchComponent {}
+
+        repeat(4) { index ->
+            queue.addDecision(SearchDecision.IntAtLeast(index, index.toLong()), source = publisher)
+        }
+        repeat(3) { queue.removeFirst() }
+
+        queue.headNextComponent = 2
+        repeat(10) { offset ->
+            queue.addBoolean(position = offset * 2, source = if (offset % 2 == 0) null else publisher)
+        }
+
+        assertEquals(-1, queue.headPosition)
+        assertEquals(SearchDecision.IntAtLeast(3, 3L), queue.headDecision)
+        assertEquals(2, queue.headNextComponent)
+        queue.removeFirst()
+        assertEquals(0, queue.headNextComponent)
+
+        for (offset in 0 until 10) {
+            assertEquals(offset * 2, queue.headPosition)
+            assertEquals(offset * 2 + 1, queue.headEnd)
+            assertSame(if (offset % 2 == 0) null else publisher, queue.headSource)
+            queue.removeFirst()
+        }
+        assertTrue(queue.isEmpty())
+
+        repeat(12) { index ->
+            queue.addDecision(SearchDecision.IntAtMost(index, index.toLong()), source = publisher)
+        }
+        queue.headNextComponent = 4
+        queue.clear()
+        assertTrue(queue.isEmpty())
+        assertEquals(0, queue.headNextComponent)
+
+        queue.addBoolean(position = 0, source = null)
+        assertEquals(0, queue.headPosition)
+        assertNull(queue.headSource)
     }
 }
