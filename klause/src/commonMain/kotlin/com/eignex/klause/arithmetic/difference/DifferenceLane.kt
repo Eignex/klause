@@ -116,7 +116,7 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
         restoreLimitValueFrom(paths)
     }
 
-    // Compare the difference in the lane's own unit, using the bound at the source disequality index.
+    // Both components must match. Check the cheaper mismatch first in each lane.
     abstract fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean
 
     // `potential(node) - potential(base)` in the unit of the source, without its eps.
@@ -203,7 +203,8 @@ internal class LongDifferenceLane(
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
         val bound = disequalityBounds[index]
         val source = potential[from]
-        return source + bound == potential[to] && !addOverflows(source, bound)
+        return source + bound == potential[to] && !addOverflows(source, bound) &&
+            potentialEps[to] == potentialEps[from]
     }
 
     override fun difference(node: Int, base: Int): BigFraction {
@@ -345,7 +346,7 @@ internal class ExactDifferenceLane(
     }
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
-        difference(to, from) == exactDiseqBound(index)
+        potentialEps[to] == potentialEps[from] && difference(to, from) == exactDiseqBound(index)
 
     override fun difference(node: Int, base: Int): BigFraction = potential[node] - potential[base]
     override fun work(a: BigFraction, b: BigFraction): Long = exactWorkUnits(a, b)
