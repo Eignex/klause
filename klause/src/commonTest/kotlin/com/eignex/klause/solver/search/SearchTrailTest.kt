@@ -184,7 +184,7 @@ class SearchTrailTest {
     }
 
     @Test
-    fun `dense level and value array should track retractions reassignments and sparse variables`() {
+    fun `dense level and value array should clear retracted assignments and retain new reassignments`() {
         val trail = SearchTrail()
         val vars = intArrayOf(0, 31, 32, 63, 64)
         trail.enter(SearchDecision.Bool(0))
@@ -244,6 +244,14 @@ class SearchTrailTest {
         assertEquals(-1, trail.trueLiteralLevel(65))
         assertEquals(2, trail.levelOf(64))
         assertEquals(0, trail.trailPosition(32))
+    }
+
+    @Test
+    fun `sparse boolean assignments should disable dense view while keeping lookups and retraction exact`() {
+        val trail = SearchTrail()
+        trail.enter(SearchDecision.Bool(64))
+        trail.enter(SearchDecision.Bool(0))
+        trail.assignBool(variable = 32, value = 1, source = null, atoms = null)
 
         val sparseVar = TRAIL_DENSE_BOOL_LIMIT
         val sparsePos = sparseVar shl 1
