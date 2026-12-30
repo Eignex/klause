@@ -104,6 +104,7 @@ internal class SmtCongruenceExport(
         do {
             var changed = arrays.mergeEqual()
             if (datatypes.mergeEqual()) changed = true
+            if (facts.equateDivisions()) changed = true
             first.clear()
             for (application in applications) {
                 step()
