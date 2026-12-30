@@ -421,7 +421,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (capacity(lit) != 0 || overflow.isEmpty()) return 0L
         val entries = overflow[lit] ?: return 0L
         val size = size(lit)
-        if (entries.size <= NATIVE_CONTIGUOUS_MIN_CAPACITY ||
+        // Zero-capacity overflow arrays sit outside the contiguous byte budget, so trim only after large spikes.
+        if (entries.size <= NATIVE_POSTING_SIZE ||
             size * NATIVE_CONTIGUOUS_TRIM_DIVISOR > entries.size
         ) return 0L
         val trimmed = maxOf(NATIVE_CONTIGUOUS_MIN_CAPACITY, overflowCapacity(size * 2))

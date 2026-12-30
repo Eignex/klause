@@ -325,19 +325,20 @@ class NativeWatchListsTest {
     @Test
     fun `zero capacity overflow should borrow directly and trim after a large peak`() {
         val watches = NativeWatchLists(emptyArray(), 8)
-        val entries = LongArray(130) { packNativeWatch(it, 4) }
+        val peakSize = NATIVE_POSTING_SIZE + 1
+        val entries = LongArray(peakSize) { packNativeWatch(it, 4) }
         for (entry in entries) watches.append(2, entry, Long.MAX_VALUE)
         val peak = assertNotNull(watches.borrowContiguous(2))
-        assertTrue(peak.size >= 130)
+        assertTrue(peak.size >= peakSize)
 
         watches.truncateTo(2, 10)
         val shrunk = assertNotNull(watches.borrowContiguous(2))
         assertTrue(shrunk.size < peak.size)
         assertContentEquals(entries.copyOf(10), LongArray(watches.size(2)) { watches[2, it] })
 
-        for (index in 10 until 130) watches.append(2, entries[index], Long.MAX_VALUE)
+        for (index in 10 until peakSize) watches.append(2, entries[index], Long.MAX_VALUE)
         val repeaked = assertNotNull(watches.borrowContiguous(2))
-        repeat(120) { watches.removeLast(2) }
+        repeat(peakSize - 10) { watches.removeLast(2) }
         assertTrue(watches.trimAfterFalseSweep(2, Long.MAX_VALUE) > 0L)
         val trimmed = assertNotNull(watches.borrowContiguous(2))
         assertTrue(trimmed.size < repeaked.size)
