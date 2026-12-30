@@ -14,6 +14,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
@@ -29,6 +30,8 @@ class Cardinality private constructor(private val terms: CountedLiterals, val mi
     val literals: IntArray get() = terms.withMultiplicity()
 
     internal val distinctLiterals: IntArray get() = terms.distinct
+    internal val literalWeights: LongConstList get() = terms.weights
+    internal val literalCount: Int get() = terms.count
     internal val hasRepeatedLiterals: Boolean get() = terms.distinct.size != terms.count
 
     constructor(literals: IntArray, min: Int, max: Int) : this(CountedLiterals.of(literals), min, max)

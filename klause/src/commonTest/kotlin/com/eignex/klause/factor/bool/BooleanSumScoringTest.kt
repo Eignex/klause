@@ -16,7 +16,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class CardinalityInvariantTest {
+class BooleanSumScoringTest {
 
     private fun assertConsistent(label: String, problem: Problem) {
         val state = LocalSearchState(problem.bake(), Random(0))
@@ -46,6 +46,8 @@ class CardinalityInvariantTest {
         val cases = listOf(
             "cardinality with repeated vars and cancelling polarities" to
                 Cardinality(intArrayOf(pos(0), pos(0), pos(1), neg(1), pos(2), neg(3)), min = 1, max = 3),
+            "cardinality where only the heaviest variable can cross either bound" to
+                Cardinality(intArrayOf(pos(0), pos(0), pos(0), pos(1), neg(2), pos(3), neg(4)), min = 1, max = 6),
             "xor even target" to Xor(mixed, targetParity = 0),
             "pseudo boolean GE with negative literals" to
                 PseudoBoolean(longArrayOf(2, 4, 3, 1), mixed, PbOp.GE, 5L),
