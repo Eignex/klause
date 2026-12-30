@@ -24,6 +24,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
@@ -34,6 +35,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -681,5 +683,66 @@ class LpTest {
         assertEquals(listOf(0, 1), source.rows.single().terms.map { it.column })
         assertEquals(listOf(SemanticRational.ONE, SemanticRational.ofLong(20L)),
             source.rows.single().terms.map { it.coefficient })
+    }
+
+    @Test
+    fun `numerical LP quadratic objective with an unbounded integer should find its optimum`() {
+        val model = Lp.parse(
+            """
+            Minimize
+             obj: - 6 x + [ 2 x ^ 2 ] / 2
+            Subject To
+             c1: x + y <= 7
+            General
+             x
+            End
+            """.trimIndent(),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+        )
+        assertEquals(SourceArithmetic.NUMERICAL, invocation.arithmetic)
+
+        val outcome = assertNotNull(
+            SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource,
+        )
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val incumbent = assertNotNull(outcome.incumbent)
+        assertEquals(BigFraction.ofLong(3), incumbent.values[0])
+        assertEquals(BigFraction.ofLong(-9), incumbent.objective)
+    }
+
+    @Test
+    fun `numerical LP quadratic constraint with an unbounded integer should find its optimum`() {
+        val model = Lp.parse(
+            """
+            Minimize
+             obj: x + y
+            Subject To
+             q1: x + y - [ x * y ] <= -8
+            General
+             x
+            End
+            """.trimIndent(),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+        )
+        assertEquals(SourceArithmetic.NUMERICAL, invocation.arithmetic)
+
+        val outcome = assertNotNull(
+            SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource,
+        )
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val incumbent = assertNotNull(outcome.incumbent)
+        assertEquals(BigFraction.ofLong(4), incumbent.values[0])
+        assertTrue(abs(incumbent.values[1].toDouble() - 4.0) <= 1e-4, "y = ${incumbent.values[1]}")
+        assertTrue(abs(assertNotNull(incumbent.objective).toDouble() - 8.0) <= 1e-4, "obj = ${incumbent.objective}")
     }
 }

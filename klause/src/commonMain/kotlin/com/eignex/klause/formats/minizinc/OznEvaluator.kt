@@ -78,6 +78,7 @@ internal class OznEvaluator(items: List<OznItem>) {
         val resolvedType = typeInferrer.resolveType(decl.type, emptyMap(), emptyMap(), ctx.bindings)
         val initializer = decl.initializer ?: return ctx.bindings(decl.name)
             ?.let { coerceValue(it, resolvedType, ctx.work.cancellation) }
+            ?.also { ctx.globals[decl.name] = it }
         if (!ctx.evaluatingGlobals.add(decl.name)) {
             throw OznParseException("cyclic declaration `${decl.name}`")
         }
