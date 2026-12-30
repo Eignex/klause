@@ -298,4 +298,30 @@ class BinaryColumnSubstitutionTest {
         assertEquals(1, lifted.numBoolVars)
         assertTrue(isFeasible(model, lifted))
     }
+
+    @Test
+    fun `exhausting work during clause ingestion should roll back binary substitution`() {
+        val model = intProblem(
+            binary(2),
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, 1L),
+        )
+        val baked = model.bake()
+        val unlimitedMatrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
+        val probe = PresolveBudget(10_000L)
+        val full = BinaryColumnSubstitution.substituteOnMatrix(unlimitedMatrix, control = probe.slice(10_000L))
+        assertTrue(full.changed)
+        val totalSpent = probe.spent()
+        // Short of the full rewrite by a few units so the final clause ingest hits quota exhaustion.
+        val tightLimit = totalSpent - 4L
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked))
+        val tight = PresolveBudget(tightLimit)
+
+        val result = BinaryColumnSubstitution.substituteOnMatrix(matrix, control = tight.slice(tightLimit))
+
+        assertTrue(result.interrupted)
+        assertFalse(result.changed)
+        assertEquals(1, matrix.liveSlotCount)
+        val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertFalse(isFeasible(out, longArrayOf(0L, 0L), booleanArrayOf()))
+    }
 }

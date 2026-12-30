@@ -586,7 +586,8 @@ class ExactLiraSearchComponent internal constructor(
         beginOperation()
         return try {
             if (operationStop()) return ComponentResult.Indeterminate
-            val rows = agreementSourceRows(context, candidate)
+            // Leave out undecided disequalities: only decided directions are exact consequences of the current scope.
+            val rows = agreementSourceRows(context, skipUndirectedDisequalities = true)
                 ?: return if (operationStop()) ComponentResult.Indeterminate else ComponentResult.Consistent
             for (row in rows) {
                 if (row.columns.any { it in sourceRealCount until model.numRealVars }) continue
@@ -654,11 +655,18 @@ class ExactLiraSearchComponent internal constructor(
     private fun agreementSourceRows(
         context: SearchContext,
         pointForDisequalities: List<BigFraction>? = null,
+        skipUndirectedDisequalities: Boolean = false,
     ): List<ExactRationalInequality>? {
         operationAccounting?.charge(model.numIntVars.toLong() + model.numRealVars + preparedRows.size + 1L)
         if (operationStop()) return null
         val bounded = node.withPublishedBounds(model.numIntVars, context::intLowerBound, context::intUpperBound)
-        return reduction.sourceRows(bools, bounded, lpStop, pointForDisequalities = pointForDisequalities)
+        return reduction.sourceRows(
+            bools,
+            bounded,
+            lpStop,
+            pointForDisequalities = pointForDisequalities,
+            skipUndirectedDisequalities = skipUndirectedDisequalities,
+        )
     }
 
     private fun coordinateDeclined(context: SearchContext): ComponentCheck {

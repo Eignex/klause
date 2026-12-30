@@ -113,7 +113,9 @@ internal object BinaryColumnSubstitution {
                     if (factor.vars.any { valueLiterals[it] == Lit.NONE }) continue
                     val wasImplied = matrix.isImplied(slot)
                     matrix.tombstone(slot, control)
-                    ingestLowered(matrix, lowerImpliedLinear(factor, valueLiterals), wasImplied, control)
+                    if (!ingestLowered(matrix, lowerImpliedLinear(factor, valueLiterals), wasImplied, control)) {
+                        return@runTransaction null
+                    }
                     continue
                 }
                 var allMapped = true
@@ -141,8 +143,8 @@ internal object BinaryColumnSubstitution {
                             control = control,
                         )
                     }
-                } else {
-                    ingestLowered(matrix, lowerMatrixRow(row, valueLiterals), wasImplied, control)
+                } else if (!ingestLowered(matrix, lowerMatrixRow(row, valueLiterals), wasImplied, control)) {
+                    return@runTransaction null
                 }
             }
 
@@ -192,7 +194,7 @@ internal object BinaryColumnSubstitution {
         lowered: List<Factor>,
         implied: Boolean,
         control: ExecutionControl,
-    ) {
+    ): Boolean {
         for (factor in lowered) {
             PresolveMatrixCodec.ingestFactor(
                 matrix = matrix,
@@ -201,8 +203,11 @@ internal object BinaryColumnSubstitution {
                 scan = control,
                 foldSingleVar = false,
                 markAsModified = true,
-            )
+            ) {
+                return false
+            }
         }
+        return true
     }
 
     fun substitutableColumnsOnMatrix(
