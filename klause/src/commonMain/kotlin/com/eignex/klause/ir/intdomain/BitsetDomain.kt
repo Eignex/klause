@@ -46,9 +46,9 @@ internal class BitsetDomain private constructor(
 
     val storedWordCount: Int get() = bitset?.size ?: 1
 
-    // Bitmask of members shifted relative to `origin` when single-word and within `origin..origin+63`.
-    internal fun singleWordMaskRelativeTo(origin: Long): Long? {
-        if (bitset != null) return null
+    // The caller has checked that the members fit. Multi-word storage still needs the general traversal.
+    internal fun singleWordMaskRelativeTo(origin: Long): Long {
+        if (bitset != null) return 0L
         val delta = bitsetLo - origin
         return if (delta >= 0L) word0 shl delta.toInt() else word0 ushr (-delta).toInt()
     }
