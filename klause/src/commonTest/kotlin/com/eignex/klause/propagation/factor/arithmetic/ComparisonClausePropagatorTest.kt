@@ -130,14 +130,17 @@ class ComparisonClausePropagatorTest {
         val clause = ComparisonClause(vars, Array(vars.size) { LinearOp.LE }, LongArray(vars.size))
         val state = recordingState(intProblem(clause, IntDomain(1, 1), IntDomain(0, 3), IntDomain(0, 3)))
         val factor = state.factorAt(0)
+        val beforeFirst = state.work
         assertTrue(factor.propagate(state, 0))
+        val firstWakeWork = state.work - beforeFirst
 
-        val before = state.work
         assertTrue(state.tightenIntMax(1, 2))
+        val beforeSecond = state.work
         assertTrue(factor.propagate(state, 0))
-        val secondWakeWork = state.work - before
+        val secondWakeWork = state.work - beforeSecond
 
-        assertTrue(secondWakeWork < 16L)
+        assertTrue(secondWakeWork > 0L)
+        assertTrue(secondWakeWork * 8L < firstWakeWork)
         assertEquals(IntDomain(0, 2), state.intDomains[1])
         assertEquals(IntDomain(0, 3), state.intDomains[2])
     }
