@@ -82,9 +82,15 @@ internal const val RECLAMATION_ATOMIC_PRICE: Long = 32L
 
 // Exponential-moving-average restart parameters (Biere and Fröhlich, "Evaluating CDCL Restart Schemes", POS 2015,
 // https://doi.org/10.29007/89dw): restart when `fastLbd * margin > slowLbd` once `warmup` conflicts have elapsed
-// since start and since the previous restart, unless `trailSize > blockingFactor * slowTrail` indicates deep progress.
+// since start and since the previous restart, unless `trailSize > blockingFactor * trailEma` indicates deep progress.
+// Trail blocking uses its own faster decay (`EMA_RESTART_TRAIL_ALPHA = 1 / 128`) rather than `slowAlpha = 1 / 16_384`:
+// `slowLbd` tracks solve-wide clause quality, whereas trail blocking only guards an active plunge toward a model. A
+// 1/16,384 trail decay leaves a sustained deeper trail regime (for instance after target phasing or rephasing) blocking
+// restarts for thousands of conflicts in an unsatisfiable subtree, inflating learned clause width and poisoning
+// `slowLbd`; at 1/128 a sudden plunge still blocks while a stalled deep trail adapts within ~100 conflicts.
 internal const val EMA_RESTART_FAST_ALPHA: Double = 1.0 / 32.0
 internal const val EMA_RESTART_SLOW_ALPHA: Double = 1.0 / 16_384.0
+internal const val EMA_RESTART_TRAIL_ALPHA: Double = 1.0 / 128.0
 internal const val EMA_RESTART_MARGIN: Double = 0.8
 internal const val EMA_RESTART_BLOCKING_FACTOR: Double = 1.4
 internal const val EMA_RESTART_WARMUP_CONFLICTS: Int = 50
