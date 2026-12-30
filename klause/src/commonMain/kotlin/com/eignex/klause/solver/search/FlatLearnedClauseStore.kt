@@ -4,6 +4,7 @@ import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 
 // Flat primitive-array learned-clause store with 2-watched literals, blocker literals, binary-clause fast paths,
@@ -28,6 +29,10 @@ internal class FlatLearnedClauseStore(
     private var clauseSerial = LongArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
     private var clauseReasonCount = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
     private var clauseHash = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
+
+    // Posting indices for each attached non-unit clause's two watched literals (slots `id shl 1` and `(id shl 1) + 1`),
+    // kept aligned across watch-list swaps and compactions so watch replacement during recheck is O(1).
+    private var watchPos = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY * 2) { -1 }
 
     // Order-independent signature hash table for clause deduplication.
     // Heads encode id + 1 so growing the table needs no eager fill pass.
@@ -280,6 +285,9 @@ internal class FlatLearnedClauseStore(
         bucketPrev[id] = -1
         bucketNext[id] = -1
         bucketOfClause[id] = -1
+        val watchBase = id shl 1
+        watchPos[watchBase] = -1
+        watchPos[watchBase + 1] = -1
 
         linkSignature(id, hash)
         if (permanent) {
@@ -360,6 +368,9 @@ internal class FlatLearnedClauseStore(
         clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_RETIRED).toByte()
         clauseStart[id] = -1
         clauseLength[id] = 0
+        val watchBase = id shl 1
+        watchPos[watchBase] = -1
+        watchPos[watchBase + 1] = -1
         // Retired clauses no longer track usage epochs; reuse the slot to record retirement order for safe recycling.
         clauseUsedEpoch[id] = nextRetireSerial++
         size--
@@ -486,13 +497,15 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    fun attach(id: Int, host: ClauseWatchHost): ComponentResult {
+    fun attach(id: Int, host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
         val meter = activeMeter()
         val start = clauseStart[id]
         val len = clauseLength[id]
         val end = start + len
-        meter?.charge(4L)
-        orderWatches(start, end, host) { meter?.charge(it) }
+        meter?.charge(if (len == 1) 4L else 8L)
+        if (!orderWatches(start, end, host, charge = { meter?.charge(it) }, stopped = cancelled)) {
+            return ComponentResult.Indeterminate
+        }
         val l0 = literalPool[physical(start)]
         if (len == 1) {
             clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_ATTACHED).toByte()
@@ -514,15 +527,21 @@ internal class FlatLearnedClauseStore(
         }
         val l1 = literalPool[physical(start + 1)]
         val binary = len == 2
-        postWatch(l0, blocker = l1, clauseId = id, binary = binary, meter = meter)
-        postWatch(l1, blocker = l0, clauseId = id, binary = binary, meter = meter)
+        val base = id shl 1
+        watchPos[base] = addWatch(l0, blocker = l1, clause = id, binary = binary)
+        watchPos[base + 1] = addWatch(l1, blocker = l0, clause = id, binary = binary)
         clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_ATTACHED).toByte()
         return deduceFromWatches(id, l0, l1, host)
     }
 
-    fun recheck(id: Int, host: ClauseWatchHost, preserveReason: ((Int) -> Unit)? = null): ComponentResult {
+    fun recheck(
+        id: Int,
+        host: ClauseWatchHost,
+        preserveReason: ((Int) -> Unit)? = null,
+        cancelled: () -> Boolean = { false },
+    ): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
-        if (!isAttached(id)) return attach(id, host)
+        if (!isAttached(id)) return attach(id, host, cancelled)
         val meter = activeMeter()
         val start = clauseStart[id]
         val len = clauseLength[id]
@@ -548,18 +567,64 @@ internal class FlatLearnedClauseStore(
             val implied = if (host.truth(old0) == true) old0 else old1
             preserveReason(implied ushr 1)
         }
+        // Fund watch replacement before reordering so a work stop leaves literalPool and watch lists aligned.
+        if (len > 2) meter?.charge(4L)
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
-        orderWatches(start, start + len, host) { meter?.charge(it) }
+        if (!orderWatches(start, start + len, host, charge = { meter?.charge(it) }, stopped = cancelled)) {
+            return ComponentResult.Indeterminate
+        }
         val new0 = literalPool[physical(start)]
         val new1 = literalPool[physical(start + 1)]
-        if (len > 2 && !((new0 == old0 && new1 == old1) || (new0 == old1 && new1 == old0))) {
-            removeWatch(old0, id)
-            removeWatch(old1, id)
-            postWatch(new0, blocker = new1, clauseId = id, binary = false, meter = meter)
-            postWatch(new1, blocker = new0, clauseId = id, binary = false, meter = meter)
-        }
+        updateRecheckedWatches(id, len, old0, old1, new0, new1)
         watchVisits++
         return deduceFromWatches(id, new0, new1, host)
+    }
+
+    @Suppress("LongParameterList")
+    private fun updateRecheckedWatches(id: Int, len: Int, old0: Int, old1: Int, new0: Int, new1: Int) {
+        val base = id shl 1
+        if (new0 == old0 && new1 == old1) return
+        if (new0 == old1 && new1 == old0) {
+            val tmp = watchPos[base]
+            watchPos[base] = watchPos[base + 1]
+            watchPos[base + 1] = tmp
+            return
+        }
+        if (len <= 2) return
+        when {
+            new0 == old0 -> {
+                removeWatchSlot(old1, base + 1)
+                updateWatchBlocker(new0, watchPos[base], new1, id)
+                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+            }
+            new1 == old1 -> {
+                removeWatchSlot(old0, base)
+                updateWatchBlocker(new1, watchPos[base + 1], new0, id)
+                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
+            }
+            new0 == old1 -> {
+                removeWatchSlot(old0, base)
+                val kept = watchPos[base + 1]
+                watchPos[base] = kept
+                watchPos[base + 1] = -1
+                updateWatchBlocker(new0, kept, new1, id)
+                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+            }
+            new1 == old0 -> {
+                removeWatchSlot(old1, base + 1)
+                val kept = watchPos[base]
+                watchPos[base + 1] = kept
+                watchPos[base] = -1
+                updateWatchBlocker(new1, kept, new0, id)
+                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
+            }
+            else -> {
+                removeWatchSlot(old0, base)
+                removeWatchSlot(old1, base + 1)
+                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+            }
+        }
     }
 
     private fun deduceFromWatches(id: Int, l0: Int, l1: Int, host: ClauseWatchHost): ComponentResult =
@@ -578,7 +643,7 @@ internal class FlatLearnedClauseStore(
             if (id >= 0 && !isRetired(id)) {
                 val lit = literalPool[physical(clauseStart[id])]
                 if (host.truth(lit) != true || host.levelOf(lit) != 0) {
-                    result = recheck(id, host)
+                    result = recheck(id, host, cancelled = cancelled)
                     if (result is ComponentResult.Indeterminate) return result
                     if (result is ComponentResult.Conflict || host.truth(lit) != true || host.levelOf(lit) != 0) {
                         unitClauses[unitWrite++] = id
@@ -645,6 +710,20 @@ internal class FlatLearnedClauseStore(
                 meter?.charge(work)
                 work = 0L
                 cancelled()
+            },
+            onSwapWatches = { clause, source ->
+                val base = clause shl 1
+                if (watchPos[base] == source) {
+                    val tmp = watchPos[base]
+                    watchPos[base] = watchPos[base + 1]
+                    watchPos[base + 1] = tmp
+                }
+            },
+            onWatchReplaced = { clause, addedPos ->
+                watchPos[(clause shl 1) + 1] = addedPos
+            },
+            onWatchMoved = { entry, from, to ->
+                onWatchMoved(falsified, entry, from, to)
             },
         )
         if (work > 0) meter?.charge(work)
@@ -837,7 +916,7 @@ internal class FlatLearnedClauseStore(
         while (reclaimWatchIdx < reclaimDenseLimit) {
             val list = denseWatches[reclaimWatchIdx]
             if (list != null && list.size > 0) {
-                sweepWatchList(list, budget)
+                sweepWatchList(reclaimWatchIdx, list, budget)
             } else {
                 reclaimWatchListCursor = -1
                 if ((reclaimWatchIdx and 63) == 0) {
@@ -849,7 +928,7 @@ internal class FlatLearnedClauseStore(
         while (true) {
             val node = reclaimSparse ?: break
             if (reclaimWatchListCursor < 0) budget.pay(1L, scratchBytes)
-            sweepWatchList(node.entries, budget)
+            sweepWatchList(node.key, node.entries, budget)
             reclaimSparse = node.next
             if (node.entries.size == 0) removeSparse(node.key)
         }
@@ -872,8 +951,8 @@ internal class FlatLearnedClauseStore(
 
     // Sweeps backwards with swap-remove so every entry at >= cursor is already checked or newly appended,
     // keeping live postings contiguous across interruptions and preserving the invariant under left-compacting
-    // watch updates (propagation, removeWatch) and tail appends (addWatch).
-    private fun sweepWatchList(list: LongArrayList, budget: SharedReclamationBudget) {
+    // watch updates (propagation), swap-removes (recheck), and tail appends (addWatch).
+    private fun sweepWatchList(literal: Int, list: LongArrayList, budget: SharedReclamationBudget) {
         var cursor = if (reclaimWatchListCursor < 0) list.size else minOf(reclaimWatchListCursor, list.size)
         reclaimWatchListCursor = cursor
         while (cursor > 0) {
@@ -882,7 +961,11 @@ internal class FlatLearnedClauseStore(
             if (list[next] == DEAD_WATCH || isRetired(watchClause(list[next]))) {
                 if (watchScan.list === list) watchScan.reset()
                 val last = list.size - 1
-                if (next != last) list[next] = list[last]
+                if (next != last) {
+                    val moved = list[last]
+                    list[next] = moved
+                    onWatchMoved(literal, moved, last, next)
+                }
                 list.truncateTo(last)
             }
             cursor = next
@@ -955,22 +1038,43 @@ internal class FlatLearnedClauseStore(
         return distinct
     }
 
-    private fun postWatch(literal: Int, blocker: Int, clauseId: Int, binary: Boolean, meter: WorkMeter?) {
-        meter?.charge(2L)
-        addWatch(literal, blocker, clauseId, binary)
-    }
-
-    private fun removeWatch(literal: Int, clauseId: Int) {
+    private fun removeWatchSlot(literal: Int, slotIndex: Int) {
+        val pos = watchPos[slotIndex]
+        watchPos[slotIndex] = -1
+        if (pos < 0) return
         val list = watchesOf(literal) ?: return
         if (watchScan.list === list) watchScan.reset()
-        var write = 0
-        for (i in 0 until list.size) {
-            val entry = list[i]
-            if (entry != DEAD_WATCH && watchClause(entry) != clauseId) list[write++] = entry
+        val last = list.size - 1
+        if (pos != last) {
+            val moved = list[last]
+            list[pos] = moved
+            onWatchMoved(literal, moved, last, pos)
         }
-        list.truncateTo(write)
-        if (write == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
+        list.truncateTo(last)
+        if (last == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
             removeSparse(literal)
+        }
+    }
+
+    private fun updateWatchBlocker(literal: Int, pos: Int, blocker: Int, clauseId: Int) {
+        val list = watchesOf(literal) ?: return
+        list[pos] = packWatch(blocker, clauseId, binary = false)
+    }
+
+    private fun onWatchMoved(listLiteral: Int, entry: Long, from: Int, to: Int) {
+        if (entry == DEAD_WATCH) return
+        val id = watchClause(entry)
+        val base = id shl 1
+        val p0 = watchPos[base]
+        val p1 = watchPos[base + 1]
+        if (p0 == from) {
+            if (p1 != from || literalPool[physical(clauseStart[id])] == listLiteral) {
+                watchPos[base] = to
+            } else {
+                watchPos[base + 1] = to
+            }
+        } else if (p1 == from) {
+            watchPos[base + 1] = to
         }
     }
 
@@ -1098,42 +1202,36 @@ internal class FlatLearnedClauseStore(
         // O(k) stamp check for the common distinct-literal case with dense literal ids.
         var maxLit = -1
         for (i in 0 until len) {
+            meter?.charge(1L)
             val l = literalPool[physical(start + i)]
-            if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right, meter)
-            if (l > maxLit) maxLit = l
-        }
-        for (l in right) {
-            if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSlow(start, len, right, meter)
+            if (l < 0 || l >= LEARNED_MAX_DENSE_EQ_LITERAL) return sameLiteralsSparse(start, len, right, meter)
             if (l > maxLit) maxLit = l
         }
         storedMarks.ensureCapacity(maxLit + 1)
         storedMarks.clear()
         for (i in 0 until len) {
-            if (!storedMarks.add(literalPool[physical(start + i)])) return sameLiteralsSlow(start, len, right, meter)
+            if (!storedMarks.add(literalPool[physical(start + i)])) return sameLiteralsSparse(start, len, right, meter)
         }
         marks.ensureCapacity(maxLit + 1)
         marks.clear()
         for (l in right) {
             meter?.charge(1L)
-            if (l !in storedMarks || !marks.add(l)) return false
+            if (l < 0 || l > maxLit || l !in storedMarks || !marks.add(l)) return false
         }
         return true
     }
 
-    private fun sameLiteralsSlow(start: Int, len: Int, right: IntArray, meter: WorkMeter?): Boolean {
+    private fun sameLiteralsSparse(start: Int, len: Int, right: IntArray, meter: WorkMeter?): Boolean {
+        val counts = MutableIntIntMap()
         for (i in 0 until len) {
-            val literal = literalPool[physical(start + i)]
-            var leftCount = 0
-            var rightCount = 0
-            for (j in 0 until len) {
-                meter?.charge(1L)
-                if (literalPool[physical(start + j)] == literal) leftCount++
-            }
-            for (value in right) {
-                meter?.charge(1L)
-                if (value == literal) rightCount++
-            }
-            if (leftCount != rightCount) return false
+            meter?.charge(1L)
+            counts.addTo(literalPool[physical(start + i)], 1)
+        }
+        for (literal in right) {
+            meter?.charge(1L)
+            val count = counts.getOrDefault(literal, 0)
+            if (count == 0) return false
+            counts.put(literal, count - 1)
         }
         return true
     }
@@ -1155,6 +1253,7 @@ internal class FlatLearnedClauseStore(
         bucketPrev = bucketPrev.copyOf(next).also { it.fill(-1, old, next) }
         bucketNext = bucketNext.copyOf(next).also { it.fill(-1, old, next) }
         bucketOfClause = bucketOfClause.copyOf(next).also { it.fill(-1, old, next) }
+        watchPos = watchPos.copyOf(next * 2).also { it.fill(-1, old * 2, next * 2) }
     }
 
     private fun mix(value: Int): Int {
