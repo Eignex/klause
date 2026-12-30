@@ -2,6 +2,8 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.arithmetic.difference.differenceFragmentOf
 import com.eignex.klause.arithmetic.difference.realDifferenceFragmentOf
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -11,10 +13,9 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.indices
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.bounding.LpEffortProfile
@@ -33,7 +34,7 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
-import com.eignex.klause.lp.exactComparison
+import com.eignex.klause.lp.floatAccepts
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.toStats
 import com.eignex.klause.projection.PreparedFactorProjections

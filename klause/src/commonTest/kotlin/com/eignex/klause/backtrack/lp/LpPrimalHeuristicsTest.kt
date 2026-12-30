@@ -28,7 +28,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.validation.finiteWitnessVerifier
+import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random

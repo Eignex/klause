@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
@@ -16,9 +17,8 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactWitness
-import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.presolve.MatrixParallelRows
 import com.eignex.klause.presolve.PresolveBudget

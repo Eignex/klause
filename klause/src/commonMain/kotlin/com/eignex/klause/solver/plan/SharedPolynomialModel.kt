@@ -16,7 +16,7 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.validation.FinitePointCheck
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.theory.EncoderDecline

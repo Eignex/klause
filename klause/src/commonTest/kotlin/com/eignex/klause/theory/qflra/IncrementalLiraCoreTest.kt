@@ -1,11 +1,11 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.propagation.startedSession

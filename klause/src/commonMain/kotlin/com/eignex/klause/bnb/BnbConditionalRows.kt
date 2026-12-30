@@ -1,11 +1,12 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.ExactComparison
+import com.eignex.klause.ir.exactForm
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -14,7 +15,6 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpScopedRow
-import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

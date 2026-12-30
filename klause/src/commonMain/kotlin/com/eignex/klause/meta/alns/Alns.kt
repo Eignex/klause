@@ -33,7 +33,7 @@ import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.solver.validation.checkPointRestrictions
-import com.eignex.klause.solver.validation.finiteWitnessVerifier
+import com.eignex.klause.solver.validation.finite.finiteWitnessVerifier
 import com.eignex.klause.stats.AlnsStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

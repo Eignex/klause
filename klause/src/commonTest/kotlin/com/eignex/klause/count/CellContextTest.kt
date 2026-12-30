@@ -17,7 +17,7 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.validation.verifyOpenWitness
+import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test

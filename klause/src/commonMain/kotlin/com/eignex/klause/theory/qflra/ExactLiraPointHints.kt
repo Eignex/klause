@@ -1,12 +1,13 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.holds
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactRowForm
+import com.eignex.klause.lp.floatHintTruth
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchContext

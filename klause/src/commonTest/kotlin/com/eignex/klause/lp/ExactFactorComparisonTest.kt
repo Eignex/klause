@@ -1,5 +1,7 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.ExactOrderedTerms
+import com.eignex.klause.ir.ExactRowTermPool
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -7,6 +9,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.exactForm
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertContentEquals

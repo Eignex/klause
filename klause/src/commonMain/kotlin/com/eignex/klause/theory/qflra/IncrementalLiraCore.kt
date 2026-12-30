@@ -1,13 +1,13 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactOrderedTerms
+import com.eignex.klause.ir.ExactRowForm
+import com.eignex.klause.ir.ExactRowTermPool
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.holds
-import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactMixedEchelonHermite
-import com.eignex.klause.lp.ExactOrderedTerms
-import com.eignex.klause.lp.ExactRowForm
-import com.eignex.klause.lp.ExactRowTermPool
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
@@ -45,6 +45,7 @@ import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactRow
+import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult

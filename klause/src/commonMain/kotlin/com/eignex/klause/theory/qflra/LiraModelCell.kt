@@ -1,11 +1,12 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactColumnValues
+import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.BranchCell
-import com.eignex.klause.lp.ExactColumnValues
-import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.exactColumnLower
 import com.eignex.klause.lp.exactColumnUpper
+import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
