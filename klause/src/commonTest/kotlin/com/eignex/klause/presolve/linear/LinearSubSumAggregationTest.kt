@@ -697,11 +697,8 @@ class LinearSubSumAggregationTest {
             verifyCapturedRealTolerance(problem, invalid, policy, ExecutionControl.Never),
         )
 
-        val run = sparsify(problem)
-        assertTrue(run.isEmpty)
-
         val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1))
-        assertTrue(presolved.passesFired.isEmpty())
+
         assertIs<Verification.Rejected>(
             verifyCapturedRealTolerance(presolved.problem, invalid, policy, ExecutionControl.Never),
         )

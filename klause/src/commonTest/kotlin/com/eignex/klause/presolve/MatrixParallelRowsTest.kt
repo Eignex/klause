@@ -406,35 +406,38 @@ class MatrixParallelRowsTest {
         val problem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
         val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
 
-        val sameScale = PresolveMatrix(problem, MatrixColumns.fromProblem(problem)).apply {
-            addRow(
-                MatrixRow.ofDouble(refs, doubleArrayOf(3.0, -0.875), 0.0, Double.POSITIVE_INFINITY),
-                foldSingleVar = false,
-            )
-            addRow(
-                MatrixRow.ofDouble(refs, doubleArrayOf(3.0, -0.8750000000000001), Double.NEGATIVE_INFINITY, -0.0001),
-                foldSingleVar = false,
-            )
-        }
-        val sameScaleResult = MatrixParallelRows().reconcile(sameScale)
-        assertFalse(sameScaleResult.infeasible)
-        assertEquals(2, sameScale.liveRowCount)
+        val cases = listOf(
+            doubleArrayOf(3.0, -0.8750000000000001) to -0.0001,
+            doubleArrayOf(6.0, -1.7500000000000002) to -0.0002,
+        )
+        for ((secondCoeffs, secondUpper) in cases) {
+            val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem)).apply {
+                addRow(
+                    MatrixRow.ofDouble(refs, doubleArrayOf(3.0, -0.875), 0.0, Double.POSITIVE_INFINITY),
+                    foldSingleVar = false,
+                )
+                addRow(
+                    MatrixRow.ofDouble(refs, secondCoeffs, Double.NEGATIVE_INFINITY, secondUpper),
+                    foldSingleVar = false,
+                )
+            }
 
-        val diffScale = PresolveMatrix(problem, MatrixColumns.fromProblem(problem)).apply {
-            addRow(
-                MatrixRow.ofDouble(refs, doubleArrayOf(3.0, -0.875), 0.0, Double.POSITIVE_INFINITY),
-                foldSingleVar = false,
-            )
-            addRow(
-                MatrixRow.ofDouble(refs, doubleArrayOf(6.0, -1.7500000000000002), Double.NEGATIVE_INFINITY, -0.0002),
-                foldSingleVar = false,
-            )
-        }
-        val diffScaleResult = MatrixParallelRows().reconcile(diffScale)
-        assertFalse(diffScaleResult.infeasible)
-        assertEquals(2, diffScale.liveRowCount)
+            val result = MatrixParallelRows().reconcile(matrix)
 
-        val proportional = PresolveMatrix(problem, MatrixColumns.fromProblem(problem)).apply {
+            assertFalse(result.infeasible)
+            assertEquals(2, matrix.liveRowCount)
+        }
+    }
+
+    @Test
+    fun `numerical reconciliation should refute proportional rows across scales when sides cross beyond slack`() {
+        val semantics = mpsSemantics.resolve()
+        val bounds = IntBounds.fromModelBounds(
+            longArrayOf(0L, 0L), longArrayOf(962_072_674_304L, 3_298_534_883_328L), null, null,
+        )
+        val problem = Problem.of(0, bounds, emptyArray(), semantics = semantics)
+        val refs = intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1))
+        val matrix = PresolveMatrix(problem, MatrixColumns.fromProblem(problem)).apply {
             addRow(
                 MatrixRow.ofDouble(refs, doubleArrayOf(3.0, -0.875), 0.0, Double.POSITIVE_INFINITY),
                 foldSingleVar = false,
@@ -444,7 +447,10 @@ class MatrixParallelRowsTest {
                 foldSingleVar = false,
             )
         }
-        assertTrue(MatrixParallelRows().reconcile(proportional).infeasible)
+
+        val result = MatrixParallelRows().reconcile(matrix)
+
+        assertTrue(result.infeasible)
     }
 
     @Test

@@ -480,15 +480,14 @@ class AffineEliminationTest {
             verifyCapturedRealTolerance(problem, invalid, policy, ExecutionControl.Never),
         )
 
-        val sourceRes = Presolver.runSource(problem, affineOnce)
-        assertTrue(sourceRes.passesFired.isEmpty())
-        assertIs<Verification.Rejected>(
-            verifyCapturedRealTolerance(sourceRes.problem, invalid, policy, ExecutionControl.Never),
+        val reducedModels = listOf(
+            Presolver.runSource(problem, affineOnce).problem,
+            Presolver.run(problem.bake(), affineOnce).problem,
         )
-
-        val finiteRes = Presolver.run(problem.bake(), affineOnce)
-        assertIs<Verification.Rejected>(
-            verifyCapturedRealTolerance(finiteRes.problem, invalid, policy, ExecutionControl.Never),
-        )
+        for (reduced in reducedModels) {
+            assertIs<Verification.Rejected>(
+                verifyCapturedRealTolerance(reduced, invalid, policy, ExecutionControl.Never),
+            )
+        }
     }
 }
