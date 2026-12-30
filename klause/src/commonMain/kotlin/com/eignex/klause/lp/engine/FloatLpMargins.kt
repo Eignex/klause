@@ -171,3 +171,10 @@ internal const val OPEN_PIVOT_MIN_MAGNITUDE: Double = 1e-10
 // Artificial-bound binary64 ceiling: past 1e15 (~1/9 of binary64 2^53) a seated artificial bound swamps double
 // precision, so dual widening hands off to the primal phase once further widening would exceed it.
 internal const val ARTIFICIAL_BOUND_MAX_SEATED: Double = 1e15
+
+// Objective-cost magnitude window outside which `LpScalingView` shifts all objective costs by a shared power of
+// two so duals and reduced costs stay well-conditioned against `SIMPLEX_FEASIBILITY_TOLERANCE`: above 1e7,
+// binary64 roundoff (~1.1e-9) approaches the 1e-7 dual tolerance; below 1e-3, nonzero costs sit within four
+// orders of magnitude of the 1e-7 dual tolerance and risk being priced as zero.
+internal const val LP_COST_SCALING_MIN_MAGNITUDE: Double = 1e-3
+internal const val LP_COST_SCALING_MAX_MAGNITUDE: Double = 1e7

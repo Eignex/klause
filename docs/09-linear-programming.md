@@ -151,8 +151,8 @@ During primal optimization, pricing scans columns in order. It records which col
 have equal lower and upper bounds once per optimization phase, and checks membership
 in the current basis at each pivot.
 
-Much of the engineering goes into staying accurate. Rows and columns are scaled by powers
-of two, which changes no digits. Pivots that are too small are refused. When progress
+Much of the engineering goes into staying accurate. Rows, columns and extreme objective costs are
+scaled by powers of two, which changes no digits. Pivots that are too small are refused. When progress
 stalls on a degenerate corner, costs are perturbed slightly, and the perturbation is
 removed before a result is reported. If a solve fails numerically, the engine retries from
 a repaired basis or without scaling. A long stall switches it to a slower pivoting rule
@@ -209,9 +209,11 @@ but in floating point, and then lowered by an estimate of the rounding error and
 margin. That keeps a bound of 22.0000000001 from being rounded up to 23, the accident
 described in [chapter 8](08-numbers.md#what-rounding-does-to-a-solver).
 
-Learned explanations get similar care. When a node is declared infeasible, the node is
-closed, but a clause is learned only if the engine's weights actually support it. Any
-point that is to become a solution is checked against the source model and its tolerance.
+Infeasibility and learned explanations get similar care. When the float simplex declares a node
+infeasible, the node is closed only if the engine's weights refute it in floating point, and a
+clause is learned only when those weights support a citable explanation. Otherwise the node stays
+open and branches. Any point that is to become a solution is checked against the source model and
+its tolerance.
 
 If the engine cannot reach a conclusion, nothing is concluded at that node and the search
 branches further. If nothing is left to branch on, the answer is `UNKNOWN`. No exact step
