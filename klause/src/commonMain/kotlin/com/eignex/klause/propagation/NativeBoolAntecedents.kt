@@ -75,6 +75,39 @@ internal class NativeBoolAntecedents(private var size: Int, promotion: Contiguou
         }
     }
 
+    val scanWork: Long
+        get() {
+            val array = dense
+            if (array != null) return array.size.toLong()
+            var work = pageCount.toLong()
+            for (index in 0 until pageCount) {
+                val page = pages[index]
+                if (page != null) work += page.size.toLong()
+            }
+            return work
+        }
+
+    fun forEachNonNull(visit: () -> Unit, action: (IntArray) -> Unit) {
+        val array = dense
+        if (array != null) {
+            for (i in array.indices) {
+                visit()
+                val reason = array[i]
+                if (reason != null) action(reason)
+            }
+            return
+        }
+        for (index in 0 until pageCount) {
+            visit()
+            val page = pages[index] ?: continue
+            for (i in page.indices) {
+                visit()
+                val reason = page[i]
+                if (reason != null) action(reason)
+            }
+        }
+    }
+
     private fun materialize() {
         val array = arrayOfNulls<IntArray>(size)
         for (index in 0 until pageCount) pages[index]?.copyInto(array, index shl PAGE_SHIFT)

@@ -62,6 +62,7 @@ internal fun PropagationState.prepareReclamation(
     collectLearnedReferences(retained) { budget.visit() }
     budget.atomic(booleanReasons.scanWork + intMinReason.size + intMaxReason.size + undo.size * 3L)
     nativeEngine?.prepareReclamation(budget, retained, keep)?.let { return retained }
+    if (booleanReasons.hasPremises) budget.atomic(booleanReasons.premiseScanWork * 2L)
     for (i in 0 until count) {
         budget.visit()
         val kept = !learned.retiredOf(i) &&

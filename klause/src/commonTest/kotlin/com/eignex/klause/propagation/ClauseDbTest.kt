@@ -529,4 +529,61 @@ class ClauseDbTest {
             assertEquals(1, session.learnedClauseCount)
         }
     }
+
+    @Test
+    fun `forgetting a learned row under an assumption should remap stored PB lazy reasons`() {
+        val session = PropagationSession(Problem(5, 0, emptyArray(), emptyArray()), nativeSat = false)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))), lbd = 9)
+        session.addLearnedPb(
+            longArrayOf(2L, 1L, 1L),
+            intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true)),
+            degree = 2L,
+            lbd = 4,
+        )
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None.withBool(0, true)))
+        assertEquals(true, session.boolValue(1))
+        assertEquals(true, session.boolValue(2))
+
+        session.forgetLearnedClauses { index, _ -> index != 0 }
+        assertEquals(1, session.learnedClauseCount)
+
+        // Occupy the shifted row's old slot with an unrelated PB row whose false literal is !x1.
+        assertIs<PropagationResult.Implied>(
+            session.addLearnedPb(
+                longArrayOf(2L, 1L, 1L),
+                intArrayOf(Lit.make(1, false), Lit.make(3, true), Lit.make(4, true)),
+                degree = 2L,
+                lbd = 4,
+            ),
+        )
+        val unsat = assertIs<PropagationResult.Unsat>(
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))), lbd = 2),
+        )
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
+    }
+
+    @Test
+    fun `forgetting a learned row under an assumption should not leave out of range PB lazy reasons`() {
+        val session = PropagationSession(Problem(5, 0, emptyArray(), emptyArray()), nativeSat = false)
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true))), lbd = 9)
+        session.addLearnedPb(
+            longArrayOf(2L, 1L, 1L),
+            intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true)),
+            degree = 2L,
+            lbd = 4,
+        )
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None.withBool(0, true)))
+        assertEquals(true, session.boolValue(1))
+        assertEquals(true, session.boolValue(2))
+
+        session.forgetLearnedClauses { index, _ -> index != 0 }
+        assertEquals(1, session.learnedClauseCount)
+
+        val unsat = assertIs<PropagationResult.Unsat>(
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))), lbd = 2),
+        )
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(unsat.learnedClause)
+        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
+    }
 }
