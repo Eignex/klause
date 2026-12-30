@@ -5,7 +5,9 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.factor.global.NValue
@@ -15,7 +17,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
+import com.eignex.klause.portfolio.problemClassOf
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
@@ -23,6 +28,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -595,5 +601,96 @@ class PresolverTest {
         val noSatElimRes = Presolver.runSource(problem, PresolveConfig.parse("default,-bve,-bce,-impl-graph"))
         assertEquals(expectedSolutions, satisfyingAssignments(noSatElimRes.problem))
         assertTrue(noSatElimRes.problem.factors.isNotEmpty())
+    }
+
+    private fun clausalAmoFactors(): List<Clause> = listOf(
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
+        Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+        Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false))),
+        Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(4, true))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(4, false))),
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))),
+        Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, false))),
+        Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true), Lit.make(5, true))),
+        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(5, false))),
+    )
+
+    @Test
+    fun `default clausal satisfaction should retain Sat profile and native SAT eligibility`() {
+        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors())
+
+        val outcome = PresolvePipeline.run(
+            problem,
+            linearObjective = null,
+            config = PresolveConfig.DEFAULT,
+            solutionSetSensitive = false,
+        )
+
+        assertTrue(outcome.problem.isClausal())
+        assertEquals(ProblemClass.Sat, problemClassOf(outcome.problem))
+        assertTrue(PropagationProblem(outcome.problem).isNativeSatEligible)
+        assertTrue(outcome.problem.factors.filterIsInstance<Cardinality>().isEmpty())
+    }
+
+    @Test
+    fun `explicit amo-clique or aggressive presolve should still merge clausal cliques`() {
+        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors())
+
+        for (spec in listOf("default,+amo-clique", "aggressive")) {
+            val reduced = Presolver.runSource(problem, PresolveConfig.parse(spec)).problem
+
+            assertTrue(reduced.factors.filterIsInstance<Cardinality>().isNotEmpty(), spec)
+        }
+    }
+
+    @Test
+    fun `nonclausal problems should still merge at-most-one cliques under default presolve`() {
+        val pb = Problem(
+            6,
+            0,
+            emptyArray(),
+            clausalAmoFactors() + PseudoBoolean(
+                longArrayOf(2, 2, 1),
+                intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(0, true)),
+                PbOp.GE,
+                3,
+            ),
+        )
+        val cp = Problem(
+            6,
+            2,
+            arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
+            clausalAmoFactors() + Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
+        )
+
+        for ((label, problem) in listOf("pseudo-Boolean" to pb, "finite-CP" to cp)) {
+            val reduced = Presolver.runSource(problem, PresolveConfig.DEFAULT).problem
+
+            assertTrue(reduced.factors.filterIsInstance<Cardinality>().isNotEmpty(), label)
+        }
+    }
+
+    @Test
+    fun `a model reduced to pure clauses during presolve should skip at-most-one clique merging`() {
+        val redundantPb = PseudoBoolean(
+            longArrayOf(2, 2),
+            intArrayOf(Lit.make(0, true), Lit.make(1, true)),
+            PbOp.LE,
+            5,
+        )
+        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors() + redundantPb)
+
+        val reduced = Presolver.runSource(
+            problem,
+            PresolveConfig.DEFAULT,
+            PresolveContext(solutionSetSensitive = true),
+        ).problem
+
+        assertTrue(reduced.isClausal())
+        assertEquals(ProblemClass.Sat, problemClassOf(reduced))
+        assertTrue(PropagationProblem(reduced).isNativeSatEligible)
     }
 }

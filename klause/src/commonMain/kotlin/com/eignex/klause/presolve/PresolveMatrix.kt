@@ -20,6 +20,7 @@ internal class MatrixUndoJournal(
     val savedLiveSlotCount: Int,
     val savedLiveRowCount: Int,
     val savedLiveNonLinearCount: Int,
+    val savedLiveClauseCount: Int,
     val savedLiveTermCount: Long,
     val savedLiveClauseTermCount: Long,
     val savedModified: Boolean,
@@ -142,6 +143,13 @@ internal class PresolveMatrix internal constructor(
 
     var liveNonLinearCount: Int = 0
         private set
+
+    var liveClauseCount: Int = 0
+        private set
+
+    val isClausal: Boolean
+        get() = numIntVars == 0 && numRealVars == 0 && numBoolVars > 0 &&
+            liveRowCount == 0 && liveClauseCount > 0 && liveClauseCount == liveNonLinearCount
 
     var liveTermCount: Long = 0L
         private set
@@ -444,7 +452,10 @@ internal class PresolveMatrix internal constructor(
         liveSlotCount++
         liveNonLinearCount++
         liveTermCount += indexedVars.toLong()
-        if (factor is Clause) liveClauseTermCount += indexedVars.toLong()
+        if (factor is Clause) {
+            liveClauseCount++
+            liveClauseTermCount += indexedVars.toLong()
+        }
         changeLog.recordSlot(slot)
         activeTransaction?.entries?.add(MatrixUndoJournal.Entry.AddedSlot(slot, null, factor))
         if (markAsModified) modified = true
@@ -500,8 +511,14 @@ internal class PresolveMatrix internal constructor(
         val delta = occurrences.updateFactor(slot, oldFactor, newFactor)
         factors[slot] = newFactor
         liveTermCount += delta.toLong()
-        if (oldFactor is Clause) liveClauseTermCount -= oldFactor.boolVars.size.toLong()
-        if (newFactor is Clause) liveClauseTermCount += newFactor.boolVars.size.toLong()
+        if (oldFactor is Clause) {
+            liveClauseCount--
+            liveClauseTermCount -= oldFactor.boolVars.size.toLong()
+        }
+        if (newFactor is Clause) {
+            liveClauseCount++
+            liveClauseTermCount += newFactor.boolVars.size.toLong()
+        }
         control.charge(1L + oldFactor.intVars.size + newFactor.intVars.size)
         changeLog.recordSlot(slot)
         modified = true
@@ -531,7 +548,10 @@ internal class PresolveMatrix internal constructor(
             control.charge(1L + weight)
             liveNonLinearCount--
             liveTermCount -= weight.toLong()
-            if (factor is Clause) liveClauseTermCount -= weight.toLong()
+            if (factor is Clause) {
+                liveClauseCount--
+                liveClauseTermCount -= weight.toLong()
+            }
         }
         changeLog.recordSlot(slot)
         modified = true
@@ -773,6 +793,7 @@ internal class PresolveMatrix internal constructor(
             savedLiveSlotCount = liveSlotCount,
             savedLiveRowCount = liveRowCount,
             savedLiveNonLinearCount = liveNonLinearCount,
+            savedLiveClauseCount = liveClauseCount,
             savedLiveTermCount = liveTermCount,
             savedLiveClauseTermCount = liveClauseTermCount,
             savedModified = modified,
@@ -850,6 +871,7 @@ internal class PresolveMatrix internal constructor(
         liveSlotCount = journal.savedLiveSlotCount
         liveRowCount = journal.savedLiveRowCount
         liveNonLinearCount = journal.savedLiveNonLinearCount
+        liveClauseCount = journal.savedLiveClauseCount
         liveTermCount = journal.savedLiveTermCount
         liveClauseTermCount = journal.savedLiveClauseTermCount
         modified = journal.savedModified

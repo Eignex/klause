@@ -63,6 +63,10 @@ internal fun matrixComplexity(matrix: PresolveMatrix): Long {
     return complexity
 }
 
+private fun preservesClausalLane(config: PresolveConfig): Boolean =
+    config.emphasis != PresolveEmphasis.AGGRESSIVE &&
+        PresolvePass.MERGE_AMO_CLIQUES !in config.overrides
+
 private fun isPureClausalNoOpPass(pass: PresolvePass): Boolean = when (pass) {
     PresolvePass.STRENGTHEN_COEFFICIENTS,
     PresolvePass.REDUCE_DIOPHANTINE,
@@ -100,8 +104,10 @@ private class MatrixRoundHost(
     initialCtx: PresolveContext,
     private val stop: ExecutionControl,
     private val finiteBase: BakedProblem? = null,
-    private val tuning: PresolveTuning = PresolveTuning.DEFAULT,
+    config: PresolveConfig = PresolveConfig.DEFAULT,
 ) : PresolveRoundEngine.RoundHost {
+    private val tuning: PresolveTuning = config.tuning
+    private val preserveClauses: Boolean = preservesClausalLane(config)
     var ctx: PresolveContext = initialCtx
     var matrix: PresolveMatrix? = null
         private set
@@ -368,8 +374,11 @@ private class MatrixRoundHost(
         return parityRevision
     }
 
+    private fun skipsClausalAmoMerge(): Boolean = preserveClauses && matrix?.isClausal == true
+
     override fun isEligible(pass: PresolvePass): Boolean =
-        pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem))
+        pass.namespaceEligible(problem) && (isFinite || pass.sourceEligible(problem)) &&
+            (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge())
 
     override fun runPass(pass: PresolvePass, slice: ExecutionControl?): PassOutcome {
         val token = (slice ?: ctx.cancellation).let { ctx.presolveBudget?.observeStops(it) ?: it }
@@ -381,7 +390,8 @@ private class MatrixRoundHost(
             {
                 pass.namespaceEligible(problem) &&
                     (isFinite || pass.sourceEligible(problem)) &&
-                    (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token))
+                    (pass != PresolvePass.ELIMINATE_AFFINE_SINGLETONS || state.hasAffineWork(matrix, token)) &&
+                    (pass != PresolvePass.MERGE_AMO_CLIQUES || !skipsClausalAmoMerge())
             },
         ) { invocation ->
             if (matrix == null && isPureClausalNoOpPass(pass)) {
@@ -521,7 +531,7 @@ object Presolver {
             passes = passes,
             initialCtx = ctx,
             stop = stop,
-            tuning = tuning,
+            config = config,
         )
         val rounds = PresolveRoundEngine.run(
             passes,
@@ -603,11 +613,10 @@ object Presolver {
         } else {
             base
         }
-        // Cardinality conversion displaces native clause propagation and learning. Keep clausal
-        // optimization in that lane unless the caller selects the stronger preparation policy.
-        val preserveClauses = context.objectiveBoolVars.isNotEmpty() && problem.isClausal() &&
-            config.emphasis != PresolveEmphasis.AGGRESSIVE &&
-            PresolvePass.MERGE_AMO_CLIQUES !in config.overrides
+        // Cardinality conversion displaces native clause propagation, learning, and clausal local
+        // search. Keep clausal problems in that lane unless the caller selects the stronger
+        // preparation policy.
+        val preserveClauses = problem.isClausal() && preservesClausalLane(config)
         return if (preserveClauses) passes - PresolvePass.MERGE_AMO_CLIQUES else passes
     }
 
@@ -655,7 +664,7 @@ object Presolver {
             initialCtx = ctx,
             stop = stop,
             finiteBase = problem,
-            tuning = tuning,
+            config = config,
         )
 
         val fired = LinkedHashSet<PresolvePass>()
