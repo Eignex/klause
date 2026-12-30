@@ -110,7 +110,7 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
     if (undoLogging) logBoolPin(v)
     if (antecedents != null && !booleanReasons.tracksPositions) enableBoolPositionTracking()
     if (currentFactor >= 0) propagations++
-    pins.assign(v, value)
+    pins.assignFresh(v, value)
     // The undo mark owns the pin's lifetime, even when its clause cites facts from a shallower level.
     // Dating it before that mark lets an asserting backjump erase several supposedly surviving literals.
     val level = maxOf(currentLevel, levelToDecisionVar.size)

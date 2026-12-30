@@ -85,23 +85,25 @@ internal class BooleanAssignments private constructor(
     }
 
     fun writeDirect(v: Int, value: Boolean?) {
-        if (value == null) clear(v) else assign(v, value)
+        if (value == null) return clear(v)
+        if (!assignedAt(v)) assignedCount++
+        store(v, value)
     }
 
-    fun assign(v: Int, value: Boolean) {
+    fun assignFresh(v: Int, value: Boolean) {
+        assignedCount++
+        store(v, value)
+    }
+
+    private fun store(v: Int, value: Boolean) {
         val dense = denseTruth
         if (dense != null) {
-            if (dense[v] == 0.toByte()) assignedCount++
             dense[v] = if (value) 2 else 1
             return
         }
-        val a = checkNotNull(assigned)
         val vals = checkNotNull(values)
         if (value) vals.set(v) else vals.clear(v)
-        if (!a.get(v)) {
-            a.set(v)
-            assignedCount++
-        }
+        checkNotNull(assigned).set(v)
         nativeTruth?.set(v, (if (value) 2 else 1).toByte())
     }
 
