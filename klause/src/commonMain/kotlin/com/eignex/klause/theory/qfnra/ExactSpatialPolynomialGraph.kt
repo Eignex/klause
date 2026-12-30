@@ -430,7 +430,7 @@ internal fun checkExactPolynomialRegionInfeasibleCore(
     val provenance = ready.provenance
     val adapter = openRefuter(graph, work, bnbTuning, lpEngineTuning) ?: return null
     return adapter.use {
-        val root = exactRootNode()
+        val root = BnbNode.root()
         when (val synced = it.syncToNode(root, work)) {
             is BnbPropagationOutcome.Infeasible ->
                 provenance.conflictAtoms(it.lastConflictColumn, atoms, arithmetic)
@@ -686,7 +686,7 @@ internal class ExactPolynomialTighteningCursor(
             return@sequence
         }
         adapter = opened
-        val root = exactRootNode()
+        val root = BnbNode.root()
         stopAtRoot(opened, root, arithmetic, work)?.let { stopped ->
             yield(if (!stopped.infeasible) stopped else PolynomialLpBounds(
                 infeasible = true,
@@ -781,21 +781,5 @@ internal class ExactPolynomialTighteningCursor(
         cursor = null
     }
 }
-
-private fun exactRootNode(): BnbNode = BnbNode(
-    id = 0L,
-    parent = null,
-    depth = 0,
-    boundChanges = emptyList(),
-    localRows = emptyList(),
-    dualBound = Double.NEGATIVE_INFINITY,
-    exactDualBound = null,
-    warmBasis = null,
-    branchColumn = -1,
-    branchUpper = false,
-    branchFraction = Double.NaN,
-    parentLpObjective = Double.NEGATIVE_INFINITY,
-    estimate = Double.NEGATIVE_INFINITY,
-)
 
 private fun BigFraction.fitsExactSpatialLp(): Boolean = maxBitLength() <= MAX_EXACT_SPATIAL_LP_BITS

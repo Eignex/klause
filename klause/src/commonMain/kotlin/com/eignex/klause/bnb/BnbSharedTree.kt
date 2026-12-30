@@ -235,23 +235,7 @@ internal class BnbSharedTree(
         }
         if (!rootInitialized) {
             rootInitialized = true
-            val root = BnbNode(
-                id = tree.allocateId(),
-                parent = null,
-                depth = 0,
-                boundChanges = emptyList(),
-                localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY,
-                exactDualBound = null,
-                warmBasis = null,
-                branchColumn = -1,
-                branchUpper = false,
-                branchFraction = Double.NaN,
-                parentLpObjective = Double.NEGATIVE_INFINITY,
-                estimate = Double.NEGATIVE_INFINITY,
-                adapterState = null,
-                ownerSlotId = slot.id,
-            )
+            val root = BnbNode.root(id = tree.allocateId(), ownerSlotId = slot.id)
             activateSlot(slot, root)
             return@guarded BnbClaimResult.Node(root, stolen = false, fromPlunge = false)
         }
