@@ -48,12 +48,7 @@ internal class BasisWorkspace(val size: Int) {
         require(offset >= 0 && length >= 0 && offset.toLong() + length <= colIndices.size &&
             offset.toLong() + length <= colValues.size)
         require(colValues !== values && colIndices !== indices)
-        // Bounds are checked on access, not cached for mutable slice buffers. Private marks register each
-        // slot once, so dimension-sized support cannot overflow, even after cancellation or repeated indices.
-        for (k in offset until offset + length) {
-            val i = colIndices[k]
-            set(i, values[i] + alpha * colValues[k])
-        }
+        scatterUnchecked(alpha, colIndices, colValues, offset, length)
     }
 
     internal fun scatterUnchecked(
@@ -63,11 +58,12 @@ internal class BasisWorkspace(val size: Int) {
         offset: Int,
         length: Int,
     ) {
-        if (length == 0) return
-        count = SparseSlices.scatterAxpyUnchecked(
-            alpha, colIndices, offset, colValues, offset, length,
-            values, marks, 1, indices, 0, count,
-        )
+        // clear() zeros every touched slot, so a first touch can accumulate directly.
+        // Private marks keep support unique even after cancellation or repeated indices.
+        for (k in offset until offset + length) {
+            val i = colIndices[k]
+            set(i, values[i] + alpha * colValues[k])
+        }
     }
 
     fun requireFinite() {
