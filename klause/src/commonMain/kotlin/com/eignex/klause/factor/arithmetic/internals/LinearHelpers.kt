@@ -208,7 +208,7 @@ private fun citeBound(state: PropagationState, v: Int, lower: Boolean, seen: Int
     val d = state.intDomains[v]
     val root = state.rootDomains[v]
     if (if (lower) d.min <= root.min else d.max >= root.max) return
-    val lit = boundLiteralLiftedBy(state, v, lower, if (lower) d.min else d.max, step = 0L)
+    val lit = boundLiteralLiftedBy(state, v, lower, if (lower) d.min else d.max, step = 0UL)
     if (seen.add(lit)) out.add(lit)
 }
 
@@ -414,7 +414,7 @@ private fun liftedAntecedents(
         out.add(extraLit)
         seen.add(extraLit)
     }
-    var remaining = slack
+    var remaining = slack.coerceAtLeast(0L).toULong()
     for (k in 0 until cited.size) {
         state.work++
         val j = cited[order?.get(k) ?: k]
@@ -423,9 +423,11 @@ private fun liftedAntecedents(
         val citeMin = if (useLo) c > 0 else c < 0
         val b = bound[j]
         val orig = state.rootDomains[v]
-        val room = if (citeMin) b - orig.min else orig.max - b
-        val step = if (remaining > 0 && lift[j]) minOf(remaining / abs(c), room) else 0L
-        remaining -= step * abs(c)
+        // `citedTerms` guarantees `b` is strictly tighter than its root bound, so the unsigned gap is exact.
+        val room = if (citeMin) b.toULong() - orig.min.toULong() else orig.max.toULong() - b.toULong()
+        val magnitude = if (c >= 0L) c.toULong() else 0UL - c.toULong()
+        val step = if (remaining > 0UL && lift[j]) minOf(remaining / magnitude, room) else 0UL
+        remaining -= step * magnitude
         if (step == room) continue
         val lit = boundLiteralLiftedBy(state, v, citeMin, b, step)
         if (seen.add(lit)) out.add(lit)
@@ -461,11 +463,11 @@ private fun citedTerms(
     }
 }
 
-private fun boundLiteralLiftedBy(state: PropagationState, v: Int, citeMin: Boolean, b: Long, step: Long): Int =
+private fun boundLiteralLiftedBy(state: PropagationState, v: Int, citeMin: Boolean, b: Long, step: ULong): Int =
     if (citeMin) {
-        Lit.make(state.atomVarGe(v, b - step), false)
+        Lit.make(state.atomVarGe(v, (b.toULong() - step).toLong()), false)
     } else {
-        Lit.make(state.atomVarLe(v, b + step), false)
+        Lit.make(state.atomVarLe(v, (b.toULong() + step).toLong()), false)
     }
 
 private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: Int): Boolean {

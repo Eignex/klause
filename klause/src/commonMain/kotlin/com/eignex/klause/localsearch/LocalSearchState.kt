@@ -493,11 +493,19 @@ class LocalSearchState private constructor(
         for (id in from until end) {
             val factor = factors[id]
             if (factor is SteppedIntInvariant) {
-                yieldAll(factor.initializeSteps(this@LocalSearchState, id))
+                var charged = false
+                val meter = WorkMeter { units ->
+                    if (units > 0L) {
+                        charged = true
+                        work.charge(units)
+                    }
+                }
+                yieldAll(factor.initializeSteps(this@LocalSearchState, id, meter))
+                if (!charged) work.charge(initializationWork(id))
             } else {
                 factor.initialize(this@LocalSearchState, id)
+                work.charge(initializationWork(id))
             }
-            work.charge(initializationWork(id))
             val deg = factor.violationDegree(this@LocalSearchState, id)
             factorDegree[id] = deg
             if (deg > 0) {
