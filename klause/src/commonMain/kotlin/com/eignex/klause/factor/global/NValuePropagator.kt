@@ -370,31 +370,30 @@ internal class NValuePropagator(
             val base = kernel.literals()
             var group = 0
             var start = 0
-            for (idx in 0 until nv) {
-                funded { state.checkFiniteWork() }
-                val frontier = near[order[idx]]
-                if (beyond(frontier, edge(group))) {
-                    val previous = if (group > 0) edge(group - 1) else null
-                    val s = squeeze(state, base, order, start, idx, frontier, lowerPass, previous)
-                    if (s < 0) return -1
-                    if (s > 0) status = 1
-                    start = idx
-                    group++
+            for (idx in 0..nv) {
+                val frontier = if (idx == nv) {
+                    if (lowerPass) Long.MAX_VALUE else Long.MIN_VALUE
+                } else {
+                    funded { state.checkFiniteWork() }
+                    val next = near[order[idx]]
+                    if (!beyond(next, edge(group))) continue
+                    next
                 }
+                val previous = if (group > 0) edge(group - 1) else null
+                val s = squeeze(state, base, order, start, idx, frontier, lowerPass, previous)
+                if (s < 0) return -1
+                if (s > 0) status = 1
+                start = idx
+                group++
             }
-            val lastFrontier = if (lowerPass) Long.MAX_VALUE else Long.MIN_VALUE
-            val previous = if (group > 0) edge(group - 1) else null
-            val s = squeeze(state, base, order, start, nv, lastFrontier, lowerPass, previous)
-            if (s < 0) return -1
-            if (s > 0) status = 1
         }
         return status
     }
 
     // A group member that cannot reach the next group's frontier is clamped to the group's tightest shared
     // bound. Returns -1 on conflict, 1 if it narrowed a domain, 0 otherwise.
-    @Suppress("LongParameterList")
-    private suspend fun SequenceScope<Boolean?>.squeeze(
+    @Suppress("LongParameterList", "NOTHING_TO_INLINE") // Share the pass's suspension frame across all groups.
+    private suspend inline fun SequenceScope<Boolean?>.squeeze(
         state: PropagationState,
         base: IntArray,
         order: IntArray,
@@ -405,27 +404,19 @@ internal class NValuePropagator(
         previousEdge: Long?,
     ): Int {
         var status = 0
-        val step = if (lowerPass) 1 else -1
-
-        fun precedes(a: Long, b: Long): Boolean = if (lowerPass) a < b else a > b
-
-        // The bound the pass raises in the lower pass and lowers in the upper one, and the opposite bound.
-        fun near(vid: Int): Long = if (lowerPass) state.intDomains[vid].min else state.intDomains[vid].max
-        fun far(vid: Int): Long = if (lowerPass) state.intDomains[vid].max else state.intDomains[vid].min
-
-        // A member that cannot reach the next window, nor the previous one, shares its group's value: with the
-        // member that set the squeeze, both confined to the group the same way.
-        fun confined(vid: Int, lits: ReasonLiterals) {
-            lits.add(bound(state, vid, !lowerPass, frontier - step))
-            if (previousEdge != null) lits.add(bound(state, vid, lowerPass, previousEdge + step))
-        }
         var limit = if (lowerPass) Long.MIN_VALUE else Long.MAX_VALUE
         var setter = -1
         for (i in start until end) {
             funded { state.checkFiniteWork() }
             val vid = xs[order[i]]
-            if (precedes(far(vid), frontier) && precedes(limit, near(vid))) {
-                limit = near(vid)
+            val domain = state.intDomains[vid]
+            val tighter = if (lowerPass) {
+                domain.max < frontier && domain.min > limit
+            } else {
+                domain.min > frontier && domain.max < limit
+            }
+            if (tighter) {
+                limit = if (lowerPass) domain.min else domain.max
                 setter = vid
             }
         }
@@ -433,7 +424,10 @@ internal class NValuePropagator(
         for (i in start until end) {
             funded { state.checkFiniteWork() }
             val vid = xs[order[i]]
-            if (!precedes(far(vid), frontier) || !precedes(near(vid), limit)) continue
+            val domain = state.intDomains[vid]
+            if (lowerPass) {
+                if (domain.max >= frontier || domain.min >= limit) continue
+            } else if (domain.min <= frontier || domain.max <= limit) continue
             val ant = if (state.currentLevel == 0) {
                 null
             } else {
@@ -442,8 +436,8 @@ internal class NValuePropagator(
                     funded { state.checkFiniteWork() }
                     reason.add(literal)
                 }
-                confined(vid, reason)
-                confined(setter, reason)
+                reason.confine(state, vid, lowerPass, frontier, previousEdge)
+                reason.confine(state, setter, lowerPass, frontier, previousEdge)
                 reason.add(bound(state, setter, lowerPass, limit))
                 reason.literals()
             }
@@ -457,5 +451,18 @@ internal class NValuePropagator(
             status = 1
         }
         return status
+    }
+
+    // Both the tightened member and the setter must be confined to the same window.
+    private fun ReasonLiterals.confine(
+        state: PropagationState,
+        vid: Int,
+        lowerPass: Boolean,
+        frontier: Long,
+        previousEdge: Long?,
+    ) {
+        val step = if (lowerPass) 1 else -1
+        add(bound(state, vid, !lowerPass, frontier - step))
+        if (previousEdge != null) add(bound(state, vid, lowerPass, previousEdge + step))
     }
 }
