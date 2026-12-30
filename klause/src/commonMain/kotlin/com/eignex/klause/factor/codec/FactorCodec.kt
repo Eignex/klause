@@ -36,12 +36,11 @@ class FactorCodec<F : Factor, P : Any> internal constructor(
     val payloadSerializer: KSerializer<P>,
     private val toPayload: (F) -> P,
     private val fromPayload: (P) -> F,
-    private val nonJsonCodec: FactorCodec<F, *>?,
     private val codecSerializer: ((FactorCodecs) -> KSerializer<P>)? = null,
     private val codecEncode: ((FactorCodecs, F, String) -> P)? = null,
     private val codecDecode: ((FactorCodecs, P) -> F)? = null,
 ) {
-    /** Create a codec using the same payload serializer in every format it supports. */
+    /** Create a codec over [payloadSerializer]. */
     constructor(
         key: String,
         factorType: KClass<F>,
@@ -65,25 +64,6 @@ class FactorCodec<F : Factor, P : Any> internal constructor(
     @Suppress("UNCHECKED_CAST")
     internal fun decode(codecs: FactorCodecs, payload: Any): Factor =
         codecDecode?.invoke(codecs, payload as P) ?: fromPayload(payload as P)
-
-    internal fun forNonJson(): FactorCodec<F, *> = nonJsonCodec ?: this
-
-    internal fun <Q : Any> withNonJsonPayload(
-        type: KClass<Q>,
-        serializer: KSerializer<Q>,
-        encode: (P) -> Q,
-        decode: (Q) -> P,
-    ): FactorCodec<F, P> {
-        val nonJson = FactorCodec(
-            key,
-            factorType,
-            type,
-            serializer,
-            { factor -> encode(toPayload(factor)) },
-            { payload -> fromPayload(decode(payload)) },
-        )
-        return FactorCodec(key, factorType, payloadType, payloadSerializer, toPayload, fromPayload, nonJson)
-    }
 }
 
 /** A [FactorCodec] over the payload's generated serializer. */
@@ -93,18 +73,12 @@ inline fun <reified F : Factor, reified P : Any> factorCodec(
     noinline fromPayload: (P) -> F,
 ): FactorCodec<F, P> = FactorCodec(key, F::class, P::class, serializer<P>(), toPayload, fromPayload)
 
-internal inline fun <F : Factor, P : Any, reified Q : Any> FactorCodec<F, P>.withNonJsonPayload(
-    noinline encode: (P) -> Q,
-    noinline decode: (Q) -> P,
-): FactorCodec<F, P> = withNonJsonPayload(Q::class, serializer<Q>(), encode, decode)
-
 /**
  * The factor codecs one vocabulary knows. Keys, factor classes and payload classes are each unique, so a
  * document names one codec per factor and a factor has one encoding. Compose registries with [plus];
  * replacing a built-in codec means building a registry without it.
  *
- * Problem documents and schema factor constraints both write factors through a registry, so the two
- * share one factor vocabulary.
+ * Schema factor constraints write factors through a registry.
  */
 class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
     /** Registered codecs in registration order. */
@@ -164,8 +138,6 @@ class FactorCodecs(codecs: List<FactorCodec<*, *>>) {
         return codec.encode(this, factor, path)
     }
 
-    internal fun forNonJson(): FactorCodecs = FactorCodecs(codecs.map { it.forNonJson() })
-
     internal fun codecFor(payload: Any): FactorCodec<*, *> = checkNotNull(byPayload[payload::class])
 
     internal fun factor(payload: Any): Factor = codecFor(payload).decode(this, payload)
@@ -209,7 +181,6 @@ internal fun reifiedFactorCodec(): FactorCodec<Reified, ReifiedPayload<Any>> = F
     payloadSerializer = ReifiedPayload.serializer(Unit.serializer()) as KSerializer<ReifiedPayload<Any>>,
     toPayload = { error("reified codec requires FactorCodecs context") },
     fromPayload = { error("reified codec requires FactorCodecs context") },
-    nonJsonCodec = null,
     codecSerializer = { codecs -> ReifiedPayload.serializer(codecs.nodeSerializer) },
     codecEncode = { codecs, factor, path ->
         ReifiedPayload(factor.auxBoolVar, codecs.payload(factor.body, "$path.body"))

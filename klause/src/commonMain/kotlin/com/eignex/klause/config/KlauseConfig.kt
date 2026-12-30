@@ -2,9 +2,6 @@ package com.eignex.klause.config
 
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.PresolveEmphasis
-import com.eignex.klause.presolve.PresolvePass
 
 /** Default lower bound for an unbounded `var int`: the full `Long` floor, so no artificial clamp clips a
  *  legitimate value. Span and coefficient arithmetic on domain bounds must stay overflow-safe. */
@@ -61,51 +58,12 @@ data class KlauseConfig(
 
     /** Bitset storage span threshold (see [DEFAULT_BITSET_THRESHOLD]). */
     val bitsetThreshold: Int = DEFAULT_BITSET_THRESHOLD,
-
-    // Presolve: an emphasis level plus one tri-state override per pass (`true` forces the pass on,
-    // `false` off, `null` defers to the emphasis).
-
-    /** Presolve effort level. */
-    val presolveEmphasis: PresolveEmphasis = PresolveEmphasis.DEFAULT,
-
-    /** GCD coefficient strengthening. `null` follows the emphasis. */
-    val presolveStrengthenCoefficients: Boolean? = null,
-
-    /** Affine singleton elimination. `null` follows the emphasis. */
-    val presolveAffineSingletons: Boolean? = null,
-
-    /** Interchangeable-variable symmetry breaking. `null` follows the emphasis, and stays off for
-     *  solution-set-sensitive queries. */
-    val presolveBreakSymmetries: Boolean? = null,
-
-    /** Construction-time failed-literal probing. `null` follows the emphasis. */
-    val presolveProbeFailedLiterals: Boolean? = null,
-
-    /** Construction-time bound SAC. `null` follows the emphasis. */
-    val presolveProbeIntBounds: Boolean? = null,
-
-    /** Construction-time interior-hole SAC, implying bound SAC. `null` follows the emphasis. */
-    val presolveProbeIntHoles: Boolean? = null,
 ) {
     /** Narrow immutable resource settings for source models and their projections. */
     fun problemSettings(): ProblemSettings = ProblemSettings(
         storage = DomainStorageSettings(bitsetThreshold),
         largeSpanThreshold = largeSpanThreshold,
         lpMaxTableauCells = lpMaxTableauCells,
-    )
-
-    /** Bundle the emphasis level and the per-pass override knobs into a [PresolveConfig]; `null`
-     *  knobs are left out (deferred to the emphasis), explicit values become forced overrides. */
-    fun presolveConfig(): PresolveConfig = PresolveConfig(
-        emphasis = presolveEmphasis,
-        overrides = buildMap {
-            presolveStrengthenCoefficients?.let { put(PresolvePass.STRENGTHEN_COEFFICIENTS, it) }
-            presolveAffineSingletons?.let { put(PresolvePass.ELIMINATE_AFFINE_SINGLETONS, it) }
-            presolveBreakSymmetries?.let { put(PresolvePass.BREAK_SYMMETRIES, it) }
-            presolveProbeFailedLiterals?.let { put(PresolvePass.PROBE_FAILED_LITERALS, it) }
-            presolveProbeIntBounds?.let { put(PresolvePass.PROBE_INT_BOUNDS, it) }
-            presolveProbeIntHoles?.let { put(PresolvePass.PROBE_INT_HOLES, it) }
-        },
     )
 
     /** Default configuration values. */

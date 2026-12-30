@@ -351,13 +351,6 @@ internal fun reginMaximumMatching(
     iterScratch: IntArray? = null,
 ): Int = ReginMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iterScratch).advance(state)
 
-// The value id matched to each variable, or -1, in a maximum matching over [valueCount] value ids.
-internal fun reginMaximumMatching(rows: Array<IntArray>, valueCount: Int): IntArray {
-    val matching = ReginMatching(rows.size, rows, IntArray(rows.size) { -1 }, IntArray(valueCount) { -1 })
-    matching.advance(state = null)
-    return matching.matchVar
-}
-
 // The queue doubles as the explicit DFS stack between breadth-first sweeps. An edge is
 // consumed only after its work check succeeds, including deep in an augmenting path.
 internal class ReginMatching(

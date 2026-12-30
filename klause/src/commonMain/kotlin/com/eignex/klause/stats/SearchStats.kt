@@ -3,10 +3,8 @@ package com.eignex.klause.stats
 import com.eignex.kumulant.stat.summary.CountStat
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.MaxStat
-import com.eignex.kumulant.stat.summary.MeanStat
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.kumulant.stat.summary.SumStat
-import com.eignex.kumulant.stat.summary.WeightedMeanResult
 import com.eignex.util.collections.LongHashSet
 
 /**
@@ -33,8 +31,6 @@ data class SearchStats(
     val relearned: SumResult = ZERO_COUNT,
     /** Deepest decision level reached. */
     val peakDepth: MaxResult = NO_MAX,
-    /** Mean decision depth over visited nodes: deep-and-thin vs shallow-and-wide. */
-    val depthMean: WeightedMeanResult = WeightedMeanResult(totalWeights = 0.0, mean = Double.NaN),
     /** Most variables found fixed at a restart, back at the root: progress no later search undoes. */
     val rootFixed: MaxResult = NO_MAX,
     /** Literals inprocessing pinned and propagated to a fixpoint to strengthen a clause. */
@@ -73,7 +69,7 @@ data class SearchStats(
     /** Learned-object lifetime and native finite-search counters. */
     val learning: Map<String, Long> = emptyMap(),
 ) {
-    /** Combine two workers' search stats: counters add, peak depth maxes, depth means weight-combine. */
+    /** Combine two workers' search stats: counters add, peak depth maxes. */
     fun mergedWith(o: SearchStats): SearchStats = SearchStats(
         valueOrdering = valueOrdering.mergedWith(o.valueOrdering),
         learning = mergeCounts(learning, o.learning),
@@ -90,7 +86,6 @@ data class SearchStats(
         learnedLbd = learnedLbd + o.learnedLbd,
         relearned = relearned + o.relearned,
         peakDepth = MaxResult(maxOf(peakDepth.max, o.peakDepth.max)),
-        depthMean = mergeDepthMean(depthMean, o.depthMean),
         rootFixed = MaxResult(maxOf(rootFixed.max, o.rootFixed.max)),
         inprocessProbes = inprocessProbes + o.inprocessProbes,
         inprocessVisits = inprocessVisits + o.inprocessVisits,
@@ -136,7 +131,6 @@ internal class SearchStatsSink {
     // Fingerprints of the clauses learned so far, to count the ones derived again.
     private val learnedFingerprints = LongHashSet()
     val peakDepth: MaxStat = MaxStat()
-    val depthMean: MeanStat = MeanStat()
     val rootFixed: MaxStat = MaxStat()
 
     // Plain counters read on every node's pause check, where reading the stat would allocate.
@@ -153,7 +147,6 @@ internal class SearchStatsSink {
         nodeCount++
         nodes.update(1.0, timestampNanos = 0L)
         peakDepth.update(depth.toDouble(), timestampNanos = 0L)
-        depthMean.update(depth.toDouble(), timestampNanos = 0L)
     }
     fun observeFail() = fails.update(1.0, timestampNanos = 0L)
     fun observeRestart() = restarts.update(1.0, timestampNanos = 0L)
@@ -201,7 +194,6 @@ internal class SearchStatsSink {
         learnedLbd = SumResult(learnedLbd.toDouble()),
         relearned = relearned.read(),
         peakDepth = peakDepth.read(),
-        depthMean = depthMean.read(),
         rootFixed = rootFixed.read(),
         inprocessProbes = SumResult(inprocessProbes.toDouble()),
         inprocessVisits = SumResult(inprocessVisits.toDouble()),

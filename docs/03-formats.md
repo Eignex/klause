@@ -90,8 +90,6 @@ mode](08-numbers.md).
 
 ## JSON models
 
-There are two JSON forms, for two audiences.
-
 **Schema JSON** is the DSL as data. It keeps names and expressions and is meant to be
 written by other programs or by hand:
 
@@ -107,12 +105,6 @@ integer and real arithmetic, set relations, and global constraints for assignmen
 scheduling, packing, routing, tables and automata. The library can generate a JSON Schema
 document that lists it in full, for editors and validators. Integer expressions accept
 only integer literals, so a stray `2.5` is an error and is never rounded.
-
-**Problem JSON** is a compiled source model written down. Variables are numbered, and the
-document includes redundancy marks, resource settings and the rules for reading its
-numbers. It exists so that a model from any frontend can be stored or sent elsewhere and
-come back identical. A custom constraint takes part by registering how it is written. The
-same document can also be stored in binary serialization formats.
 
 Klause and its sibling library Kumulant share a small expression language, described in
 the [portable expression

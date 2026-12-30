@@ -13,7 +13,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.kumulant.stat.summary.WeightedMeanResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -72,25 +71,22 @@ class SolveStatsTest {
         assertEquals(right.ls.bestResidual, SolveStats.EMPTY.mergedWith(right).ls.bestResidual)
     }
 
-    private fun stats(backend: String, nodes: Double, peak: Double, weights: Double, mean: Double, wallMs: Long) =
+    private fun stats(backend: String, nodes: Double, peak: Double, wallMs: Long) =
         SolveStats(
             run = RunStats(backend = backend, wallMs = wallMs),
             search = SearchStats(
                 nodes = SumResult(nodes),
                 peakDepth = MaxResult(peak),
-                depthMean = WeightedMeanResult(totalWeights = weights, mean = mean),
             ),
         )
 
     @Test
-    fun `merge should sum counters max peaks weight means and mix backends`() {
-        val a = stats("backtrack", nodes = 10.0, peak = 4.0, weights = 10.0, mean = 2.0, wallMs = 7L)
-        val b = stats("ls", nodes = 5.0, peak = 9.0, weights = 30.0, mean = 6.0, wallMs = 3L)
+    fun `merge should sum counters max peaks and mix backends`() {
+        val a = stats("backtrack", nodes = 10.0, peak = 4.0, wallMs = 7L)
+        val b = stats("ls", nodes = 5.0, peak = 9.0, wallMs = 3L)
         val m = a.mergedWith(b)
         assertEquals(15.0, m.search.nodes.sum)
         assertEquals(9.0, m.search.peakDepth.max)
-        assertEquals(40.0, m.search.depthMean.totalWeights)
-        assertEquals(5.0, m.search.depthMean.mean)
         assertEquals(7L, m.run.wallMs)
         assertEquals("mixed", m.run.backend)
         assertEquals("backtrack", a.mergedWith(a).run.backend)

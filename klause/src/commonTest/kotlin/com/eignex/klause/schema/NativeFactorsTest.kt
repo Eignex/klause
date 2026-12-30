@@ -16,7 +16,6 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.formats.json.JsonSchema
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.model.BoolExpr
@@ -63,11 +62,10 @@ class NativeFactorsTest {
 
         val parsed = JsonSchema.parse(SchemaJson.encodeToString(serializer, schema))
         val problem = parsed.compile().problem
-        val written = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
 
         assertEquals(schema, parsed)
-        assertEquals(samples.map { it::class }, written.factors.map { it::class })
-        assertEquals(samples.map { it.structuralKey() }, written.factors.map { it.structuralKey() })
+        assertEquals(samples.map { it::class }, problem.factors.map { it::class })
+        assertEquals(samples.map { it.structuralKey() }, problem.factors.map { it.structuralKey() })
     }
 
     @Test

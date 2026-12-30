@@ -1,63 +1,17 @@
 package com.eignex.klause.solver.result
 
 import com.eignex.klause.evidence.QuadraticEngineSource
-import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceDerivation
-import com.eignex.klause.evidence.SourceEvidence
-import com.eignex.klause.evidence.SourceEvidenceCheck
-import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceResultEvidence
-import com.eignex.klause.evidence.SourceRevision
-import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.solver.evidence.QuadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 
 class QuadraticOptimizationResultTest {
-    private val scope = SourceScope(SourceRevision("original", "exact-affine"))
-    private val context = SourceProofContext(scope, emptySet(), mapOf("contradiction" to premise(-1L)))
-    private val evidence = SourceResultEvidence(
-        scope,
-        listOf(
-            SourceEvidence(
-                scope,
-                SourceClaim.Refutation,
-                SourceDerivation.Premise("contradiction"),
-            ),
-        ),
-    )
-    private val identity = ModelIdentity.of(Any())
-
-    @Test
-    fun `captured certificate should reject a refutation for another claim kind`() {
-        for (claim in QuadraticClaim.entries.filter { it != QuadraticClaim.Infeasible }) {
-            val original = QuadraticCertificate.attested(identity, scope, claim)
-            val certificate = QuadraticCertificate.captured(original, claim, evidence)
-
-            val checked = certificate.verify(SourceClaim.Refutation, context)
-
-            assertIs<SourceEvidenceCheck.Rejected>(checked, claim.toString())
-        }
-    }
-
-    @Test
-    fun `captured refutation should verify its original contradiction`() {
-        val original = QuadraticCertificate.attested(identity, scope, QuadraticClaim.Infeasible)
-        val certificate = QuadraticCertificate.captured(original, QuadraticClaim.Infeasible, evidence)
-
-        val checked = certificate.verify(SourceClaim.Refutation, context)
-
-        assertEquals(SourceEvidenceCheck.Checked, checked)
-    }
-
     @Test
     fun `engine certificate should not match changed invocation fields`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())

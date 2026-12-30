@@ -2,8 +2,8 @@ package com.eignex.klause.compile
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.engine.FloatLpStatus
@@ -45,8 +45,13 @@ class CompilerGlobalsLoweringCostTest {
                 costRegular(listOf(x, x), 2, 2, listOf(2, 1, 1, 0), listOf(-3, 2, 1, 0), 1, listOf(1), c)
             }
         }
-        val encoded = ProblemJson.default.encodeToString(S().compile().problem)
-        val problem = ProblemJson.default.decodeFromString(encoded)
+        val compiled = S().compile().problem
+        val codecs = FactorCodecs.builtin
+        val problem = compiled.withFactors(
+            Array(compiled.factors.size) {
+                codecs.decodeFromJsonElement(codecs.encodeToJsonElement(compiled.factors[it]))
+            },
+        )
         val samples = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
 
         assertEquals(setOf(1L to -2L, 2L to 4L), samples.map { it.intValue(0) to it.intValue(1) }.toSet())
