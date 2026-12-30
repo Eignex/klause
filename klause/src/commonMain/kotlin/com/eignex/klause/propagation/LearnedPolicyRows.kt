@@ -50,12 +50,11 @@ internal open class LearnedPolicyRows(
     val hasEmptyReservation: Boolean get() = size == 0 && primary?.capacity?.let { it > 0 } == true
     val hasRetiredRows: Boolean get() = retiredHead != null
 
-    private fun pageAt(index: Int): Page? {
-        if (index == 0) return primary
-        val table = chunks
-        val chunk = index ushr chunkShift
-        return if (chunk < table.size) table[chunk][index and (chunkSize - 1)] else null
-    }
+    private fun pageAt(index: Int): Page? =
+        if (index ushr chunkShift < chunks.size) pageInRange(index) else null
+
+    private fun pageInRange(index: Int): Page? =
+        if (index == 0) primary else chunks[index ushr chunkShift][index and (chunkSize - 1)]
 
     private fun chunkOrder(chunk: Int): Int = Int.SIZE_BITS - (chunk - 1).countLeadingZeroBits()
 
@@ -165,12 +164,12 @@ internal open class LearnedPolicyRows(
     }
 
     // The array holding live row `index`, with column `c` at `rowOffset(index) + c`. An admission can replace it.
-    fun rowValues(index: Int): IntArray = checkNotNull(pageAt(index ushr PAGE_SHIFT)).values
+    fun rowValues(index: Int): IntArray = checkNotNull(pageInRange(index ushr PAGE_SHIFT)).values
 
     fun rowOffset(index: Int): Int = (index and PAGE_MASK) * columns
 
     operator fun set(index: Int, column: Int, value: Int) {
-        checkNotNull(pageAt(index ushr PAGE_SHIFT)).values[(index and PAGE_MASK) * columns + column] = value
+        rowValues(index)[rowOffset(index) + column] = value
     }
 
     fun admission(index: Int): Long = pageAt(index ushr PAGE_SHIFT)?.let { page ->
