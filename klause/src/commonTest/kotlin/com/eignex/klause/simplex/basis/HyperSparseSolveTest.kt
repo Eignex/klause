@@ -251,40 +251,36 @@ class HyperSparseSolveTest {
     fun `basis order should preserve links ranks and fork isolation through rank renumbering`() {
         val order = BasisOrder(size = 5, initialNextRank = Int.MAX_VALUE - 1)
         val expected = mutableListOf(0, 1, 2, 3, 4)
+        var ordinaryWork = 0L
+        var fork: BasisOrder? = null
 
-        val ordinaryWork = order.moveToLast(0)
-        expected.remove(0)
-        expected.add(0)
-        assertOrderConsistent(order, expected)
-        assertEquals(0L, order.moveToLast(0))
-
-        val renumberWork = order.moveToLast(2)
-        expected.remove(2)
-        expected.add(2)
-        assertOrderConsistent(order, expected)
-        assertTrue(renumberWork > ordinaryWork)
-
-        val fork = order.copy()
-        for (pivot in listOf(1, 4, 3)) {
-            assertEquals(ordinaryWork, order.moveToLast(pivot))
+        for ((step, pivot) in listOf(0, 2, 1, 4, 3).withIndex()) {
+            val work = order.moveToLast(pivot)
+            when (step) {
+                0 -> {
+                    ordinaryWork = work
+                    assertEquals(0L, order.moveToLast(pivot))
+                }
+                1 -> {
+                    assertTrue(work > ordinaryWork)
+                    fork = order.copy()
+                }
+                else -> assertEquals(ordinaryWork, work)
+            }
             expected.remove(pivot)
             expected.add(pivot)
-            assertOrderConsistent(order, expected)
+            assertContentEquals(expected.toIntArray(), order.toIntArray())
+            val reverse = mutableListOf<Int>()
+            var node = order.tail
+            while (node >= 0) {
+                reverse.add(node)
+                node = order.prevOf(node)
+            }
+            assertEquals(expected.asReversed(), reverse)
+            for (i in 1 until expected.size) {
+                assertTrue(order.rankOf(expected[i - 1]) < order.rankOf(expected[i]))
+            }
         }
-        assertContentEquals(intArrayOf(1, 3, 4, 0, 2), fork.toIntArray())
-    }
-
-    private fun assertOrderConsistent(order: BasisOrder, expected: List<Int>) {
-        assertContentEquals(expected.toIntArray(), order.toIntArray())
-        val reverse = mutableListOf<Int>()
-        var node = order.tail
-        while (node >= 0) {
-            reverse.add(node)
-            node = order.prevOf(node)
-        }
-        assertEquals(expected.asReversed(), reverse)
-        for (i in 1 until expected.size) {
-            assertTrue(order.rankOf(expected[i - 1]) < order.rankOf(expected[i]))
-        }
+        assertContentEquals(intArrayOf(1, 3, 4, 0, 2), assertNotNull(fork).toIntArray())
     }
 }

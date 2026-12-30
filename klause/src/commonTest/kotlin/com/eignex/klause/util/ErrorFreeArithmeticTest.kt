@@ -39,8 +39,16 @@ class ErrorFreeArithmeticTest {
             assertEquals(sumDown(b, a), sumDown(a, b))
             assertEquals(sumUp(b, a), sumUp(a, b))
         }
-        assertTrue(sumTail(Double.MAX_VALUE, Double.MAX_VALUE, Double.POSITIVE_INFINITY).isNaN())
-        assertTrue(sumTail(-Double.MAX_VALUE, -Double.MAX_VALUE, Double.NEGATIVE_INFINITY).isNaN())
+    }
+
+    @Test
+    fun `an overflowing sum should return a NaN tail`() {
+        for ((a, b) in listOf(
+            Double.MAX_VALUE to Double.MAX_VALUE,
+            -Double.MAX_VALUE to -Double.MAX_VALUE,
+        )) {
+            assertTrue(sumTail(a, b, a + b).isNaN())
+        }
     }
 
     @Test
