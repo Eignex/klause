@@ -9,8 +9,8 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.realProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.exactRealValue
@@ -28,30 +28,16 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SourceSamplesTest : RuntimeInitializedTest() {
-    private fun pinnedRealProblem(
-        bools: Int = 0,
-        realLower: DoubleArray = doubleArrayOf(Double.NEGATIVE_INFINITY),
-        realUpper: DoubleArray = doubleArrayOf(Double.POSITIVE_INFINITY),
-        vararg pins: Pair<Int, String>,
-    ): Problem = Problem(
-        numBoolVars = bools,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = Array(pins.size) { i ->
-            ExactRealEquality(SourceRealId(pins[i].first), ExactRealJson.decodeFromString(pins[i].second))
-        },
-        numRealVars = realLower.size,
-        realLower = realLower,
-        realUpper = realUpper,
-    )
-
     @Test
     fun `optimization should retain exact pins outside the objective`() {
         for (value in listOf(
             "\"1/3\"", """{"root":{"coefficients":["-2","0","1"],"index":2}}""",
             """{"exp":"1"}""", """{"pi":{}}""",
         )) {
-            val problem = pinnedRealProblem(bools = 2, pins = arrayOf(0 to value))
+            val problem = realProblem(
+                ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString(value)),
+                numBoolVars = 2,
+            )
             val objective = LinearObjective(boolWeights = longArrayOf(-1, 2), realCoefficients = doubleArrayOf(0.0))
 
             val execution = BacktrackSolver.source(problem).optimize(objective)
@@ -68,7 +54,10 @@ class SourceSamplesTest : RuntimeInitializedTest() {
 
     @Test
     fun `maximization with a symbolic pin should report the original objective direction`() {
-        val problem = pinnedRealProblem(bools = 2, pins = arrayOf(0 to """{"pi":{}}"""))
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString("""{"pi":{}}""")),
+            numBoolVars = 2,
+        )
         val objective = LinearObjective(boolWeights = longArrayOf(-1, 2), constant = -7)
 
         val execution = BacktrackSolver.source(problem).optimize(objective, FiniteEngine.BACKTRACK,
@@ -87,10 +76,11 @@ class SourceSamplesTest : RuntimeInitializedTest() {
     @Test
     fun `optimization with a symbolic pin should retain an algebraic score`() {
         val root = """{"root":{"coefficients":["-2","0","1"],"index":2}}"""
-        val problem = pinnedRealProblem(
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString("""{"pi":{}}""")),
+            ExactRealEquality(SourceRealId(1), ExactRealJson.decodeFromString(root)),
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
-            pins = arrayOf(0 to """{"pi":{}}""", 1 to root),
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
 
@@ -110,7 +100,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
     @Test
     fun `open optimization should retain a symbolic score in the source direction`() {
         for (value in listOf("""{"pi":{}}""", """{"exp":"1"}""")) {
-            val problem = pinnedRealProblem(pins = arrayOf(0 to value))
+            val problem = realProblem(ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString(value)))
             val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
             val polynomial = PolynomialTheoryParams(maximumWork = 100000)
 
@@ -128,7 +118,7 @@ class SourceSamplesTest : RuntimeInitializedTest() {
 
     @Test
     fun `algebraic optimization should decline a symbolic score`() {
-        val problem = pinnedRealProblem(pins = arrayOf(0 to """{"pi":{}}"""))
+        val problem = realProblem(ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString("""{"pi":{}}""")))
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
 
         val execution = BacktrackSolver.source(problem).optimize(
@@ -141,10 +131,10 @@ class SourceSamplesTest : RuntimeInitializedTest() {
 
     @Test
     fun `optimization should refute a symbolic pin that contradicts a real bound`() {
-        val problem = pinnedRealProblem(
-            bools = 1,
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString("""{"pi":{}}""")),
+            numBoolVars = 1,
             realUpper = doubleArrayOf(3.0),
-            pins = arrayOf(0 to """{"pi":{}}"""),
         )
 
         val execution = BacktrackSolver.source(problem).optimize(LinearObjective(boolWeights = longArrayOf(-1)))
@@ -158,11 +148,11 @@ class SourceSamplesTest : RuntimeInitializedTest() {
             """{"root":{"coefficients":["-2","0","1"],"index":2}}""",
             """{"exp":"1"}""", """{"pi":{}}""",
         )) {
-            val problem = pinnedRealProblem(
-                bools = 1,
+            val problem = realProblem(
+                ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString(value)),
+                numBoolVars = 1,
                 realLower = doubleArrayOf(0.0),
                 realUpper = doubleArrayOf(4.0),
-                pins = arrayOf(0 to value),
             )
             val result =
                 assertIs<SolveResult.Sat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
@@ -173,7 +163,10 @@ class SourceSamplesTest : RuntimeInitializedTest() {
 
     @Test
     fun `symbolic pins should respect the original native real constraints`() {
-        val problem = pinnedRealProblem(realUpper = doubleArrayOf(2.0), pins = arrayOf(0 to """{"exp":"1"}"""))
+        val problem = realProblem(
+            ExactRealEquality(SourceRealId(0), ExactRealJson.decodeFromString("""{"exp":"1"}""")),
+            realUpper = doubleArrayOf(2.0),
+        )
         assertIs<SolveResult.Unsat>(BacktrackSolver.source(problem).solveSample(BacktrackParams(randomSeed = 0L)))
     }
 }
