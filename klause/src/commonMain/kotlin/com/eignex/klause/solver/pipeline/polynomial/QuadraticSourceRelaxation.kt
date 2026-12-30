@@ -285,13 +285,15 @@ private fun solveZeroRealCondition(
     algebraic: AlgebraicArithmetic,
     proof: (SourceDerivation) -> SourceDerivation,
 ): QuadraticRelaxationResult {
-    val normalized = PolynomialFormula.normalize(conditioned, arithmetic)
-    val atomTruths = IntArray(normalized.atoms.size) { index ->
-        arithmetic.step()
-        if (normalized.atoms[index].constantTruth()) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-    }
-    val completed = normalized.completeBooleans(boolCount, atomTruths, arithmetic)
-        ?: return QuadraticRelaxationResult.Infeasible(condition)
+    val substituted = PolynomialBooleanCondition.apply(conditioned, condition.bools, arithmetic::step)
+    val normalized = PolynomialFormula.normalize(substituted, arithmetic)
+    val completed = if (normalized.isConstantFalse) null else {
+        val atomTruths = IntArray(normalized.atoms.size) { index ->
+            arithmetic.step()
+            if (normalized.atoms[index].constantTruth()) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+        }
+        normalized.completeBooleans(boolCount, atomTruths, arithmetic)
+    } ?: return QuadraticRelaxationResult.Infeasible(condition)
     val bools = BooleanArray(boolCount) {
         arithmetic.step()
         condition.bools[it] ?: completed[it]
@@ -321,7 +323,8 @@ private suspend fun <R : Any> SequenceScope<R?>.solveReducedCondition(
     onFeasible: ((QfNraAssignment) -> Unit)?,
     feasibilityOnly: Boolean,
 ): QuadraticRelaxationResult? {
-    val normalized = PolynomialFormula.normalize(conditioned, arithmetic, fixed)
+    val substituted = PolynomialBooleanCondition.apply(conditioned, condition.bools, arithmetic::step)
+    val normalized = PolynomialFormula.normalize(substituted, arithmetic, fixed)
     if (normalized.isConstantFalse) return QuadraticRelaxationResult.Infeasible(condition)
     val directConjuncts = if (normalized.booleanVariables.isEmpty()) {
         normalized.conjunctiveAtoms(arithmetic, Int.MAX_VALUE)
@@ -558,14 +561,14 @@ private fun solveCompactAffine(
         if (convex != null) return CompactAffineOutcome.Optimal(convex.point, convex.bound.value, convex)
     }
     val rows = compactAffineRows(remappedAtoms, n, arithmetic) ?: return CompactAffineOutcome.Undecided
-    val checker = QuadraticCertification(QuadraticControl(polynomial))
-    val feasible = findExactLinearFeasiblePoint(rows, n, checker, polynomial, lpEngineTuning, arithmetic)
+    val feasible = findExactLinearFeasiblePoint(rows, n, polynomial, lpEngineTuning, arithmetic)
     return when (feasible) {
         ExactLinearFeasibility.Infeasible -> CompactAffineOutcome.Infeasible
         ExactLinearFeasibility.Undecided -> CompactAffineOutcome.Undecided
         is ExactLinearFeasibility.Feasible -> {
             val point = feasible.point
             if (compactModel != null) {
+                val checker = QuadraticCertification(QuadraticControl(polynomial))
                 if (hasUnboundedCoordinateRay(compactModel, point, checker)) {
                     return CompactAffineOutcome.Unbounded(point)
                 }
@@ -583,36 +586,65 @@ private sealed interface ExactLinearFeasibility {
     data object Undecided : ExactLinearFeasibility
 }
 
+private fun exactRowsFeasible(
+    rows: List<QuadraticRow>,
+    rowCoeffs: List<List<BigFraction>>,
+    point: List<BigFraction>,
+    arithmetic: PolynomialArithmetic,
+): Boolean {
+    for (r in rows.indices) {
+        arithmetic.step()
+        val row = rows[r]
+        val coeffs = rowCoeffs[r]
+        var sum = row.rhs.negated()
+        for (j in coeffs.indices) {
+            val c = coeffs[j]
+            val p = point[j]
+            if (c.isZero || p.isZero) continue
+            arithmetic.step()
+            sum += c * p
+        }
+        val sign = sum.signum()
+        val ok = when (row.relation) {
+            QuadraticRowRelation.LE -> sign <= 0
+            QuadraticRowRelation.LT -> sign < 0
+            QuadraticRowRelation.EQ -> sign == 0
+        }
+        if (!ok) return false
+    }
+    return true
+}
+
 @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
 private fun findExactLinearFeasiblePoint(
     rows: List<QuadraticRow>,
     dimension: Int,
-    checker: QuadraticCertification,
     polynomial: ExecutionControl,
     lpEngineTuning: LpEngineTuning,
     arithmetic: PolynomialArithmetic,
 ): ExactLinearFeasibility {
-    val zeroModel = QuadraticModel(
-        List(dimension) { BigFraction.ZERO },
-        List(dimension) { List(dimension) { BigFraction.ZERO } },
-        rows = rows,
-    )
+    val rowCoeffs = List(rows.size) { r ->
+        arithmetic.step()
+        rows[r].coefficients
+    }
     val zeroPoint = List(dimension) { BigFraction.ZERO }
-    if (checker.feasible(zeroModel, zeroPoint)) return ExactLinearFeasibility.Feasible(zeroPoint)
+    if (exactRowsFeasible(rows, rowCoeffs, zeroPoint, arithmetic)) return ExactLinearFeasibility.Feasible(zeroPoint)
     val lower = arrayOfNulls<BigFraction>(dimension)
     val upper = arrayOfNulls<BigFraction>(dimension)
-    for (row in rows) {
+    for (r in rows.indices) {
         arithmetic.step()
+        val row = rows[r]
+        val coeffs = rowCoeffs[r]
         var singleCol = -1
         var count = 0
         for (j in 0 until dimension) {
-            if (!row.coefficients[j].isZero) {
+            if (!coeffs[j].isZero) {
                 singleCol = j
                 if (++count > 1) break
             }
         }
         if (count != 1) continue
-        val coeff = row.coefficients[singleCol]
+        val coeff = coeffs[singleCol]
         val bound = row.rhs * coeff.reciprocal()
         when {
             row.relation == QuadraticRowRelation.EQ -> {
@@ -639,14 +671,16 @@ private fun findExactLinearFeasiblePoint(
             else -> BigFraction.ZERO
         }
     }
-    if (checker.feasible(zeroModel, clamped)) return ExactLinearFeasibility.Feasible(clamped)
+    if (exactRowsFeasible(rows, rowCoeffs, clamped, arithmetic)) return ExactLinearFeasibility.Feasible(clamped)
     val inequalities = ArrayList<ExactRationalInequality>(rows.size * 2)
-    for (row in rows) {
+    for (r in rows.indices) {
         arithmetic.step()
+        val row = rows[r]
+        val rawCoeffs = rowCoeffs[r]
         val cols = IntArrayList()
         val coeffs = ArrayList<BigFraction>()
         for (j in 0 until dimension) {
-            val c = row.coefficients[j]
+            val c = rawCoeffs[j]
             if (!c.isZero) {
                 cols.add(j)
                 coeffs.add(c)
@@ -684,7 +718,7 @@ private fun findExactLinearFeasiblePoint(
         lpResult?.verdict == LpVerdict.INFEASIBLE -> ExactLinearFeasibility.Infeasible
         primal != null -> {
             val point = primal.take(dimension)
-            if (checker.feasible(zeroModel, point)) ExactLinearFeasibility.Feasible(point)
+            if (exactRowsFeasible(rows, rowCoeffs, point, arithmetic)) ExactLinearFeasibility.Feasible(point)
             else ExactLinearFeasibility.Undecided
         }
         else -> ExactLinearFeasibility.Undecided

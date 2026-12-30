@@ -60,19 +60,6 @@ internal class QuadraticBranchCompletion(
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): QuadraticBranchResult = prepare(finite, proposed, cancellation).finish()
 
-    // Heuristic completion for local search: finds a verified exact feasible witness (and optimal continuous
-    // completion when convex) without entering full CAD objective-image projection.
-    fun completeHeuristic(
-        finite: Sample,
-        proposed: PolynomialCondition,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): QuadraticBranchResult {
-        if (isPureDiscreteTrivial && proposed.lower.isEmpty() && proposed.upper.isEmpty()) {
-            return evaluatePureDiscrete(finite, proposed, cancellation)
-        }
-        return prepare(finite, proposed, cancellation, feasibilityOnly = true).finish()
-    }
-
     fun prepare(
         finite: Sample,
         proposed: PolynomialCondition,

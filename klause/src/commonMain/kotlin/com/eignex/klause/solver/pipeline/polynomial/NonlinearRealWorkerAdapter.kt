@@ -239,7 +239,10 @@ internal object NonlinearRealWorkerAdapter {
             val candidateCompletion = CandidateCompletion { candidate, cancellation ->
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val before = native.work
-                val checked = completion.completeHeuristic(candidate, condition(candidate), cancellation)
+                val checked = completion.prepare(
+                    candidate, condition(candidate), cancellation,
+                    onFeasible = { incumbent -> ledger.accept(incumbent, heuristic = true) },
+                ).finish()
                 val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
                 val point = when (checked) {
                     is QuadraticBranchResult.Optimal -> checked.incumbent

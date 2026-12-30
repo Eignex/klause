@@ -57,12 +57,13 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
                 control.step()
                 if (rows[i].relation != QuadraticRowRelation.EQ && multipliers[i].signum() < 0) return@operation null
             }
+            val rowCoeffs = List(rows.size) { rows[it].coefficients }
             for (i in point.indices) {
                 var gradient = linear[i] + dot(hessian[i], point)
                 for (j in rows.indices) {
                     val mult = multipliers[j]
                     if (mult.isZero) continue
-                    val coefficient = rows[j].coefficients[i]
+                    val coefficient = rowCoeffs[j][i]
                     if (coefficient.isZero) continue
                     control.exactStep(mult, coefficient)
                     gradient += mult * coefficient
@@ -74,7 +75,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
                 val mult = multipliers[i]
                 if (mult.isZero) continue
                 control.exactStep(mult)
-                value += mult * (dot(rows[i].coefficients, point) - rows[i].rhs)
+                value += mult * (dot(rowCoeffs[i], point) - rows[i].rhs)
             }
             control.poll()
             return@operation CheckedQuadraticBound(model, value, certificate)

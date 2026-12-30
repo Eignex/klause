@@ -313,6 +313,104 @@ class ExactQuadraticLeafCompletionTest {
         assertTrue(optimal.incumbent.sample.boolValue(1))
     }
 
+    @Test
+    fun `convex quadratic over reals with pinned boolean proves exact optimum without CAD`() {
+        val semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance()).resolve()
+        val factors = arrayOf(
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(3)),
+                LinearOp.EQ,
+                BigFraction.ofLong(4),
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(2), Term.ofRealVar(3), Term.ofRealVar(4)),
+                listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ofLong(-2)),
+                LinearOp.EQ,
+                BigFraction.ZERO,
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(4)),
+                listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
+                LinearOp.EQ,
+                BigFraction.ZERO,
+            ),
+        )
+        val problem = Problem(
+            numBoolVars = 1,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = factors,
+            numRealVars = 5,
+            realLower = DoubleArray(5) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(5) { Double.POSITIVE_INFINITY },
+            semantics = semantics,
+        )
+        val r = Array(5) { QuadraticVariable.Real(SourceRealId(it)) }
+        val objective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ofLong(1), r[0], r[0]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), r[0], r[1]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(2), r[1], r[1]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(2), r[1], r[2]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(1), r[2], r[2]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(1), r[3], r[3]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(1), r[4], r[4]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-4), r[1]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-4), r[2]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), r[3]),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), r[4]),
+            ),
+            constant = SemanticRational.ofLong(6),
+        )
+
+        val execution = OpenTheoryPipeline.minimize(
+            problem.pipelineRequest(),
+            objective,
+            params = PolynomialTheoryParams(maximumWork = 10_000L),
+            engine = FiniteEngine.BACKTRACK,
+            sense = ObjectiveSense.MINIMIZE,
+        )
+
+        val optimal = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
+        assertEquals(BigFraction.ZERO, optimal.incumbent.value.rational)
+        val reals = List(5) { requireNotNull(optimal.incumbent.sample.algebraicReals?.get(it)?.rational) }
+        assertEquals(List(5) { BigFraction.ONE }, reals)
+    }
+
+    @Test
+    fun `unconstrained exact quadratic exceeding matrix cell limit returns feasible incumbent`() {
+        val n = 600
+        val lpText = buildString {
+            appendLine("Minimize")
+            append(" obj: [ ")
+            for (i in 1..n) {
+                append("- 2 x$i ^ 2 ")
+            }
+            appendLine("] / 2")
+            appendLine("Subject To")
+            appendLine("Bounds")
+            for (i in 1..n) appendLine(" x$i free")
+            appendLine("End")
+        }
+        val model = Lp.parse(lpText, exact)
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.BACKTRACK,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation,
+                polynomial = PolynomialTheoryParams(maximumWork = 50_000L),
+            ),
+        )
+
+        val incumbent = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertEquals(BigFraction.ZERO, exactValue(incumbent.value))
+    }
+
     private fun exactValue(value: SourceValue): BigFraction = when (value) {
         is SourceValue.Rational -> value.value
         is SourceValue.Algebraic -> requireNotNull(value.value.rational)

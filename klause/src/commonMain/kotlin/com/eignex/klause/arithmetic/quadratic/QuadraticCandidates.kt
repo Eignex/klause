@@ -351,9 +351,10 @@ internal class QuadraticCandidates(private val control: QuadraticControl = Quadr
             rowRhs[r] = rhs
             val cols = IntArrayList()
             val vals = ArrayList<Double>()
+            val coeffs = row.coefficients
             var maxAbs = 0.0
             for (j in 0 until n) {
-                val entry = row.coefficients[j]
+                val entry = coeffs[j]
                 if (entry.isZero) continue
                 val d = entry.toDouble()
                 if (!d.isFinite()) return emptyList()
