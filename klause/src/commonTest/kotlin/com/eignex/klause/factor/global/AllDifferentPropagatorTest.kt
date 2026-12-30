@@ -487,9 +487,10 @@ class AllDifferentPropagatorTest {
         assertFalse(state.factorAt(0).propagate(state, 0))
         val reason = assertNotNull(state.factorAt(0).conflictReason(state, 0))
 
+        val intLiterals = reason.filter { Lit.variable(it) >= 5 }.toIntArray()
         assertEquals(
             setOf(Triple(1, AtomKind.GE, 5L), Triple(2, AtomKind.GE, 5L)),
-            state.citedAtoms(reason).toSet(),
+            state.citedAtoms(intLiterals).toSet(),
         )
         val citedBools = reason.filter { Lit.variable(it) < 5 }.toSet()
         assertEquals((0 until 4).map { Lit.make(it, false) }.toSet(), citedBools)

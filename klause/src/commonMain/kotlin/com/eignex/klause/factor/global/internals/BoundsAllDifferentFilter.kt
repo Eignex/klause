@@ -15,24 +15,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
-// Failure of an all-different filter: either a Hall violator subset whose domains' union holds fewer values
-// than its size, or a bound tightening implied by a Hall interval that emptied one variable's domain.
-internal sealed interface AllDifferentConflict {
-    class Hall(val vars: IntArray) : AllDifferentConflict
-
-    class BoundsTighten(
-        val vars: IntArray,
-        val variable: Int,
-        val lower: Boolean,
-        val bound: Long,
-    ) : AllDifferentConflict
-
-    fun toReason(state: PropagationState, premises: IntArray = emptyIntArray()): IntArray? = when (this) {
-        is Hall -> hallReason(state, vars, premises)
-        is BoundsTighten -> boundsConflictReason(state, this, premises)
-    }
-}
-
 // Two O(n log n) sweeps (the second over negated bounds) push bounds to Hall interval edges with
 // union-find chains over the sorted endpoints.
 //
@@ -134,7 +116,7 @@ private fun boundsReason(
 
 // Explains a conflict where a Hall-implied bound tightening emptied a variable's domain: combine the
 // Hall interval proving `x >= bound` (or `x <= bound`) with `x`'s opposing bound that holds now.
-private fun boundsConflictReason(
+internal fun boundsConflictReason(
     state: PropagationState,
     conflict: AllDifferentConflict.BoundsTighten,
     premises: IntArray,
