@@ -73,9 +73,10 @@ class DualSimplexPhaseSmallPivotTest {
     fun `genuine small slack pivot below btran noise floor should still decline numerical dual infeasibility`() {
         val model = LpBuilder().apply {
             val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
-            val z = addRealVar(0.0, 10.0, cost = 0.0)
+            val z = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
             addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 2.0)
             addRealRow(intArrayOf(x, z), doubleArrayOf(5e-16, 1e-6), Relation.EQ, 1.0)
+            addRealRow(intArrayOf(z), doubleArrayOf(1.0), Relation.LE, 10.0)
         }.build(Sense.MINIMIZE)
 
         RevisedSimplex(
