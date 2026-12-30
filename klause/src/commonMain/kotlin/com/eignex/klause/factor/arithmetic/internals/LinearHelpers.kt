@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.factor.arithmetic.IndicatedLinearPropagator
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
@@ -483,10 +484,11 @@ private class CompactProgress : Trailed {
     private var propagations = 0L
     private var level = 0
     private var dirty = 0
+    private var boolPins = 0
 
     fun resume(state: PropagationState): CompactScan? {
         if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
-            (!state.undoLogging && state.dirtyInts.size != dirty)
+            state.boolPinOrder.size != boolPins || (!state.undoLogging && state.dirtyInts.size != dirty)
         ) {
             restore()
         }
@@ -500,6 +502,7 @@ private class CompactProgress : Trailed {
         propagations = state.propagations
         level = state.currentLevel
         dirty = state.dirtyInts.size
+        boolPins = state.boolPinOrder.size
     }
 
     override fun restore() {
@@ -516,6 +519,7 @@ private class CompactScan(val interruptible: Boolean) {
     var productOverflow = false
     var maxTermWidth = 0L
     var termWidthOverflow = false
+    var enforcing = false
     var next = 0
     var feasibility: OverflowActivity? = null
     var exclusion: WideExclusion? = null
@@ -589,6 +593,17 @@ private class CompactScan(val interruptible: Boolean) {
         }
         state.work += remaining
         return true
+    }
+
+    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
+        if (state.currentLevel == 0 && !state.undoLogging) return null
+        if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
+        val pending = reason ?: ExclusionReason(
+            index = -1, forbidden = 0L, extraLit = 0, includeExtraLit = false,
+        ).also { reason = it }
+        val premises = pending.collect(state, vars)
+        reason = null
+        return premises
     }
 }
 
@@ -723,6 +738,85 @@ internal fun propagateLinearInterval(
             slot.park(state, scan)
         }
         throw stop
+    }
+}
+
+// Reuses one resumable activity scan across indicator settling and demanded bound enforcement, avoiding
+// a second pass when the indicator is active and leaving pair-equality payloads untouched.
+@Suppress("LongParameterList")
+internal fun propagateIndicatedCompactLinear(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    factorId: Int,
+    resumable: Boolean,
+    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
+    onUnsettled: () -> Boolean?,
+    effectiveOp: LinearOp?,
+    effectiveBound: Long,
+    complementOverflow: Boolean,
+    cause: Int,
+): Boolean {
+    val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
+    val ownsSlot = resumable && owner is IndicatedLinearPropagator
+    val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = progress?.resume(state) ?: CompactScan(interruptible = ownsSlot || direct)
+    return try {
+        scan.sum(state, coeffs, vars)
+        val settled = if (!scan.enforcing) {
+            settleOrStartIndicatedCompact(
+                state, vars, scan, onRange, onUnsettled, effectiveOp, complementOverflow,
+            )
+        } else {
+            null
+        }
+        val ok = settled ?: run {
+            val op = checkNotNull(effectiveOp)
+            scan.enforce(
+                state, coeffs, vars,
+                lower = effectiveBound, upper = effectiveBound,
+                hasLower = op != LinearOp.LE,
+                hasUpper = op != LinearOp.GE,
+                excludesPoint = op == LinearOp.NE,
+                extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
+            )
+        }
+        progress?.restore()
+        ok
+    } catch (stop: FinitePropagationInterrupted) {
+        if (ownsSlot) {
+            val slot = progress ?: CompactProgress().also { state.refPayload[factorId] = it }
+            slot.park(state, scan)
+        }
+        throw stop
+    }
+}
+
+@Suppress("LongParameterList")
+private fun settleOrStartIndicatedCompact(
+    state: PropagationState,
+    vars: IntArray,
+    scan: CompactScan,
+    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
+    onUnsettled: () -> Boolean?,
+    effectiveOp: LinearOp?,
+    complementOverflow: Boolean,
+): Boolean? {
+    val rangeSettled = if (!scan.productOverflow && !scan.loOverflow && !scan.hiOverflow) {
+        onRange(scan.sumLo, scan.sumHi) { scan.collectAllBoundsReason(state, vars) }
+    } else {
+        null
+    }
+    val decided = rangeSettled ?: onUnsettled()
+    return when {
+        decided != null -> decided
+        effectiveOp == null -> true
+        complementOverflow -> false
+        else -> {
+            scan.enforcing = true
+            null
+        }
     }
 }
 
@@ -964,7 +1058,7 @@ private class ExclusionReason(
         }
     }
 
-    fun exclude(state: PropagationState, vars: IntArray): Boolean {
+    fun collect(state: PropagationState, vars: IntArray): IntArray? {
         while (!aboveRoot && checked < vars.size) {
             state.checkFiniteWork()
             val j = checked++
@@ -979,8 +1073,11 @@ private class ExclusionReason(
             citeBound(state, v, lower = true, seen, out)
             citeBound(state, v, lower = false, seen, out)
         }
-        return state.excludeIntValue(vars[index], forbidden, if (out.isEmpty()) null else out.toIntArray())
+        return if (out.isEmpty()) null else out.toIntArray()
     }
+
+    fun exclude(state: PropagationState, vars: IntArray): Boolean =
+        state.excludeIntValue(vars[index], forbidden, collect(state, vars))
 }
 
 @Suppress("LongParameterList")

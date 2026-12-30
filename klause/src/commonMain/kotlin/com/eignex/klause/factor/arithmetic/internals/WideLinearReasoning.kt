@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic.internals
 
+import com.eignex.klause.factor.arithmetic.IndicatedLinearPropagator
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.ir.IntDomain
@@ -122,15 +123,91 @@ internal fun wideEnforceInterval(
     }
 }
 
+@Suppress("LongParameterList")
+internal fun widePropagateIndicated(
+    state: PropagationState,
+    vars: IntArray,
+    coeffs: Array<BigInt>,
+    factorId: Int,
+    resumable: Boolean,
+    onRange: (sumLo: BigInt, sumHi: BigInt, settleReason: (Boolean?) -> IntArray?) -> Boolean?,
+    onUnsettled: () -> Boolean?,
+    effectiveOp: LinearOp?,
+    effectiveBound: BigInt,
+    cause: Int,
+): Boolean {
+    val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
+    val ownsSlot = resumable && owner is IndicatedLinearPropagator
+    val progress = if (ownsSlot) state.refPayload[factorId] as? WideProgress else null
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = progress?.resume(state) ?: WideScan(
+        vars, coeffs, lower = null, upper = null, excluded = null, auxLit = null, premises = null,
+        interruptible = ownsSlot || direct,
+    )
+    return try {
+        scan.sum(state)
+        val settled = if (!scan.enforcing) {
+            settleOrStartIndicatedWide(
+                state, scan, onRange, onUnsettled, effectiveOp, effectiveBound, cause,
+            )
+        } else {
+            null
+        }
+        val ok = settled ?: scan.enforceTerms(state)
+        progress?.restore()
+        ok
+    } catch (stop: FinitePropagationInterrupted) {
+        if (ownsSlot) {
+            val slot = progress ?: WideProgress().also { state.refPayload[factorId] = it }
+            slot.park(state, scan)
+        }
+        throw stop
+    }
+}
+
+@Suppress("LongParameterList")
+private fun settleOrStartIndicatedWide(
+    state: PropagationState,
+    scan: WideScan,
+    onRange: (sumLo: BigInt, sumHi: BigInt, settleReason: (Boolean?) -> IntArray?) -> Boolean?,
+    onUnsettled: () -> Boolean?,
+    effectiveOp: LinearOp?,
+    effectiveBound: BigInt,
+    cause: Int,
+): Boolean? {
+    val decided = onRange(scan.sumLo, scan.sumHi) { side -> scan.settleReason(state, side) } ?: onUnsettled()
+    return when {
+        decided != null -> decided
+        effectiveOp == null -> true
+        else -> {
+            scan.configure(
+                lower = if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) effectiveBound else null,
+                upper = if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) effectiveBound else null,
+                excluded = effectiveBound.takeIf { effectiveOp == LinearOp.NE },
+                auxLit = cause,
+            )
+            scan.enforcing = true
+            null
+        }
+    }
+}
+
 // Another fire can narrow a scanned domain while this row waits. Undo can widen it even at the same trail depth.
 // Trail the slot rather than the products so a finished pass releases its storage.
 private class WideProgress : Trailed {
     private var pending: WideScan? = null
     private var trail = 0
     private var propagations = 0L
+    private var level = 0
+    private var dirty = 0
+    private var boolPins = 0
 
     fun resume(state: PropagationState): WideScan? {
-        if (state.undo.size != trail || state.propagations != propagations) pending = null
+        if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
+            state.boolPinOrder.size != boolPins || (!state.undoLogging && state.dirtyInts.size != dirty)
+        ) {
+            restore()
+        }
         return pending
     }
 
@@ -139,6 +216,9 @@ private class WideProgress : Trailed {
         pending = scan
         trail = state.undo.size
         propagations = state.propagations
+        level = state.currentLevel
+        dirty = state.dirtyInts.size
+        boolPins = state.boolPinOrder.size
     }
 
     override fun restore() {
@@ -149,21 +229,29 @@ private class WideProgress : Trailed {
 private class WideScan(
     private val vars: IntArray,
     private val coeffs: Array<BigInt>,
-    private val lower: BigInt?,
-    private val upper: BigInt?,
-    private val excluded: BigInt?,
-    private val auxLit: Int?,
+    private var lower: BigInt?,
+    private var upper: BigInt?,
+    private var excluded: BigInt?,
+    private var auxLit: Int?,
     private val premises: IntArray?,
     private val interruptible: Boolean,
 ) {
     private val termLo = ArrayList<BigInt>()
     private val termHi = ArrayList<BigInt>()
-    private var sumLo = BIG_ZERO
-    private var sumHi = BIG_ZERO
+    var sumLo = BIG_ZERO
+    var sumHi = BIG_ZERO
+    var enforcing = false
     private var aboveRoot = 0
     private var next = 0
     private var pendingReason: ReasonLiterals? = null
     private var cited = 0
+
+    fun configure(lower: BigInt?, upper: BigInt?, excluded: BigInt?, auxLit: Int?) {
+        this.lower = lower
+        this.upper = upper
+        this.excluded = excluded
+        this.auxLit = auxLit
+    }
 
     private fun visit(state: PropagationState) {
         if (interruptible) {
@@ -175,7 +263,7 @@ private class WideScan(
         }
     }
 
-    fun enforce(state: PropagationState): Boolean {
+    fun sum(state: PropagationState) {
         while (termLo.size < vars.size) {
             visit(state)
             val i = termLo.size
@@ -189,10 +277,21 @@ private class WideScan(
             termHi.add(hi)
             sumLo += lo
             sumHi += hi
-            if (excluded != null && state.intLevel[vars[i]] > 0) aboveRoot++
+            if (state.intLevel[vars[i]] > 0) aboveRoot++
         }
-        if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
-        if (excluded != null && sumLo == excluded && sumHi == excluded) return false
+    }
+
+    fun enforce(state: PropagationState): Boolean {
+        sum(state)
+        return enforceTerms(state)
+    }
+
+    fun enforceTerms(state: PropagationState): Boolean {
+        val hi = upper
+        val lo = lower
+        val ex = excluded
+        if ((hi != null && sumLo > hi) || (lo != null && sumHi < lo)) return false
+        if (ex != null && sumLo == ex && sumHi == ex) return false
         while (next < vars.size) {
             // A suspended reason already paid for its term. A completed side is a no-op on retry.
             if (pendingReason == null) visit(state)
@@ -202,16 +301,21 @@ private class WideScan(
         return true
     }
 
+    fun settleReason(state: PropagationState, useLo: Boolean?): IntArray? = reason(state, i = -1, useLo = useLo)
+
     private fun enforceTerm(state: PropagationState, i: Int): Boolean {
-        if (excluded != null) {
+        val ex = excluded
+        if (ex != null) {
             val other = sumLo - termLo[i]
             if (other != sumHi - termHi[i]) return true
-            val forbidden = integralQuotientOrNull(excluded - other, coeffs[i]) ?: return true
+            val forbidden = integralQuotientOrNull(ex - other, coeffs[i]) ?: return true
             val v = vars[i]
             return forbidden !in state.intDomains[v] || state.excludeIntValue(v, forbidden, reason(state, i, null))
         }
-        if (upper != null && !enforceSide(state, i, upper - (sumLo - termLo[i]), useLo = true)) return false
-        return lower == null || enforceSide(state, i, lower - (sumHi - termHi[i]), useLo = false)
+        val hi = upper
+        val lo = lower
+        if (hi != null && !enforceSide(state, i, hi - (sumLo - termLo[i]), useLo = true)) return false
+        return lo == null || enforceSide(state, i, lo - (sumHi - termHi[i]), useLo = false)
     }
 
     private fun enforceSide(state: PropagationState, i: Int, room: BigInt, useLo: Boolean): Boolean {
@@ -225,13 +329,14 @@ private class WideScan(
 
     // A disequality needs both bounds of each pinned term. A side needs only the endpoint used in its sum.
     private fun reason(state: PropagationState, i: Int, useLo: Boolean?): IntArray? {
-        if (state.currentLevel == 0 && auxLit == null && premises == null) return null
+        val aux = auxLit
+        if (state.currentLevel == 0 && aux == null && premises == null && (i >= 0 || !state.undoLogging)) return null
         val out = pendingReason ?: ReasonLiterals().also {
-            if (auxLit != null) it.add(auxLit)
+            if (aux != null) it.add(aux)
             if (useLo != null) it.addAll(premises)
             pendingReason = it
         }
-        val omitRoot = aboveRoot > (if (state.intLevel[vars[i]] > 0) 1 else 0)
+        val omitRoot = aboveRoot > (if (i >= 0 && state.intLevel[vars[i]] > 0) 1 else 0)
         while (cited < vars.size) {
             visit(state)
             val j = cited++

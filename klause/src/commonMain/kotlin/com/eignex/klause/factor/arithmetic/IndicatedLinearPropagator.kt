@@ -10,10 +10,10 @@ import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.factor.arithmetic.internals.linearSumRange
 import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
-import com.eignex.klause.factor.arithmetic.internals.propagateLinearBounds
+import com.eignex.klause.factor.arithmetic.internals.propagateIndicatedCompactLinear
 import com.eignex.klause.factor.arithmetic.internals.successorOrNull
 import com.eignex.klause.factor.arithmetic.internals.unreachableEqualityReason
-import com.eignex.klause.factor.arithmetic.internals.wideEnforceRow
+import com.eignex.klause.factor.arithmetic.internals.widePropagateIndicated
 import com.eignex.klause.factor.arithmetic.internals.wideSideReason
 import com.eignex.klause.factor.arithmetic.internals.wideSumRange
 import com.eignex.klause.ir.LinearOp
@@ -183,8 +183,11 @@ internal abstract class IndicatedLinearPropagator(
         if (!equivalent && holds) return null
         val indicator = holds == Lit.isPositive(indicatorLit)
         val current = state.boolValues[indicatorVar]
-        if (!equivalent && current != null) return current == indicator
-        return current == indicator || state.pinBool(indicatorVar, indicator, reason())
+        if (current != null) {
+            if (!equivalent || current == indicator) return current == indicator
+            return state.pinBool(indicatorVar, indicator, null)
+        }
+        return state.pinBool(indicatorVar, indicator, reason())
     }
 
     private fun settleByTarget(state: PropagationState): Boolean? =
@@ -210,23 +213,29 @@ internal abstract class IndicatedLinearPropagator(
     private fun propagateCompact(state: PropagationState, factorId: Int, compact: LongArray): Boolean {
         propagateBinaryEquality(state)?.let { return it }
         if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
-        linearSumRange(state, compact, vars) { lo, hi ->
-            settleCompact(state, factorId, compact, lo, hi)
-        }?.let { return it }
-        settleByTarget(state)?.let { return it }
-        settlePair(state, factorId)?.let { return it }
-        val demand = demand(state) ?: return true
-        val effectiveOp = if (demand) op else op.complemented()
-        val bound = when {
-            demand -> compactBound
-            op == LinearOp.LE -> successorOrNull(compactBound) ?: return false
-            op == LinearOp.GE -> predecessorOrNull(compactBound) ?: return false
+        val demand = demand(state)
+        val effectiveOp = demand?.let { if (it) op else op.complemented() }
+        val boundOrNull = when {
+            demand == null || demand -> compactBound
+            op == LinearOp.LE -> successorOrNull(compactBound)
+            op == LinearOp.GE -> predecessorOrNull(compactBound)
             else -> compactBound
         }
-        val cause = indicatorCause(demand)
-        if (!propagateLinearBounds(
-                state, compact, vars, effectiveOp, bound,
-                extraLit = cause, includeExtraLit = true, factorId = factorId,
+        val cause = demand?.let(::indicatorCause) ?: 0
+        if (!propagateIndicatedCompactLinear(
+                state = state,
+                coeffs = compact,
+                vars = vars,
+                factorId = factorId,
+                resumable = pairEquality == null,
+                onRange = { lo, hi, allBoundsReason ->
+                    settleCompact(state, factorId, compact, lo, hi, allBoundsReason)
+                },
+                onUnsettled = { settleByTarget(state) ?: settlePair(state, factorId) },
+                effectiveOp = effectiveOp,
+                effectiveBound = boundOrNull ?: 0L,
+                complementOverflow = demand != null && boundOrNull == null,
+                cause = cause,
             )
         ) {
             return false
@@ -237,23 +246,26 @@ internal abstract class IndicatedLinearPropagator(
         return true
     }
 
+    @Suppress("LongParameterList")
     private fun settleCompact(
         state: PropagationState,
         factorId: Int,
         compact: LongArray,
         lo: Long,
         hi: Long,
+        allBoundsReason: () -> IntArray?,
     ): Boolean? {
         val holds = rowTruth(lo.compareTo(compactBound), hi.compareTo(compactBound)) ?: return null
         return settle(state, holds) {
             compactSide(lo, hi, holds)?.let { useLo ->
                 val slack = compactSlack(lo, hi, useLo, holds)
-                if (state.undoLogging && factorId >= 0 && state.currentLevel > 0) {
-                    linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
-                } else {
-                    collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
+                when {
+                    state.undoLogging && factorId >= 0 ->
+                        linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
+                    state.currentLevel == 0 -> null
+                    else -> collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
                 }
-            } ?: state.composeIntVarAtomAntecedents(vars)
+            } ?: allBoundsReason()
         }
     }
 
@@ -261,26 +273,34 @@ internal abstract class IndicatedLinearPropagator(
         if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
         val wide = checkNotNull(wideCoeffsOrNull)
         val exact = checkNotNull(wideBound)
-        val (sumLo, sumHi) = wideSumRange(state, vars, wide)
-        rowTruth(sumLo.compareTo(exact), sumHi.compareTo(exact))?.let { holds ->
-            settle(state, holds) {
-                val side = wideSide(sumLo, sumHi, holds)
-                if (side == null) state.composeIntVarAtomAntecedents(vars)
-                else wideSideReason(state, vars, wide, side, -1, null)
-            }?.let { return it }
-        }
-        settleByTarget(state)?.let { return it }
-        settlePair(state, factorId)?.let { return it }
-        val demand = demand(state) ?: return true
-        val effectiveOp = if (demand) op else op.complemented()
+        val demand = demand(state)
+        val effectiveOp = demand?.let { if (it) op else op.complemented() }
         val bound = when {
-            demand -> exact
+            demand == null || demand -> exact
             op == LinearOp.LE -> exact + BIG_ONE
             op == LinearOp.GE -> exact - BIG_ONE
             else -> exact
         }
-        val cause = indicatorCause(demand)
-        if (!wideEnforceRow(state, vars, wide, effectiveOp, bound, cause)) return false
+        val cause = demand?.let(::indicatorCause) ?: 0
+        if (!widePropagateIndicated(
+                state = state,
+                vars = vars,
+                coeffs = wide,
+                factorId = factorId,
+                resumable = pairEquality == null,
+                onRange = { sumLo, sumHi, settleReason ->
+                    rowTruth(sumLo.compareTo(exact), sumHi.compareTo(exact))?.let { holds ->
+                        settle(state, holds) { settleReason(wideSide(sumLo, sumHi, holds)) }
+                    }
+                },
+                onUnsettled = { settleByTarget(state) ?: settlePair(state, factorId) },
+                effectiveOp = effectiveOp,
+                effectiveBound = bound,
+                cause = cause,
+            )
+        ) {
+            return false
+        }
         if (pairEquality != null && effectiveOp == LinearOp.EQ) {
             return pairEquality.mirrorHoles(state, factorId, cause)
         }
