@@ -2,8 +2,8 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.bruteforce.BruteForceParams
-import com.eignex.klause.bruteforce.BruteForceSolver
+import com.eignex.klause.brute.BruteForceParams
+import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
