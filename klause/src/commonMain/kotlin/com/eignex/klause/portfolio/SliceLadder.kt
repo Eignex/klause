@@ -185,5 +185,3 @@ internal class SliceLadder(private val roster: SchedulingRoster, settings: Sched
 
     private fun grow(current: Long, cap: Long): Long = (current * limits.growth).toLong().coerceAtMost(cap)
 }
-
-private const val MAX_TIMED_BACKTRACK_WORK: Long = Long.MAX_VALUE / 4L

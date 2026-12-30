@@ -35,6 +35,12 @@ internal const val DEFAULT_MAX_SLICE_WORK: Long = 150_000L
 internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
 internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
 
+// Safety ceiling on work scaled from measured `nanosPerWork` for timed backtrack resumptions without an explicit
+// `maxSliceWork` cap. Reserves three quarters of the signed 64-bit range so `Double`-to-`Long` conversion and
+// downstream cumulative work arithmetic cannot overflow; exceeding it caps only that segment's work allowance,
+// pausing cleanly at the segment boundary to resume on a later turn.
+internal const val MAX_TIMED_BACKTRACK_WORK: Long = Long.MAX_VALUE / 4L
+
 // Consecutive non-improving, zero-reward, non-violation-reducing completed segments on a multi-core lane with no
 // extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
 // proof peer. Twice DEFAULT_RESEED_STALE_THRESHOLD so the heuristic receives two full reseed cycles before
