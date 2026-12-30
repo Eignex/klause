@@ -1634,7 +1634,11 @@ internal class RevisedSimplex(
         result.also {
             if (model.exactState != null && it == null && solvedExactState == null) {
                 basicValueCache.invalidate()
-                basisLifecycle.kept = false
+                val retainStoppedBasis = basisLifecycle.kept && basisLifecycle.factorized &&
+                    !numericalFailure &&
+                    (observations.termination == LpFloatTermination.WORK ||
+                        observations.termination == LpFloatTermination.PIVOTS)
+                if (!retainStoppedBasis) basisLifecycle.kept = false
                 infeasibleBasis = null
                 infeasibleRow = -1
                 infeasibleRay = null
@@ -1933,11 +1937,12 @@ internal class RevisedSimplex(
                 } else {
                     null
                 }
-                val keepLive = bounded != null && basisLifecycle.factorized &&
+                val canRetainBasis = !feasibilityOnly && basisLifecycle.factorized &&
                     (reason == LpFloatTermination.PIVOTS || reason == LpFloatTermination.WORK)
+                val keepValues = canRetainBasis && bounded != null
                 CoreStepOutcome.Done(
                     stopped(reason, bounded).also {
-                        if (keepLive) {
+                        if (keepValues) {
                             basisLifecycle.kept = true
                             basicValueCache.retain(
                                 model,
@@ -1946,6 +1951,9 @@ internal class RevisedSimplex(
                                 beta,
                                 unpriced = progress.dualCarriedPricingUsed,
                             )
+                        } else if (canRetainBasis) {
+                            basisLifecycle.kept = true
+                            basicValueCache.invalidate()
                         }
                     },
                 )
