@@ -412,7 +412,9 @@ private class LpRetirementPolicy(
     ): Boolean {
         val lp = stats.lp
         val scheduling = stats.scheduling
-        val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum
+        // Native B&B records infeasibility and propagation refutations in `search.fails` without `lp.pruned`.
+        val bnbPruned = if (observedBnb[arm]) stats.search.fails.sum else 0.0
+        val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum + bnbPruned
         val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
         val backjumps = lp.backjumps.sum
         val totalPivots = lp.pivots.sum + lp.rootPivots.sum + lp.componentPivots.sum + lp.standalonePivots.sum
