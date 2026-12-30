@@ -342,7 +342,9 @@ internal class ResumableMinimize(
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
 
     // Lazy so it binds the session the engine creates.
-    private val boundExchange by lazy { PortfolioBoundExchange(problem, session, params, singleObj) { gapFloor } }
+    private val boundExchange by lazy {
+        PortfolioBoundExchange(problem, session, params, objective, singleObj) { gapFloor }
+    }
 
     private var done: MinimizeResult? = null
     private var pendingIncumbent: MinimizeResult.WithSample? = null
