@@ -72,7 +72,9 @@ internal class SearchTrail {
 
     fun literalTruth(literal: Int): Int {
         val packed = packedAssignment(literal ushr 1)
-        return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
+        // Only the unassigned sentinel has its sign bit set. Extend it over either polarity.
+        val unassigned = (packed shr 63).toInt()
+        return unassigned or ((packed.toInt() xor literal) and 1)
     }
 
     fun truth(literal: Int): Boolean? {
