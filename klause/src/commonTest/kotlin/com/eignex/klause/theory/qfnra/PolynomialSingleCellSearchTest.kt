@@ -372,6 +372,32 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
+    fun `conflict core survives integer tightening and affine reduction across Boolean splits`() {
+        val core = "(> x0 0) (or (= x1 (+ x0 1)) (= x1 (+ x0 2))) (= (* x0 x1) 5)"
+        val twoSource = unprobedSource("(assert (and $core (or (>= (+ x0 x2) 0) (>= (- x2 x0) 0))))")
+        val fourSource = unprobedSource(
+            "(assert (and $core (or (>= (+ x0 x2) 0) (>= (- x2 x0) 0)) " +
+                "(or (>= (+ x0 x3) 0) (>= (- x3 x0) 0))))",
+        )
+        val params = QfNraParams(witnessWork = 0)
+        val twoBranches = QfNraQuery(
+            twoSource.formula, twoSource.boolCount, twoSource.realCount, params, PolynomialCondition(),
+            integerCoordinates = setOf(0, 1, 2),
+        ).complete()
+        val fourBranches = QfNraQuery(
+            fourSource.formula, fourSource.boolCount, fourSource.realCount, params, PolynomialCondition(),
+            integerCoordinates = setOf(0, 1, 2, 3),
+        ).complete()
+
+        val twoUnsat = assertIs<QfNraResult.Unsatisfiable>(twoBranches)
+        val fourUnsat = assertIs<QfNraResult.Unsatisfiable>(fourBranches)
+        val twoRegions = assertNotNull(twoUnsat.stats.booleanTheoryRegions)
+        val fourRegions = assertNotNull(fourUnsat.stats.booleanTheoryRegions)
+        assertTrue(twoRegions > 0L)
+        assertEquals(twoRegions, fourRegions)
+    }
+
+    @Test
     fun `quadratic discriminant division preserves vanishing leading coefficient witness`() {
         val sat = unprobedSource(
             "(assert (and (= (+ (* (+ x0 1) x1 x1) (* 2 x0 x1) (- 1)) 0) (= x0 (- 1))))",

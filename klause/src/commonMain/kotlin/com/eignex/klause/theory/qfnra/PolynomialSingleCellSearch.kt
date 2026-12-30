@@ -581,32 +581,27 @@ private class SingleCellCadSolver(
         activeLearned: List<LearnedCell>,
         enforceInteger: Boolean,
     ): AlgebraicReal? {
-        val candidates = ArrayList<BigFraction>(3)
-        fun offer(v: BigFraction) {
-            if (enforceInteger && !v.isInteger) return
-            if (bestLo != null && (v < bestLo.value || (v == bestLo.value && bestLo.strict))) return
-            if (bestHi != null && (v > bestHi.value || (v == bestHi.value && bestHi.strict))) return
-            if (v == BigFraction.ZERO || v == BigFraction.ONE || v == BigFraction.MINUS_ONE) return
-            if (v in candidates) return
-            candidates.add(v)
+        // Only try strictly-interior points on shifted windows where 0/1/-1 fell outside (bestLo, bestHi).
+        // Sampling a non-strict boundary creates a 0-dimensional section cell, and jumping to a large upper bound
+        // injects huge coordinates into higher-level projections.
+        var candidate: BigFraction? = null
+        if (bestLo != null && bestLo.value > BigFraction.ONE) {
+            val interior = BigFraction.ofInteger(bestLo.value.floorInteger() + BIG_ONE)
+            if (bestHi == null || interior < bestHi.value) candidate = interior
+        } else if (bestHi != null && bestHi.value < BigFraction.MINUS_ONE) {
+            val interior = BigFraction.ofInteger(bestHi.value.ceilInteger() - BIG_ONE)
+            if (bestLo == null || interior > bestLo.value) candidate = interior
         }
-        if (bestLo != null) {
-            val loInt = if (bestLo.strict) bestLo.value.floorInteger() + BIG_ONE else bestLo.value.ceilInteger()
-            offer(BigFraction.ofInteger(loInt))
+        if (candidate == null && !enforceInteger && bestLo != null && bestHi != null) {
+            val mid = (bestLo.value + bestHi.value) * BigFraction.ofLong(2).reciprocal()
+            if (mid != BigFraction.ZERO && mid != BigFraction.ONE && mid != BigFraction.MINUS_ONE) {
+                candidate = mid
+            }
         }
-        if (bestHi != null) {
-            val hiInt = if (bestHi.strict) bestHi.value.ceilInteger() - BIG_ONE else bestHi.value.floorInteger()
-            offer(BigFraction.ofInteger(hiInt))
-        }
-        if (candidates.isEmpty() && !enforceInteger && bestLo != null && bestHi != null) {
-            offer((bestLo.value + bestHi.value) * BigFraction.ofLong(2).reciprocal())
-        }
-        for (candidate in candidates) {
-            arithmetic.step()
-            val real = algebraic.rational(candidate)
-            if (findRejectorAtPoint(level, real, atoms, activeLearned) == null) return real
-        }
-        return null
+        val chosen = candidate ?: return null
+        arithmetic.step()
+        val real = algebraic.rational(chosen)
+        return if (findRejectorAtPoint(level, real, atoms, activeLearned) == null) real else null
     }
 
     private fun linearRationalFraction(specialized: AlgebraicPolynomial): BigFraction? {

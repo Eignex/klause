@@ -819,7 +819,7 @@ internal class QfNraQuery(
             return RegionComponentOutcome.Refuted(mapped)
         }
         val regionFormula = if (tightenedChanged) {
-            PolynomialFormula.conjunction(activeRegionalAtoms, arithmetic)
+            PolynomialFormula.rawConjunction(activeRegionalAtoms, arithmetic)
         } else reducedFormula
         if (regionFormula.isConstantFalse) {
             return RegionComponentOutcome.Refuted(regionAtomIds)
@@ -834,16 +834,20 @@ internal class QfNraQuery(
         if (regionIntegerRefuter != null && regionIntegerRefuter.invoke(activeRegionalAtoms, arithmetic)) {
             return RegionComponentOutcome.Refuted(regionAtomIds)
         }
-        val reducing = PolynomialAffineReduction.prepare(regionFormula, regionForSearch, realCount, arithmetic) {
+        val initialSources = tightenedAtomIds?.toIntArray() ?: regionAtomIds
+        val reducing = PolynomialAffineReduction.prepare(
+            regionFormula, regionForSearch, realCount, arithmetic, initialAtomIds = initialSources,
+        ) {
             work.equationalSections = countOne(work.equationalSections)
         }
         val reduction = awaitResult(reducing)
         if (reduction.inconsistent) {
-            return RegionComponentOutcome.Refuted(regionAtomIds)
+            val core = reduction.conflictCore?.takeIf { it.isNotEmpty() } ?: regionAtomIds
+            return RegionComponentOutcome.Refuted(core)
         }
         reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
         val activeFormula = if (reduction.changed) {
-            PolynomialFormula.conjunction(reduction.atoms, arithmetic)
+            PolynomialFormula.rawConjunction(reduction.atoms, arithmetic)
         } else regionFormula
         if (activeFormula.isConstantFalse) {
             return RegionComponentOutcome.Refuted(regionAtomIds)
@@ -876,10 +880,20 @@ internal class QfNraQuery(
             }
             return RegionComponentOutcome.Feasible(point)
         }
-        val finalCore = if (!reduction.changed && !tightenedChanged && searchResult.conflictCoreAtoms != null &&
-            searchResult.conflictCoreAtoms.isNotEmpty()
-        ) {
-            searchResult.conflictCoreAtoms
+        val cadCore = searchResult.conflictCoreAtoms
+        val finalCore = if (cadCore != null && cadCore.isNotEmpty()) {
+            when {
+                reduction.changed -> {
+                    var mapped = EMPTY_ATOM_SOURCES
+                    for (idx in cadCore) {
+                        arithmetic.step()
+                        mapped = mergeSortedAtomIds(mapped, reduction.atomSources[idx])
+                    }
+                    mapped.takeIf { it.isNotEmpty() } ?: regionAtomIds
+                }
+                tightenedAtomIds != null -> IntArray(cadCore.size) { tightenedAtomIds[cadCore[it]] }
+                else -> cadCore
+            }
         } else {
             regionAtomIds
         }

@@ -536,8 +536,12 @@ internal class PolynomialFormula private constructor(
         const val BOOLEAN_DECISION_CONFLICT: Int = -2
         private val EMPTY_INT_ARRAY = IntArray(0)
 
-        fun conjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
-            val nodes = ArrayList<FormulaNode>()
+        fun conjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula =
+            rawConjunction(atoms, arithmetic).sharePredicates(arithmetic)
+
+        // Flat conjunction preserving 1-to-1 atom indices for conflict-core provenance mapping.
+        fun rawConjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
+            val nodes = ArrayList<FormulaNode>(atoms.size + 1)
             val children = IntArray(atoms.size) { index ->
                 arithmetic.step()
                 nodes.add(FormulaNode.Atom(index))
@@ -545,7 +549,7 @@ internal class PolynomialFormula private constructor(
             }
             arithmetic.step()
             nodes.add(FormulaNode.Junction(children, true))
-            return PolynomialFormula(nodes, nodes.lastIndex, atoms.toList(), emptyList()).sharePredicates(arithmetic)
+            return PolynomialFormula(nodes, nodes.lastIndex, atoms.toList(), emptyList())
         }
 
         fun normalize(
