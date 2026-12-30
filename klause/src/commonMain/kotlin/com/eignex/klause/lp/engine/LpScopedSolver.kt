@@ -87,25 +87,130 @@ internal class LpScopedSolver(
     private var partialBoundDimensionDeclinedCoords: Int = -1
     private var partialBoundDimensionDeclinedEntries: Int = -1
 
-    // Float duals whose bound failed on one missing column side, which fails again until that side appears.
+    // Float duals whose bound failed on one missing column side, which fails again until that side appears
+    // or a slack bound on a nonzero multiplier row changes whether `objectiveMultipliers` clamps it.
     private class FailedDirectDual(state: LpExactState, val duals: DoubleArray, val column: Int, val upper: Boolean) {
         private val revision = state.matrixRevision
-        private val popRevision = state.popRevision
         private val objective = state.model.objective
+        private val slackRows: IntArray
+        private val slackLowerPresent: BooleanArray
+        private val slackUpperPresent: BooleanArray
 
+        init {
+            val source = state.model
+            val rows = ArrayList<Int>()
+            for (row in duals.indices) {
+                if (duals[row] != 0.0 || !source.objective.cost(source.n + row).value.isZero) rows.add(row)
+            }
+            slackRows = IntArray(rows.size) { rows[it] }
+            slackLowerPresent = BooleanArray(rows.size) {
+                source.effectiveBounds(source.n + rows[it]).lower != null
+            }
+            slackUpperPresent = BooleanArray(rows.size) {
+                source.effectiveBounds(source.n + rows[it]).upper != null
+            }
+        }
+
+        @Suppress("ReturnCount")
         fun failsAgain(state: LpExactState, candidate: DoubleArray): Boolean {
-            if (state.matrixRevision != revision || state.popRevision != popRevision ||
-                state.model.objective !== objective || column !in 0 until state.model.numVars ||
+            val source = state.model
+            if (state.matrixRevision != revision || source.objective != objective ||
+                column !in 0 until source.numVars || !candidate.contentEquals(duals)
+            ) {
+                return false
+            }
+            val bounds = source.effectiveBounds(column)
+            if (if (upper) bounds.upper != null else bounds.lower != null) return false
+            for (index in slackRows.indices) {
+                val slack = source.effectiveBounds(source.n + slackRows[index])
+                if ((slack.lower != null) != slackLowerPresent[index] ||
+                    (slack.upper != null) != slackUpperPresent[index]
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    // Float duals whose support-solved target bound declined mathematically (not on budget/cancellation),
+    // which fails identically while matrix, objective, duals, structural bound presence, and missing side match.
+    @Suppress("LongParameterList")
+    private class FailedTargetDual(
+        state: LpExactState,
+        val duals: DoubleArray,
+        val target: BigFraction,
+        val missingColumn: Int,
+        val missingUpper: Boolean,
+        multipliers: List<BigFraction>?,
+    ) {
+        private val revision = state.matrixRevision
+        private val objective = state.model.objective
+        private val colLowerPresent = BooleanArray(state.model.n) { state.model.effectiveBounds(it).lower != null }
+        private val colUpperPresent = BooleanArray(state.model.n) { state.model.effectiveBounds(it).upper != null }
+        private val colFixed = BooleanArray(state.model.n) { state.model.effectiveBounds(it).fixed }
+        private val slackRows: IntArray
+        private val slackLowerPresent: BooleanArray
+        private val slackUpperPresent: BooleanArray
+
+        init {
+            val source = state.model
+            if (multipliers != null) {
+                val rows = ArrayList<Int>()
+                for (row in multipliers.indices) {
+                    val slackCost = source.objective.cost(source.n + row).value
+                    if (!multipliers[row].isZero || !slackCost.isZero) rows.add(row)
+                }
+                slackRows = IntArray(rows.size) { rows[it] }
+                slackLowerPresent = BooleanArray(rows.size) {
+                    source.effectiveBounds(source.n + rows[it]).lower != null
+                }
+                slackUpperPresent = BooleanArray(rows.size) {
+                    source.effectiveBounds(source.n + rows[it]).upper != null
+                }
+            } else {
+                slackRows = IntArray(0)
+                slackLowerPresent = BooleanArray(0)
+                slackUpperPresent = BooleanArray(0)
+            }
+        }
+
+        @Suppress("ReturnCount", "CyclomaticComplexMethod")
+        fun failsAgain(state: LpExactState, candidate: DoubleArray, requestedTarget: BigFraction): Boolean {
+            val source = state.model
+            if (state.matrixRevision != revision || source.objective != objective || requestedTarget != target ||
                 !candidate.contentEquals(duals)
             ) {
                 return false
             }
-            val bounds = state.model.effectiveBounds(column)
-            return if (upper) bounds.upper == null else bounds.lower == null
+            for (j in 0 until source.n) {
+                val b = source.effectiveBounds(j)
+                if ((b.lower != null) != colLowerPresent[j] ||
+                    (b.upper != null) != colUpperPresent[j] ||
+                    b.fixed != colFixed[j]
+                ) {
+                    return false
+                }
+            }
+            if (missingColumn >= 0) {
+                if (missingColumn !in 0 until source.numVars) return false
+                val b = source.effectiveBounds(missingColumn)
+                if (if (missingUpper) b.upper != null else b.lower != null) return false
+                for (index in slackRows.indices) {
+                    val slack = source.effectiveBounds(source.n + slackRows[index])
+                    if ((slack.lower != null) != slackLowerPresent[index] ||
+                        (slack.upper != null) != slackUpperPresent[index]
+                    ) {
+                        return false
+                    }
+                }
+            }
+            return true
         }
     }
 
     private var failedDirectDual: FailedDirectDual? = null
+    private var failedTargetDual: FailedTargetDual? = null
     private var closed = false
     private var workingActive = false
     var lastWorkingMetrics: LpWorkingMetrics? = null
@@ -576,11 +681,21 @@ internal class LpScopedSolver(
             return null
         }
         val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
-        val bound = certifyLpBoundAtTarget(
-            working, floatRes, direct, BigFraction.ZERO,
-            context.reconstructionLimits(working, certWork), token, observer,
-            context.certificationPolicy, context.tuning,
-        )
+        val skipTarget = direct == null &&
+            failedTargetDual?.failsAgain(state, floatRes.duals, BigFraction.ZERO) == true
+        val bound = if (skipTarget) {
+            null
+        } else {
+            certifyLpBoundAtTarget(
+                working, floatRes, direct, BigFraction.ZERO,
+                context.reconstructionLimits(working, certWork), token, observer,
+                context.certificationPolicy, context.tuning,
+            ) { missingColumn, missingUpper, multipliers ->
+                failedTargetDual = FailedTargetDual(
+                    state, floatRes.duals.copyOf(), BigFraction.ZERO, missingColumn, missingUpper, multipliers,
+                )
+            }
+        }
         if (token()) {
             lastPartial = null
             return null
@@ -989,6 +1104,7 @@ internal class LpScopedSolver(
         discardFloatProgress()
         lastPartial = null
         failedDirectDual = null
+        failedTargetDual = null
         require(working.source === state) { "working model belongs to another source state" }
         require(allowance == null || (allowance.work > 0L && allowance.iterations >= 0))
         val childWork = allowance?.work?.let { if (workLimit > 0L) minOf(it, workLimit) else it } ?: workLimit
@@ -1164,7 +1280,7 @@ internal class LpScopedSolver(
             newPersistentLpSolver(part, childToken, refactorUpdateLimit, iterationLimit,
                 childWork, trackDegeneracy, factory,
                 componentPricing(part, next.model.n, components.rowOnlyRows), context.feasibilityTolerance,
-                numericalDeductions = context.numericalDeductions)
+                numericalDeductions = context.numericalDeductions).also { it.deferUnscaledSourceDiagnostics() }
         }
     } catch (primary: Throwable) {
         solver = null
@@ -1310,6 +1426,7 @@ internal class LpScopedSolver(
                                 remaining, trackDegeneracy, context.tunedEngineFactory,
                                 componentPricing(part, working.n, rowOnlyRows), context.feasibilityTolerance,
                                 numericalDeductions = context.numericalDeductions)
+                                .also { it.deferUnscaledSourceDiagnostics() }
                         },
                         { parent, parts, solvers, isolated ->
                             ComponentLpSolver(
@@ -1355,7 +1472,7 @@ internal class LpScopedSolver(
                     pricing,
                     context.feasibilityTolerance,
                     numericalDeductions = context.numericalDeductions,
-                )
+                ).also { it.deferUnscaledSourceDiagnostics() }
             }
             createdOwners++
             peakOwners = maxOf(peakOwners, createdOwners - closedOwners)
@@ -1440,6 +1557,7 @@ internal class LpScopedSolver(
         checkedResults.declineStorage()
         lastPartial = null
         failedDirectDual = null
+        failedTargetDual = null
         lastResult = null
         val current = solver
         solver = null

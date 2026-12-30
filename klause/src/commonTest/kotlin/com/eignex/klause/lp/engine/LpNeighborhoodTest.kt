@@ -149,4 +149,24 @@ class LpNeighborhoodTest {
         assertEquals(1, nb.model.m)
         assertEquals(-1, nb.colOf(z))
     }
+
+    @Test
+    fun `bfs neighborhoods with reversed row discovery should keep sorted column rows and pass exact check`() {
+        val (base, x) = chain()
+        val nb = base.columnNeighborhood(intArrayOf(x[2]), maxRows = 16, rowIndex = base.rowIndex())
+
+        assertEquals(3, nb.model.m)
+        assertTrue(nb.model.finiteExactInput())
+        for (j in 0 until nb.model.n) {
+            var prev = -1
+            for (k in nb.model.csc.colPtr[j] until nb.model.csc.colPtr[j + 1]) {
+                val row = nb.model.csc.rowIdx[k]
+                assertTrue(row > prev)
+                prev = row
+            }
+        }
+        val probed = nb.model.withRowObjective(nb.colOf(x[0]), maximize = true)
+        val solved = assertNotNull(newLpSolver(probed).use { it.solve() })
+        assertEquals(5L, probed.certifiedTightVariableBound(solved, maximize = true))
+    }
 }

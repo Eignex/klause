@@ -477,6 +477,155 @@ class LpScopedSolverCertificationTest {
         }
     }
 
+    @Test
+    fun `strict endpoint feasibility should skip point recovery and reuse retained continuation`() {
+        val one = ExactLpNumber.of(1L)
+        val source = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
+                exactColumn(1L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L, -1L),
+                exactEntries(0L, 1L),
+                exactEntries(1L, 0L),
+                emptyList(),
+            ),
+            rhs = longArrayOf(1L, 0L),
+            costs = longArrayOf(0L, 0L, -1L, 0L, 0L, 0L),
+        )
+        var exactPointCalls = 0
+        val observer = object : SilentCertificationObserver() {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                if (certifier == LpCertifier.EXACT_POINT) exactPointCalls++
+            }
+        }
+        val tuning = LpEngineTuning(sparsePointRecoveryMinRows = 0)
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(tuning = tuning)).use { owner ->
+            val first = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    sparsePointRecovery = true,
+                    observer = observer,
+                ),
+            )
+            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
+            assertEquals(0, exactPointCalls)
+            assertNotNull(first.continuation)
+
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(5L)), 10L))
+            val second = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    sparsePointRecovery = true,
+                    observer = observer,
+                ),
+            )
+            assertEquals(LpVerdict.INFEASIBLE, second.verdict)
+            assertNull(second.float)
+            assertEquals(0, exactPointCalls)
+            assertNotNull(second.conflictSupport)
+        }
+    }
+
+    @Test
+    fun `partial bound checks should skip repeated doomed target dual solves across pops`() {
+        val zero = ExactLpNumber.of(0L)
+        val one = ExactLpNumber.of(1L)
+        val source = exactModel(
+            listOf(
+                exactColumn(integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L),
+                exactEntries(1L),
+                emptyList(),
+            ),
+            rhs = longArrayOf(0L),
+            costs = longArrayOf(0L, -1L, 0L, 0L),
+        )
+        // Return a float optimum with zero margin and non-cancelling duals on open column 0 so both direct
+        // and target-support bound checks mathematically decline until column 0 gains its missing side.
+        val basis = Basis(
+            intArrayOf(1),
+            arrayOf(VarStatus.FREE, VarStatus.BASIC, VarStatus.AT_LOWER, VarStatus.AT_LOWER),
+        )
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult = FloatLpResult(
+                    basis, 0.0, doubleArrayOf(-1.0), doubleArrayOf(0.0, 0.0, 0.0),
+                    optimal = true, exactState = request.model.exactState,
+                )
+            }
+        }
+        var integerCalls = 0
+        var rationalCalls = 0
+        val observer = object : SilentCertificationObserver() {
+            override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                if (certifier == LpCertifier.INTEGER) integerCalls++
+                if (certifier == LpCertifier.RATIONAL) rationalCalls++
+            }
+        }
+        LpScopedSolver(
+            LpExactState(source),
+            context = LpSolveContext(engineFactory = factory),
+            componentSplit = false,
+        ).use { owner ->
+            val first = assertNotNull(
+                owner.solvePartialConflict(
+                    strictMarginColumn = 1, observer = observer, allowBoundReconstruction = false,
+                ),
+            )
+            assertNull(first.bound)
+            val afterFirstInt = integerCalls
+            val afterFirstRat = rationalCalls
+            assertTrue(afterFirstInt > 0 && afterFirstRat > 0)
+
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(2, true, ExactLpSide(ExactLpNumber.of(5L)), 1L))
+            assertNull(
+                assertNotNull(
+                    owner.solvePartialConflict(
+                        strictMarginColumn = 1, observer = observer, allowBoundReconstruction = false,
+                    ),
+                ).bound,
+            )
+            assertEquals(afterFirstInt, integerCalls)
+            assertEquals(afterFirstRat, rationalCalls)
+
+            assertTrue(owner.pop(0))
+            assertNull(
+                assertNotNull(
+                    owner.solvePartialConflict(
+                        strictMarginColumn = 1, observer = observer, allowBoundReconstruction = false,
+                    ),
+                ).bound,
+            )
+            assertEquals(afterFirstInt, integerCalls)
+            assertEquals(afterFirstRat, rationalCalls)
+
+            // Adding the missing lower bound on column 0 invalidates the cached decline and proves e <= 0.
+            assertTrue(owner.assertBound(0, false, ExactLpSide(zero), 2L))
+            val proved = assertNotNull(
+                owner.solvePartialConflict(
+                    strictMarginColumn = 1, observer = observer, allowBoundReconstruction = false,
+                ),
+            )
+            assertEquals(BigFraction.ZERO, assertNotNull(proved.bound).value)
+            assertTrue(integerCalls > afterFirstInt)
+            assertEquals(one.value, BigFraction.ONE)
+        }
+    }
+
     private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {
         val one = ExactLpNumber.of(1L)
         // 3x + 3e <= 3, -x + 3e <= -1 forces e <= 0 with non-dyadic duals (-1/12, -1/4) on free x;

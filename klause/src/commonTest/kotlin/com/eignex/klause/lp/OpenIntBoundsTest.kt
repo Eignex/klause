@@ -177,6 +177,32 @@ class OpenIntBoundsTest : RuntimeInitializedTest() {
         assertTrue(out.bounds[0].hi == null || out.bounds[0].hi!! >= 3L)
     }
 
+    @Test
+    fun `neighborhood probes should close open integer bounds when seed rows follow coupled rows`() {
+        // v0 + v1 <= 5 and v0 - v1 <= 5 imply v0 <= 5; placing unrelated rows and a later seed row forces
+        // reverse-order BFS discovery when row count exceeds obbtMaxLpRows.
+        val rows = listOf(
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 5L),
+            Linear(longArrayOf(1L), intArrayOf(2), LinearOp.LE, 10L),
+            Linear(longArrayOf(1L), intArrayOf(3), LinearOp.LE, 10L),
+            Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.LE, 5L),
+        )
+        val bounds = arrayOf(
+            OpenIntBounds(0L, null),
+            OpenIntBounds(null, null),
+            OpenIntBounds(0L, 10L),
+            OpenIntBounds(0L, 10L),
+        )
+        val out = tightenOpenIntBounds(
+            bounds,
+            rows,
+            tuning = LpTuning(obbtMaxLpRows = 2, obbtNeighborhoodRows = 16),
+        )
+
+        assertFalse(out.refuted)
+        assertEquals(5L, out.bounds[0].hi)
+    }
+
     private fun realRow(
         intCoeffs: LongArray,
         intVars: IntArray,
