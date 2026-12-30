@@ -167,4 +167,30 @@ class AggregationMirSeparatorTest {
 
         assertTrue(cuts.isEmpty())
     }
+
+    @Test
+    fun `single sided cardinalities should not spend aggregation row budget on vacuous sides`() {
+        val x0 = Lit.make(0, true)
+        val x1 = Lit.make(1, true)
+        val x2 = Lit.make(2, true)
+        val factors = buildList<Factor> {
+            // 30 at-most-one rows would consume 60 slots (> maxAggregationRows = 48) if vacuous >= 0 sides were kept.
+            for (i in 0 until 30) {
+                add(Cardinality.atMostOne(intArrayOf(Lit.make(3 + 2 * i, true), Lit.make(4 + 2 * i, true))))
+            }
+            add(Cardinality(intArrayOf(x0, x0, x1, x1, x2), min = 0, max = 3))
+        }
+        val numBools = 3 + 60
+        val p = Problem(numBoolVars = numBools, numIntVars = 0, intDomains = emptyArray(), factors = factors)
+        val session = PropagationSession(p)
+        val objective = LinearObjective(boolWeights = LongArray(numBools) { 1L })
+        val rel = CpToLpRelaxation(p, objective).build(session)
+        val primal = DoubleArray(rel.model.n)
+        primal[rel.boolColOf[0]] = 1.0
+        primal[rel.boolColOf[1]] = 0.5
+
+        val cuts = AggregationMirSeparator().separate(CutContext(p, rel, primal, session))
+
+        assertTrue(cuts.isNotEmpty())
+    }
 }

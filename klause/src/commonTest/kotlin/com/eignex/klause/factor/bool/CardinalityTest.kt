@@ -1,9 +1,11 @@
 package com.eignex.klause.factor.bool
 
 import com.eignex.klause.ir.FactorReduction
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.linearRows
+import com.eignex.klause.ir.toleranceRows
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -41,5 +43,28 @@ class CardinalityTest {
             FactorReduction.Unchanged,
             Cardinality(intArrayOf(x0, nx1, x2), min = 1, max = 2).structuralReduce(emptyArray()),
         )
+    }
+
+    @Test
+    fun `linear form should emit only the active equality or inequality sides`() {
+        val x0 = Lit.make(0, true)
+        val x1 = Lit.make(1, true)
+        val x2 = Lit.make(2, true)
+        val lits = intArrayOf(x0, x1, x2)
+        val cases = listOf(
+            Cardinality.exactlyOne(lits) to listOf(LinearOp.EQ to 1L),
+            Cardinality.atMostOne(lits) to listOf(LinearOp.LE to 1L),
+            Cardinality.atLeastOne(lits) to listOf(LinearOp.GE to 1L),
+            Cardinality(lits, min = 0, max = 3) to listOf(LinearOp.GE to 0L),
+            Cardinality(lits, min = 1, max = 2) to listOf(LinearOp.GE to 1L, LinearOp.LE to 2L),
+        )
+
+        for ((factor, expected) in cases) {
+            assertEquals(expected, factor.linearRows.map { it.relation to it.bound })
+        }
+
+        val repeatedEq = Cardinality(intArrayOf(x0, x0, x1), min = 2, max = 2)
+        assertEquals(listOf(LinearOp.EQ to 2L), repeatedEq.linearRows.map { it.relation to it.bound })
+        assertEquals(listOf(LinearOp.EQ to 2L), repeatedEq.toleranceRows.map { it.relation to it.bound })
     }
 }

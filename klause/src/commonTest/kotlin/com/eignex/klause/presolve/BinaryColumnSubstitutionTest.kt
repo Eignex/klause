@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
@@ -13,9 +14,16 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
+import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.TableauCutRequest
+import com.eignex.klause.lp.engine.integerTableauCuts
+import com.eignex.klause.lp.relaxation.CpToLpRelaxation
+import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -323,5 +331,92 @@ class BinaryColumnSubstitutionTest {
         assertEquals(1, matrix.liveSlotCount)
         val out = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertFalse(isFeasible(out, longArrayOf(0L, 0L), booleanArrayOf()))
+    }
+
+    @Test
+    fun `binary substitution of set partitioning rows preserves equality LP shape and root tableau cut`() {
+        // Odd cycle with slacks: x0 + x1 + x3 = 1, x1 + x2 + x4 = 1, x0 + x2 + x5 = 1; min x3 + x4 + x5.
+        // LP optimum is x0 = x1 = x2 = 0.5 (obj 0); integer optimum is 1.
+        val model = intProblem(
+            binary(6),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 3), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(1, 2, 4), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 2, 5), LinearOp.EQ, 1L),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L, 1L, 1L))
+        val presolved = PresolvePipeline.run(
+            model, objective, PresolveConfig.parse("off,+binary-columns"), solutionSetSensitive = false,
+        )
+        val subObjective = assertNotNull(presolved.objective)
+        assertEquals(3, presolved.problem.factors.count { it is Cardinality })
+
+        val relaxation = CpToLpRelaxation(presolved.problem, subObjective).build(RootDomains(presolved.problem))
+        assertEquals(3, relaxation.model.m)
+        for (r in 0 until relaxation.model.m) {
+            assertTrue(relaxation.model.hasFiniteUpper(relaxation.model.slackCol(r)))
+        }
+        val rootSol = assertNotNull(RevisedSimplex(relaxation.model).solve())
+        assertEquals(0.0, rootSol.objective, 1e-6)
+
+        val cuts = integerTableauCuts(
+            model = relaxation.model,
+            basis = assertNotNull(rootSol.basis),
+            primal = rootSol.primal,
+            request = TableauCutRequest(gomoryCuts = 4, mirCuts = 4),
+        )
+        val generated = cuts.gomory + cuts.mir
+        assertTrue(generated.isNotEmpty())
+        val tightened = CpToLpRelaxation(presolved.problem, subObjective).build(
+            RootDomains(presolved.problem), extraCuts = generated,
+        )
+        val tightenedSol = assertNotNull(RevisedSimplex(tightened.model).solve())
+        assertEquals(1.0, tightenedSol.objective, 1e-6)
+    }
+
+    @Test
+    fun `fresh binary substitution alone should skip redundant root construction in finite materialization`() {
+        val model = intProblem(
+            binary(6),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 3), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(1, 2, 4), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 2, 5), LinearOp.EQ, 1L),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L, 1L, 1L))
+        val freshBudget = PresolveBudget(1_000_000L)
+
+        val freshOutcome = PresolvePipeline.run(
+            model,
+            objective,
+            PresolveConfig.parse("off,+binary-columns"),
+            solutionSetSensitive = false,
+            cancellation = freshBudget.orSpent(ExecutionControl.Never),
+            presolveBudget = freshBudget,
+        )
+
+        assertTrue(freshOutcome.changed)
+        assertTrue((freshOutcome.problem as BakedProblem).rootBakeComplete)
+        assertEquals(0L, freshBudget.rootConstructionEntries)
+
+        // When an existing Boolean channel is consumed, materialization must still rebake to propagate deductions.
+        val channeled = intProblem(
+            binary(2),
+            Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.EQ, 1L),
+            numBoolVars = 1,
+        ).bake()
+        val channelBudget = PresolveBudget(1_000_000L)
+
+        val channelOutcome = PresolvePipeline.run(
+            channeled,
+            null,
+            PresolveConfig.parse("off,+binary-columns"),
+            solutionSetSensitive = false,
+            cancellation = channelBudget.orSpent(ExecutionControl.Never),
+            presolveBudget = channelBudget,
+        )
+
+        assertTrue(channelOutcome.changed)
+        assertTrue(channelBudget.rootConstructionEntries > 0L)
+        assertTrue(channelOutcome.problem.baked is PropagationResult.Implied)
     }
 }

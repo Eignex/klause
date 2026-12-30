@@ -26,6 +26,7 @@ internal class MatrixBinarySubResult(
     val changed: Boolean,
     val substitutedColumns: Int,
     val interrupted: Boolean,
+    val preservesRootFixpoint: Boolean = false,
 )
 
 // Substitutes each `{0, 1}` integer column with a Boolean literal, so its rows become `Clause`,
@@ -56,6 +57,8 @@ internal object BinaryColumnSubstitution {
         val interrupted = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
         if (control()) return interrupted
         val sourceBoolVars = matrix.numBoolVars
+        val slotCountBeforeObjective = matrix.slotCount
+        val pinsBefore = matrix.columns.newBoolPinCount
         val outcome = matrix.runTransaction(control) {
             val currentObjective = matrix.objective
             val objectiveChanged = if (currentObjective == null) false else {
@@ -68,7 +71,15 @@ internal object BinaryColumnSubstitution {
                 if (objectiveChanged && matrix.numBoolVars > sourceBoolVars) {
                     matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
                 }
-                return MatrixBinarySubResult(objectiveChanged, substitutedColumns = 0, interrupted = false)
+                val noNewLiveSlots = (slotCountBeforeObjective until matrix.slotCount).none { matrix.isLive(it) }
+                return MatrixBinarySubResult(
+                    changed = objectiveChanged,
+                    substitutedColumns = 0,
+                    interrupted = false,
+                    preservesRootFixpoint = noNewLiveSlots &&
+                        matrix.columns.newBoolPinCount == pinsBefore &&
+                        !matrix.infeasible,
+                )
             }
 
             val elig = eligibilityOnMatrix(matrix, protected, control)
@@ -103,6 +114,7 @@ internal object BinaryColumnSubstitution {
             if (columns.isEmpty()) return@runTransaction objectiveOnly()
             if (!matrix.tryAppendBoolColumns(fresh, control)) return@runTransaction null
 
+            var preservesRootFixpoint = true
             for (slot in 0 until slotCountBefore) {
                 control.charge(1L)
                 if ((slot and 63) == 0 && control()) return@runTransaction null
@@ -111,6 +123,7 @@ internal object BinaryColumnSubstitution {
                 if (row == null) {
                     val factor = matrix.factorOrNull(slot) as? Linear ?: continue
                     if (factor.vars.any { valueLiterals[it] == Lit.NONE }) continue
+                    preservesRootFixpoint = false
                     val wasImplied = matrix.isImplied(slot)
                     matrix.tombstone(slot, control)
                     if (!ingestLowered(matrix, lowerImpliedLinear(factor, valueLiterals), wasImplied, control)) {
@@ -131,6 +144,7 @@ internal object BinaryColumnSubstitution {
                 matrix.tombstone(slot, control)
                 if (ch != Lit.NONE) {
                     val value = valueLiterals[Term.intVar(row.refs[0])]
+                    if (slot < slotCountBeforeObjective || ch != value) preservesRootFixpoint = false
                     if (ch != value) {
                         matrix.addFactor(
                             Clause(intArrayOf(Lit.negate(ch), value)),
@@ -143,15 +157,33 @@ internal object BinaryColumnSubstitution {
                             control = control,
                         )
                     }
-                } else if (!ingestLowered(matrix, lowerMatrixRow(row, valueLiterals), wasImplied, control)) {
-                    return@runTransaction null
+                } else {
+                    val lowered = lowerMatrixRow(row, valueLiterals)
+                    if (preservesRootFixpoint && !lowered.all(::isQuiescentOverFreshBools)) {
+                        preservesRootFixpoint = false
+                    }
+                    if (!ingestLowered(matrix, lowered, wasImplied, control)) {
+                        return@runTransaction null
+                    }
                 }
             }
 
             for (k in 0 until columns.size) {
                 val v = columns[k]
+                if (Lit.variable(valueLiterals[v]) < sourceBoolVars) preservesRootFixpoint = false
                 matrix.tightenIntLower(v, 0L, control)
                 matrix.tightenIntUpper(v, 0L, control)
+            }
+            if (preservesRootFixpoint) {
+                for (slot in slotCountBeforeObjective until slotCountBefore) {
+                    if (matrix.isLive(slot)) {
+                        preservesRootFixpoint = false
+                        break
+                    }
+                }
+                if (matrix.columns.newBoolPinCount != pinsBefore || matrix.infeasible) {
+                    preservesRootFixpoint = false
+                }
             }
             matrix.objective?.let { obj ->
                 finalizeSubstitutedObjective(matrix, obj)?.let(matrix::setObjective)
@@ -161,7 +193,12 @@ internal object BinaryColumnSubstitution {
                 RebuildStep.IntegerFromLiteral(v, valueLiterals[v])
             }
             matrix.pushRebuild(SourceRebuilds(steps, sourceBoolVars = sourceBoolVars))
-            MatrixBinarySubResult(changed = true, substitutedColumns = columns.size, interrupted = false)
+            MatrixBinarySubResult(
+                changed = true,
+                substitutedColumns = columns.size,
+                interrupted = false,
+                preservesRootFixpoint = preservesRootFixpoint,
+            )
         }
         return outcome ?: interrupted
     }
@@ -587,6 +624,39 @@ internal object BinaryColumnSubstitution {
         } finally {
             scan.flush()
             if (scan.stopped) control()
+        }
+    }
+
+    // Whether a lowered factor over distinct unfixed fresh Booleans is already quiescent at level 0.
+    private fun isQuiescentOverFreshBools(factor: Factor): Boolean = when (factor) {
+        is Clause -> factor.tautological || (factor.literals.size >= 2 && factor.literals.size == factor.boolVars.size)
+        is Cardinality -> !factor.hasRepeatedLiterals &&
+            factor.distinctLiterals.size == factor.boolVars.size &&
+            factor.min < factor.literalCount &&
+            factor.max > 0
+        is PseudoBoolean -> isQuiescentPseudoBoolean(factor)
+        else -> false
+    }
+
+    private fun isQuiescentPseudoBoolean(factor: PseudoBoolean): Boolean {
+        if (factor.literals.size < 2 ||
+            factor.literals.size != factor.boolVars.size ||
+            factor.integerConstants == null
+        ) {
+            return false
+        }
+        var sum = 0L
+        var maxWeight = 0L
+        for (w in factor.weights) {
+            if (w <= 0L) return false
+            sum = addExactOrNull(sum, w) ?: return false
+            if (w > maxWeight) maxWeight = w
+        }
+        val b = factor.bound
+        return when (factor.op) {
+            PbOp.GE -> b <= 0L || (b <= sum && sum - maxWeight >= b)
+            PbOp.LE -> b >= sum || (b >= 0L && maxWeight <= b)
+            PbOp.EQ -> b in 0L..sum && maxWeight <= b && sum - maxWeight >= b
         }
     }
 

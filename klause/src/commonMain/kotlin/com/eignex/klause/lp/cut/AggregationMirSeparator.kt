@@ -87,9 +87,11 @@ internal class AggregationMirSeparator : CutSeparator {
 
                 is Cardinality -> {
                     val ones = { _: Int -> 1L }
-                    // min ≤ Σ literals ≤ max: the `≤ max` row and (flipped) the `≥ min` row.
-                    addBoolRow(ctx, factor.literals, ones, factor.max.toLong(), flip = false, loOf, rows)
-                    if (rows.size < maxRows) {
+                    // min ≤ Σ literals ≤ max: emit only active sides (`≤ max` when max < count, `≥ min` when min > 0).
+                    if (factor.max < factor.literalCount) {
+                        addBoolRow(ctx, factor.literals, ones, factor.max.toLong(), flip = false, loOf, rows)
+                    }
+                    if (factor.min > 0 && rows.size < maxRows) {
                         addBoolRow(ctx, factor.literals, ones, factor.min.toLong(), flip = true, loOf, rows)
                     }
                 }
