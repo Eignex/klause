@@ -72,11 +72,15 @@ internal class DifferenceEngine private constructor(
     private var cachedReversePath: IntArray? = null
     private var sccValid = false
     private var sccId: IntArray = EMPTY_INT_ARRAY
+    private var sccNodes: IntArray = EMPTY_INT_ARRAY
+    private var sccEnd: IntArray = EMPTY_INT_ARRAY
     private var components: StrongComponentScratch? = null
 
     var edgeCount: Int = source.size
         private set
     var potentialRevision: Long = 0L
+        private set
+    var sccRevision: Long = 0L
         private set
 
     fun isActive(edge: Int): Boolean = active[edge]
@@ -327,10 +331,14 @@ internal class DifferenceEngine private constructor(
         val tarjan = components ?: StrongComponentScratch(numNodes).also {
             components = it
             sccId = IntArray(numNodes)
+            sccNodes = IntArray(numNodes)
+            sccEnd = IntArray(numNodes)
         }
         val accounting = stop.accounting
         val count = resumeStrongComponents(
             numNodes, tarjan, sccId,
+            sccNodes = sccNodes,
+            sccEnd = sccEnd,
             stop = { stop() },
             root = { accounting?.charge(1) },
             first = { node -> activeHead[node] },
@@ -343,6 +351,7 @@ internal class DifferenceEngine private constructor(
         )
         if (count < 0) return false
         sccValid = true
+        sccRevision++
         return true
     }
 
@@ -352,6 +361,14 @@ internal class DifferenceEngine private constructor(
     }
 
     fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
+
+    fun zeroReducedSccOf(node: Int): Int = sccId[node]
+
+    fun zeroReducedSccStart(scc: Int): Int = if (scc == 0) 0 else sccEnd[scc - 1]
+
+    fun zeroReducedSccEnd(scc: Int): Int = sccEnd[scc]
+
+    fun zeroReducedSccNode(position: Int): Int = sccNodes[position]
 
     // Tarjan labels components in reverse topological order, so an edge `u -> v` with
     // `sccId[v] < sccId[u]` preserves that order and cannot close a zero-reduced cycle.

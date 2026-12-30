@@ -21,6 +21,8 @@ internal class StrongComponentScratch(val capacity: Int) {
         private set
     var nextScc = 0
         private set
+    var memberCount = 0
+        private set
 
     fun reset(total: Int) {
         index.fill(-1, 0, total)
@@ -31,18 +33,21 @@ internal class StrongComponentScratch(val capacity: Int) {
         stackTop = 0
         nextIndex = 0
         nextScc = 0
+        memberCount = 0
     }
 
     fun clear() {
         activeTotal = -1
     }
 
-    fun save(start: Int, depth: Int, stackTop: Int, nextIndex: Int, nextScc: Int) {
+    @Suppress("LongParameterList")
+    fun save(start: Int, depth: Int, stackTop: Int, nextIndex: Int, nextScc: Int, memberCount: Int) {
         this.start = start
         this.depth = depth
         this.stackTop = stackTop
         this.nextIndex = nextIndex
         this.nextScc = nextScc
+        this.memberCount = memberCount
     }
 }
 
@@ -98,6 +103,8 @@ internal inline fun resumeStrongComponents(
     total: Int,
     scratch: StrongComponentScratch,
     sccId: IntArray,
+    sccNodes: IntArray? = null,
+    sccEnd: IntArray? = null,
     stop: () -> Boolean = { false },
     root: () -> Unit = {},
     first: (Int) -> Int,
@@ -116,6 +123,7 @@ internal inline fun resumeStrongComponents(
     var stackTop = scratch.stackTop
     var nextIndex = scratch.nextIndex
     var nextScc = scratch.nextScc
+    var memberCount = scratch.memberCount
     var entered = -1
     while (true) {
         if (depth < 0) {
@@ -125,7 +133,7 @@ internal inline fun resumeStrongComponents(
                 return nextScc
             }
             if (stop()) {
-                scratch.save(start, depth, stackTop, nextIndex, nextScc)
+                scratch.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
                 return -1
             }
             root()
@@ -150,7 +158,7 @@ internal inline fun resumeStrongComponents(
             while (w < 0 && cursor >= 0) {
                 if (stop()) {
                     iterStack[depth] = cursor
-                    scratch.save(start, depth, stackTop, nextIndex, nextScc)
+                    scratch.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
                     return -1
                 }
                 w = target(v, cursor)
@@ -169,8 +177,10 @@ internal inline fun resumeStrongComponents(
                         val member = tarjanStack[--stackTop]
                         onStack[member] = false
                         sccId[member] = nextScc
+                        if (sccNodes != null) sccNodes[memberCount++] = member
                         if (member == v) break
                     }
+                    if (sccEnd != null) sccEnd[nextScc] = memberCount
                     nextScc++
                 }
                 depth--
