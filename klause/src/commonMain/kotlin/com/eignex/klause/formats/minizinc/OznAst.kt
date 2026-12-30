@@ -2,6 +2,7 @@ package com.eignex.klause.formats.minizinc
 
 internal sealed interface OznType {
     data object Any : OznType
+    data object Bottom : OznType
     data object Int : OznType
     data object Float : OznType
     data object Bool : OznType

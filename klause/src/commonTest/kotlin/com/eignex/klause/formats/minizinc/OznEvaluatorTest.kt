@@ -534,7 +534,9 @@ class OznEvaluatorTest {
                 f(1), " ", f(true), " ", f(1.5), " ", f("ok"), " ",
                 coerce(1), " ", f(asFloat(1)), " ", showFirst([1]), " ",
                 show(asFloatArray([2])), " ", pickEmpty([]), " ",
-                forwardOpt(1), " ", forwardDeopt(1), " ", pickOpt(returnOpt())
+                forwardOpt(1), " ", forwardDeopt(1), " ", pickOpt(returnOpt()), " ",
+                f(if true then 1 else 2.0 endif), " ", pickOpt(if true then 1 else <> endif), " ",
+                f([1, 2.0][1])
             ];
             function string : f(int: x) = "int";
             function string : f(bool: x) = "bool";
@@ -552,7 +554,10 @@ class OznEvaluatorTest {
             function string : forwardDeopt(opt int: x) = pickOpt(deopt(x));
             function opt int : returnOpt() = 1;
         """.trimIndent()
-        assertEquals("int bool float string float float 1.0 [2.0] nonopt opt int opt\n", render(overloaded))
+        assertEquals(
+            "int bool float string float float 1.0 [2.0] nonopt opt int opt float opt float\n",
+            render(overloaded),
+        )
 
         val ambiguous = """
             output [g(1)];
