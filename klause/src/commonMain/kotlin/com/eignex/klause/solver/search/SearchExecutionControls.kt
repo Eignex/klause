@@ -138,7 +138,8 @@ internal val SearchExecutionControls.allowanceSharesDeadline: Boolean
 
 // A session binds its controls before search. Custom contexts may change them between checkpoints.
 internal val SearchContext.hasUnlimitedNativeAccounting: Boolean
-    get() = this is SearchSession && (executionControls as? SearchExecutionControlAdapter)?.hasUnlimitedAccounting == true
+    get() = this is SearchSession &&
+        (executionControls as? SearchExecutionControlAdapter)?.hasUnlimitedAccounting == true
 
 private val halfRemainingDeadline: (ExecutionControl) -> ExecutionControl = { it.shorten(0.5) }
 
