@@ -582,7 +582,7 @@ class IncrementalBitVectorOpComponentTest {
         assertIs<ComponentCheck.Infeasible>(component.check(session))
         assertEquals(0, queried.size)
         for (lit in result) {
-            assertEquals(-1, component.completedBoolValue(lit ushr 1))
+            assertEquals(-1, component.completedBoolValue(session, lit ushr 1))
         }
     }
 
@@ -622,7 +622,7 @@ class IncrementalBitVectorOpComponentTest {
         assertEquals(0, queried.size)
         assertEquals(false, session.boolValue(xorResult[0] ushr 1))
         for (lit in xorResult) {
-            assertEquals(-1, component.completedBoolValue(lit ushr 1))
+            assertEquals(-1, component.completedBoolValue(session, lit ushr 1))
         }
     }
 

@@ -2572,7 +2572,7 @@ class SmtTermSession internal constructor(
                 }
             }
         }
-        lazyBv.applyCompletedValues(values)
+        lazyBv.applyCompletedValues(search, values)
         return values
     }
 
@@ -2581,7 +2581,7 @@ class SmtTermSession internal constructor(
         val assigned = search.rawLiteralTruth(literal)
         if (assigned >= 0) return assigned == 1
         val variable = literal ushr 1
-        val filled = lazyBv.completedBoolValue(variable)
+        val filled = lazyBv.completedBoolValue(search, variable)
         val value = when {
             filled >= 0 -> filled == 1
             !arithmeticVariables.isEmpty() && variable in arithmeticVariables ->
