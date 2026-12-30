@@ -691,9 +691,8 @@ class TablePropagatorTest {
                     check(state.tightenIntMax(1, base + 1L))
                     check(state.tightenIntMax(2, base + 1L))
                     val atomsBefore = state.atoms.intVar.size
-                    state.currentFactor = 0
 
-                    assertTrue(state.factorAt(0).propagate(state, 0))
+                    assertNull(state.runToFixpoint(allFactors = false))
 
                     assertEquals(IntDomain(base, base + 1L), state.intDomains[1])
                     assertEquals(IntDomain(base, base + 1L), state.intDomains[2])
@@ -747,9 +746,8 @@ class TablePropagatorTest {
                 assertNull(state.runToFixpoint(allFactors = true))
                 state.currentLevel = 1
                 check(state.tightenIntMax(1, 0L))
-                state.currentFactor = 0
 
-                assertTrue(state.factorAt(0).propagate(state, 0))
+                assertNull(state.runToFixpoint(allFactors = false))
 
                 assertEquals(IntDomain(0, 1), state.intDomains[0])
                 assertEquals(base + 1L, state.intDomains[2].min)

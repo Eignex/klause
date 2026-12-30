@@ -677,24 +677,43 @@ internal class TablePropagator(
         val delta = s.beginSweep()
         val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
         state.tableBitsetScratch = null
-        val ok = sweepBitset(
+        val status = sweepBitsetSupportsDirect(state, s, scratch, delta)
+        val ok = when (status) {
+            SWEEP_CONFLICT -> false
+            SWEEP_ALL_SUPPORTED -> true
+            else -> pruneBitsetColumnsDirect(state, scratch)
+        }
+        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
+            state.tableBitsetScratch = scratch
+        }
+        return ok
+    }
+
+    private fun sweepBitsetSupportsDirect(
+        state: PropagationState,
+        s: TableStr2State,
+        scratch: BitsetScratch,
+        delta: Boolean,
+    ): Int = sweepBitsetSupports(
+        state = state,
+        s = s,
+        scratch = scratch,
+        delta = delta,
+        poll = { state.checkFiniteWork() },
+        rebuildLive = { s.rebuildLive() },
+    )
+
+    private fun pruneBitsetColumnsDirect(state: PropagationState, scratch: BitsetScratch): Boolean =
+        pruneBitsetColumns(
             state = state,
-            s = s,
             scratch = scratch,
-            delta = delta,
             poll = { state.checkFiniteWork() },
-            rebuildLive = { s.rebuildLive() },
             coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
             tightenBounds = { col, minSup, maxSup, sharedReason ->
                 tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
             },
             exclude = { col, values, sharedReason -> excludeUnsupported(state, col, values, sharedReason) },
         )
-        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
-            state.tableBitsetScratch = scratch
-        }
-        return ok
-    }
 
     private suspend fun SequenceScope<Boolean?>.propagateBitsetFunded(
         state: PropagationState,
@@ -704,21 +723,30 @@ internal class TablePropagator(
         val delta = s.run { beginSweepFunded() }
         val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
         state.tableBitsetScratch = null
-        val ok = sweepBitset(
+        val status = sweepBitsetSupports(
             state = state,
             s = s,
             scratch = scratch,
             delta = delta,
             poll = { funded { state.checkFiniteWork() } },
             rebuildLive = { s.run { rebuildLiveFunded() } },
-            coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
-            tightenBounds = { col, minSup, maxSup, sharedReason ->
-                tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
-            },
-            exclude = { col, values, sharedReason ->
-                excludeUnsupportedFunded(state, paused, col, values, sharedReason)
-            },
         )
+        val ok = when (status) {
+            SWEEP_CONFLICT -> false
+            SWEEP_ALL_SUPPORTED -> true
+            else -> pruneBitsetColumns(
+                state = state,
+                scratch = scratch,
+                poll = { funded { state.checkFiniteWork() } },
+                coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
+                tightenBounds = { col, minSup, maxSup, sharedReason ->
+                    tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
+                },
+                exclude = { col, values, sharedReason ->
+                    excludeUnsupportedFunded(state, paused, col, values, sharedReason)
+                },
+            )
+        }
         if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
             state.tableBitsetScratch = scratch
         }
@@ -726,17 +754,14 @@ internal class TablePropagator(
     }
 
     @Suppress("LongParameterList", "ReturnCount")
-    private inline fun sweepBitset(
+    private inline fun sweepBitsetSupports(
         state: PropagationState,
         s: TableStr2State,
         scratch: BitsetScratch,
         delta: Boolean,
         poll: () -> Unit,
         rebuildLive: () -> Unit,
-        coarseReason: () -> IntArray?,
-        tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
-        exclude: (Int, LongArray, IntArray?) -> Boolean,
-    ): Boolean {
+    ): Int {
         val domLo = scratch.domLo
         val domHi = scratch.domHi
         val supportBits = scratch.supportBits
@@ -775,8 +800,24 @@ internal class TablePropagator(
             }
         }
         if (!delta) rebuildLive()
-        if (!anyValid) return false
-        if (allIndices(arity) { fullySupported[it] }) return true
+        if (!anyValid) return SWEEP_CONFLICT
+        if (allIndices(arity) { fullySupported[it] }) return SWEEP_ALL_SUPPORTED
+        return SWEEP_NEEDS_PRUNE
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private inline fun pruneBitsetColumns(
+        state: PropagationState,
+        scratch: BitsetScratch,
+        poll: () -> Unit,
+        coarseReason: () -> IntArray?,
+        tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
+        exclude: (Int, LongArray, IntArray?) -> Boolean,
+    ): Boolean {
+        val domLo = scratch.domLo
+        val domHi = scratch.domHi
+        val supportBits = scratch.supportBits
+        val fullySupported = scratch.fullySupported
         // Without undo logging no lazy reason is recorded, so one coarse sweep reason covers every deduction.
         val needsCoarse = state.currentLevel != 0 && !state.undoLogging
         val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
@@ -1230,6 +1271,9 @@ internal class TablePropagator(
         const val VALUE = 2
         const val GROUND_PAYLOAD_SIZE = 4
         const val INTERVAL_PAYLOAD_SIZE = 1
+        const val SWEEP_CONFLICT = -1
+        const val SWEEP_ALL_SUPPORTED = 0
+        const val SWEEP_NEEDS_PRUNE = 1
         val UNCOMPUTED_COARSE = IntArray(0)
     }
 }
