@@ -27,6 +27,7 @@ internal class PortfolioScheduler(
     private val workers = roster.workers
     private val standbyPromoted = BooleanArray(workers.size)
     private val standbyZeroWorkSegments = IntArray(workers.size)
+    private var lpRetiredForStandby = false
     private fun isStandbyInactive(arm: Int): Boolean = workers[arm].standbyForLp && !standbyPromoted[arm]
     private val coverage = CoveragePolicy(roster, settings, ::isStandbyInactive)
     private val continuations = ContinuationPolicy(roster, settings)
@@ -105,20 +106,22 @@ internal class PortfolioScheduler(
         if (!hasActiveNonStandby) {
             workers.indices.filter { isStandbyInactive(it) && roster.free(it) }
                 .mapTo(result) { ArmRetirement(it, "standby-unused") }
+        } else if (lpRetiredForStandby) {
+            promoteStandbyIfUnderfilled()
         }
         return result
     }
 
     // Promote a standby complete arm only when retiring an LP lane leaves fewer active arms than parallel lanes;
     // on a single lane or an already saturated multi-core pool, surviving peers already fill every core.
-    private fun promoteStandbyForLp(retiringArm: Int) {
+    private fun promoteStandbyIfUnderfilled(excludingArm: Int = -1) {
         if (settings.lanes <= 1) return
-        val activeNonStandby = workers.indices.count {
-            it != retiringArm && !roster.retired(it) && !workers[it].standbyForLp &&
+        val activeRunnable = workers.indices.count {
+            it != excludingArm && !roster.retired(it) && !isStandbyInactive(it) &&
                 (!workers[it].startAfterIncumbent || feasibilityComplete) &&
                 (!workers[it].improvementOnly || improving)
         }
-        if (activeNonStandby >= settings.lanes) return
+        if (activeRunnable >= settings.lanes) return
         val standby = workers.indices.firstOrNull { isStandbyInactive(it) && !roster.retired(it) } ?: return
         standbyPromoted[standby] = true
     }
@@ -326,7 +329,7 @@ internal class PortfolioScheduler(
                 lpProductive = lpRetirement.hasLpEvidence(arm),
             )
         }
-        if (lpExit != null && !turnInterrupted) promoteStandbyForLp(lpExit.arm)
+        if (lpExit != null) lpRetiredForStandby = true
         val standbyExit = if (lpExit == null) {
             settleStandbySpin(arm, claim, work, failed, initializationCancelled, turnInterrupted)
         } else {
@@ -341,6 +344,9 @@ internal class PortfolioScheduler(
             null
         }
         val retirement = trial.trialExit?.let { ArmRetirement(arm, it) } ?: lpExit ?: standbyExit ?: incompleteExit
+        if (lpRetiredForStandby && retirement != null && !turnInterrupted) {
+            promoteStandbyIfUnderfilled(excludingArm = retirement.arm)
+        }
         if (fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
                 turnInterrupted, retiredNow = retirement != null)
         ) {

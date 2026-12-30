@@ -531,6 +531,48 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
+    fun `standby skipped after lp retirement should promote when a surviving primary later retires`() {
+        val retired = BooleanArray(4)
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            SchedulingArm(
+                ArmFamily.Backtrack,
+                emptySet(),
+                backtrackArm = BacktrackArm.ConflictDriven,
+                standbyForLp = true,
+            ),
+        )
+        val snap = Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val roster = SchedulingRoster(arms, snap, BooleanArray(arms.size), retired)
+        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true,
+            profile = cpProfile)
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
+        val stalled = SolveStats(
+            run = RunStats(backend = "bnb"),
+            search = SearchStats(nodes = SumResult(1.0)),
+            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+        )
+        repeat(LP_UNPRODUCTIVE_SEGMENTS) { turn ->
+            runTurn(scheduler, stalled, newSearch = turn == 0, arm = 0)
+        }
+        retired[0] = true
+        // Two primary arms still saturate both lanes, so standby stays inactive.
+        assertNull(scheduler.claim(0) { it == 3 })
+
+        scheduler.endFeasibilityCoverage()
+        scheduler.incumbentImproved(1)
+        scheduler.startImprovementPhase()
+        repeat(DEDICATED_INCOMPLETE_RETIRE_SEGMENTS) { turn ->
+            runTurn(scheduler, null, newSearch = turn == 0, arm = 2)
+        }
+        retired[2] = true
+
+        assertEquals(3, scheduler.claim(0) { it == 3 }?.arm)
+    }
+
+    @Test
     fun `promoted standby arm spinning zero work segments should retire unless repaying work debt`() {
         for (repaying in listOf(false, true)) {
             val retired = BooleanArray(3)
