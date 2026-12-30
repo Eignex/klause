@@ -211,20 +211,21 @@ class CumulativePropagatorProfileTest {
         val factor = Cumulative(
             starts = intArrayOf(0, 1, 2, 3, 4, 5),
             durations = longArrayOf(1, 1, 1, 1, 1, 1),
-            resources = longArrayOf(1, 1, 1, 2, 1, 2),
-            capacity = 2,
+            resources = longArrayOf(3, 3, 1, 2, 1, 2),
+            capacity = 3,
         )
         val problem = intProblem(
             arrayOf(
-                IntDomain(0, 3), IntDomain(0, 3),
-                IntDomain(0, 5), IntDomain(0, 6), IntDomain(0, 7), IntDomain(0, 8),
+                IntDomain(0, 2), IntDomain(0, 2),
+                IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3),
             ),
             factor,
         )
         assertEquals(
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(problem, "alternating-edge-deduction") { state ->
-                state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0)
+                state.cumulativeUnarySubsets = false
+                state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1)
             },
         )
     }

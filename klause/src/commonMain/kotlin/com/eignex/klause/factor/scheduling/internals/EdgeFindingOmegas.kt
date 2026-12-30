@@ -53,7 +53,7 @@ internal class EdgeFindingOmegas(
 
     internal fun clearCache() {
         hasLast = false
-        if (cachedDemands.isNotEmpty()) {
+        if (cachedDemands.size > 0) {
             // Remove only inserted keys so clearing stays proportional to the distinct demands queried.
             for (i in 0 until cachedDemands.size) demandSlot.remove(cachedDemands[i])
             cachedDemands.clear()
