@@ -603,7 +603,7 @@ class CoveragePolicyTest {
 
     @Test
     fun `zero reward route complete arm should lend share while local search improves and reclaim when rewarded`() {
-        fun lsElapsed(btRewarded: Boolean): Long {
+        for (btRewarded in listOf(false, true)) {
             val clock = TestTimeSource()
             val elapsed = LongArray(2)
             var btSlices = 0
@@ -628,6 +628,7 @@ class CoveragePolicyTest {
                 trackingWorker("bt/spatial-bnb", 0, bt),
                 trackingWorker("ls/cbls-polish", 1, lsBase).also { it.family = ArmFamily.LocalSearch },
             )
+
             Portfolio(
                 workers,
                 fixedBandit(2, 1),
@@ -635,13 +636,12 @@ class CoveragePolicyTest {
                 minShares = doubleArrayOf(ROUTE_COMPLETE_SHARE, 0.0),
             ).also { it.runTimeSource = clock }
                 .use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
-            return elapsed[1]
+
+            if (btRewarded) {
+                assertTrue(elapsed[1] <= 6_000L, "reclaimedLs=${elapsed[1]}")
+            } else {
+                assertTrue(elapsed[1] >= 12_000L, "lentLs=${elapsed[1]}")
+            }
         }
-
-        val lentLs = lsElapsed(btRewarded = false)
-        val reclaimedLs = lsElapsed(btRewarded = true)
-
-        assertTrue(lentLs >= 12_000L, "lentLs=$lentLs")
-        assertTrue(reclaimedLs <= 6_000L, "reclaimedLs=$reclaimedLs")
     }
 }
