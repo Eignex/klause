@@ -6,7 +6,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.ir.Factor
@@ -165,7 +165,8 @@ class DomainCandidatesTest {
 
     @Test
     fun `wide domain value precede structured moves should stay bounded`() {
-        val problem = Problem(0, 2, arrayOf(wide, wide), arrayOf(ValuePrecede(1L, 2L, intArrayOf(0, 1))))
+        val precede = ValuePrecedeChain(longArrayOf(1L, 2L), intArrayOf(0, 1))
+        val problem = Problem(0, 2, arrayOf(wide, wide), arrayOf(precede))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignAndRecompute(0L, 0L)
 

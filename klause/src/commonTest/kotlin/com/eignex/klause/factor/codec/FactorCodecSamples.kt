@@ -30,7 +30,6 @@ import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -182,7 +181,6 @@ internal fun factorCodecSamples(): List<Pair<String, Factor>> = listOf(
     ),
     "increasing" to Increasing(intArrayOf(0, 1, 2), true),
     "sort" to Sort(intArrayOf(0, 1), intArrayOf(2, 3)),
-    "valuePrecede" to ValuePrecede(Long.MIN_VALUE, Long.MAX_VALUE, intArrayOf(0, 1, 2)),
     "valuePrecedeChain" to ValuePrecedeChain(
         longArrayOf(Long.MIN_VALUE, 0L, Long.MAX_VALUE),
         intArrayOf(0, 1, 2),

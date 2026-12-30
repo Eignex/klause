@@ -8284,22 +8284,6 @@ final class com.eignex.klause.factor.global/SymmetricAllDifferent : com.eignex.k
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/SymmetricAllDifferent.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
 }
 
-final class com.eignex.klause.factor.global/ValuePrecede : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/ValuePrecede|null[0]
-    constructor <init>(kotlin/Long, kotlin/Long, kotlin/IntArray) // com.eignex.klause.factor.global/ValuePrecede.<init>|<init>(kotlin.Long;kotlin.Long;kotlin.IntArray){}[0]
-
-    final val s // com.eignex.klause.factor.global/ValuePrecede.s|{}s[0]
-        final fun <get-s>(): kotlin/Long // com.eignex.klause.factor.global/ValuePrecede.s.<get-s>|<get-s>(){}[0]
-    final val t // com.eignex.klause.factor.global/ValuePrecede.t|{}t[0]
-        final fun <get-t>(): kotlin/Long // com.eignex.klause.factor.global/ValuePrecede.t.<get-t>|<get-t>(){}[0]
-    final val variables // com.eignex.klause.factor.global/ValuePrecede.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.global/ValuePrecede.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.global/ValuePrecede.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.global/ValuePrecede.xs.<get-xs>|<get-xs>(){}[0]
-
-    final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/ValuePrecede.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor // com.eignex.klause.factor.global/ValuePrecede.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-}
-
 final class com.eignex.klause.factor.global/ValuePrecedeChain : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.global/ValuePrecedeChain|null[0]
     constructor <init>(kotlin/LongArray, kotlin/IntArray, kotlin/Boolean = ...) // com.eignex.klause.factor.global/ValuePrecedeChain.<init>|<init>(kotlin.LongArray;kotlin.IntArray;kotlin.Boolean){}[0]
 

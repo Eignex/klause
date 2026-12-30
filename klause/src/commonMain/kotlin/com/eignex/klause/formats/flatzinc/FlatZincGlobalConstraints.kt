@@ -11,7 +11,6 @@ import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
@@ -239,7 +238,7 @@ internal fun FlatZincCompiler.emitValuePrecede(c: FznConstraint) {
     val s = evalIntConst(c.args[0])
     val t = evalIntConst(c.args[1])
     val xs = evalIntVarArray(c.args[2])
-    if (xs.isNotEmpty()) factors.add(ValuePrecede(s, t, xs))
+    factors.postValuePrecedence(xs, longArrayOf(s, t))
 }
 
 internal fun FlatZincCompiler.emitValuePrecedeChain(c: FznConstraint) {

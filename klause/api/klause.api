@@ -2879,16 +2879,6 @@ public final class com/eignex/klause/factor/global/SymmetricAllDifferent : com/e
 	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
 }
 
-public final class com/eignex/klause/factor/global/ValuePrecede : com/eignex/klause/ir/KeyedFactor {
-	public fun <init> (JJ[I)V
-	public final fun getS ()J
-	public final fun getT ()J
-	public fun getVariables ()Lcom/eignex/klause/ir/VarList;
-	public final fun getXs ()[I
-	public fun remap (Lcom/eignex/klause/ir/VarRemap;)Lcom/eignex/klause/ir/Factor;
-	public fun remapValues (Lkotlin/jvm/functions/Function1;)Lcom/eignex/klause/ir/Factor;
-}
-
 public final class com/eignex/klause/factor/global/ValuePrecedeChain : com/eignex/klause/ir/KeyedFactor {
 	public fun <init> ([J[IZ)V
 	public synthetic fun <init> ([J[IZILkotlin/jvm/internal/DefaultConstructorMarker;)V
