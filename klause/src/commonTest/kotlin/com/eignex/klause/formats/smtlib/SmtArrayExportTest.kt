@@ -1,8 +1,11 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
@@ -14,6 +17,97 @@ import kotlin.test.assertTrue
 
 // Scripts with arrays whose problem comes from the clauses and rows of an incremental session.
 class SmtArrayExportTest {
+    @Test
+    fun `repeated modulo over nested array reads should recover a validated witness within a small budget`() {
+        val offsets = listOf(16, 36, 24, 20, 0, 32, 8, 4, 28, 12)
+        fun sumOfReads(name: String): String = offsets.joinToString(" ", prefix = "(+ ", postfix = ")") { offset ->
+            if (offset == 0) "(select $name |main_~#x~0.offset|)"
+            else "(select $name (+ |main_~#x~0.offset| $offset))"
+        }
+        fun modExpr(name: String): String =
+            "(mod (let (($name (select |#memory_int| |main_~#x~0.base|))) ${sumOfReads(name)}) 4294967296)"
+        val script = """
+            (set-logic QF_ANIA)
+            (declare-fun |#memory_int| () (Array Int (Array Int Int)))
+            (declare-fun |main_~#x~0.base| () Int)
+            (declare-fun |main_~#x~0.offset| () Int)
+            (declare-fun main_~ret~1 () Int)
+            (assert (not (let ((_cse0 ${modExpr("_cse1")}))
+                (and (= main_~ret~1 _cse0) (<= _cse0 2147483647) (= |main_~#x~0.offset| 0)))))
+            (assert (< 2147483647 ${modExpr("_cse0")}))
+            (assert (= |main_~#x~0.offset| 0))
+            (assert (= (+ main_~ret~1 4294967296) ${modExpr("_cse0")}))
+        """.trimIndent()
+        val parsed = export(script)
+        val result = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 1L, maxDecisions = 500L)),
+        )
+        val checked = parsed.source.witnessValidators.single().validate(result.assignment, ExecutionControl.Never)
+        assertIs<SourceEvidenceCheck.Checked>(checked)
+        val values = parsed.reconstructModel(result.assignment).values.associate { it.first.name to it.second }
+        assertEquals(SmtValue.Integer("0"), values.getValue("|main_~#x~0.offset|"))
+    }
+
+    @Test
+    fun `modulo over merged array reads should propagate into outer array congruence`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (select b (mod (select a i) 16)) (select b (mod (select a j) 16))))",
+        )
+    }
+
+    @Test
+    fun `quotient over shifted equal array reads should reflect the divisor multiple`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (div (+ (select a i) 32) 16) (+ (div (select a j) 16) 2)))",
+        )
+    }
+
+    @Test
+    fun `negative divisor modulo should agree for equal array reads`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (mod (select a i) (- 16)) (mod (select a j) (- 16))))",
+        )
+    }
+
+    @Test
+    fun `negative divisor quotient should shift oppositely for equal array reads`() {
+        assertUnsat(
+            "$INTEGERS (assert (= i j)) " +
+                "(assert (distinct (div (+ (select a i) 32) (- 16)) (- (div (select a j) (- 16)) 2)))",
+        )
+    }
+
+    @Test
+    fun `modulo over a wide constant divisor should equate equal array sums`() {
+        val divisor = "1208925819614629174706176"
+        val half = "604462909807314587353087"
+        val script = """
+            (declare-const a (Array Int Int))
+            (declare-const r Int)
+            (assert (> (mod (+ (select a 0) (select a 4)) $divisor) $half))
+            (assert (= (+ r $divisor) (mod (+ (select a 0) (select a 4)) $divisor)))
+            (assert (not (and (= r (mod (+ (select a 0) (select a 4)) $divisor))
+                (<= (mod (+ (select a 0) (select a 4)) $divisor) $half))))
+        """.trimIndent()
+        val parsed = export(script)
+        val result = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 1L, maxDecisions = 500L)),
+        )
+        val checked = parsed.source.witnessValidators.single().validate(result.assignment, ExecutionControl.Never)
+        assertIs<SourceEvidenceCheck.Checked>(checked)
+    }
+
+    @Test
+    fun `division over a dividend fixed by root equalities should settle quotient and remainder`() {
+        assertUnsat(
+            "$INTEGERS (assert (= (select a i) 42)) (assert (= i j)) " +
+                "(assert (or (distinct (div (select a j) 16) 2) (distinct (mod (select a j) 16) 10)))",
+        )
+    }
+
     @Test
     fun `a read should see a store at an equal index`() {
         assertUnsat("$INTEGERS $SAME_INDEX (assert (distinct (select (store a i 1) j) 1))")

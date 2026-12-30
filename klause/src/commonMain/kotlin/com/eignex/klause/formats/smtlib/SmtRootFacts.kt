@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
@@ -18,10 +19,18 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.div
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.signum
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.unaryMinus
 
 // What the recorded statements say about the values of terms in every model. The value of a term is a key that equal
 // terms share: the literals of a Boolean or a word, the node of an array or of a constructor term, and the linear form
@@ -33,10 +42,43 @@ internal class SmtRootFacts(
 ) {
     private data class Form(val terms: Map<Int, BigFraction>, val constant: BigFraction)
 
+    // An unconditional integer equality row that decomposes a linear expression by a quotient and bounded remainder.
+    private class Division(
+        val row: ProblemRecorder.Row,
+        val quotient: Int,
+        val remainder: Int,
+        val lower: BigInt,
+        val upper: BigInt,
+    )
+
+    // A dividend up to a multiple of [divisor], which fixes both its remainder and the difference between quotients.
+    private data class DivisionKey(val terms: Map<Int, BigInt>, val offset: BigInt, val divisor: BigInt)
+
+    private class DivisionTarget(
+        val quotient: Int,
+        val remainder: Int,
+        val shift: BigInt,
+        val lower: BigInt,
+        val upper: BigInt,
+    )
+
+    private class IntegerBounds(val lower: Map<Int, BigInt>, val upper: Map<Int, BigInt>)
+
+    private class DivisionBounds(
+        val declaredLower: Map<Int, BigInt>,
+        val declaredUpper: Map<Int, BigInt>,
+        val lower: Map<Int, BigInt>,
+        val upper: Map<Int, BigInt>,
+    )
+
     // The literal a variable equals, and the column a column equals, up to a root that has no entry.
     private val literalParents = MutableIntIntMap()
     private val columnParents = MutableIntIntMap()
     private val columnValues = MutableIntObjectMap<BigFraction>()
+
+    // Division rows gathered once from the recorded rows, and column differences already stated back to the recorder.
+    private var divisions: List<Division>? = null
+    private val statedDifferences = HashMap<Pair<Int, Int>, BigFraction>()
 
     // Forms that are nowhere zero, arrays that differ, and the distinct groups of each column.
     private val nonzero = HashSet<Form>()
@@ -99,7 +141,265 @@ internal class SmtRootFacts(
                 if (equateProduct(columnForm(column(left)), columnForm(column(right)), column(result))) changed = true
             }
             if (equateBounds()) changed = true
-        } while (changed)
+            if (equateDivisions()) changed = true
+        } while (changed && !session.isRootUnsat())
+    }
+
+    // Deduces equal quotients and remainders when two bounded-remainder decompositions share a dividend modulo their
+    // divisor, and fixes both when a dividend folds to an integer constant.
+    fun equateDivisions(): Boolean {
+        val rows = divisions ?: collectDivisions().also { divisions = it }
+        if (rows.isEmpty() || session.isRootUnsat()) return false
+        val seen = HashMap<DivisionKey, DivisionTarget>()
+        var changed = false
+        for (division in rows) {
+            if (session.isRootUnsat()) return true
+            control.polynomialSourceCheckpoint(1)
+            if (equateDivision(division, seen)) changed = true
+        }
+        return changed
+    }
+
+    private fun equateDivision(division: Division, seen: HashMap<DivisionKey, DivisionTarget>): Boolean {
+        val form = formOf(division.row)
+        val q = columnRoot(division.quotient)
+        val r = columnRoot(division.remainder)
+        if (columnValues[q] != null && columnValues[r] != null) return false
+        val rCoeff = form.terms[r]
+        val qCoeff = form.terms[q]
+        if (rCoeff == null || qCoeff == null) {
+            if (form.terms.isEmpty() && !form.constant.isZero) {
+                session.assertRootClause(emptyList())
+                return true
+            }
+            return equateZero(form)
+        }
+        if (!isIntegerForm(form) || rCoeff.num.abs() != BIG_ONE) return false
+        val s = rCoeff.num
+        val d = s * qCoeff.num
+        val absD = d.abs()
+        if (absD < BIG_TWO || division.upper - division.lower >= absD) return false
+        val negate = s.signum() > 0
+        val dividendTerms = HashMap<Int, BigInt>(form.terms.size)
+        for ((column, coefficient) in form.terms) {
+            if (column == q || column == r) continue
+            dividendTerms[column] = if (negate) -coefficient.num else coefficient.num
+        }
+        val constant = if (negate) -form.constant.num else form.constant.num
+        if (dividendTerms.isEmpty()) return equateConstantDivision(division, q, r, constant, d)
+        val offset = euclideanMod(constant, absD)
+        val shift = (constant - offset) / d
+        val key = DivisionKey(dividendTerms, offset, d)
+        val first = seen[key]
+        if (first == null) {
+            seen[key] = DivisionTarget(q, r, shift, division.lower, division.upper)
+            return false
+        }
+        if (first.upper - division.lower >= absD || division.upper - first.lower >= absD) return false
+        val mergedRemainder = equateColumnDifference(r, first.remainder, BIG_ZERO)
+        if (session.isRootUnsat()) return true
+        val mergedQuotient = equateColumnDifference(q, first.quotient, shift - first.shift)
+        return mergedRemainder || mergedQuotient
+    }
+
+    private fun equateConstantDivision(
+        division: Division,
+        q: Int,
+        r: Int,
+        dividend: BigInt,
+        divisor: BigInt,
+    ): Boolean {
+        val rem = division.lower + euclideanMod(dividend - division.lower, divisor.abs())
+        if (rem > division.upper) {
+            session.assertRootClause(emptyList())
+            return true
+        }
+        val quot = (dividend - rem) / divisor
+        val fixedRemainder = equateColumnConstant(r, rem)
+        if (session.isRootUnsat()) return true
+        val fixedQuotient = equateColumnConstant(q, quot)
+        return fixedRemainder || fixedQuotient
+    }
+
+    private fun collectDivisions(): List<Division> {
+        val declared = recorder.integerBounds()
+        val declLower = HashMap<Int, BigInt>()
+        val declUpper = HashMap<Int, BigInt>()
+        for (id in 0 until declared.size) {
+            val column = columnRoot(Term.ofIntVar(id))
+            declared.lowerAsBigInteger(id)?.let { least ->
+                declLower[column] = declLower[column]?.let { maxOf(it, least) } ?: least
+            }
+            declared.upperAsBigInteger(id)?.let { greatest ->
+                declUpper[column] = declUpper[column]?.let { minOf(it, greatest) } ?: greatest
+            }
+        }
+        val candidateRows = ArrayList<ProblemRecorder.Row>()
+        val tight = collectIntegerBounds(declared) { row -> candidateRows.add(row) }
+        if (candidateRows.isEmpty() || tight.lower.isEmpty() || tight.upper.isEmpty()) return emptyList()
+        val bounds = DivisionBounds(declLower, declUpper, tight.lower, tight.upper)
+        val found = ArrayList<Division>()
+        for (row in candidateRows) {
+            control.polynomialSourceCheckpoint(1)
+            val form = formOf(row)
+            if (form.terms.size < 2 || !isIntegerForm(form)) continue
+            extractDivisions(row, form, bounds, found)
+            if (session.isRootUnsat()) return emptyList()
+        }
+        return found
+    }
+
+    private fun extractDivisions(
+        row: ProblemRecorder.Row,
+        form: Form,
+        bounds: DivisionBounds,
+        out: MutableList<Division>,
+    ) {
+        for ((column, coefficient) in form.terms) {
+            if (coefficient.num.abs() != BIG_ONE) continue
+            val lo = bounds.lower[column] ?: continue
+            val hi = bounds.upper[column] ?: continue
+            if (lo > hi) {
+                session.assertRootClause(emptyList())
+                return
+            }
+            val quotient = matchQuotientColumn(column, coefficient.num.signum(), bounds, form) ?: continue
+            out.add(Division(row, quotient, column, lo, hi))
+        }
+    }
+
+    private fun matchQuotientColumn(
+        remainder: Int,
+        remainderSign: Int,
+        bounds: DivisionBounds,
+        form: Form,
+    ): Int? {
+        val lo = bounds.lower.getValue(remainder)
+        val hi = bounds.upper.getValue(remainder)
+        val exactDivisor = when {
+            bounds.declaredLower[remainder] == BIG_ZERO ->
+                bounds.declaredUpper[remainder]?.takeIf { it >= BIG_ONE }?.plus(BIG_ONE)
+            lo >= BIG_ZERO && hi >= BIG_ONE -> hi + BIG_ONE
+            else -> null
+        }
+        if (exactDivisor != null) {
+            val matched = uniqueOrAdjacentQuotient(remainder, remainderSign, form) { coeff ->
+                coeff.abs() == exactDivisor
+            }
+            if (matched != null) return matched
+        }
+        val span = hi - lo
+        var unique: Int? = null
+        for ((column, coefficient) in form.terms) {
+            if (column == remainder) continue
+            val mag = coefficient.num.abs()
+            if (mag < BIG_TWO || span >= mag) continue
+            if (unique != null) return null
+            unique = column
+        }
+        return unique
+    }
+
+    private inline fun uniqueOrAdjacentQuotient(
+        remainder: Int,
+        remainderSign: Int,
+        form: Form,
+        predicate: (BigInt) -> Boolean,
+    ): Int? {
+        var first: Int? = null
+        var count = 0
+        var adjacent: Int? = null
+        var sameSign: Int? = null
+        var sameSignCount = 0
+        val expectedId = Term.intVar(remainder) - 1
+        for ((column, coefficient) in form.terms) {
+            if (column == remainder || !predicate(coefficient.num)) continue
+            count++
+            if (first == null) first = column
+            if (Term.intVar(column) == expectedId) adjacent = column
+            if (coefficient.num.signum() == remainderSign) {
+                sameSign = column
+                sameSignCount++
+            }
+        }
+        return when {
+            count == 1 -> first
+            adjacent != null -> adjacent
+            sameSignCount == 1 -> sameSign
+            else -> null
+        }
+    }
+
+    private fun isIntegerForm(form: Form): Boolean {
+        if (!form.constant.isInteger) return false
+        for ((column, coefficient) in form.terms) {
+            if (!Term.isInt(column) || !coefficient.isInteger) return false
+        }
+        return true
+    }
+
+    private fun equateColumnDifference(left: Int, right: Int, difference: BigInt): Boolean {
+        val diffForm = subtract(columnForm(left), columnForm(right))
+        val form = Form(diffForm.terms, diffForm.constant - BigFraction.ofInteger(difference))
+        if (form.terms.isEmpty()) {
+            if (!form.constant.isZero) {
+                session.assertRootClause(emptyList())
+                return true
+            }
+            return false
+        }
+        val columns = form.terms.keys.toList()
+        if (columns.size == 1) {
+            val column = columns[0]
+            val value = (form.constant * form.terms.getValue(column).reciprocal()).negated()
+            recorder.row(Lit.NONE, intArrayOf(column), listOf(BigFraction.ONE), LinearOp.EQ, value)
+            columnValues.put(column, value)
+            return true
+        }
+        val first = minOf(columns[0], columns[1])
+        val second = maxOf(columns[0], columns[1])
+        val coeffFirst = form.terms.getValue(first)
+        val coeffSecond = form.terms.getValue(second)
+        val delta = (form.constant * coeffFirst.reciprocal()).negated()
+        val key = first to second
+        val previous = statedDifferences[key]
+        if (previous != null) {
+            if (previous != delta) {
+                session.assertRootClause(emptyList())
+                return true
+            }
+        } else {
+            statedDifferences[key] = delta
+            recorder.row(
+                Lit.NONE,
+                intArrayOf(first, second),
+                listOf(coeffFirst, coeffSecond),
+                LinearOp.EQ,
+                form.constant.negated(),
+            )
+        }
+        return equateZero(form)
+    }
+
+    private fun equateColumnConstant(column: Int, value: BigInt): Boolean {
+        val target = BigFraction.ofInteger(value)
+        val root = columnRoot(column)
+        val existing = columnValues[root]
+        if (existing != null) {
+            if (existing != target) {
+                session.assertRootClause(emptyList())
+                return true
+            }
+            return false
+        }
+        recorder.row(Lit.NONE, intArrayOf(root), listOf(BigFraction.ONE), LinearOp.EQ, target)
+        columnValues.put(root, target)
+        return true
+    }
+
+    private fun euclideanMod(value: BigInt, modulus: BigInt): BigInt {
+        val rem = value.remainderOf(modulus)
+        return if (rem.signum() < 0) rem + modulus else rem
     }
 
     private fun equateProduct(left: Form, right: Form, result: Int): Boolean {
@@ -114,13 +414,26 @@ internal class SmtRootFacts(
     }
 
     private fun equateBounds(): Boolean {
+        val bounds = collectIntegerBounds(recorder.integerBounds())
+        var changed = false
+        for ((column, least) in bounds.lower) {
+            if (least != bounds.upper[column]) continue
+            columnValues.put(column, BigFraction.ofInteger(least))
+            changed = true
+        }
+        return changed
+    }
+
+    private fun collectIntegerBounds(
+        declared: IntBounds,
+        onEqualityRow: ((ProblemRecorder.Row) -> Unit)? = null,
+    ): IntegerBounds {
         val lower = HashMap<Int, BigInt>()
         val upper = HashMap<Int, BigInt>()
         fun bound(column: Int, least: BigInt?, greatest: BigInt?) {
             if (least != null) lower[column] = lower[column]?.let { maxOf(it, least) } ?: least
             if (greatest != null) upper[column] = upper[column]?.let { minOf(it, greatest) } ?: greatest
         }
-        val declared = recorder.integerBounds()
         for (id in 0 until declared.size) {
             val column = columnRoot(Term.ofIntVar(id))
             if (columnValues[column] == null) {
@@ -128,9 +441,14 @@ internal class SmtRootFacts(
             }
         }
         recorder.forEachRow { row, guard, relation, strict ->
+            if (guard != Lit.NONE) return@forEachRow
+            if (relation == LinearOp.EQ) {
+                if (onEqualityRow != null && row.columns.size >= 2) onEqualityRow(row)
+                return@forEachRow
+            }
             val form = formOf(row)
             val column = form.terms.keys.singleOrNull()
-            val isBound = guard == Lit.NONE && (relation == LinearOp.LE || relation == LinearOp.GE)
+            val isBound = relation == LinearOp.LE || relation == LinearOp.GE
             if (!isBound || column == null || !Term.isInt(column)) return@forEachRow
             val coefficient = form.terms.getValue(column)
             val limit = (form.constant * coefficient.reciprocal()).negated()
@@ -141,13 +459,7 @@ internal class SmtRootFacts(
                 bound(column, limit.ceilInteger() + slack, null)
             }
         }
-        var changed = false
-        for ((column, least) in lower) {
-            if (least != upper[column]) continue
-            columnValues.put(column, BigFraction.ofInteger(least))
-            changed = true
-        }
-        return changed
+        return IntegerBounds(lower, upper)
     }
 
     fun isConstant(value: Any): Boolean = when (value) {
@@ -367,5 +679,9 @@ internal class SmtRootFacts(
     private fun HashMap<Int, BigFraction>.addTerm(column: Int, coefficient: BigFraction) {
         val sum = (this[column] ?: BigFraction.ZERO) + coefficient
         if (sum.isZero) remove(column) else this[column] = sum
+    }
+
+    private companion object {
+        val BIG_TWO: BigInt = bigIntOf(2L)
     }
 }
