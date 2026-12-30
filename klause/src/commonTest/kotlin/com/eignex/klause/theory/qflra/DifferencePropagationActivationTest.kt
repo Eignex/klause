@@ -54,7 +54,7 @@ class DifferencePropagationActivationTest {
     fun `retracting a partial group drops its disequalities and resets the cursor for the opposite guard`() {
         val fragment = RealDifferenceFragment(
             emptyList(),
-            List(256) { RealDifferenceDisequality(0, 0, BigFraction.ZERO, Lit.make(0, true)) } +
+            List(256) { RealDifferenceDisequality(0, 1, BigFraction.ZERO, Lit.make(0, true)) } +
                 RealDifferenceDisequality(1, 1, BigFraction.ZERO, Lit.make(0, false)),
         )
         val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))

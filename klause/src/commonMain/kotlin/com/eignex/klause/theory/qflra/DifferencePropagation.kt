@@ -16,6 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 
@@ -78,6 +79,8 @@ internal class DifferencePropagation private constructor(
     private var checkedDiseq = 0
     private val activeDiseq = IntArrayList()
     private val activeDiseqLevels = IntArrayList()
+    // Rescans follow activation order, which can be unrelated to the source order.
+    private val activeEndpoints = LongArrayList()
     private var activeDiseqFlag = BooleanArray(diseqSource.size)
     private val premises = GuardPremises()
     private var entailedCapacity = maxOf(1, fragment.edges.size)
@@ -187,6 +190,7 @@ internal class DifferencePropagation private constructor(
             val dIdx = activeDiseq.last()
             activeDiseq.truncateTo(activeDiseq.size - 1)
             activeDiseqLevels.truncateTo(activeDiseqLevels.size - 1)
+            activeEndpoints.truncateTo(activeDiseq.size)
             activeDiseqFlag[dIdx] = false
         }
         if (processedTrailPos >= newBoolTrailSize) {
@@ -319,6 +323,7 @@ internal class DifferencePropagation private constructor(
         activeDiseqFlag[dIdx] = true
         activeDiseq.add(dIdx)
         activeDiseqLevels.add(level)
+        activeEndpoints.add((diseqSource[dIdx].toLong() shl 32) or diseqTarget[dIdx].toLong())
     }
 
     private inline fun forEachEdgeOfGuard(guard: Int, visit: (Int) -> Unit) {
@@ -372,10 +377,10 @@ internal class DifferencePropagation private constructor(
     }
 
     private fun disequalityConsistent(index: Int): Boolean {
-        val dIdx = activeDiseq[index]
-        val s = diseqSource[dIdx]
-        val t = diseqTarget[dIdx]
-        return !engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, dIdx)
+        val endpoints = activeEndpoints[index]
+        val s = (endpoints ushr 32).toInt()
+        val t = endpoints.toInt()
+        return !engine.sameZeroReducedScc(s, t) || !engine.matchesDisequalityBound(s, t, activeDiseq[index])
     }
 
     @Suppress("ReturnCount")
