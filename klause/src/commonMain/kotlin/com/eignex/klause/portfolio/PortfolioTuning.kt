@@ -71,6 +71,12 @@ internal const val AUXILIARY_PREPARATION_ALLOWANCES: Int = 12
 // surviving peers keep the lane budget while giving multi-segment node LP startup time to prepare.
 internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
 
+// Consecutive non-improving completed segments in which an unreserved LP-bounding or native B&B arm produces no
+// pruning, domain fixing, backjumps, bound progress, or peer-used cuts or bounds before retiring alongside an
+// active non-LP complete peer; exceeding it retires the unproductive arm so surviving peers keep the lane budget
+// while giving LP startup and post-root search multiple segments to prove value.
+internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
+
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
 internal const val ARM_PRIOR: Double = 1.0
 

@@ -397,7 +397,7 @@ private class LpRetirementPolicy(
         if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) return null
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_DECLINED_POST_ROOT_SEGMENTS) {
+        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_UNPRODUCTIVE_SEGMENTS) {
             ArmRetirement(arm, "lp-unproductive")
         } else {
             null

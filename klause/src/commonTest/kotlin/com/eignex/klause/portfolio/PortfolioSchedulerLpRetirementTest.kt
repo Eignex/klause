@@ -86,10 +86,10 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
             assertNull(runTurn(scheduler, bnbStats(turn), newSearch = turn == 0).retirement)
         }
-        val retired = runTurn(scheduler, bnbStats(LP_DECLINED_POST_ROOT_SEGMENTS - 1), newSearch = false)
+        val retired = runTurn(scheduler, bnbStats(LP_UNPRODUCTIVE_SEGMENTS - 1), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
@@ -111,10 +111,10 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
             assertNull(runTurn(scheduler, zeroPivotStats(turn), newSearch = turn == 0).retirement)
         }
-        val retired = runTurn(scheduler, zeroPivotStats(LP_DECLINED_POST_ROOT_SEGMENTS - 1), newSearch = false)
+        val retired = runTurn(scheduler, zeroPivotStats(LP_UNPRODUCTIVE_SEGMENTS - 1), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
@@ -132,7 +132,7 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
             assertNull(runTurn(scheduler, stalledPrep, newSearch = turn == 0, work = 0L, preparing = true).retirement)
         }
         val retired = runTurn(scheduler, stalledPrep, newSearch = false, work = 0L, preparing = true)
@@ -157,7 +157,7 @@ class PortfolioSchedulerLpRetirementTest {
         val modes = listOf("prune", "fix", "backjump", "root-bound", "bnb-floor", "cut-use", "bound-use")
         for (mode in modes) {
             val scheduler = schedulerFor(arms)
-            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+            repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
                 val count = (turn + 1).toDouble()
                 val stats = SolveStats(
                     run = RunStats(backend = if (mode == "bnb-floor") "bnb" else "backtrack"),
@@ -197,7 +197,7 @@ class PortfolioSchedulerLpRetirementTest {
                 lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
             )
 
-            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+            repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
                 // Peer turn credits arm 0 while arm 0 is idle, so settleIdle drains the pending ledger entry first.
                 runTurn(scheduler, null, newSearch = turn == 0, arm = 1, creditArm = 0, creditSignal = signal)
                 val settlement = runTurn(scheduler, staticStats, newSearch = turn == 0, arm = 0)
@@ -230,7 +230,7 @@ class PortfolioSchedulerLpRetirementTest {
                 listOf(SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault), peer),
                 retired = booleanArrayOf(false, peerRetired),
             )
-            repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+            repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
                 val settlement = runTurn(scheduler, stalled, newSearch = turn == 0)
                 assertNull(settlement.retirement, "peerCase=$index turn=$turn")
             }
@@ -251,7 +251,7 @@ class PortfolioSchedulerLpRetirementTest {
             minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
             assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
         }
     }
@@ -275,7 +275,7 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS + 3) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS + 3) { turn ->
             assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
         }
     }
@@ -308,12 +308,12 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
             assertNull(runTurn(scheduler, pausedFirstSolve, newSearch = turn == 0).retirement)
         }
         // Completing the first node solve resets the unproductive streak and opens the full post-solve window.
         assertNull(runTurn(scheduler, completedFirstSolve, newSearch = false).retirement)
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) {
+        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) {
             assertNull(runTurn(scheduler, completedFirstSolve, newSearch = false).retirement)
         }
         val retired = runTurn(scheduler, completedFirstSolve, newSearch = false)
