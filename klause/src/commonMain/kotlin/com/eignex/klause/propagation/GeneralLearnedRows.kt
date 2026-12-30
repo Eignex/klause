@@ -1,10 +1,8 @@
 package com.eignex.klause.propagation
 
-internal class GeneralLearnedRows(state: PropagationState? = null) : AbstractList<LearnedPropagator>() {
-    private val rows = LearnedPolicyRows(columns = 6, retiredFlag = 8, objectColumns = true)
-    init {
-        state?.let { it.preparationIndexWork += rows.preparationWork }
-    }
+internal class GeneralLearnedRows(
+    private val rows: LearnedPolicyRows = LearnedPolicyRows(columns = 6, objectColumns = true),
+) : AbstractList<LearnedPropagator>() {
     override val size: Int get() = rows.size
     val hasEmptyReservation: Boolean get() = rows.hasEmptyReservation
     val hasRetiredRows: Boolean get() = rows.hasRetiredRows
@@ -44,13 +42,4 @@ internal class GeneralLearnedRows(state: PropagationState? = null) : AbstractLis
     fun move(source: Int, target: Int): Long = rows.move(source, target)
     fun truncateTo(count: Int): Long = rows.truncateTo(count)
     fun prepareRemap(budget: ReclamationPreparation) = rows.prepareRemap(budget)
-
-    companion object {
-        const val LBD = 0
-        const val PERMANENT = 1
-        const val TIER = 2
-        const val BOOL_REASONS = 3
-        const val STAGES = 4
-        const val ORIGIN = 5
-    }
 }

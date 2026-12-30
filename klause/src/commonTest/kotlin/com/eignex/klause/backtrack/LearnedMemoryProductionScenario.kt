@@ -18,7 +18,7 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
     session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
     val reason = assertNotNull(session.boolReasonClause(1)).toList()
     val generation = session.learnedRetirementGeneration
-    val rows = session.explanationState.learned.initializedStore
+    val rows = session.explanationState.learned.store
     val params = BacktrackPresets.satOptimized(
         randomSeed = 0L, maxLearnedClauses = if (native) cap else 1, inprocess = false,
     )
@@ -31,7 +31,7 @@ internal fun learnedMemoryProductionScenario(cap: Int, native: Boolean) {
             assertTrue(session.work - before <= params.learnedMemoryWork)
         }
         assertEquals(cap, session.activeLearnedClauseCount)
-        if (!native) assertFalse(assertNotNull(rows).hasRetiredRows)
+        if (!native) assertFalse(rows.hasRetiredRows)
         assertEquals(generation, session.learnedRetirementGeneration)
         assertEquals(reason, assertNotNull(session.boolReasonClause(1)).toList())
     }

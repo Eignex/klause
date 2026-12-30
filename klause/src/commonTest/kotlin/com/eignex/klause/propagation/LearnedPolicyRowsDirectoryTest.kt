@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class LearnedPolicyRowsDirectoryTest {
     @Test
     fun `unlinking the last page in a chunk should fund directory upkeep before mutation`() {
-        val rows = LearnedPolicyRows(6, 8, true)
+        val rows = LearnedPolicyRows(6, true)
         rows.add(0, 9, false, -1, 1L, null)
         val chunk = 128 * 16
         rows.move(0, chunk)
@@ -30,7 +30,7 @@ class LearnedPolicyRowsDirectoryTest {
 
     @Test
     fun `a sparse directory should retain each live chunk through shrinking and refilling`() {
-        val rows = LearnedPolicyRows(6, 8, true)
+        val rows = LearnedPolicyRows(6, true)
         rows.add(0, 9, false, -1, 1L, null)
         val chunk = 128 * 16
         for (index in 1..513) rows.move(0, index * chunk)

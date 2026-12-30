@@ -94,7 +94,7 @@ internal fun PropagationState.addLearnedPb(
         degree,
         limit,
     )
-    val newFid = admitPbRow(prop, 16, lbd, permanent, origin)
+    val newFid = admitPbRow(prop, LearnedRowStage.PURE_BOOL, lbd, permanent, origin)
     pbRows.addRow(newFid, prop, initialSlack)
     return newFid
 }
@@ -238,53 +238,32 @@ internal fun PropagationState.addLearnedLiterals(
     return clauses.addLearned(literals, lbd, permanent, origin)
 }
 
-internal fun PropagationState.learnedClauseLbd(learnedIndex: Int): Int =
-    nativeEngine?.lbdOf(learnedIndex) ?: learned.store[learnedIndex, GeneralLearnedRows.LBD]
+internal fun PropagationState.learnedClauseLbd(learnedIndex: Int): Int = learnedPolicy.lbdOf(learnedIndex)
 
 internal fun PropagationState.updateLearnedLbdIfBetter(fid: Int, newLbd: Int) {
-    nativeEngine?.let {
-        it.updateLbdIfBetter(fid, newLbd)
-        return
-    }
-    val idx = fid - problem.numFactors
-    if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
-    val oldLbd = learned.store[idx, GeneralLearnedRows.LBD]
-    if (newLbd < oldLbd) {
-        learned.store[idx, GeneralLearnedRows.LBD] = newLbd
-        val key = learned.store.admission(idx)
-        if (key < exportedLearnedAdmissions) lbdImprovedAdmissions.add(key)
-    }
+    val rows = learnedPolicy
+    val idx = fid - baseFactorCount
+    if (idx !in 0 until rows.size || rows.retiredOf(idx) || idx == objectiveCutoffIndex) return
+    if (!rows.lowerLbd(idx, newLbd)) return
+    val key = rows.admissionKeyOf(idx)
+    if (key < exportedLearnedAdmissions) lbdImprovedAdmissions.add(key)
 }
 
 internal fun PropagationState.learnedClausePermanent(learnedIndex: Int): Boolean =
-    nativeEngine?.permanentOf(learnedIndex) ?: (learned.store[learnedIndex, GeneralLearnedRows.PERMANENT] == 1)
+    learnedPolicy.permanentOf(learnedIndex)
 
-internal fun PropagationState.learnedClauseOrigin(learnedIndex: Int): Int =
-    nativeEngine?.originOf(learnedIndex) ?: learned.store[learnedIndex, GeneralLearnedRows.ORIGIN]
+internal fun PropagationState.learnedClauseOrigin(learnedIndex: Int): Int = learnedPolicy.originOf(learnedIndex)
 
-internal fun PropagationState.learnedClauseTier(learnedIndex: Int): ClauseTier =
-    nativeEngine?.tierOf(learnedIndex) ?: ClauseTier.entries[learned.store[learnedIndex, GeneralLearnedRows.TIER]]
+internal fun PropagationState.learnedClauseTier(learnedIndex: Int): ClauseTier = learnedPolicy.tierOf(learnedIndex)
 
-internal fun PropagationState.setLearnedClauseTier(learnedIndex: Int, tier: ClauseTier) {
-    nativeEngine?.let {
-        it.setTierOf(learnedIndex, tier)
-        return
-    }
-    if (learned.retiredOf(learnedIndex)) return
-    learned.store[learnedIndex, GeneralLearnedRows.TIER] = tier.ordinal
-}
+internal fun PropagationState.setLearnedClauseTier(learnedIndex: Int, tier: ClauseTier) =
+    learnedPolicy.setTierOf(learnedIndex, tier)
 
 internal fun PropagationState.learnedClauseUsedSinceReduction(learnedIndex: Int): Boolean =
-    nativeEngine?.usedOf(learnedIndex) ?: learned.usedOf(learnedIndex)
+    learnedPolicy.usedOf(learnedIndex)
 
 // Survivors are cleared at the end of a reduction so the next window measures fresh activity.
-internal fun PropagationState.clearLearnedClauseUsed(learnedIndex: Int) {
-    nativeEngine?.let {
-        it.clearUsed(learnedIndex)
-        return
-    }
-    learned.clearUsed(learnedIndex)
-}
+internal fun PropagationState.clearLearnedClauseUsed(learnedIndex: Int) = learnedPolicy.clearUsed(learnedIndex)
 
 // Drives three-tier promotion.
 internal fun PropagationState.noteLearnedUse(fid: Int) {
@@ -294,9 +273,7 @@ internal fun PropagationState.noteLearnedUse(fid: Int) {
     }
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
-    noteLearnedStage(idx, LearnedStage.Consumed, 2)
-    if (!learned.usedOf(idx)) learned.importUses.note(learned.store[idx, GeneralLearnedRows.ORIGIN])
-    learned.markUsed(idx)
+    learned.noteUse(idx, learnedKind(idx))
 }
 
 // Survivors renumber contiguously from `problem.numFactors`, and every watcher list, queue and reason field is
@@ -368,7 +345,7 @@ internal fun PropagationState.forgetLearnedClauses(
                 learned.retiredCount++
                 learned.markRetiredBit(w)
             } else {
-                work += learned.trackCapObject(w, learned.store[w, GeneralLearnedRows.PERMANENT] == 1, learnedKind(w))
+                work += learned.trackCapObject(w, learned.permanentOf(w), learnedKind(w))
                 if (propagator !== FlatLearnedClausePropagator) {
                     learned.nonClauseCount++
                     work++
@@ -483,9 +460,7 @@ internal fun PropagationState.noteLearnedBoolReason(factor: Int, delta: Int) {
     val index = factor - baseFactorCount
     if (index !in 0 until learned.size) return
     work += 2L
-    val count = learned.store[index, GeneralLearnedRows.BOOL_REASONS] + delta
-    check(count >= 0)
-    learned.store[index, GeneralLearnedRows.BOOL_REASONS] = count
+    learned.addBoolReasons(index, delta)
 }
 
 internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, refBase: Int) {
@@ -519,7 +494,10 @@ internal fun PropagationState.learnedKind(index: Int): LearnedKind = when (learn
 
 internal fun PropagationState.noteLearnedAssertion(fid: Int) {
     val index = fid - baseFactorCount
-    if (index in 0 until learned.size) noteLearnedStage(index, LearnedStage.Asserted, 1)
+    if (index !in 0 until learned.size || index == objectiveCutoffIndex) return
+    if (learned.hasStage(index, LearnedRowStage.ASSERTED)) return
+    learned.addStage(index, LearnedRowStage.ASSERTED)
+    learned.lifecycle.note(learnedKind(index), LearnedStage.Asserted)
 }
 
 internal fun PropagationState.recheckRetractedLearning(fid: Int) {
@@ -539,19 +517,9 @@ internal fun PropagationState.deferLearnedAttachment(fid: Int) {
         generalLearnedClauses?.deferAttachment(index)
         return
     }
-    if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) return
-    learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or 4
+    if (learned.hasStage(index, LearnedRowStage.PENDING_ATTACH)) return
+    learned.addStage(index, LearnedRowStage.PENDING_ATTACH)
     learned.pendingAttach.add(fid)
-}
-
-private fun PropagationState.noteLearnedStage(index: Int, stage: LearnedStage, bit: Int) {
-    if (index == objectiveCutoffIndex) return
-    if (learned.store[index, GeneralLearnedRows.STAGES] and bit != 0) return
-    learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or bit
-    learned.lifecycle.note(learnedKind(index), stage)
-    if (stage == LearnedStage.Consumed) {
-        if (learnedClauseOrigin(index) == RETAINED_QUERY_ORIGIN) learned.retainedQueryUses++
-    }
 }
 
 internal fun PropagationState.collectLearnedReferences(retained: BooleanArray, visit: () -> Unit) =
@@ -579,9 +547,9 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
         visit()
         val fid = learned.pendingAttach[i]
         val index = fid - baseFactorCount
-        // A retired row whose metadata slot was released reads only the retired flag, leaving bit 2 clear.
+        // A retired row whose metadata slot was released reads only the retired flag, so it looks unconsumed.
         if (index in 0 until count && !learned.retiredOf(index) &&
-            learned.store[index, GeneralLearnedRows.STAGES] and 2 == 0
+            !learned.hasStage(index, LearnedRowStage.CONSUMED)
         ) protect(fid)
     }
     generalLearnedClauses?.forEachReferencedRow(count, visit, reference)

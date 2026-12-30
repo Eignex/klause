@@ -30,11 +30,10 @@ internal fun PropagationState.endBindingScope() {
     while (index >= floor) {
         work++
         if (index != objectiveCutoffIndex && !learned.retiredOf(index) &&
-            learned.store[index, GeneralLearnedRows.PERMANENT] == 0 &&
-            learned.store[index, GeneralLearnedRows.ORIGIN] == OWN_ORIGIN
+            !learned.permanentOf(index) && learned.originOf(index) == OWN_ORIGIN
         ) {
-            check(learned.store[index, GeneralLearnedRows.BOOL_REASONS] == 0)
-            if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) attached = true
+            check(learned.boolReasonsOf(index) == 0)
+            if (learned.hasStage(index, LearnedRowStage.PENDING_ATTACH)) attached = true
             retireLearnedRow(index)
             retired = true
         }

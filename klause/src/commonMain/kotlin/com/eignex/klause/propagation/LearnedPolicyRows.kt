@@ -5,8 +5,8 @@ import com.eignex.util.arrays.emptyIntArray
 
 internal open class LearnedPolicyRows(
     private val columns: Int,
-    private val retiredFlag: Int,
     private val objectColumns: Boolean,
+    reserve: Boolean = true,
 ) {
     private class Page(capacity: Int, columns: Int, objectColumns: Boolean) : DirectoryPage<Page>() {
         var values = IntArray(capacity * columns)
@@ -22,7 +22,8 @@ internal open class LearnedPolicyRows(
     }
 
     private val directory = MutableIntObjectIndex<Page>()
-    private var primary: Page? = Page(LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns)
+    private var primary: Page? =
+        if (reserve) Page(LEARNED_POLICY_INITIAL_ROWS, columns, objectColumns) else null
 
     // Every installed page after the first is reachable by its index, so a read never walks the directory.
     // Preparation reserves the first chunk, but a store using only the primary page can share the empty
@@ -156,8 +157,8 @@ internal open class LearnedPolicyRows(
         val page = pageAt(index ushr PAGE_SHIFT)
         val slot = index and PAGE_MASK
         if (page == null || page.retained and (1 shl slot) == 0) return when (column) {
-            STAGES -> retiredFlag
-            ORIGIN -> OWN_ORIGIN
+            LearnedRowColumn.STAGES -> LearnedRowStage.RETIRED
+            LearnedRowColumn.ORIGIN -> OWN_ORIGIN
             else -> 0
         }
         return page.values[slot * columns + column]
@@ -199,11 +200,11 @@ internal open class LearnedPolicyRows(
         val slot = size and PAGE_MASK
         val page = pageFor(size ushr PAGE_SHIFT, slot + 1) {}
         page.retained = page.retained or (1 shl slot)
-        if (stage != 0) page.values[slot * columns + STAGES] = stage
-        page.values[slot * columns + LBD] = lbd
-        page.values[slot * columns + PERMANENT] = if (permanent) 1 else 0
-        page.values[slot * columns + TIER] = ClauseTier.UNSET.ordinal
-        page.values[slot * columns + ORIGIN] = origin
+        if (stage != 0) page.values[slot * columns + LearnedRowColumn.STAGES] = stage
+        page.values[slot * columns + LearnedRowColumn.LBD] = lbd
+        page.values[slot * columns + LearnedRowColumn.PERMANENT] = if (permanent) 1 else 0
+        page.values[slot * columns + LearnedRowColumn.TIER] = ClauseTier.UNSET.ordinal
+        page.values[slot * columns + LearnedRowColumn.ORIGIN] = origin
         page.admissions[slot] = admission
         if (objectColumns) checkNotNull(page.propagators)[slot] = value
         size++
@@ -370,12 +371,6 @@ internal open class LearnedPolicyRows(
     }
 
     private companion object {
-        const val LBD = 0
-        const val PERMANENT = 1
-        const val TIER = 2
-        const val STAGES = 4
-        const val ORIGIN = 5
-
         // Compute the size class, update its count and mask, and read the highest occupied bit.
         const val CHUNK_ORDER_WORK = 4L
         const val GENERAL_CHUNK_SHIFT = 7

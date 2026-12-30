@@ -537,7 +537,7 @@ class PropagationState private constructor(
 
     internal val learned: LearnedClauseDb = LearnedClauseDb(
         binaryClauseCount = baseBinaryClauseCount,
-        initializeRows = !usesNativeSat,
+        reserveRows = !usesNativeSat,
         rowOwner = this,
     )
     internal val selectedRetirements = LearnedRetirementRequests()
@@ -585,7 +585,7 @@ class PropagationState private constructor(
         projection.nonIntEventWatcherIntOccurrences
     }
 
-    internal val learnedClauses: List<LearnedPropagator> get() = learned.initializedStore ?: emptyList()
+    internal val learnedClauses: List<LearnedPropagator> get() = learned.store
 
     /** True iff any binary clause is known — the gate for binary-resolution minimization. */
     val hasBinaryClauses: Boolean get() = learned.binaryClauseCount > 0
@@ -821,6 +821,8 @@ class PropagationState private constructor(
     // Declared after `boolPinOrder`, which the native lane reads.
     internal val nativeEngine: NativeSatState? =
         if (usesNativeSat) NativeSatState(this) else null
+
+    internal val learnedPolicy: LearnedRowPolicy get() = nativeEngine?.policy ?: learned
 
     internal var nativeBaseClauses: NativeSatState? = null
         private set
@@ -1388,8 +1390,7 @@ class PropagationState private constructor(
             val fid = learned.pendingAttach[i]
             val index = fid - baseFactorCount
             if (index !in 0 until learned.size || learned.retiredOf(index)) continue
-            learned.store[index, GeneralLearnedRows.STAGES] =
-                learned.store[index, GeneralLearnedRows.STAGES] and 4.inv()
+            learned.clearStage(index, LearnedRowStage.PENDING_ATTACH)
             propEnq(fid)
         }
         learned.pendingAttach.clear()

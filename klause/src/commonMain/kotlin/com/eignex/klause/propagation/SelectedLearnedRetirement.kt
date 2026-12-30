@@ -1,19 +1,13 @@
 package com.eignex.klause.propagation
 
-internal fun PropagationState.learnedAdmissionKey(index: Int): Long =
-    nativeEngine?.admissionKeyOf(index) ?: learned.store.admission(index)
+internal fun PropagationState.learnedAdmissionKey(index: Int): Long = learnedPolicy.admissionKeyOf(index)
 
 internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): LearnedRetirementStatus? {
-    nativeEngine?.let {
-        if (index !in 0 until it.count || it.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
-        return if (it.permanentOf(index)) LearnedRetirementStatus.Unsupported else null
-    }
-    if (index !in 0 until learned.size || learned.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
-    val prop = learned.store[index]
-    return if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 ||
-        prop !== FlatLearnedClausePropagator ||
-        learned.store[index, GeneralLearnedRows.STAGES] and 16 == 0
-    ) LearnedRetirementStatus.Unsupported else null
+    val rows = learnedPolicy
+    if (index !in 0 until rows.size || rows.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
+    val selectable = nativeEngine != null ||
+        (learned.store[index] === FlatLearnedClausePropagator && learned.hasStage(index, LearnedRowStage.PURE_BOOL))
+    return if (rows.permanentOf(index) || !selectable) LearnedRetirementStatus.Unsupported else null
 }
 
 internal fun PropagationState.retireSelectedLearnedClause(
@@ -41,15 +35,12 @@ private fun PropagationState.retireSelectedGeneralClause(
         prop === FlatLearnedClausePropagator -> generalLearnedClauses?.literalCountOf(index) ?: 0
         else -> return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
     }
-    val stages = learned.store[index, GeneralLearnedRows.STAGES]
-    if (stages and 16 == 0) {
+    if (!learned.hasStage(index, LearnedRowStage.PURE_BOOL)) {
         return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
     }
-    if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 || length <= 1 ||
-        learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
-        stages and 4 != 0 ||
-        stages and GeneralLearnedClauses.RECHECK_QUEUED_STAGE != 0 ||
-        stages and 1 == 0
+    if (learned.permanentOf(index) || length <= 1 || learned.boolReasonsOf(index) > 0 ||
+        learned.hasStage(index, LearnedRowStage.PENDING_ATTACH or LearnedRowStage.RECHECK_QUEUED) ||
+        !learned.hasStage(index, LearnedRowStage.ASSERTED)
     ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
     budget.fund(32L)
     retireLearnedRow(index)

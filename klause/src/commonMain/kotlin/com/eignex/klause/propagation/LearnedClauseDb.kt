@@ -2,54 +2,32 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
-import com.eignex.klause.solver.search.LearnedStage
-import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.storage.borrowBackingArray
 
 // Every learned constraint is stored as a `Propagator`, so clauses and PB constraints share the policy columns
 // and forgetting machinery. Registration, lookup and pruning live in `ClauseDb.kt`.
 internal class LearnedClauseDb(
     // Gates binary-resolution minimization. Never decremented on forgetting, which only costs a no-op pass.
     var binaryClauseCount: Int,
-    initializeRows: Boolean = true,
+    reserveRows: Boolean = true,
     rowOwner: PropagationState? = null,
-) {
-    val lifecycle = LearnedLifecycle()
+) : LearnedRowPolicy(LearnedPolicyRows(GENERAL_COLUMNS, objectColumns = true, reserveRows), LearnedLifecycle()) {
+    val store = GeneralLearnedRows(rows)
     val pendingAttach = IntArrayList()
-    internal val capCandidates = IntArrayList(1)
-    internal val capRanking = LearnedCapRanking(capCandidates)
-    internal var permanentClauseCount = 0
     internal var permanentArithmeticCount = 0
     internal var nonClauseCount = 0
-    internal var retiredCount = 0
     internal var watchCleanupLiteral = 0
     internal var watchCleanupIndex = 0
     internal var sweptRetirements = 0
     internal var sweepingRetirements = -1
     internal var deferredWatchTrimWork = 0L
     internal var deferredWatchTrimScratch = 0L
-    internal var capCalls = 0L
-    internal var capWork = 0L
-    internal var capVisits = 0L
-    internal var capBoundaryDefers = 0L
-    internal var capPreparationDefers = 0L
     private var capAllocationCharged = false
-
-    private val rowStore = if (initializeRows) lazyOf(GeneralLearnedRows(rowOwner))
-    else lazy(LazyThreadSafetyMode.NONE) { GeneralLearnedRows(rowOwner) }
-    val store: GeneralLearnedRows get() = rowStore.value
-    val initializedStore: GeneralLearnedRows? get() = if (rowStore.isInitialized()) store else null
     internal var integerRows: LearnedIntegerRows? = null
 
-    val importUses = OriginCounts()
-    var retainedQueryUses = 0L
-
-    val size: Int get() = initializedStore?.size ?: 0
-
-    internal val activeCount: Int get() = size - retiredCount
-
-    internal fun retiredOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RETIRED != 0
+    init {
+        if (reserveRows) rowOwner?.let { it.preparationIndexWork += rows.preparationWork }
+    }
 
     // One bit per slot mirrors the retired stage, so the propagation path tests retirement without reading the row
     // page. Bits at or past `size` stay clear: retirement sets one below it, and compaction clears the set and marks
@@ -75,81 +53,47 @@ internal class LearnedClauseDb(
         retiredBits = EMPTY_RETIRED_BITS
     }
 
-    internal fun usedOf(index: Int): Boolean = store[index, GeneralLearnedRows.STAGES] and RECENT_USED != 0
-    internal fun markUsed(index: Int) {
-        store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RECENT_USED
-    }
-    internal fun clearUsed(index: Int) {
-        if (retiredOf(index)) return
-        store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] and RECENT_USED.inv()
-    }
-
     internal fun trackCapObject(index: Int, isPermanent: Boolean, kind: LearnedKind = LearnedKind.Clause): Long {
         var work = 1L
         if (!capAllocationCharged) {
             work++
             capAllocationCharged = true
         }
-        if (isPermanent) {
-            if (kind == LearnedKind.Clause) permanentClauseCount++ else permanentArithmeticCount++
-        } else {
-            if (capCandidates.size == capCandidates.borrowBackingArray().size) work += capCandidates.size * 3L
-            capCandidates.add(index)
-        }
+        if (!isPermanent) return work + addCapCandidate(index)
+        if (kind == LearnedKind.Clause) permanentClauseCount++ else permanentArithmeticCount++
         return work
     }
 
-    internal fun resetCapIndex(): Long {
-        permanentClauseCount = 0
+    override fun resetCapIndex(): Long {
         permanentArithmeticCount = 0
         nonClauseCount = 0
-        retiredCount = 0
         watchCleanupLiteral = 0
         watchCleanupIndex = 0
         sweptRetirements = 0
         sweepingRetirements = -1
         deferredWatchTrimWork = 0L
         deferredWatchTrimScratch = 0L
-        capCandidates.clear()
-        capRanking.reset()
-        return initializedStore?.resetRetirements() ?: 0L
+        return super.resetCapIndex()
     }
 
-    internal fun retire(index: Int, kind: LearnedKind) {
-        check(store[index, GeneralLearnedRows.PERMANENT] == 0 && !retiredOf(index))
-        store[index, GeneralLearnedRows.STAGES] = store[index, GeneralLearnedRows.STAGES] or RETIRED
+    override fun retire(index: Int, kind: LearnedKind) {
+        super.retire(index, kind)
         markRetiredBit(index)
-        retiredCount++
-        enqueueRetiredMetadata(index)
         if (kind != LearnedKind.Clause) nonClauseCount--
-        lifecycle.note(kind, LearnedStage.Retired)
     }
 
-    internal fun enqueueRetiredMetadata(index: Int) = store.enqueueRetired(index)
-
-    internal fun releaseRetiredMetadata() = store.releaseRetired()
-
-    internal fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
-        "learnedCapGeneralBackend" to 1L,
-        "learnedCapCalls" to capCalls,
-        "learnedCapWork" to capWork,
-        "learnedCapVisits" to capVisits,
-        "learnedCapBoundaryDefers" to capBoundaryDefers,
-        "learnedCapFloorDefers" to 0L,
-        "learnedCapPreparationDefers" to capPreparationDefers,
-        "learnedCapRankedPasses" to capRanking.passes,
-        "learnedCapPermanentClauses" to permanentClauseCount.toLong(),
-        "learnedCapPermanentArithmetic" to permanentArithmeticCount.toLong(),
-        "learnedCapNonClauseFloor" to 0L,
-        "learnedCapActiveArithmetic" to nonClauseCount.toLong(),
-        "learnedCapRetainedSlots" to size.toLong(),
-        "learnedCapRetiredSlots" to retiredCount.toLong(),
-        "learnedCapActiveClauses" to activeCount.toLong(),
-    )
+    override fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else {
+        super.capWindowStatistics() + mapOf(
+            "learnedCapGeneralBackend" to 1L,
+            "learnedCapFloorDefers" to 0L,
+            "learnedCapPermanentArithmetic" to permanentArithmeticCount.toLong(),
+            "learnedCapNonClauseFloor" to 0L,
+            "learnedCapActiveArithmetic" to nonClauseCount.toLong(),
+        )
+    }
 
     private companion object {
-        const val RETIRED = 8
-        const val RECENT_USED = 32
+        const val GENERAL_COLUMNS = 6
         val EMPTY_RETIRED_BITS = LongArray(0)
     }
 }
