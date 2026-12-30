@@ -293,7 +293,7 @@ internal class BnbNodeLpDriver(
             val metrics = solver.lastMetrics
             stats.observeEngineCost(LpRoute.NODE, metrics)
             pivots += metrics.pivots
-            reusedWarm = lastSolveUsedWarm || metrics.warmStarted || basis != null
+            reusedWarm = lastSolveUsedWarm || metrics.warmHits > 0 || basis != null
             return solved
         }
         var solved = attempt(warm)
