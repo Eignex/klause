@@ -46,38 +46,17 @@ internal fun tryConvexPolynomialOptimum(
     val model = polynomialQuadraticModel(conditioned, objective, realCount, bools, arithmetic, control) ?: return null
     val candidates = QuadraticCandidates(control)
     val checker = QuadraticCertification(control)
-    for (active in candidates.activeRowGuesses(model, List(realCount) { 0.0 })) {
-        val stationary = candidates.stationary(model, active) ?: continue
-        val bound = checker.bound(model, stationary) ?: continue
-        val optimum = checker.optimum(bound) ?: continue
-        val assignment = QfNraAssignment(
-            BooleanArray(boolCount) {
-                arithmetic.step()
-                bools[it] ?: false
-            },
-            optimum.point.map(algebraic::rational),
-        )
-        val coordinates = assignment.reals.withIndex().associate { it.index to it.value }
-        val source = PolynomialFormula.normalize(formula, arithmetic)
-        val atoms = IntArray(source.atoms.size) { index ->
+    val optimum = candidates.solveConvexExact(model, checker, QUADRATIC_ACTIVE_ROW_GUESSES) ?: return null
+    val assignment = QfNraAssignment(
+        BooleanArray(boolCount) {
             arithmetic.step()
-            val atom = source.atoms[index]
-            if (atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates)))) PolynomialFormula.TRUE
-            else PolynomialFormula.FALSE
-        }
-        val truth = IntArray(boolCount) {
-            arithmetic.step()
-            if (assignment.boolValue(it)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-        }
-        check(source.truth(truth, atoms, arithmetic) == PolynomialFormula.TRUE)
-        val originalObjective = expandedPolynomial(objective, arithmetic)
-        check(algebraic.compare(
-            algebraic.evaluate(originalObjective, coordinates), algebraic.rational(bound.value),
-        ) == 0)
-        arithmetic.step()
-        return ConvexPolynomialOptimum(formula, objective, assignment, optimum, bools)
-    }
-    return null
+            bools[it] ?: false
+        },
+        optimum.point.map(algebraic::rational),
+    )
+    verifyExactAssignment(formula, objective, boolCount, assignment, optimum.bound.value, arithmetic, algebraic)
+    arithmetic.step()
+    return ConvexPolynomialOptimum(formula, objective, assignment, optimum, bools)
 }
 
 internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: List<Double>): List<List<Int>> =
@@ -87,10 +66,98 @@ internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: 
         for (row in model.rows.indices.take(QUADRATIC_ACTIVE_ROW_GUESSES)) add(listOf(row))
     }.distinct()
 
-internal fun expandedPolynomial(expression: PolynomialExpression, arithmetic: PolynomialArithmetic): Polynomial =
-    PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-        expression, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
-    ), arithmetic).atoms.single().polynomial
+internal fun tryConvexCompactOptimum(
+    atoms: List<PolynomialAtom>,
+    objective: Polynomial,
+    dimension: Int,
+    arithmetic: PolynomialArithmetic,
+    control: QuadraticControl,
+): CheckedQuadraticOptimum? {
+    val model = compactQuadraticModel(atoms, objective, dimension, arithmetic, control) ?: return null
+    val candidates = QuadraticCandidates(control)
+    val checker = QuadraticCertification(control)
+    return candidates.solveConvexExact(model, checker, QUADRATIC_ACTIVE_ROW_GUESSES)
+}
+
+internal fun compactQuadraticModel(
+    atoms: List<PolynomialAtom>,
+    objective: Polynomial,
+    dimension: Int,
+    arithmetic: PolynomialArithmetic,
+    control: QuadraticControl,
+): QuadraticModel? {
+    control.matrix(dimension)
+    val rows = compactAffineRows(atoms, dimension, arithmetic) ?: return null
+    return buildQuadraticModel(objective, dimension, rows, arithmetic)
+}
+
+internal fun compactAffineRows(
+    atoms: List<PolynomialAtom>,
+    dimension: Int,
+    arithmetic: PolynomialArithmetic,
+): List<QuadraticRow>? {
+    val rows = ArrayList<QuadraticRow>(atoms.size)
+    for (atom in atoms) {
+        arithmetic.step()
+        val relation = when (atom.relation) {
+            PolynomialRelation.EQ -> QuadraticRowRelation.EQ
+            PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
+            PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
+            PolynomialRelation.NE -> return null
+        }
+        var polynomial = atom.polynomial
+        if (atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT) {
+            polynomial = arithmetic.negate(polynomial)
+        }
+        val coefficients = affineCoefficients(polynomial, dimension, arithmetic) ?: return null
+        rows += QuadraticRow(coefficients, polynomial.coefficient(Monomial.ONE).negated(), relation)
+    }
+    return rows
+}
+
+internal fun verifyExactAssignment(
+    formula: PolynomialRealFormula,
+    objective: PolynomialExpression?,
+    boolCount: Int,
+    assignment: QfNraAssignment,
+    expectedObjective: BigFraction?,
+    arithmetic: PolynomialArithmetic,
+    algebraic: AlgebraicArithmetic,
+) {
+    val coordinates = assignment.reals.withIndex().associate { it.index to it.value }
+    val source = PolynomialFormula.normalize(formula, arithmetic)
+    val atoms = IntArray(source.atoms.size) { index ->
+        arithmetic.step()
+        val atom = source.atoms[index]
+        if (atom.holds(algebraic.sign(algebraic.evaluate(atom.polynomial, coordinates)))) PolynomialFormula.TRUE
+        else PolynomialFormula.FALSE
+    }
+    val truth = IntArray(boolCount) {
+        arithmetic.step()
+        if (assignment.boolValue(it)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+    }
+    check(source.truth(truth, atoms, arithmetic) == PolynomialFormula.TRUE)
+    if (objective != null && expectedObjective != null) {
+        val originalObjective = expandedPolynomial(objective, arithmetic)
+        check(algebraic.compare(
+            algebraic.evaluate(originalObjective, coordinates), algebraic.rational(expectedObjective),
+        ) == 0)
+    }
+}
+
+internal fun expandedPolynomial(
+    expression: PolynomialExpression,
+    arithmetic: PolynomialArithmetic,
+    fixed: Map<Int, BigFraction> = emptyMap(),
+): Polynomial =
+    PolynomialFormula.normalize(
+        PolynomialRealFormula.Atom(
+            expression, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
+        ),
+        arithmetic,
+        fixed,
+        sharePredicates = false,
+    ).atoms.single().polynomial
 
 internal fun polynomialQuadraticModel(
     formula: PolynomialRealFormula,
@@ -103,6 +170,15 @@ internal fun polynomialQuadraticModel(
     control.matrix(dimension)
     val rows = affineRows(formula, dimension, bools, arithmetic) ?: return null
     val polynomial = expandedPolynomial(objective, arithmetic)
+    return buildQuadraticModel(polynomial, dimension, rows, arithmetic)
+}
+
+private fun buildQuadraticModel(
+    polynomial: Polynomial,
+    dimension: Int,
+    rows: List<QuadraticRow>,
+    arithmetic: PolynomialArithmetic,
+): QuadraticModel? {
     val linear = MutableList(dimension) { BigFraction.ZERO }
     val hessian = List(dimension) { MutableList(dimension) { BigFraction.ZERO } }
     for (term in polynomial.terms) {
