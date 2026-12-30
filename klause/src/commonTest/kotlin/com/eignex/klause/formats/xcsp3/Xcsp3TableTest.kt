@@ -161,4 +161,30 @@ class Xcsp3TableTest {
     fun `table cells should reject reversed intervals`() {
         assertFailsWith<IllegalArgumentException> { rows("2..1", 1) }
     }
+
+    @Test
+    fun `extension with aliased supports or conflicts should be rejected`() {
+        for (aliased in listOf("""<supports as="t"/>""", """<conflicts as="t"/>""")) {
+            assertFailsWith<UnsupportedXcsp3Exception>(aliased) {
+                Xcsp3.parse(
+                    """<instance type="CSP">
+                      <variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                      <constraints>
+                        <extension><list>x y</list><supports id="t">(0,1)</supports></extension>
+                        <extension><list>x y</list>$aliased</extension>
+                      </constraints>
+                    </instance>""",
+                )
+            }
+        }
+        Xcsp3.parse(
+            """<instance type="CSP">
+              <variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+              <constraints>
+                <extension><list>x y</list><supports id="t">(0,1)</supports></extension>
+                <extension><list>x y</list><supports>(0,1)</supports></extension>
+              </constraints>
+            </instance>""",
+        )
+    }
 }

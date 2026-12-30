@@ -716,13 +716,14 @@ class LocalSearchState private constructor(
         )
     }
 
-    // Reconciles one factor after an external change that left its payload untouched, such as the ratchet tightening
-    // its bound. No flip drives an incremental update, so the factor must maintain break/make brute-force.
-    internal fun reevaluateFactor(factorId: Int) {
+    // Reconciles one factor around an external change that left its payload untouched, such as the ratchet tightening
+    // its bound. Retracting break/make before `update` keeps cached counts aligned with the pre-change degree.
+    internal inline fun reevaluateFactor(factorId: Int, update: () -> Unit = {}) {
         require(!factors[factorId].maintainsBreakMakeIncrementally) {
             "reevaluateFactor expects a brute-force break/make factor (no flip to drive an incremental update)"
         }
         adjustBoolBreakMake(factorId, -1)
+        update()
         updateViolation(factorId)
         adjustBoolBreakMake(factorId, +1)
     }

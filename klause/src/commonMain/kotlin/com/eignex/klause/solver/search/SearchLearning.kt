@@ -23,11 +23,11 @@ private class QueueSweep {
 
     fun next(index: Int): Int = if (index >= write && index < read) read else index
 
-    inline fun compact(ids: IntArrayList, head: Int, budget: SharedReclamationBudget, keep: (Int) -> Boolean) {
+    inline fun compact(ids: IntArrayList, head: Int, budget: ReclamationPreparation, keep: (Int) -> Boolean) {
         read = maxOf(read, head)
         write = maxOf(write, head)
         while (read < ids.size) {
-            budget.pay(1L)
+            budget.fund(1L)
             val id = ids[read++]
             if (keep(id)) ids[write++] = id
         }
@@ -117,8 +117,8 @@ internal class SearchLearning(
         if (clauseId >= 0) store.noteUsedInConflict(clauseId, host)
     }
 
-    fun onRestart(cancelled: () -> Boolean = { false }, charge: () -> Unit = {}) {
-        val budget = SharedReclamationBudget(
+    fun onRestart(cancelled: () -> Boolean = { false }, charge: (Long) -> Unit = {}) {
+        val budget = ReclamationPreparation(
             learnedDb.reclamationWork,
             learnedDb.reclamationScratchBytes,
             cancelled,
@@ -137,7 +137,7 @@ internal class SearchLearning(
             if (!inBindingScope && store.shouldReclaim()) {
                 store.advanceReclamation(budget, ::sweepExternalQueues)
             }
-        } catch (_: SharedReclamationBudget.Stopped) {
+        } catch (_: ReclamationPreparation.Deferred) {
             // Partial reduction or reclamation keeps its cursor; subsequent restarts resume cleanly.
         } finally {
             restarts++
@@ -145,7 +145,7 @@ internal class SearchLearning(
         }
     }
 
-    private fun sweepExternalQueues(budget: SharedReclamationBudget) {
+    private fun sweepExternalQueues(budget: ReclamationPreparation) {
         if (sweepingQueue == 0) {
             pendingAttach.sweep.compact(pendingAttach.ids, pendingAttach.head, budget) { !store.isRetired(it) }
             sweepingQueue++
@@ -223,7 +223,7 @@ internal class SearchLearning(
             store.clearAll()
             clearQueues()
         } else if (store.shouldReclaim()) {
-            val unbounded = SharedReclamationBudget(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+            val unbounded = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
             store.advanceReclamation(unbounded, ::sweepExternalQueues)
         }
     }
@@ -534,10 +534,10 @@ private class DeferredWatchRecheckQueue {
 
     // Heap positions move on backtracks. Level indices are stable and an emptied level can
     // stay in the heap until it comes due, so no heap rebuild is needed.
-    inline fun sweep(budget: SharedReclamationBudget, isRetired: (Int) -> Boolean) {
+    inline fun sweep(budget: ReclamationPreparation, isRetired: (Int) -> Boolean) {
         while (sweepLevel < byLevel.size) {
             if (!levelPaid) {
-                budget.pay(1L)
+                budget.fund(1L)
                 levelPaid = true
             }
             val bucket = byLevel[sweepLevel]

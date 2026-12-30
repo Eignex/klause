@@ -505,6 +505,39 @@ class ArrayTheoryComponentTest {
         assertIs<SearchResult.Exhausted>(session.solve(0))
     }
 
+    @Test
+    fun `extensionality check should stop indeterminate when shared index disequality scans exhaust work`() {
+        val localCc = CongruenceClosureComponent()
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        }
+        val a = localCc.addConstant(ARRAY_SORT)
+        val b = localCc.addConstant(ARRAY_SORT)
+        localCc.separate(a, b)
+        val separateLit = 1 // Lit.make(0, false)
+        repeat(8) {
+            val idx = localCc.addConstant(INDEX_SORT)
+            val selA = localArrays.addSelect(a, idx)
+            val selB = localArrays.addSelect(b, idx)
+            repeat(512) {
+                assertTrue(localCc.addEqualityLiteral(separateLit xor 1, selA, localCc.addConstant(VALUE_SORT)))
+                assertTrue(localCc.addEqualityLiteral(separateLit xor 1, selB, localCc.addConstant(VALUE_SORT)))
+            }
+        }
+        var remaining = Long.MAX_VALUE
+        val control = ExecutionControl(
+            cancellationPredicate = { remaining <= 0L },
+            accounting = WorkMeter { remaining -= it },
+        )
+        val session = SearchSession(listOf(localCc, localArrays), cancellation = control, atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separateLit)))
+
+        remaining = 128L
+        assertEquals(ComponentCheck.Indeterminate, localArrays.check(session))
+        assertTrue(remaining <= 0L)
+    }
+
     private companion object {
         const val INDEX_SORT = 1
         const val VALUE_SORT = 2

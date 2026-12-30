@@ -38,9 +38,9 @@ class FlatLearnedClauseStoreTest {
         }
     }
 
-    private fun unboundedBudget() = SharedReclamationBudget(
-        allowance = Long.MAX_VALUE,
-        scratchAllowance = Long.MAX_VALUE,
+    private fun unboundedBudget() = ReclamationPreparation(
+        maxWork = Long.MAX_VALUE,
+        maxScratchBytes = Long.MAX_VALUE,
         cancelled = { false },
         charge = {},
     )
@@ -58,10 +58,10 @@ class FlatLearnedClauseStoreTest {
         cancelled: () -> Boolean = { false },
     ): Long {
         var charged = 0L
-        val budget = SharedReclamationBudget(allowance, Long.MAX_VALUE, cancelled) { charged++ }
+        val budget = ReclamationPreparation(allowance, Long.MAX_VALUE, cancelled) { charged += it }
         try {
             store.advanceReclamation(budget) {}
-        } catch (_: SharedReclamationBudget.Stopped) {
+        } catch (_: ReclamationPreparation.Deferred) {
             // Expected when a bounded window pauses mid-reclamation.
         }
         return charged
@@ -325,17 +325,17 @@ class FlatLearnedClauseStoreTest {
         store.reduceToCap(survivors.size, unboundedBudget(), {}, {})
         for (id in survivors) store.noteUsedInConflict(id, host)
 
-        assertFailsWith<SharedReclamationBudget.Stopped> {
-            store.reduceToCap(survivors.size, SharedReclamationBudget(0, 64, { false }, {}), {}, {})
+        assertFailsWith<ReclamationPreparation.Deferred> {
+            store.reduceToCap(survivors.size, ReclamationPreparation(0, 64, { false }, {}), {}, {})
         }
         store.addPermanent(intArrayOf(0, 24), 1)
         var finished = false
         for (attempt in survivors.indices) {
             try {
-                store.reduceToCap(survivors.size, SharedReclamationBudget(1, 64, { false }, {}), {}, {})
+                store.reduceToCap(survivors.size, ReclamationPreparation(1, 64, { false }, {}), {}, {})
                 finished = true
                 break
-            } catch (_: SharedReclamationBudget.Stopped) {
+            } catch (_: ReclamationPreparation.Deferred) {
                 continue
             }
         }
@@ -390,8 +390,8 @@ class FlatLearnedClauseStoreTest {
             repeat(400) {
                 if (store.shouldReclaim()) {
                     try {
-                        store.advanceReclamation(SharedReclamationBudget(9, 64, { false }) { work++ }) {}
-                    } catch (_: SharedReclamationBudget.Stopped) {
+                        store.advanceReclamation(ReclamationPreparation(9, 64, { false }) { work += it }) {}
+                    } catch (_: ReclamationPreparation.Deferred) {
                         // The next window continues the same sweep.
                     }
                 }
@@ -457,14 +457,14 @@ class FlatLearnedClauseStoreTest {
     fun `a stopped insertion during signature growth should be safe to retry`() {
         var remaining = Int.MAX_VALUE
         val store = FlatLearnedClauseStore(0, WorkMeter {
-            if (--remaining < 0) throw SharedReclamationBudget.Stopped()
+            if (--remaining < 0) throw ReclamationPreparation.Deferred
         })
         val threshold = LEARNED_INITIAL_SIG_CAPACITY * 3 / 4
         repeat(threshold) { store.add(intArrayOf(2 * it), 1) }
         val pending = intArrayOf(2 * threshold)
 
         remaining = 3
-        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(pending, 1) }
+        assertFailsWith<ReclamationPreparation.Deferred> { store.add(pending, 1) }
         remaining = Int.MAX_VALUE
 
         assertEquals(threshold, store.size)
@@ -537,7 +537,7 @@ class FlatLearnedClauseStoreTest {
         var remaining = Long.MAX_VALUE
         val store = FlatLearnedClauseStore(0, WorkMeter {
             remaining -= it
-            if (remaining < 0L) throw SharedReclamationBudget.Stopped()
+            if (remaining < 0L) throw ReclamationPreparation.Deferred
         })
         val len = 1_500
         val clause = IntArray(len) { if (it == 0) LEARNED_MAX_DENSE_EQ_LITERAL else it * 2 }
@@ -545,7 +545,7 @@ class FlatLearnedClauseStoreTest {
         val reversed = clause.reversedArray()
 
         remaining = len.toLong() + 200L
-        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(reversed, lbd = 4) }
+        assertFailsWith<ReclamationPreparation.Deferred> { store.add(reversed, lbd = 4) }
         assertEquals(1, store.size)
 
         remaining = len.toLong() * 10L
@@ -674,7 +674,7 @@ class FlatLearnedClauseStoreTest {
         var remaining = Long.MAX_VALUE
         val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter {
             remaining -= it
-            if (remaining < 0L) throw SharedReclamationBudget.Stopped()
+            if (remaining < 0L) throw ReclamationPreparation.Deferred
         })
         val setupHost = TrailWatchHost()
         val wideLen = 4 * CANCELLATION_POLL_MAX_INTERVAL
@@ -694,7 +694,7 @@ class FlatLearnedClauseStoreTest {
 
         // Work stop during recheck leaves ternary watches intact so retry completes cleanly.
         remaining = 1L
-        assertFailsWith<SharedReclamationBudget.Stopped> { store.recheck(ternaryId, host) }
+        assertFailsWith<ReclamationPreparation.Deferred> { store.recheck(ternaryId, host) }
         remaining = Long.MAX_VALUE
 
         // Retrying both succeeds and moves their watches off literal 0.

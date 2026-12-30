@@ -92,6 +92,7 @@ class SearchRun internal constructor(
         }
 
     init {
+        session.queryRootLevel = queryRoot
         params.restart.beginRun()
     }
 
@@ -809,6 +810,7 @@ class SearchRun internal constructor(
             budgetInterrupted) return false
         if (!frontier.retainBooleanRoot(literal, minimumDecisionLevel)) return false
         queryRoot = minimumDecisionLevel + 1
+        session.queryRootLevel = queryRoot
         return true
     }
 
@@ -835,6 +837,7 @@ class SearchRun internal constructor(
 
     private fun resetAt(root: Int) {
         queryRoot = root
+        session.queryRootLevel = root
         frontier.clear()
         decisions = 0L
         decisionsSinceRestart = 0L

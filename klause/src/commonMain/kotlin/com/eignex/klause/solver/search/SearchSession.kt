@@ -106,6 +106,7 @@ class SearchSession(
 
     // The refutation the traversal of an assumption query met at its conditioned root.
     internal var queryRootConflict: SearchExplanation? = null
+    internal var queryRootLevel: Int = 0
     private var lastPushCreatedLevel = false
 
     // True from a retraction in which a component asked for propagation until that propagation is complete. Whatever it
@@ -645,6 +646,7 @@ class SearchSession(
     private fun retractTo(decisionLevel: Int) {
         if (decisionLevel == this.decisionLevel) return
         if (bindingTop > 0 && decisionLevel < bindingTop) bindingStale = true
+        if (decisionLevel < queryRootLevel) queryRootLevel = decisionLevel
         trail.retractTo(decisionLevel, if (learning.hasReasons) learnedUnassignments else unassignListener)
         learning.onRetraction(trail.boolTrail.size, decisionLevel)
         owesPropagation = false
@@ -908,7 +910,7 @@ class SearchSession(
 
     internal fun restartAt(decisionLevel: Int): ComponentResult {
         popTo(decisionLevel)
-        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(1L) }
+        learning.onRestart(cancellationRequested) { executionControls.cancellation.charge(it) }
         if (decisionLevel == 0 && bindingTop == 0) {
             exchangeClausesAtRoot()
         }

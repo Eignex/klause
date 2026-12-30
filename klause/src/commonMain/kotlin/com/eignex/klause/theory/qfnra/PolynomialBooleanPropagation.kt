@@ -301,7 +301,7 @@ internal class PolynomialBooleanPropagation(
         restart.onRestart()
         learning.onRestart(
             cancelled = { arithmetic.execution.stopped },
-            charge = { arithmetic.step() },
+            charge = { units -> repeat(units.toInt()) { arithmetic.step() } },
         )
     }
 
