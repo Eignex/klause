@@ -1,13 +1,20 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
@@ -15,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -306,5 +314,100 @@ class DivModSupportsTest {
         for (variable in direct.intDomains.indices) {
             assertEquals(direct.intDomains[variable], state.intDomains[variable])
         }
+    }
+
+    @Test
+    fun `full long range output domain with a hole should not overflow division support filtering`() {
+        val problem = intProblem(
+            DivMod(0, bigIntOf(2), 1, 2),
+            IntDomain(0L, 127L),
+            IntDomain(Long.MIN_VALUE, Long.MAX_VALUE).excludeValue(0L),
+            IntDomain(0L, 1L),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        state.workLimit = state.work + 2048L
+        assertTrue(factor.propagate(state, 0))
+        assertEquals(IntDomain(2L, 127L), state.intDomains[0])
+        assertEquals(IntDomain(1L, 63L), state.intDomains[1])
+    }
+
+    @Test
+    fun `interior deletion on a wide output domain should stay bounded without walking removed span`() {
+        val big = 1_000_000_000_000L
+        val problem = Problem(
+            0,
+            4,
+            arrayOf(
+                IntDomain(big, big + 1L),
+                IntDomain(-1L, 1L),
+                IntDomain(-2L * big, 2L * big),
+                IntDomain(0L, 0L),
+            ),
+            arrayOf<Factor>(DivMod(0, 1, 2, 3)),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        assertTrue(factor.propagate(state, 0))
+        assertEquals(IntDomain(-big - 1L, big + 1L), state.intDomains[2])
+
+        state.currentLevel = 1
+        assertTrue(state.excludeIntValue(2, big - 1L))
+        state.workLimit = state.work + 256L
+        assertTrue(factor.propagate(state, 0))
+        assertTrue(state.work <= state.workLimit)
+        assertEquals(IntDomain(big, big + 1L), state.intDomains[0])
+    }
+
+    @Test
+    fun `lazy division explanations should drive sound conflict learning in search`() {
+        val unsat = Problem(
+            0,
+            4,
+            arrayOf(
+                IntDomain(10L, 15L),
+                IntDomain(3L, 5L),
+                IntDomain(0L, 7L),
+                IntDomain(0L, 4L),
+            ),
+            arrayOf<Factor>(
+                DivMod(0, 1, 2, 3),
+                DivMod(0, bigIntOf(2), 2, 3),
+            ),
+        )
+        val unsatResult = BacktrackSolver(unsat.bake()).solve(
+            BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(500L)),
+        )
+        assertIs<SolveResult.Unsat>(unsatResult)
+
+        val sat = Problem(
+            0,
+            5,
+            arrayOf(
+                IntDomain(7L, 15L),
+                IntDomain(4L, 5L),
+                IntDomain(0L, 7L),
+                IntDomain(0L, 4L),
+                IntDomain(0L, 4L),
+            ),
+            arrayOf<Factor>(
+                DivMod(0, 1, 2, 3),
+                DivMod(0, bigIntOf(3), 2, 4),
+            ),
+        )
+        val satResult = assertIs<SolveResult.Sat>(
+            BacktrackSolver(sat.bake()).solve(
+                BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(500L)),
+            ),
+        )
+        val a = satResult.assignment.intValue(0)
+        val b = satResult.assignment.intValue(1)
+        val q = satResult.assignment.intValue(2)
+        val r1 = satResult.assignment.intValue(3)
+        val r2 = satResult.assignment.intValue(4)
+        assertEquals(a / b, q)
+        assertEquals(a % b, r1)
+        assertEquals(a / 3L, q)
+        assertEquals(a % 3L, r2)
     }
 }

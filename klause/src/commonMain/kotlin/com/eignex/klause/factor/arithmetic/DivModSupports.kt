@@ -6,6 +6,8 @@ import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed
+import com.eignex.klause.propagation.lazyReason
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -55,7 +57,7 @@ internal class DivModSupports(
     private val maxPairs = sourceDividend.span().size * (sourceDivisor?.span()?.size ?: 1)
     val storageCells: Int = 64 + maxPairs * roles.size
     val retained: Boolean = storageCells <= availableCells
-    private val ac4 = if (retained) DivModAc4Index(roles, variables, maxPairs) else null
+    private val compactTable = if (retained) DivModCompactTable(roles, variables, maxPairs) else null
     private val supports = if (retained) emptyArray() else Array(variables.size) { LongHashSet() }
     private val minima = if (retained) LongArray(0) else LongArray(variables.size)
     private val maxima = if (retained) LongArray(0) else LongArray(variables.size)
@@ -155,13 +157,13 @@ internal class DivModSupports(
         coverDomain = null
     }
 
-    fun propagate(state: PropagationState, priorReason: IntArray?, limit: Int): Boolean {
+    fun propagate(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
         ensureBuilt(state)
-        val incremental = ac4
+        val incremental = compactTable
         return if (incremental != null) {
-            incremental.propagate(state, priorReason, limit)
+            incremental.propagate(state, factorId, priorReason, limit)
         } else {
-            filter(state, priorReason, limit)
+            filter(state, factorId, priorReason, limit)
         }
     }
 
@@ -203,7 +205,7 @@ internal class DivModSupports(
 
     // Each operand pair contributes at most one row. An inconsistent alias leaves its slot free.
     private fun append(av: Long, bv: Long?, quotient: Long, remainder: Long) {
-        val incremental = ac4
+        val incremental = compactTable
         if (incremental != null) {
             incremental.recordTuple(av, bv, quotient, remainder)
             return
@@ -239,7 +241,7 @@ internal class DivModSupports(
         }
     }
 
-    private fun filter(state: PropagationState, priorReason: IntArray?, limit: Int): Boolean {
+    private fun filter(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
         if (!canResumeFilter(state)) resetFilter(priorReason)
         return try {
             if (filterPhase == FILTER_SCAN) {
@@ -249,7 +251,7 @@ internal class DivModSupports(
                 pruneBoundsDone = false
                 pruneExcludeStarted = false
             }
-            val ok = pruneDomains(state, limit)
+            val ok = pruneDomains(state, factorId, limit)
             clearFilter()
             ok
         } catch (stop: FinitePropagationInterrupted) {
@@ -312,9 +314,9 @@ internal class DivModSupports(
         }
     }
 
-    private fun pruneDomains(state: PropagationState, limit: Int): Boolean {
+    private fun pruneDomains(state: PropagationState, factorId: Int, limit: Int): Boolean {
         while (pruneColumn < variables.size) {
-            if (!pruneColumnValues(state, pruneColumn, limit)) return false
+            if (!pruneColumnValues(state, factorId, pruneColumn, limit)) return false
             pruneColumn++
             pruneBoundsDone = false
             pruneExcludeStarted = false
@@ -322,7 +324,7 @@ internal class DivModSupports(
         return true
     }
 
-    private fun pruneColumnValues(state: PropagationState, column: Int, limit: Int): Boolean {
+    private fun pruneColumnValues(state: PropagationState, factorId: Int, column: Int, limit: Int): Boolean {
         val values = supports[column]
         if (values.isEmpty()) return false
         val variable = variables[column]
@@ -330,7 +332,12 @@ internal class DivModSupports(
             // Supports are a subset of the live domain, so equal counts prove there is no edit.
             if (state.intDomains[variable].spanOrNull(limit.toLong())?.size == values.size) return true
             if (!filterReasonReady) {
-                filterReason = if (state.currentLevel == 0) null else collectHoleAndBoundAntecedents(state, roles)
+                filterReason = when {
+                    state.currentLevel == 0 -> null
+                    state.undoLogging && factorId in 0 until state.totalFactorCount ->
+                        state.lazyReason(emptyIntArray(), factorId)
+                    else -> collectHoleAndBoundAntecedents(state, roles)
+                }
                 filterReasonReady = true
             }
             if (!state.tightenIntMin(variable, minima[column], filterReason) ||
