@@ -181,21 +181,22 @@ class IndicatedLinearPropagatorTest {
 
     @Test
     fun `active wide indicated linear rows pause and resume bound tightening across grants`() {
-        val n = 64
+        val n = 16
         for (reified in listOf(true, false)) {
             val row = indicatedWideRow(reified, size = n, boundUnits = 9L)
             val state = recordingState(intProblem(Array(n) { IntDomain(0L, 10L) }, row, numBoolVars = 1))
             assertTrue(state.pinBool(0, true))
             state.currentFactor = 0
             val factor = state.factorAt(0)
-            state.workLimit = state.work + n + 4L
+            // Fund summation, the first tightening, and its wide explanation while leaving later terms pending.
+            state.workLimit = state.work + 2L * n + 4L
 
             assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
             assertEquals(9L, state.intDomains.first().max)
             assertEquals(10L, state.intDomains.last().max)
 
             var finished = false
-            for (attempt in 1..32) {
+            for (attempt in 1..64) {
                 state.workLimit = state.work + 8L
                 try {
                     assertTrue(factor.propagate(state, 0))

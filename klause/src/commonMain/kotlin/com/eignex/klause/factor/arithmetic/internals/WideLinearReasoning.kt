@@ -287,8 +287,11 @@ private class WideScan(
     }
 
     fun enforceTerms(state: PropagationState): Boolean {
-        if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
-        if (excluded != null && sumLo == excluded && sumHi == excluded) return false
+        val hi = upper
+        val lo = lower
+        val ex = excluded
+        if ((hi != null && sumLo > hi) || (lo != null && sumHi < lo)) return false
+        if (ex != null && sumLo == ex && sumHi == ex) return false
         while (next < vars.size) {
             // A suspended reason already paid for its term. A completed side is a no-op on retry.
             if (pendingReason == null) visit(state)
@@ -301,15 +304,18 @@ private class WideScan(
     fun settleReason(state: PropagationState, useLo: Boolean?): IntArray? = reason(state, i = -1, useLo = useLo)
 
     private fun enforceTerm(state: PropagationState, i: Int): Boolean {
-        if (excluded != null) {
+        val ex = excluded
+        if (ex != null) {
             val other = sumLo - termLo[i]
             if (other != sumHi - termHi[i]) return true
-            val forbidden = integralQuotientOrNull(excluded - other, coeffs[i]) ?: return true
+            val forbidden = integralQuotientOrNull(ex - other, coeffs[i]) ?: return true
             val v = vars[i]
             return forbidden !in state.intDomains[v] || state.excludeIntValue(v, forbidden, reason(state, i, null))
         }
-        if (upper != null && !enforceSide(state, i, upper - (sumLo - termLo[i]), useLo = true)) return false
-        return lower == null || enforceSide(state, i, lower - (sumHi - termHi[i]), useLo = false)
+        val hi = upper
+        val lo = lower
+        if (hi != null && !enforceSide(state, i, hi - (sumLo - termLo[i]), useLo = true)) return false
+        return lo == null || enforceSide(state, i, lo - (sumHi - termHi[i]), useLo = false)
     }
 
     private fun enforceSide(state: PropagationState, i: Int, room: BigInt, useLo: Boolean): Boolean {
@@ -323,9 +329,10 @@ private class WideScan(
 
     // A disequality needs both bounds of each pinned term. A side needs only the endpoint used in its sum.
     private fun reason(state: PropagationState, i: Int, useLo: Boolean?): IntArray? {
-        if (state.currentLevel == 0 && auxLit == null && premises == null) return null
+        val aux = auxLit
+        if (state.currentLevel == 0 && aux == null && premises == null) return null
         val out = pendingReason ?: ReasonLiterals().also {
-            if (auxLit != null) it.add(auxLit)
+            if (aux != null) it.add(aux)
             if (useLo != null) it.addAll(premises)
             pendingReason = it
         }

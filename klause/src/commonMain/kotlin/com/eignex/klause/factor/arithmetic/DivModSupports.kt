@@ -396,8 +396,9 @@ internal class DivModSupports(
         values: LongHashSet,
         limit: Int,
     ): Boolean {
-        val domain = state.intDomains[variable].spanOrNull(limit.toLong()) ?: return true
-        if (domain.size == values.size) return true
+        val domain = state.intDomains[variable]
+        val span = domain.spanOrNull(limit.toLong()) ?: return true
+        if (span.size == values.size) return true
         var value = if (pruneExcludeStarted) domain.ceilingOrNull(pruneExcludeNext) else domain.min
         pruneExcludeStarted = true
         while (value != null) {
