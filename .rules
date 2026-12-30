@@ -148,6 +148,10 @@ Read `klause-bench/README.md` before benchmarking. In short:
 
 - Never ship a simplified or shortcut implementation as the deliverable. Do the full version or surface the
   real scope.
+- Prefer speeding up the general path over splitting out a parallel fast path. A `perf:` change that
+  forks a shared path or adds more than ~150-200 net lines of production code must either replace the
+  old path or show a repeatable, broad win in a lab A/B across a representative panel, never a
+  single-instance or speculative micro-optimization.
 - Never cap constraint size (rows, arity, domain span, factor count) to avoid cost. Routing to a weaker but
   correct encoding is fine; refusing a solvable model is not.
 - When an encoding cannot match the source semantics, reject the input. A wrong answer is worse than a
