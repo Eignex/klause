@@ -106,7 +106,7 @@ internal object BlockedClauseElimination {
                 answers = team.map(lanes, control) { lane, local ->
                     val first = index + lane * BCE_CLAUSES_PER_LANE
                     val results = IntArrayList(BCE_CLAUSES_PER_LANE)
-                    val work = ClauseWork(local, pollEveryMeteredVisit = true)
+                    val work = ClauseWork(local, pollEveryMeteredVisit = false, privateBudget = local.presolveBudget())
                     // Private sparse marks grow with clause width, not the model's variable count per lane.
                     val marks = IntHashSet()
                     for (i in first until first + BCE_CLAUSES_PER_LANE) {
@@ -130,7 +130,9 @@ internal object BlockedClauseElimination {
             val answer = lane[within]
             // Deletions can only remove resolvents. A positive witness stays valid, but deleting an
             // opposite literal may remove the last non-tautological resolvent of a previously failed check.
-            if (answer == Lit.NONE && literals.any { Lit.negate(it) in deletedLiterals }) return null
+            if (answer == Lit.NONE && !deletedLiterals.isEmpty()) {
+                if (literals.any { Lit.negate(it) in deletedLiterals }) return null
+            }
             return answer
         }
 

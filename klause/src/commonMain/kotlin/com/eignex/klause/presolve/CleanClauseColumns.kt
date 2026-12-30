@@ -247,7 +247,11 @@ private fun PresolveMatrix.verifyPinnedUnitClauses(
 
 // Meters clause elimination and polls its stop every `CLAUSE_SCAN_POLL_MASK + 1` visits. With `pollEveryMeteredVisit`
 // a metered control is polled at each visit, so a pass overspends its slice by at most one visit.
-internal class ClauseWork(private val control: ExecutionControl, private val pollEveryMeteredVisit: Boolean) {
+internal class ClauseWork(
+    private val control: ExecutionControl,
+    private val pollEveryMeteredVisit: Boolean,
+    private val privateBudget: PresolveBudget? = null,
+) {
     private var visits = 0
     var stopped = false
         private set
@@ -255,6 +259,13 @@ internal class ClauseWork(private val control: ExecutionControl, private val pol
     fun visit(): Boolean {
         if (stopped) return false
         visits++
+        // A fork owns its whole local quota. Check it at every visit, but walk the containing
+        // cancellation chain only at scan checkpoints and between candidates.
+        if (privateBudget != null) {
+            privateBudget.charge(DEFAULT_PASS_WORK_WEIGHT)
+            stopped = privateBudget.remaining() == 0L || ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && control())
+            return !stopped
+        }
         control.charge(DEFAULT_PASS_WORK_WEIGHT)
         val due = (visits and CLAUSE_SCAN_POLL_MASK) == 0 || (pollEveryMeteredVisit && control.accounting != null)
         if (due && control()) stopped = true
