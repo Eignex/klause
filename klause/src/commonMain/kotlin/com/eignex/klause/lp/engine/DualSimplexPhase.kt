@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
@@ -54,6 +55,7 @@ internal class DualSimplexPhase(
     private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
     private var smallPivotSafeDualStepCeiling = Double.POSITIVE_INFINITY
     private var pivotRowDropFloor = 0.0
+    private var pivotRowEntryBound = Double.POSITIVE_INFINITY
     private val smallPivotCols = IntArrayList()
     private var residualHi = DoubleArray(0)
     private var residualLo = DoubleArray(0)
@@ -92,6 +94,7 @@ internal class DualSimplexPhase(
         rowCols: IntArray,
         rowVals: DoubleArray,
         rowMaxAbs: DoubleArray,
+        maxColNnz: Int,
         cachedValues: Boolean,
         zeroObjective: Boolean,
         feasibilityOnly: Boolean,
@@ -273,7 +276,7 @@ internal class DualSimplexPhase(
                 SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
             }
             val touchedCount = formPivotRow(
-                epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, model.numVars, feasibilityOnly,
+                epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz, model.numVars, feasibilityOnly,
             )
             if (touchedCount >= 0) epoch++
             if (!collectEligibleEntering(
@@ -434,7 +437,9 @@ internal class DualSimplexPhase(
             }
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
             profiled(SimplexProfilePhase.PRICING) {
-                reducedPricing.advance(pivotRow, pivotRowNorm, epoch, touchedCount, q, leaving, spikePivot)
+                reducedPricing.advance(
+                    pivotRow, pivotRowNorm, pivotRowEntryBound, epoch, touchedCount, q, r, leaving, spikePivot,
+                )
             }
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
@@ -631,14 +636,21 @@ internal class DualSimplexPhase(
         rowCols: IntArray,
         rowVals: DoubleArray,
         rowMaxAbs: DoubleArray,
+        maxColNnz: Int,
         numVars: Int,
         feasibilityOnly: Boolean,
     ): Int = profiled(SimplexProfilePhase.PRICING) {
         var maxContribution = 0.0
+        var sumContribution = 0.0
         var hasNonFinite = false
         pivotRow.forEachStored { i, rhoI ->
             val contrib = abs(rhoI) * rowMaxAbs[i]
-            if (!contrib.isFinite()) hasNonFinite = true else if (contrib > maxContribution) maxContribution = contrib
+            if (!contrib.isFinite()) {
+                hasNonFinite = true
+            } else {
+                if (contrib > maxContribution) maxContribution = contrib
+                sumContribution += contrib
+            }
         }
         val dropFloor = if (feasibilityOnly || hasNonFinite || maxContribution == 0.0) {
             0.0
@@ -652,7 +664,20 @@ internal class DualSimplexPhase(
                 rowEntries += (rowPtr[i + 1] - rowPtr[i]).toLong()
             }
         }
-        if (rowEntries == 0L) return@profiled 0
+        if (rowEntries == 0L) {
+            pivotRowEntryBound = 0.0
+            return@profiled 0
+        }
+        pivotRowEntryBound = if (hasNonFinite || !sumContribution.isFinite()) {
+            Double.POSITIVE_INFINITY
+        } else {
+            val rawBound = minOf(sumContribution, maxColNnz.toDouble() * maxContribution)
+            if (!rawBound.isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                rawBound * (1.0 + PIVOT_ENTRY_BOUND_ROUNDING_FACTOR * maxOf(1, pivotRow.count) * UNIT_ROUNDOFF)
+            }
+        }
         work.add(rowEntries)
         observations.dualPivotRowEntries += rowEntries
         val denseThreshold = maxOf(1L, (numVars.toDouble() * tuning.dualPivotRowDenseRatio).toLong())
@@ -1584,6 +1609,7 @@ internal class DualSimplexPhase(
 
     private companion object {
         const val DENSE_PIVOT_ROW: Int = -1
+        const val PIVOT_ENTRY_BOUND_ROUNDING_FACTOR: Double = 4.0
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L

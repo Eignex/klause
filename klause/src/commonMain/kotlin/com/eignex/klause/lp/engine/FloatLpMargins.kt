@@ -48,6 +48,12 @@ internal fun carriedStateDriftAllowance(simplexTolerance: Double = SIMPLEX_TOLER
     10.0 * simplexTolerance
 internal fun simplexHarrisTolerance(tolerance: Double = SIMPLEX_TOLERANCE): Double = 0.5 * tolerance
 
+// Largest share of remaining carried-pricing drift allowance that the pivot-row upper bound may spend in one
+// pivot without computing exact per-column rounding ratios. At 1/512, even 200 consecutive fast pivots up to
+// `defaultRefactorUpdateLimit` consume at most `1 - (511/512)^200 < 33%` of remaining drift and cannot exhaust
+// the allowance on their own; larger bounds fall back to exact per-column drift.
+internal const val CARRIED_PRICE_FAST_DRIFT_BUDGET_SHARE: Double = 1.0 / 512.0
+
 // Minimum relative pivot ratio in triangular crash basis construction: fixed-node MIP/LP A/B over 1e-9..1e-4
 // tied verdicts and objectives with 1e-7 giving the lowest total LP work.
 internal const val DEFAULT_MIN_CRASH_PIVOT_RATIO: Double = 1e-7

@@ -13,6 +13,7 @@ internal class SimplexMatrixView(
     val rowCols: IntArray,
     val rowVals: DoubleArray,
     val rowMaxAbs: DoubleArray,
+    val maxColNnz: Int,
 ) {
     private val sourcePointers = numerical.colPtr
     private val sourceRows = numerical.rowIdx
