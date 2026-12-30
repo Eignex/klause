@@ -7,6 +7,7 @@ import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.runWithin
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -65,7 +66,7 @@ internal class FiniteBnbSearch(
     nodeBudget = params.nodeBudget,
     lpWorkPerNode = bnbConfig.tuning.bnbLpWorkPerNode,
     opensOnEmptySlice = true,
-), GapBoundedSearch {
+), GapBoundedSearch, SlicePreparation {
 
     private var fallback: ResumableSearch? = null
     private var fallbackSolve: ResumableSolve? = null
@@ -99,21 +100,53 @@ internal class FiniteBnbSearch(
     private var openingWork = 0L
     private var openingConsumed = false
 
-    override val preparationPending: Boolean get() = opening != null
+    override var slicePreparationOnly: Boolean = false
+        private set
+
+    override val preparationPending: Boolean
+        get() = opening != null || fallback?.preparationPending == true || fallbackSolve?.preparationPending == true
 
     override fun runSlice(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         require(objective != null) { "use BnbSolve for satisfaction searches without an objective" }
-        val remaining = prepareSlice(allowance) ?: return null
-        return super.runSlice(remaining, onIncumbent)
+        slicePreparationOnly = false
+        val openedBefore = openingConsumed
+        val remaining = prepareSlice(allowance) ?: run {
+            slicePreparationOnly = true
+            return null
+        }
+        val verdict = super.runSlice(remaining, onIncumbent)
+        if (verdict == null) {
+            val delegated = fallback as? SlicePreparation
+            slicePreparationOnly = when {
+                delegated != null -> delegated.slicePreparationOnly
+                !openedBefore && (remaining.nodes == 0L || remaining.pause.isCancelled()) -> true
+                else -> false
+            }
+        }
+        return verdict
     }
 
     override fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         require(objective == null) { "BnbSolve requires a null objective" }
-        val remaining = prepareSlice(SliceAllowance(global, sliceMillis, sliceNodes)) ?: return null
-        return super.runSolveSlice(global, remaining.millis, remaining.nodes)
+        slicePreparationOnly = false
+        val openedBefore = openingConsumed
+        val remaining = prepareSlice(SliceAllowance(global, sliceMillis, sliceNodes)) ?: run {
+            slicePreparationOnly = true
+            return null
+        }
+        val verdict = super.runSolveSlice(global, remaining.millis, remaining.nodes)
+        if (verdict == null) {
+            val delegated = fallbackSolve as? SlicePreparation
+            slicePreparationOnly = when {
+                delegated != null -> delegated.slicePreparationOnly
+                !openedBefore && remaining.nodes == 0L -> true
+                else -> false
+            }
+        }
+        return verdict
     }
 
     override fun delegateSlice(

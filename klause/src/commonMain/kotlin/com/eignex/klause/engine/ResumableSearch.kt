@@ -136,6 +136,11 @@ internal interface SliceWorkAccounting {
     val repaidWork: Long?
 }
 
+internal interface SlicePreparation {
+    // True when the most recent slice spent its whole turn in preparation without entering search.
+    val slicePreparationOnly: Boolean
+}
+
 /**
  * An [Optimizer] whose search state can be paused and resumed across slices, such as
  * [com.eignex.klause.backtrack.BacktrackSolver] and [com.eignex.klause.localsearch.LocalSearchSolver].

@@ -39,7 +39,7 @@ class PortfolioAuxiliaryTrialTest {
         }
 
         assertEquals(listOf(0, 0, 1, 1, 2), reached.take(5))
-        assertEquals(3 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
+        assertEquals(2 + AUXILIARY_SEARCH_WORK_ALLOWANCES, reached.count { it == 1 })
     }
 
     @Test

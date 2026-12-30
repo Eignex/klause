@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -26,7 +27,9 @@ internal class PreparingSatisfaction(
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     allowMixedClauseWatches: Boolean = false,
     nativeWatchProjection: PropagationProblem? = null,
-) : ResumableSolve {
+) : ResumableSolve, SlicePreparation {
+    override var slicePreparationOnly: Boolean = false
+        private set
     private val lifetime = params.cancellation.lifetimeCancellation()
     private var token = params.cancellation
     private val propagationToken = cancelledWhen({ token.deadline() }, { token.workScheduled() }) { token() }
@@ -69,12 +72,16 @@ internal class PreparingSatisfaction(
     override val preparationPending: Boolean get() = query?.preparationPending ?: true
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+        slicePreparationOnly = false
         query?.let {
             token = lifetime or global
             return it.runSlice(global, sliceMillis, sliceNodes)
         }
         check(!closed) { "query is closed" }
-        if (sliceNodes == 0L) return null
+        if (sliceNodes == 0L) {
+            slicePreparationOnly = true
+            return null
+        }
         val deadline = if (sliceMillis ==
             Long.MAX_VALUE) null else TimeSource.Monotonic.markNow() + sliceMillis.milliseconds
         val start = work
@@ -108,8 +115,13 @@ internal class PreparingSatisfaction(
                 (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
             } ?: Long.MAX_VALUE
             token = lifetime or global
+            if (remaining == 0L || millis == 0L || token()) {
+                slicePreparationOnly = true
+                return null
+            }
             return handle.runSlice(global, millis, remaining)
         }
+        slicePreparationOnly = true
         return null
     }
 

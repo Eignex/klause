@@ -17,6 +17,7 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.result.MinimizeResult
@@ -280,6 +281,7 @@ class Portfolio(
                 } else {
                     handle.runSlice(run.token, millis, nodesFor(claim, run.activeTurn))
                 }
+                updateClaimPreparing(claim, handle)
             }
 
             override fun runToEnd(token: ExecutionControl) {
@@ -653,6 +655,7 @@ class Portfolio(
                         handle.runSlice(countedAllowance(claim, run.token, millis)) { accept(claim, it) }
                     else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
                 }
+                updateClaimPreparing(claim, handle)
             }
 
             // Local-search segments restart from the shared incumbent, bounded by their own counted work.
@@ -1005,6 +1008,14 @@ class Portfolio(
                 segment.retiring()
                 run.retire(arm, retirementCause(failure))
             }
+        }
+    }
+
+    private fun updateClaimPreparing(claim: PortfolioClaim, handle: ResumableHandle) {
+        claim.preparing = when {
+            (handle as? SlicePreparation)?.slicePreparationOnly == true -> true
+            !handle.preparationPending -> false
+            else -> claim.preparing
         }
     }
 

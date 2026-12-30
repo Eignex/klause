@@ -10,6 +10,7 @@ import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
@@ -92,7 +93,8 @@ internal class CoreGuidedSearch(
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : ResumableSearch,
-    ReseedGuard {
+    ReseedGuard,
+    SlicePreparation {
     private val opened = timeSource.markNow()
     private var activeTime = Duration.ZERO
     private var activeSlice: TimeMark? = null
@@ -284,6 +286,10 @@ internal class CoreGuidedSearch(
     override val initialWork: Long = work
     override val canReseed: Boolean get() = false
 
+    override var slicePreparationOnly: Boolean = false
+        private set
+    private var sliceSearched = false
+
     // A disjoint query can be deep in its tree while earlier cores wait for relaxation.
     override val preparationPending: Boolean
         get() = !closed && candidate == null && (transitionPreparation != null || flushPreparation != null ||
@@ -295,10 +301,14 @@ internal class CoreGuidedSearch(
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
+        slicePreparationOnly = false
         terminal?.let { return it }
         check(!closed) { "search is closed" }
         val token = lifetime or global
-        if (token()) return null
+        if (token()) {
+            slicePreparationOnly = preparationPending
+            return null
+        }
         continuationCaller = global
         fundContinuation()
         if (base.rootDeductions is PropagationResult.Unsat) {
@@ -319,7 +329,12 @@ internal class CoreGuidedSearch(
         val remainingWork = activeWorkLimit?.let { (it - work).coerceAtLeast(0L) }
         val allowance = if (remainingWork == null) offered else if (offered < 0L) remainingWork
         else minOf(offered, remainingWork)
-        if (allowance == 0L) return null
+        if (allowance == 0L) {
+            slicePreparationOnly = preparationPending
+            return null
+        }
+        val startedPreparing = preparationPending
+        sliceSearched = false
         val sliceStart = timeSource.markNow()
         val deadline = if (workOnly || sliceDuration.isInfinite()) null else sliceStart + sliceDuration
         val segment = object : ExecutionControl() {
@@ -345,6 +360,7 @@ internal class CoreGuidedSearch(
         try {
             return advance(token, preparation, segment, start, allowance, onIncumbent)
         } finally {
+            slicePreparationOnly = startedPreparing && !sliceSearched && terminal == null
             activeTime += checkNotNull(activeSlice).elapsedNow()
             activeSlice = null
             preparationToken = ExecutionControl.Never
@@ -386,6 +402,7 @@ internal class CoreGuidedSearch(
             }
             if (transitionPreparation != null || terminal != null) continue
             if (candidate != null) {
+                sliceSearched = true
                 publishCandidate(onIncumbent)?.let { return it }
                 continue
             }
@@ -452,6 +469,7 @@ internal class CoreGuidedSearch(
             } finally {
                 querySegment = ExecutionControl.Never
             }
+            if ((handle as? SlicePreparation)?.slicePreparationOnly != true) sliceSearched = true
             if (result == null) {
                 if (rootOnly) {
                     scheduleRelaxation()

@@ -24,7 +24,10 @@ data class PortfolioPhaseStats(
     val initializationNanos: Long = 0,
     /** Handle construction work included in [work]. */
     val initializationWork: Long = 0,
-    /** Segment time with private preparation pending at query selection; included in [nanos]. */
+    /**
+     * Segment time where private preparation remained pending or consumed the segment without searching; included in
+     * [nanos].
+     */
     val preparationNanos: Long = 0,
 )
 

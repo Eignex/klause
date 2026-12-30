@@ -168,6 +168,7 @@ class PreparingMinimizeTest {
 
             assertNull(paused)
             assertFalse(search.preparationPending)
+            assertTrue(search.slicePreparationOnly)
             assertEquals(0.0, search.stats.search.nodes.sum)
             assertEquals(0.0, search.stats.lp.solves.sum)
             assertTrue(samples.isEmpty())
@@ -175,6 +176,7 @@ class PreparingMinimizeTest {
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L, samples::add),
             )
             assertEquals(-4.0, result.objective)
+            assertFalse(search.slicePreparationOnly)
         }
     }
 }
