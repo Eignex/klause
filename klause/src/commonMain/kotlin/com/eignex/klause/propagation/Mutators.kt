@@ -64,7 +64,7 @@ internal fun PropagationState.pinBoolAsDecision(v: Int, value: Boolean): Boolean
 internal fun PropagationState.setIntAsDecision(v: Int, value: Long): Boolean {
     openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
-    if (!undoLogging || value !in d || d.min == d.max) return setIntImpl(v, value, null)
+    if (!undoLogging || !trackExplanations || value !in d || d.min == d.max) return setIntImpl(v, value, null)
     val reason = stampUnexplained(atomVarEq(v, value))
     return tightenIntMinImpl(v, value, reason) && tightenIntMaxImpl(v, value, reason)
 }
@@ -87,14 +87,14 @@ private fun PropagationState.stampUnexplained(atom: Int): IntArray {
 internal fun PropagationState.setIntMaxAsDecision(v: Int, hi: Long): Boolean {
     openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
-    if (undoLogging && hi in d.min until d.max) stampUnexplained(atomVarLe(v, hi))
+    if (undoLogging && trackExplanations && hi in d.min until d.max) stampUnexplained(atomVarLe(v, hi))
     return tightenIntMaxImpl(v, hi, null)
 }
 
 internal fun PropagationState.setIntMinAsDecision(v: Int, lo: Long): Boolean {
     openDecisionLevel(problem.numBoolVars + v)
     val d = intDomains[v]
-    if (undoLogging && lo in (d.min + 1)..d.max) stampUnexplained(atomVarGe(v, lo))
+    if (undoLogging && trackExplanations && lo in (d.min + 1)..d.max) stampUnexplained(atomVarGe(v, lo))
     return tightenIntMinImpl(v, lo, null)
 }
 
@@ -226,7 +226,9 @@ private inline fun PropagationState.tightenBoundImpl(
     // bound atom is cited only for an unexplained move: a propagation's antecedents already imply it, and the atom
     // resolves back to this bound, a same-var cycle 1UIP cannot collapse.
     val snapped = if (isMin) newDomain.min > bound else newDomain.max < bound
-    val ant = if (snapped) {
+    val ant = if (!trackExplanations) {
+        null
+    } else if (snapped) {
         val requested = if (isMin) atomVarGe(v, bound) else atomVarLe(v, bound)
         val priorLit = Lit.make(requested, false)
         val root = rootDomains[v]
@@ -281,6 +283,8 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
     // clauses can prune feasible assignments. Near and far sets stay separate so each flipped atom takes the
     // weakest sufficient one.
     val antNear = when {
+        !trackExplanations -> null
+
         newDomain.min != d.min -> appendPriorBound(
             Lit.make(atomVarGe(v, d.min), false),
             d.min > rootDomains[v].min,
@@ -296,13 +300,14 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
         else -> antecedents
     }
     val ant = when {
+        !trackExplanations -> null
         newDomain.min != d.min -> antecedentsAcrossHoles(v, (value + 1) until newDomain.min, antNear)
         newDomain.max != d.max -> antecedentsAcrossHoles(v, (newDomain.max + 1) until value, antNear)
         else -> antecedents
     }
     val moved = commitDomain(v, newDomain, antMin = ant, antMax = ant)
     // Only an interior carve needs the hole record; a bound move stamps each crossed literal's trail slot.
-    if (moved == 0) pushHoleHist(v, value, currentLevel, antecedents)
+    if (moved == 0) pushHoleHist(v, value, currentLevel, if (trackExplanations) antecedents else null)
     markIntDirty(v, if (moved == 0) IntEvent.VALUE_REMOVED_BIT else moved)
     propagateAtomsForVar(
         v,
@@ -375,7 +380,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     // An unexplained batch leaves each moved bound unexplained, as folding its unexplained edge exclusions would: the
     // prior bound and crossed holes alone do not imply the move.
     val root = rootDomains[v]
-    val antMin = if (newMin != d.min && antecedents != null) {
+    val antMin = if (trackExplanations && newMin != d.min && antecedents != null) {
         citeCrossedSearchHoles(
             v,
             d.min,
@@ -386,7 +391,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     } else {
         null
     }
-    val antMax = if (newMax != d.max && antecedents != null) {
+    val antMax = if (trackExplanations && newMax != d.max && antecedents != null) {
         citeCrossedSearchHoles(
             v,
             newMax + 1,
@@ -397,6 +402,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     } else {
         null
     }
+    val holeAnt = if (trackExplanations) antecedents else null
 
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
 
@@ -405,10 +411,10 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     val kindMask = if (interior != null) moved or IntEvent.VALUE_REMOVED_BIT else moved
     val history = boundHistory
     completeDomainMutation(interior?.size ?: 0, { i ->
-        history.recordHole(v, requireNotNull(interior)[i], currentLevel, antecedents, undo.size, undoLogging)
+        history.recordHole(v, requireNotNull(interior)[i], currentLevel, holeAnt, undo.size, undoLogging)
     }) {
         markIntDirty(v, kindMask)
-        propagateAtomsForExclusionBatch(v, d.min, d.max, antMin, antMax, interior, antecedents)
+        propagateAtomsForExclusionBatch(v, d.min, d.max, antMin, antMax, interior, holeAnt)
     }
     return true
 }
@@ -524,20 +530,21 @@ internal fun PropagationState.restrictIntToSurvivors(
     val oldMin = d.min
     val oldMax = d.max
     val newDomain = intDomainFromSurvivors(filtered, problem.settings.storage)
-    val antMin = if (newDomain.min > oldMin) {
+    val antMin = if (trackExplanations && newDomain.min > oldMin) {
         survivorBoundAntecedents(v, d, survivors, 0 until firstKept, antecedents)
     } else {
         null
     }
-    val antMax = if (newDomain.max < oldMax) {
+    val antMax = if (trackExplanations && newDomain.max < oldMax) {
         survivorBoundAntecedents(v, d, survivors, (lastKept + 1) until survivors.size, antecedents)
     } else {
         null
     }
+    val restrictAnt = if (trackExplanations) antecedents else null
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
-    boundHistory.recordSurvivorRestriction(this, v, d, newDomain, survivors, antecedents)
+    boundHistory.recordSurvivorRestriction(this, v, d, newDomain, survivors, restrictAnt)
     markIntDirty(v, commitDomain(v, newDomain, antMin, antMax) or IntEvent.VALUE_REMOVED_BIT)
-    propagateAtomsForSetRestriction(v, d, antMin, antMax, antecedents)
+    propagateAtomsForSetRestriction(v, d, antMin, antMax, restrictAnt)
     return true
 }
 

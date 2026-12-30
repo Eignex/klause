@@ -343,7 +343,7 @@ internal class DivModSupports(
             if (state.intDomains[variable].valueCount == values.size.toLong()) return true
             if (!filterReasonReady) {
                 filterReason = when {
-                    state.currentLevel == 0 -> null
+                    state.currentLevel == 0 || !state.trackExplanations -> null
                     state.undoLogging && factorId in 0 until state.totalFactorCount ->
                         state.lazyReason(emptyIntArray(), factorId)
                     else -> collectHoleAndBoundAntecedents(state, roles)
