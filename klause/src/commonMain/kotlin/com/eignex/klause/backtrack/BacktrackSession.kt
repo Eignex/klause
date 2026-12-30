@@ -109,13 +109,12 @@ class BacktrackSession(override val solver: BacktrackSolver) : StatelessSession<
             solver.problem,
             rootParams,
             sink,
-            solver.lpSolveContext,
+            solver.relaxation,
             propagationCancellation = liveCancellation,
             projection = solver.propagationProjection(params.nativeSat ?: true),
             singleModel = true,
             rebindable = true,
             tuning = solver.tuning,
-            lpTuning = solver.lpTuning,
         )
         return RetainedSearch(config, liveCancellation, traversal)
     }

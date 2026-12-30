@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.propagation.CpRestrictionDecision
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ComponentResult
@@ -60,7 +59,11 @@ internal class RepairAssumptionBinder(private val finite: FiniteTraversal) {
 
     // Retracts to the prefix [assumptions] share with the binding in place. [withholdsExports] is what the session does
     // while no binding conditions learning.
-    fun prepare(assumptions: Assumptions, lpEngine: LpEngine?, withholdsExports: Boolean): AssumptionBinding {
+    fun prepare(
+        assumptions: Assumptions,
+        withholdsExports: Boolean,
+        onEndConditioning: () -> Unit = {},
+    ): AssumptionBinding {
         val desired = assumptionsToDecisions(assumptions)
         var keep = 0
         if (!cp.session.fixpointCancelled) {
@@ -76,7 +79,7 @@ internal class RepairAssumptionBinder(private val finite: FiniteTraversal) {
             appliedDecisions.subList(keep, appliedDecisions.size).clear()
             appliedLevels.truncateTo(keep)
         }
-        endConditioning(lpEngine, withholdsExports)
+        endConditioning(withholdsExports, onEndConditioning)
         return AssumptionBinding(assumptions, desired, keep)
     }
 
@@ -105,16 +108,16 @@ internal class RepairAssumptionBinder(private val finite: FiniteTraversal) {
     }
 
     // The trail has retracted to [keptLevel], so no row learned under the binding is still a reason.
-    private fun endConditioning(lpEngine: LpEngine?, withholdsExports: Boolean) {
+    private fun endConditioning(withholdsExports: Boolean, onEndConditioning: () -> Unit) {
         if (sharedTop < 0) return
         check(session.decisionLevel <= keptLevel())
         sharedTop = -1
         nativeTop = -1
         cp.session.endBindingScope()
         session.endBindingScope()
-        // An LP nogood still pending was found under the ended binding, and draining it later would scope it to the
-        // next binding or admit it outside any. Dropping it loses only that clause.
-        lpEngine?.lpNogoods?.drain()
+        // A pending relaxation nogood was found under the ended binding, so draining it later would scope it to
+        // the next binding or admit it outside any. Dropping it loses only that clause.
+        onEndConditioning()
         cp.session.withholdsExports = withholdsExports
     }
 

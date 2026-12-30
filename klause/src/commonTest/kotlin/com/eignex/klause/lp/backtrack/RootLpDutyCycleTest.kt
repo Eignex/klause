@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.lp.backtrack
 
 import kotlin.test.Test
 import kotlin.test.assertFalse

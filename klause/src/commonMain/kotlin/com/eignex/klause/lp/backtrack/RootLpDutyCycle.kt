@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.lp.backtrack
 
 // Deterministic 1:1 duty cycle for repeated root LP work.
 internal class RootLpDutyCycle {

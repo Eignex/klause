@@ -71,7 +71,7 @@ internal class ResumableSatisfaction(
         solver.problem,
         params,
         sink,
-        solver.lpSolveContext,
+        solver.relaxation,
         propagationCancellation = followStopControl { globalToken },
         projection = preparedSession?.projection ?: solver.propagationProjection(params.nativeSat ?: true),
         deferredInitialization = true,
@@ -89,7 +89,6 @@ internal class ResumableSatisfaction(
             slice.workExpired()
         }, remainingLpWork = slice::remainingLpWork),
         tuning = solver.tuning,
-        lpTuning = solver.lpTuning,
     )
 
     private var done: SolveResult? = null

@@ -1,9 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.lp.LpStatsSink
-import com.eignex.klause.lp.bounding.LpNogoodPool
-import com.eignex.klause.propagation.ConflictAnalyzer.AnalysisResult.LearnedConstraint
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solver.search.BooleanBranching
@@ -37,7 +34,7 @@ internal abstract class FiniteTraversalPolicy(
     private val learnedStore = LearnedStoreSchedule(tuning)
     private var maintenance = controls
 
-    protected abstract val lpNogoods: LpNogoodPool?
+    protected abstract fun drainRelaxationNogoods(): List<RelaxationNogood>
     protected abstract val scopeNogoodsToBinding: Boolean
     protected abstract val sliced: Boolean
     protected abstract fun pauses(): Boolean
@@ -82,18 +79,17 @@ internal abstract class FiniteTraversalPolicy(
         SearchRunDisposition.Indeterminate -> SearchNodeDisposition.Indeterminate
     }
 
-    fun refutedByLp(backjump: LearnedConstraint?, stats: LpStatsSink?): SearchNodeDisposition {
-        val learned = finite.mappedLearnedConstraint(backjump)
+    fun refutedByRelaxation(pruned: BacktrackPruneResult.Pruned): SearchNodeDisposition {
+        val learned = finite.mappedLearnedConstraint(pruned.backjump)
         if (learned == null || !learned.asserting || state.learnedConstraintSatisfied(learned)) {
             return SearchNodeDisposition.Prune
         }
-        stats?.observeBackjump()
+        pruned.onBackjump()
         return SearchNodeDisposition.Backjump(LpLearnedConflict(learned, finite))
     }
 
-    fun drainLpNogoods(): Boolean {
-        val pool = lpNogoods ?: return false
-        for (entry in pool.drain()) {
+    fun drainNogoods(): Boolean {
+        for (entry in drainRelaxationNogoods()) {
             val nogood = entry.literals
             if (scopeNogoodsToBinding && state.bindingInForce) {
                 // A repair's conditional clauses retire with the binding and cannot be published.
@@ -116,7 +112,7 @@ internal abstract class FiniteTraversalPolicy(
     }
 
     final override fun onRestart(context: SearchContext): SearchRunDisposition {
-        if (drainLpNogoods()) return SearchRunDisposition.Exhausted
+        if (drainNogoods()) return SearchRunDisposition.Exhausted
         controls.clauseExchange?.let { restartImports.exchange(it, context) }
         return finishRestart(context)
     }

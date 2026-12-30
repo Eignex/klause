@@ -15,6 +15,7 @@ import com.eignex.klause.engine.asSearchStream
 import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
@@ -64,6 +65,7 @@ class BacktrackSolver internal constructor(
     private val nativeProjection: PropagationProblem? = null,
     internal val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     internal val lpTuning: LpTuning = LpTuning.DEFAULT,
+    internal val relaxation: BacktrackRelaxationProvider? = LpBacktrackRelaxationProvider(lpSolveContext, lpTuning),
 ) : Solver<BacktrackParams>,
     Optimizer<BacktrackParams>,
     ResumableOptimizer<BacktrackParams>,
@@ -74,11 +76,14 @@ class BacktrackSolver internal constructor(
 
     internal fun withTuning(tuning: BacktrackTuning): BacktrackSolver {
         if (tuning == this.tuning) return this
-        return BacktrackSolver(problem, lpSolveContext, nativeProjection, tuning, lpTuning).also {
+        return BacktrackSolver(problem, lpSolveContext, nativeProjection, tuning, lpTuning, relaxation).also {
             it.sharedPropagationIndexes = sharedPropagationIndexes
             it.sharedRootLpPoint = sharedRootLpPoint
         }
     }
+
+    internal fun forProblem(target: BakedProblem): BacktrackSolver =
+        BacktrackSolver(target, lpSolveContext, tuning = tuning, lpTuning = lpTuning, relaxation = relaxation)
 
     internal fun propagationProjection(nativeSat: Boolean, model: BakedProblem = problem): PropagationProblem =
         if (nativeSat && nativeProjection?.isNativeSatEligible == true && nativeProjection.problem === model) {
@@ -91,7 +96,7 @@ class BacktrackSolver internal constructor(
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
     private fun compactSolver(root: BakedProblem = problem.compactRoot): BacktrackSolver =
-        BacktrackSolver(root, lpSolveContext, tuning = tuning, lpTuning = lpTuning)
+        forProblem(root)
 
     /** Open a stateful session retaining root-valid learned clauses, branching activities, and LP basis state. */
     override fun session(): BacktrackSession = BacktrackSession(this)
@@ -295,7 +300,7 @@ class BacktrackSolver internal constructor(
         val sink = SolveStatsSink(backend = "backtrack")
         sink.start()
         return CpSatisfactionTraversal(
-            problem, params, sink, lpSolveContext, singleModel = true, tuning = tuning, lpTuning = lpTuning,
+            problem, params, sink, relaxation, singleModel = true, tuning = tuning,
         ).use { traversal ->
             val outcome = checkNotNull(traversal.next()) { "an unsliced traversal never pauses" }
             verdictOf(outcome, params.assumptions, sink)
@@ -362,7 +367,7 @@ class BacktrackSolver internal constructor(
         }
         while (true) {
             val outcome = CpSatisfactionTraversal(
-                problem, params.copy(randomSeed = seed), null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
+                problem, params.copy(randomSeed = seed), null, relaxation, tuning = tuning,
             ).use { traversal -> checkNotNull(traversal.next()) { "an unsliced traversal never pauses" } }
             if (outcome !is SearchOutcome.Found) return@sequence
             yield(outcome.sample.withSourceSemantics(problem.semantics))
@@ -463,7 +468,7 @@ class BacktrackSolver internal constructor(
             pull = {
                 val cursor = traversal
                     ?: CpSatisfactionTraversal(
-                        problem, params, null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
+                        problem, params, null, relaxation, tuning = tuning,
                     ).also { traversal = it }
                 var outcome = checkNotNull(cursor.next())
                 while (outcome is SearchOutcome.Found &&

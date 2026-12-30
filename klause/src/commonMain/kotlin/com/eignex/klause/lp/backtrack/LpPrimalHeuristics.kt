@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack.lp
+package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bound.linearLowerBound
