@@ -28,3 +28,9 @@ internal const val REGIN_COMPACT_VALUE_RANGE: Int = 512
 // row or running Tarjan SCC; exceeding falls through cleanly to the incremental SCC/reachability pass without
 // losing pruning.
 internal const val REGIN_DETOUR_MAX_PROBES: Int = 8
+
+// Maximum broken matched variables repaired inline by tryFastFreeReachable before falling through to row
+// construction and augmenting-path repair. Fixing one variable breaks at most two matches (itself and the former
+// holder of its value), so four covers two simultaneous pairs while keeping the overlay scan O(1); exceeding falls
+// through cleanly to reginDelta without losing pruning.
+internal const val REGIN_FAST_REPAIR_MAX_EXPOSED: Int = 4

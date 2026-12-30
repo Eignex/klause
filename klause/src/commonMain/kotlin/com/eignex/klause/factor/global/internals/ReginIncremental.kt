@@ -20,12 +20,15 @@ import com.eignex.util.collections.IntHashSet
  */
 
 // Same contract as reginFilter: null at the GAC fixpoint, else the Hall-violator variable ids.
+// `fixedExcluded` promises that every singleton's value has already been removed from every non-singleton peer.
+@Suppress("LongParameterList")
 internal fun reginIncremental(
     state: PropagationState,
     vars: IntArray,
     cache: ReginCache,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
+    fixedExcluded: Boolean = false,
 ): IntArray? {
     val pending = cache.resumeCuts(state, vars, premises)
     val inc: ReginIncrementalState
@@ -42,7 +45,10 @@ internal fun reginIncremental(
         }
     } else {
         val existing = cache.existingIncremental(vars)
-        if (existing != null && !existing.aliased && tryFastPreservedDelta(state, cache, existing)) {
+        if (existing != null && !existing.aliased &&
+            (tryFastPreservedDelta(state, cache, existing) ||
+                (fixedExcluded && tryFastFreeReachable(state, cache, existing)))
+        ) {
             for (i in vars.indices) {
                 val cur = state.intDomains[vars[i]]
                 if (existing.domRef[i].value !== cur) existing.domRef[i].set(cur)
@@ -55,9 +61,9 @@ internal fun reginIncremental(
         val valuesPerVar = cache.valuesPerVar(state, vars)
         inc = cache.incrementalForKnownValues(state, vars)
         if (inc.valid.value == 0) {
-            reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+            reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
         } else {
-            reginDelta(state, cache, inc, valuesPerVar, premises, mirror)
+            reginDelta(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
         }
     }
     if (conflict == null) {
@@ -75,6 +81,7 @@ internal fun reginIncremental(
 }
 
 // On the first fire and after a backtrack or domain widening that invalidated the incremental state.
+@Suppress("LongParameterList")
 private fun reginRebuild(
     state: PropagationState,
     cache: ReginCache,
@@ -82,13 +89,14 @@ private fun reginRebuild(
     valuesPerVar: Array<IntArray>,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
+    fixedExcluded: Boolean,
 ): IntArray? {
     if (inc.valueCap < inc.n) return inc.hallVars
     val matching = cache.matching ?: seedMatching(inc, valuesPerVar, cache.seed).also { cache.matching = it }
     if (matching.advance(state) != inc.n) return matching.hall(inc.hallVars)
     for (i in inc.vars.indices) inc.matchVar[i] = matching.matchVar[i]
     for (j in 0 until inc.valueCap) inc.matchVal[j] = matching.matchVal[j]
-    return reginSccReachPrune(state, cache, inc, valuesPerVar, null, premises, mirror)
+    return reginSccReachPrune(state, cache, inc, valuesPerVar, null, premises, mirror, fixedExcluded)
 }
 
 private fun seedMatching(inc: ReginIncrementalState, rows: Array<IntArray>, seed: IntArray?): ReginMatching {
@@ -160,6 +168,139 @@ private fun hasDetourDirect(
     return false
 }
 
+private class FastMatchOverlay(val exposed: IntArrayList, val newMatch: IntArray) {
+    fun holderOf(inc: ReginIncrementalState, vid: Int): Int {
+        var holder = inc.matchVal[vid]
+        for (k in 0 until exposed.size) {
+            if (newMatch[k] == vid) return exposed[k]
+            if (holder == exposed[k]) holder = -1
+        }
+        return holder
+    }
+
+    fun containsExposed(u: Int): Boolean {
+        for (k in 0 until exposed.size) if (exposed[k] == u) return true
+        return false
+    }
+
+    fun containsMatch(vid: Int, upto: Int): Boolean {
+        for (prev in 0 until upto) if (newMatch[prev] == vid) return true
+        return false
+    }
+
+    fun commit(inc: ReginIncrementalState) {
+        for (k in 0 until exposed.size) inc.matchVal[inc.matchVar[exposed[k]]] = -1
+        for (k in 0 until exposed.size) {
+            val u = exposed[k]
+            val w = newMatch[k]
+            inc.matchVar[u] = w
+            inc.matchVal[w] = u
+        }
+    }
+}
+
+// Fast GAC fixpoint proof when free values exist and all singleton values were already excluded from peers:
+// verifies (or O(1)-repairs up to REGIN_FAST_REPAIR_MAX_EXPOSED) the matching against live domains, then runs
+// the two-pass free-reachability check directly over live domains with early exit per variable, skipping row
+// allocation, graph orientation, and Tarjan SCC. Mutates `inc` only after the fixpoint proof succeeds.
+@Suppress("ReturnCount")
+private fun tryFastFreeReachable(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+): Boolean {
+    val n = inc.n
+    if (inc.valueCap <= n) return false
+    val vars = inc.vars
+    val scratch = state.dirtyScratch(inc.total)
+    val exposed = scratch?.exposedVars?.also { it.clear() } ?: IntArrayList()
+    for (i in 0 until n) {
+        state.checkFiniteWork()
+        val prev = inc.domRef[i].value ?: return false
+        val cur = state.intDomains[vars[i]]
+        if (cur !== prev && (cur.min < prev.min || cur.max > prev.max)) return false
+        val m = inc.matchVar[i]
+        if (m !in 0 until inc.valueCap) return false
+        val src = cache.sourceValueForRowOrNull(i, m) ?: return false
+        if (src !in cur) {
+            exposed.add(i)
+            if (exposed.size > REGIN_FAST_REPAIR_MAX_EXPOSED) return false
+        }
+    }
+    val overlay = if (exposed.size > 0) {
+        state.buildFastMatchOverlay(cache, inc, exposed) ?: return false
+    } else {
+        null
+    }
+    val reached = scratch?.visited ?: GenerationMarks(n)
+    reached.clear()
+    var lastUnknown = -1
+    for (i in 0 until n) {
+        if (state.intDomains[vars[i]].isFixed) continue
+        if (state.reachesFreeDirect(cache, inc, i, reached, overlay)) reached.add(i) else lastUnknown = i
+    }
+    for (i in lastUnknown downTo 0) {
+        if (state.intDomains[vars[i]].isFixed || i in reached) continue
+        if (!state.reachesFreeDirect(cache, inc, i, reached, overlay)) return false
+        reached.add(i)
+    }
+    overlay?.commit(inc)
+    inc.labelsValid.set(0)
+    return true
+}
+
+private fun PropagationState.buildFastMatchOverlay(
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    exposed: IntArrayList,
+): FastMatchOverlay? {
+    val overlay = FastMatchOverlay(exposed, IntArray(exposed.size) { -1 })
+    for (k in 0 until exposed.size) {
+        val chosen = pickFastFreeOrExposedValue(cache, inc, overlay, k)
+        if (chosen < 0) return null
+        overlay.newMatch[k] = chosen
+    }
+    return overlay
+}
+
+private fun PropagationState.pickFastFreeOrExposedValue(
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    overlay: FastMatchOverlay,
+    k: Int,
+): Int {
+    val u = overlay.exposed[k]
+    var probes = 0
+    intDomains[inc.vars[u]].values.forEachValue { raw ->
+        checkFiniteWork()
+        val vid = cache.findId(u, raw)
+        if (vid in 0 until inc.valueCap && !overlay.containsMatch(vid, k)) {
+            val holder = inc.matchVal[vid]
+            if (holder < 0 || overlay.containsExposed(holder)) return vid
+        }
+        if (++probes >= REGIN_DETOUR_MAX_PROBES) return -1
+    }
+    return -1
+}
+
+private fun PropagationState.reachesFreeDirect(
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    i: Int,
+    reached: GenerationMarks,
+    overlay: FastMatchOverlay?,
+): Boolean {
+    intDomains[inc.vars[i]].values.forEachValue { raw ->
+        checkFiniteWork()
+        val vid = cache.findId(i, raw)
+        if (vid in 0 until inc.valueCap) {
+            val holder = overlay?.holderOf(inc, vid) ?: inc.matchVal[vid]
+            if (holder < 0 || holder in reached) return true
+        }
+    }
+    return false
+}
+
 // Patches SCC components touched by deleted edges, repairing broken matched edges along shortest
 // augmenting paths when possible and rebuilding only when a domain widened or state is uninitialized.
 @Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
@@ -170,6 +311,7 @@ private fun reginDelta(
     valuesPerVar: Array<IntArray>,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
+    fixedExcluded: Boolean,
 ): IntArray? {
     val vars = inc.vars
     val n = inc.n
@@ -180,18 +322,19 @@ private fun reginDelta(
     val trackDirty = inc.labelsValid.value != 0
     var preserved = inc.aliased
     for (i in 0 until n) {
-        val prev = inc.domRef[i].value ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        val prev = inc.domRef[i].value
+            ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
         val cur = state.intDomains[vars[i]]
         if (cur === prev) continue
         val matchedId = inc.matchVar[i]
-        if (matchedId < 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        if (matchedId < 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
         if (!trackDirty && !preserved) {
             val matchedSource = cache.sourceValueForRowOrNull(i, matchedId)
             val prevMask = prev.singleWordMaskAt(prev.min)
             val curMask = if (prevMask != null) cur.singleWordMaskAt(prev.min) else null
             if (prevMask != null && curMask != null && matchedSource != null) {
                 if ((curMask and prevMask.inv()) != 0L) {
-                    return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+                    return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
                 }
                 if (matchedSource !in cur) exposedVars.add(i)
                 continue
@@ -209,7 +352,7 @@ private fun reginDelta(
             true
         }
         // A non-monotone diff means at least one edge was added.
-        if (!monotone) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        if (!monotone) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror, fixedExcluded)
     }
     if (preserved) return null
     var crossScc = false
@@ -219,7 +362,7 @@ private fun reginDelta(
         crossScc = repair.crossScc
     }
     val effectiveDirty = if (crossScc || !trackDirty) null else dirtyLabels
-    return reginSccReachPrune(state, cache, inc, valuesPerVar, effectiveDirty, premises, mirror)
+    return reginSccReachPrune(state, cache, inc, valuesPerVar, effectiveDirty, premises, mirror, fixedExcluded)
 }
 
 // An unmatched i -> v deletion preserves all reachability if i -> w -> j -> v survives.
@@ -409,7 +552,12 @@ private fun commitRepairedMatching(
 // A matched value can be freed along any alternating path to a free value.
 // If every non-singleton has such a path and singletons are isolated, every
 // remaining choice has support. A miss in either sweep leaves the proof to SCCs.
-private fun allReachFree(inc: ReginIncrementalState, rows: Array<IntArray>, state: PropagationState): Boolean {
+private fun allReachFree(
+    inc: ReginIncrementalState,
+    rows: Array<IntArray>,
+    state: PropagationState,
+    fixedExcluded: Boolean,
+): Boolean {
     val reached = state.dirtyScratch(inc.total)?.visited ?: GenerationMarks(inc.n)
     reached.clear()
     var lastUnknown = -1
@@ -418,8 +566,12 @@ private fun allReachFree(inc: ReginIncrementalState, rows: Array<IntArray>, stat
         var live = false
         for (v in rows[i]) {
             val holder = inc.matchVal[v]
-            if (holder < 0 || holder in reached) live = true
-            else if (rows[holder].size == 1) return false
+            if (holder < 0 || holder in reached) {
+                live = true
+                if (fixedExcluded) break
+            } else if (rows[holder].size == 1) {
+                return false
+            }
         }
         if (live) reached.add(i) else lastUnknown = i
     }
@@ -443,10 +595,11 @@ private fun reginSccReachPrune(
     dirtyLabels: IntHashSet?,
     premises: IntArray,
     mirror: ReginDeletionMirror?,
+    fixedExcluded: Boolean,
 ): IntArray? {
     val total = inc.total
     val hasFreeValue = inc.valueCap > inc.n
-    if (hasFreeValue && allReachFree(inc, valuesPerVar, state)) {
+    if (hasFreeValue && allReachFree(inc, valuesPerVar, state, fixedExcluded)) {
         inc.labelsValid.set(0)
         return null
     }

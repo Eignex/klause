@@ -307,7 +307,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                     return true
                 }
             }
-            val hall = reginIncremental(state, vars, cache, emptyIntArray(), null) ?: return true
+            val hall = reginIncremental(state, vars, cache, emptyIntArray(), null, fixedExcluded = true) ?: return true
             return fail(state, hall, hall = true)
         }
         val lo = List(n) { bigIntOf(domains[it].min) + offsets[it] }

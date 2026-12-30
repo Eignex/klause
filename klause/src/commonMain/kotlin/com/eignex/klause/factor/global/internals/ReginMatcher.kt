@@ -33,6 +33,7 @@ internal fun interface ReginDeletionMirror {
 //
 // Antecedents come from `hallReason` over the sharp Hall set, citing bounds and holes as
 // `collectHoleAndBoundAntecedents` does, so learned clauses stay sound under holes.
+@Suppress("LongParameterList")
 internal fun reginFilter(
     state: PropagationState,
     filteredVars: IntArray,
@@ -41,6 +42,7 @@ internal fun reginFilter(
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
     mirror: ReginDeletionMirror? = null,
+    fixedExcluded: Boolean = false,
 ): AllDifferentConflict? {
     val n = filteredVars.size
     if (n < 2) return null
@@ -56,7 +58,7 @@ internal fun reginFilter(
     }
 
     if (cache.fixpointHolds(state, filteredVars)) return null
-    return reginIncremental(state, filteredVars, cache, premises, mirror)?.let(AllDifferentConflict::Hall)
+    return reginIncremental(state, filteredVars, cache, premises, mirror, fixedExcluded)?.let(AllDifferentConflict::Hall)
 }
 
 internal interface ReginValueIndex {

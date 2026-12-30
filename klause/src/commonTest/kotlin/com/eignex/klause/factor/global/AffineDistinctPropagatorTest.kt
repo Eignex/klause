@@ -259,4 +259,40 @@ class AffineDistinctPropagatorTest {
         }
         assertEquals(Outcome.DEDUCTION, outcome)
     }
+
+    @Test
+    fun `free reachable diagonal affine fixing should skip row rebuild while preserving GAC`() {
+        val n = 24
+        val factor = translatedDistinct(*LongArray(n) { it.toLong() })
+        val problem = Problem(0, n, Array(n) { IntDomain(0, n - 1L) }, arrayOf(factor))
+        val incState = recordingState(problem, level = 1)
+        incState.currentFactor = 0
+        val propagator = incState.factorAt(0)
+        check(propagator.propagate(incState, 0))
+
+        // Fix one queen to a value that forces a broken match on the diagonal while leaving ample free diagonals.
+        check(incState.setInt(0, 5L))
+        val workBefore = incState.work
+        assertTrue(propagator.propagate(incState, 0))
+        val fastWork = incState.work - workBefore
+
+        val rebuildState = recordingState(problem, level = 1)
+        rebuildState.currentFactor = 0
+        check(rebuildState.setInt(0, 5L))
+        val rebuildBefore = rebuildState.work
+        assertTrue(rebuildState.factorAt(0).propagate(rebuildState, 0))
+        val rebuildWork = rebuildState.work - rebuildBefore
+
+        assertTrue(
+            fastWork < rebuildWork / 2L,
+            "expected fast free-reachable delta ($fastWork) << rebuild ($rebuildWork)",
+        )
+
+        // Follow up with a genuine affine Hall set on the same state to confirm GAC still triggers.
+        check(incState.tightenIntMin(10, 4L) && incState.tightenIntMax(10, 5L))
+        check(incState.tightenIntMin(11, 3L) && incState.tightenIntMax(11, 4L))
+        assertTrue(propagator.propagate(incState, 0))
+        assertFalse(2L in incState.intDomains[12])
+        assertFalse(3L in incState.intDomains[12])
+    }
 }

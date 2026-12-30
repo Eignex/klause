@@ -107,7 +107,14 @@ internal class AllDifferentPropagator(
                 return true
             }
         }
-        val conflict = reginFilter(state, filteredVars, exceptValues, cache, premises)
+        val conflict = reginFilter(
+            state,
+            filteredVars,
+            exceptValues,
+            cache,
+            premises,
+            fixedExcluded = exceptValues.isEmpty(),
+        )
         if (conflict != null) {
             cache.conflict = conflict
             return false
