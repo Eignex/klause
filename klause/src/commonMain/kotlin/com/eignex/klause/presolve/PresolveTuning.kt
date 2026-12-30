@@ -105,10 +105,11 @@ internal data class PresolveTuning(
     val probeTotalBudget: Int? = null,
     // Bounded integer probing and bake-time SAC: depleting credit without refutations or exhausting a 1/N
     // slice of remaining presolve budget stops probing and keeps partial deductions; each refuted value
-    // restores integerProbeCreditPerRefutation credits.
+    // restores integerProbeCreditPerRefutation credits. Matches maxPassSliceDivisor (1/4 of remaining
+    // presolve work) so metered DivMod and global probing finish refutations within the sweep allowance.
     val integerProbeInitialCredit: Int = 128,
     val integerProbeCreditPerRefutation: Int = 32,
-    val integerProbeBudgetDivisor: Long = 8L,
+    val integerProbeBudgetDivisor: Long = 4L,
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
