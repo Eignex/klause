@@ -399,11 +399,16 @@ class IncrementalBitVectorOpComponentTest {
     @Test
     fun `cancelling on the final blast gate stops before remapping clauses and resumes cleanly`() {
         val width = 2_048
-        val expectedClauses = 5 * width
+        val baseline = BlastHarness(width = width, isCancelled = { false })
+        baseline.primeToBlastThreshold()
+        assertIs<ComponentCheck.Feasible>(baseline.component.check(baseline.context))
+        val baselineClauses = baseline.addedLemmas.map { it.toList() }
+        assertTrue(baselineClauses.isNotEmpty())
+
         var cancelled = false
         val harness = BlastHarness(
             width = width,
-            onGateAllocated = { count -> if (count == width) cancelled = true },
+            onGateAllocated = { count -> if (count == baseline.allocatedGates) cancelled = true },
             isCancelled = { cancelled },
         )
         harness.primeToBlastThreshold()
@@ -411,7 +416,7 @@ class IncrementalBitVectorOpComponentTest {
         val interrupted = harness.component.check(harness.context)
 
         assertIs<ComponentCheck.Indeterminate>(interrupted)
-        assertEquals(width, harness.allocatedGates)
+        assertEquals(baseline.allocatedGates, harness.allocatedGates)
         assertEquals(0L, harness.component.blastedClauseCount)
         assertEquals(0, harness.addedLemmas.size)
         assertTrue(harness.component.hasPendingClauses())
@@ -420,10 +425,9 @@ class IncrementalBitVectorOpComponentTest {
         val flushed = harness.component.flushPendingClauses(harness.context)
 
         assertIs<ComponentResult.Consistent>(flushed)
-        assertEquals(width, harness.allocatedGates)
-        assertEquals(expectedClauses, harness.addedLemmas.size)
-        assertEquals(expectedClauses.toLong(), harness.component.blastedClauseCount)
-        assertEquals(expectedClauses, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertEquals(baseline.allocatedGates, harness.allocatedGates)
+        assertEquals(baselineClauses, harness.addedLemmas.map { it.toList() })
+        assertEquals(baseline.component.blastedClauseCount, harness.component.blastedClauseCount)
         assertTrue(harness.addedLemmas.all { clause -> clause.all { it >= 0 } })
         assertFalse(harness.component.hasPendingClauses())
     }
@@ -431,13 +435,18 @@ class IncrementalBitVectorOpComponentTest {
     @Test
     fun `cancelling mid remap checkpoints the batch and resumes without duplicating clauses`() {
         val width = 2_048
-        val expectedClauses = 5 * width
+        val baseline = BlastHarness(width = width, isCancelled = { false })
+        baseline.primeToBlastThreshold()
+        assertIs<ComponentCheck.Feasible>(baseline.component.check(baseline.context))
+        val baselineClauses = baseline.addedLemmas.map { it.toList() }
+        assertTrue(baselineClauses.isNotEmpty())
+
         var cancelDuringRemap = true
         var allGatesAllocated = false
         var remapWork = 0L
         val harness = BlastHarness(
             width = width,
-            onGateAllocated = { count -> if (count == width) allGatesAllocated = true },
+            onGateAllocated = { count -> if (count == baseline.allocatedGates) allGatesAllocated = true },
             isCancelled = { cancelDuringRemap && remapWork > 0L },
             onWorkCharged = { units -> if (allGatesAllocated) remapWork += units },
         )
@@ -446,9 +455,9 @@ class IncrementalBitVectorOpComponentTest {
         val interrupted = harness.component.check(harness.context)
 
         assertIs<ComponentCheck.Indeterminate>(interrupted)
-        assertEquals(width, harness.allocatedGates)
+        assertEquals(baseline.allocatedGates, harness.allocatedGates)
         assertTrue(remapWork > 0L)
-        assertTrue(harness.component.blastedClauseCount in 1L until expectedClauses.toLong())
+        assertTrue(harness.component.blastedClauseCount in 1L until baseline.component.blastedClauseCount)
         assertEquals(0, harness.addedLemmas.size)
         assertTrue(harness.component.hasPendingClauses())
 
@@ -456,10 +465,9 @@ class IncrementalBitVectorOpComponentTest {
         val flushed = harness.component.flushPendingClauses(harness.context)
 
         assertIs<ComponentResult.Consistent>(flushed)
-        assertEquals(width, harness.allocatedGates)
-        assertEquals(expectedClauses, harness.addedLemmas.size)
-        assertEquals(expectedClauses.toLong(), harness.component.blastedClauseCount)
-        assertEquals(expectedClauses, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertEquals(baseline.allocatedGates, harness.allocatedGates)
+        assertEquals(baselineClauses, harness.addedLemmas.map { it.toList() })
+        assertEquals(baseline.component.blastedClauseCount, harness.component.blastedClauseCount)
         assertTrue(harness.addedLemmas.all { clause -> clause.all { it >= 0 } })
         assertFalse(harness.component.hasPendingClauses())
     }
@@ -468,6 +476,22 @@ class IncrementalBitVectorOpComponentTest {
     fun `cancelling atom exhaustion rollback resumes without duplicating fixup clauses`() {
         val width = 2_048
         val atomLimit = 512
+        var baselineExhausted = false
+        var baselineRollbackWork = 0L
+        val baseline = BlastHarness(
+            width = width,
+            maxAtoms = atomLimit,
+            onGateAllocated = { count -> if (count == atomLimit) baselineExhausted = true },
+            isCancelled = { false },
+            onWorkCharged = { units -> if (baselineExhausted) baselineRollbackWork += units },
+        )
+        baseline.primeToBlastThreshold()
+        assertIs<ComponentCheck.Infeasible>(baseline.component.check(baseline.context))
+        assertIs<ComponentResult.Consistent>(baseline.component.flushPendingClauses(baseline.context))
+        val baselineFixups = baseline.addedLemmas.map { it.toList() }
+        assertTrue(baselineFixups.isNotEmpty())
+        assertTrue(baselineRollbackWork > 0L)
+
         var cancelDuringRollback = true
         var atomsExhausted = false
         var rollbackWork = 0L
@@ -483,8 +507,8 @@ class IncrementalBitVectorOpComponentTest {
         val interrupted = harness.component.check(harness.context)
 
         assertIs<ComponentCheck.Indeterminate>(interrupted)
-        assertEquals(atomLimit, harness.allocatedGates)
-        assertTrue(rollbackWork in 1L until atomLimit.toLong())
+        assertEquals(baseline.allocatedGates, harness.allocatedGates)
+        assertTrue(rollbackWork in 1L until baselineRollbackWork)
         assertEquals(0L, harness.component.blastedClauseCount)
         assertEquals(0, harness.addedLemmas.size)
         assertTrue(harness.component.hasPendingClauses())
@@ -493,8 +517,7 @@ class IncrementalBitVectorOpComponentTest {
         val flushed = harness.component.flushPendingClauses(harness.context)
 
         assertIs<ComponentResult.Consistent>(flushed)
-        assertEquals(atomLimit, harness.addedLemmas.size)
-        assertEquals(atomLimit, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertEquals(baselineFixups, harness.addedLemmas.map { it.toList() })
         assertTrue(harness.addedLemmas.all { it.size == 1 && (it[0] and 1) == 1 })
         assertFalse(harness.component.hasPendingClauses())
     }
