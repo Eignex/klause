@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ClauseWatchHost
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.EmaSearchRestart
+import com.eignex.klause.solver.search.LiteralLevelLookup
 import com.eignex.klause.solver.search.SearchConflictAnalyzer
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
@@ -19,7 +20,6 @@ import com.eignex.klause.solver.search.TrailUnassignListener
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.solver.search.WatchedClauseStore
-import com.eignex.klause.solver.search.literalBlockDistance
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
@@ -102,6 +102,10 @@ internal class PolynomialBooleanPropagation(
 
     // FlatLearnedClauseStore meters each watch visit and literal read through chargeWork.
     private val learnedWatchHost = ReasonHost(REASON_LEARNED)
+    private val steppedLevelLookup = LiteralLevelLookup {
+        arithmetic.step()
+        trail.levelOf(it)
+    }
 
     private val leafBranchingState = object : BranchingState {
         override val numBoolVars: Int get() = leaves.size
@@ -269,10 +273,7 @@ internal class PolynomialBooleanPropagation(
         }
         if (firstLevel <= 0) return false
         if (firstLevel > secondLevel) {
-            val lbd = literalBlockDistance(clause) {
-                arithmetic.step()
-                trail.levelOf(it)
-            }
+            val lbd = learning.literalBlockDistance(clause, steppedLevelLookup)
             recordConflictAndBump(clause, lbd)
             backtrackTo(secondLevel)
             val result = learning.addLemma(clause, learnedWatchHost)
