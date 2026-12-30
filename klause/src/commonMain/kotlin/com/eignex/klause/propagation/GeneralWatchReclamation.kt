@@ -37,8 +37,7 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
         else atoms.watchersByLit[literal - boolCount]
         if (posting == null || learned.watchCleanupIndex >= posting.size) {
             posting?.let {
-                trimWatchPosting(it, if (literal < boolCount) index?.blockersByLit?.get(literal)
-                else atoms.blockersByLit[literal - boolCount], budget)
+                trimWatchPosting(it, if (literal < boolCount) index?.blockersByLit?.get(literal) else null, budget)
             }
             learned.watchCleanupLiteral++
             learned.watchCleanupIndex = 0
@@ -92,8 +91,7 @@ private fun PropagationState.removeRetiredWatch(
         swapPopWatch(posting, watches.blockersByLit[literal], position)
     } else {
         budget.visit(0L)
-        dropAtomWatchPosition(posting[position], literal - boolCount, posting, position)
-        swapPopWatch(posting, checkNotNull(atoms.blockersByLit[literal - boolCount]), position)
+        posting.removeAtSwap(position)
     }
     return true
 }

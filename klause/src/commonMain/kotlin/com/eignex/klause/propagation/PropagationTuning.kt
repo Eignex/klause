@@ -39,9 +39,6 @@ internal const val PROPAGATION_SCHEDULE_LOOKAHEAD: Int = 8
 internal const val PROPAGATION_SCHEDULE_MAX_SELECTION_WORK: Int = 2 * PROPAGATION_SCHEDULE_LOOKAHEAD - 1
 internal const val PROPAGATION_SCHEDULE_MAX_BYPASSES: Int = 8
 
-// Atom postings up to this size are scanned for a factor instead of looked up.
-internal const val SCANNED_ATOM_POSTING: Int = 16
-
 // Atom keys staged before a merge into the main run. Below this the array shift is cheaper than the bookkeeping.
 internal const val ATOM_MIN_PENDING: Int = 8
 

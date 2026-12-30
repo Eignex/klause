@@ -99,7 +99,6 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     // The native-SAT BCP cursor must not point past the truncated trail; the surviving prefix is
     // already propagated, so resume from its end. Any stashed conflict reason belonged to the
     // rewound state.
-    learned.unitsPending = learned.units.size > 0
     nativeConflictReason = null
     nativeConflictClause = -1
     generalConflictClause = -1

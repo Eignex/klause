@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
 
@@ -26,7 +25,6 @@ internal fun PropagationState.endBindingScope() {
     bindingStale = false
     nativeEngine?.endBindingScope()
     var retired = false
-    var units = false
     var attached = false
     var index = learned.size - 1
     while (index >= floor) {
@@ -37,8 +35,6 @@ internal fun PropagationState.endBindingScope() {
         ) {
             check(learned.store[index, GeneralLearnedRows.BOOL_REASONS] == 0)
             if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) attached = true
-            val propagator = learned.store[index]
-            if (propagator is ClausePropagator && propagator.literals.size == 1) units = true
             retireLearnedRow(index)
             retired = true
         }
@@ -47,9 +43,7 @@ internal fun PropagationState.endBindingScope() {
     if (!retired) return
     learned.capRanking.invalidateRetiredHandles()
     generalLearnedClauses?.dropRetiredQueues()
-    if (units) dropRetiredFactors(learned.units)
     if (attached) dropRetiredFactors(learned.pendingAttach)
-    learned.unitsPending = learned.units.size > 0
 }
 
 private fun PropagationState.dropRetiredFactors(factors: IntArrayList) {

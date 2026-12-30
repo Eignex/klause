@@ -1,6 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.util.collections.IntHashSet
 
 internal fun PropagationState.retiredLearnedFactor(factor: Int): Boolean =
@@ -105,8 +104,7 @@ private fun PropagationState.generalCapPolicy(
         return true
     }
     private fun isUnitLearnedClause(index: Int, prop: LearnedPropagator): Boolean =
-        (prop is ClausePropagator && prop.literals.size <= 1) ||
-            (prop === FlatLearnedClausePropagator && (generalLearnedClauses?.literalCountOf(index) ?: 0) <= 1)
+        prop === FlatLearnedClausePropagator && (generalLearnedClauses?.literalCountOf(index) ?: 0) <= 1
     override fun keep(index: Int): Boolean {
         val retained = retain(index)
         val prop = learned.store[index]

@@ -1,14 +1,14 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.litVars
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -19,16 +19,14 @@ class BoolWatcherIndexTest {
         val problem = Problem(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2))))
         val state = PropagationState.preparation(PropagationProblem(problem), pbLearning = false)
             .asSequence().filterNotNull().last()
-        for (second in listOf(4, 6)) {
-            val literals = intArrayOf(0, second)
-            state.addLearnedClause(ClausePropagator(literals.litVars(), IntArray(0), literals), 2)
-        }
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        for (second in listOf(4, 6)) state.addLearnedPb(arrayOf(wide, wide), intArrayOf(0, second), wide, 2)
 
         assertTrue(state.forgetLearnedClauses { index, _ -> index == 1 })
 
         val watches = state.watches
         assertEquals(listOf(0, 1), (0 until watches.postingSize(0)).map { watches.factorAt(0, it) })
-        assertEquals(listOf(2, 6), (0 until watches.postingSize(0)).map { watches.blockerAt(0, it) })
+        assertEquals(listOf(2, NO_BLOCKER), (0 until watches.postingSize(0)).map { watches.blockerAt(0, it) })
         assertEquals(1, watches.pos.getOrDefault(packWatch(1, 0), -1))
         assertEquals(0, watches.pos.getOrDefault(packWatch(1, 6), -1))
         assertEquals(0, watches.postingSize(4))
@@ -61,8 +59,8 @@ class BoolWatcherIndexTest {
         val literals = IntArray(2) { Lit.make(it, true) }
         val problem = Problem(2, 0, emptyArray(), arrayOf<Factor>(Clause(literals)))
         val state = PropagationState(problem, Assumptions.None)
-        val learned = ClausePropagator(literals.litVars(), IntArray(0), literals.copyOf())
-        val factor = state.addLearnedClause(learned, 2)
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        val factor = state.addLearnedPb(arrayOf(wide, wide), literals.copyOf(), wide, 2)
         val blockers = literals.map { state.watches.blockersByLit[it][1] }
 
         assertTrue(state.removeInlineBoolWatches(0, true))

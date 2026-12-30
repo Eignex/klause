@@ -318,7 +318,6 @@ class PropagationSession private constructor(
         val prop = state.learned.store[index]
         return when {
             prop === FlatLearnedClausePropagator -> state.generalLearnedClauses?.literalCountOf(index) ?: 0
-            prop is ClausePropagator -> prop.literals.size
             else -> 0
         }
     }
@@ -734,7 +733,7 @@ class PropagationSession private constructor(
 
     internal val hasPendingUnits: Boolean
         get() = state.nativeEngine?.hasPendingUnits
-            ?: (state.learned.unitsPending || state.generalLearnedClauses?.hasPendingUnits == true)
+            ?: (state.generalLearnedClauses?.hasPendingUnits == true)
 
     internal fun abandonRestartClauseFixpoint() {
         state.deferUnfiredAttachments()
@@ -1772,23 +1771,12 @@ class PropagationSession private constructor(
     internal fun learnedClauseOrigin(learnedIndex: Int): Int = state.learnedClauseOrigin(learnedIndex)
 
     // Fails loudly on a non-clause learned constraint, naming the clause-only pass that needs a filter.
-    internal fun learnedClauseAt(learnedIndex: Int): ClausePropagator =
-        when (val prop = state.learnedClauses[learnedIndex]) {
-            is ClausePropagator -> prop
-            FlatLearnedClausePropagator -> ClausePropagator(
-                null, emptyIntArray(), checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex),
-            )
-            else -> error(
-                "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only",
-            )
-        }
-
     internal fun learnedClauseLiterals(learnedIndex: Int): IntArray {
         state.nativeEngine?.let { return it.literalsOf(learnedIndex) }
-        if (state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator) {
-            return checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex)
+        check(state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator) {
+            "learned constraint at $learnedIndex is not a clause; vivification and glue export are clause-only"
         }
-        return learnedClauseAt(learnedIndex).literals
+        return checkNotNull(state.generalLearnedClauses).literalsCopy(learnedIndex)
     }
 
     internal fun retainCompletedBooleanClauses(
@@ -1812,15 +1800,10 @@ class PropagationSession private constructor(
             ) continue
             val size = learnedClauseLiteralCount(index)
             if (size !in 1..scratch.size) continue
-            val flat = if (native == null && state.learnedClauses[index] === FlatLearnedClausePropagator) {
-                state.generalLearnedClauses
-            } else null
-            val generalLiterals = if (native == null && flat == null) learnedClauseAt(index).literals else null
+            val flat = state.generalLearnedClauses
             state.work += size
             for (offset in 0 until size) {
-                scratch[offset] = native?.literalOf(index, offset)
-                    ?: flat?.literalOf(index, offset)
-                    ?: checkNotNull(generalLiterals)[offset]
+                scratch[offset] = native?.literalOf(index, offset) ?: checkNotNull(flat).literalOf(index, offset)
             }
             if ((0 until size).any { Lit.variable(scratch[it]) >= numBoolVars }) continue
             scratch.sort(0, size)
@@ -1838,8 +1821,7 @@ class PropagationSession private constructor(
     internal fun isLearnedClause(learnedIndex: Int): Boolean =
         state.nativeEngine?.let { !it.retiredOf(learnedIndex) }
             ?: (!state.learned.retiredOf(learnedIndex) &&
-                (state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator ||
-                    state.learnedClauses[learnedIndex] is ClausePropagator))
+                state.learnedClauses[learnedIndex] === FlatLearnedClausePropagator)
 
     internal fun learnedClauseTier(learnedIndex: Int): ClauseTier = state.learnedClauseTier(learnedIndex)
 
@@ -1996,26 +1978,6 @@ class PropagationSession private constructor(
                 val proceed = exportUnlessShared(key, alreadyShared, out) {
                     asSharedClause(flat.literalsCopy(i), lbd, key)
                 }
-                if (!proceed) return null
-            }
-
-            is ClausePropagator -> {
-                val literals = prop.literals
-                val length = literals.size
-                if (length > maxLen) return tokens
-                if (tokens.size < length) tokens = LongArray(length)
-                for (offset in 0 until length) {
-                    val lit = literals[offset]
-                    val variable = Lit.variable(lit)
-                    tokens[offset] = if (variable < problem.numBoolVars) lit.toLong() else {
-                        val atom = variable - problem.numBoolVars
-                        SharedClause.atomToken(state.atoms.intVar[atom].toLong(),
-                            state.atoms.kind[atom].ordinal.toLong(),
-                            state.atoms.threshold[atom], if (Lit.isPositive(lit)) 0L else 1L)
-                    }
-                }
-                val key = SharedClause.contentKey(tokens, length)
-                val proceed = exportUnlessShared(key, alreadyShared, out) { asSharedClause(literals, lbd, key) }
                 if (!proceed) return null
             }
 
