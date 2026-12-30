@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
+import com.eignex.klause.factor.bool.internals.PB_NO_UPPER
 import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.pbConflictAntecedents
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
@@ -7,7 +9,6 @@ import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.LongConsts
-import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.LearnedPropagator
 import com.eignex.klause.propagation.PbAccumulator
 import com.eignex.klause.propagation.PropagationState
@@ -19,18 +20,18 @@ import com.eignex.util.arrays.emptyIntArray
 internal open class PseudoBooleanPropagator(
     private val coefficients: LongConstList,
     val literals: IntArray,
-    private val op: PbOp,
-    private val bound: Long,
+    private val lower: Long,
+    private val upper: Long,
 ) : Propagator {
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean =
-        propagatePbBounds(state, coefficients, literals, op.lower(bound), op.upper(bound))
+        propagatePbBounds(state, coefficients, literals, lower, upper)
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        pbConflictAntecedents(state, coefficients, literals, op.lower(bound), op.upper(bound))
+        pbConflictAntecedents(state, coefficients, literals, lower, upper)
 
     fun loadReason(acc: PbAccumulator, forcedLit: Int, state: PropagationState): Boolean =
-        loadPseudoBooleanReason(acc, forcedLit, state, coefficients, literals, op, bound)
+        loadPseudoBooleanReason(acc, forcedLit, state, coefficients, literals, lower, upper)
 }
 
 // The compiled model's factor ID gives the immutable row without another object per row.
@@ -64,31 +65,29 @@ internal object IndexedPseudoBooleanPropagator : Propagator {
     ): IntArray = checkNotNull(state.basePbRows).explain(payload, atTrail, atLevel)
 }
 
-// An EQ loads the half that forced the literal, or the violated half for a conflict seed.
+// A row with both bounds loads the half that forced the literal, or the violated half for a conflict seed.
 internal fun loadPseudoBooleanReason(
     acc: PbAccumulator,
     forcedLit: Int,
     state: PropagationState,
     coefficients: LongConstList,
     literals: IntArray,
-    op: PbOp,
-    bound: Long,
+    lower: Long,
+    upper: Long,
 ): Boolean {
-    val ge = when (op) {
-        PbOp.GE -> true
-        PbOp.LE -> false
-        PbOp.EQ -> if (forcedLit == Lit.NONE) {
-            geSideViolated(state, coefficients, literals, bound)
-        } else {
-            forcedByGeSide(forcedLit, coefficients, literals)
-        }
+    val ge = when {
+        lower == PB_NO_LOWER && upper == PB_NO_UPPER -> return false
+        lower == PB_NO_LOWER -> false
+        upper == PB_NO_UPPER -> true
+        forcedLit == Lit.NONE -> geSideViolated(state, coefficients, literals, lower)
+        else -> forcedByGeSide(forcedLit, coefficients, literals)
     }
-    if (ge) return acc.loadPb(coefficients, literals, geBound = bound)
-    // `Σ w·ℓ ≤ bound` as its `≥` complement `Σ w·¬ℓ ≥ (Σw − bound)`.
+    if (ge) return acc.loadPb(coefficients, literals, geBound = lower)
+    // `Σ w·ℓ ≤ upper` as its `≥` complement `Σ w·¬ℓ ≥ (Σw − upper)`.
     var sum = 0L
     for (i in literals.indices) sum += coefficients.at(i)
     val flipped = IntArray(literals.size) { literals[it] xor 1 }
-    return acc.loadPb(coefficients, flipped, geBound = sum - bound)
+    return acc.loadPb(coefficients, flipped, geBound = sum - upper)
 }
 
 private fun geSideViolated(
@@ -126,7 +125,7 @@ internal class WatchedPseudoBooleanPropagator(
     literals: IntArray,
     internal val boundValue: Long,
     internal val limit: Long = weights.fold(0L) { acc, w -> acc + w } - boundValue,
-) : PseudoBooleanPropagator(LongConsts(weights), literals, PbOp.GE, boundValue), LearnedPropagator {
+) : PseudoBooleanPropagator(LongConsts(weights), literals, lower = boundValue, upper = PB_NO_UPPER), LearnedPropagator {
 
     override val intVars: IntArray get() = emptyIntArray()
 

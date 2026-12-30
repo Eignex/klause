@@ -52,12 +52,12 @@ class CardinalityPropagatorTest {
     }
 
     @Test
-    fun `direct watched cardinality propagator should swap watches across levels and explain pins`() {
+    fun `direct cardinality propagator should force the remaining literals and explain the pins`() {
         val n = 6
         val lits = IntArray(n) { Lit.make(it, true) }
         val factor = Cardinality(lits, min = 2, max = 4)
         val problem = boolProblem(n, factor)
-        val prop = CardinalityPropagator(factor.boolVars, factor.intVars, factor.literals, factor.min, factor.max)
+        val prop = CardinalityPropagator(factor.literals, factor.min, factor.max)
         val state = PropagationState(problem, Assumptions.None)
         state.undoLogging = true
         state.currentFactor = 0

@@ -46,7 +46,7 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ArrayMinMax -> ArrayMinMaxPropagator(result, xs, max, intVars)
 
-    is Cardinality -> CardinalityPropagator(boolVars, intVars, literals, min, max)
+    is Cardinality -> CardinalityPropagator(literals, min, max)
 
     is Circuit -> if (subcircuit) SubcircuitPropagator(succ, n) else CircuitPropagator(succ, n)
 
@@ -116,7 +116,9 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
         when {
             words == null -> ExactPseudoBooleanPropagator(constants, literals, op)
             preparation != null -> IndexedPseudoBooleanPropagator
-            else -> PseudoBooleanPropagator(words.coefficients, literals, op, words.bound)
+            else -> PseudoBooleanPropagator(
+                words.coefficients, literals, op.lower(words.bound), op.upper(words.bound),
+            )
         }
     }
 
