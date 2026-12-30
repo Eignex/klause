@@ -16,12 +16,12 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

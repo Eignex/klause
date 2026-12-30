@@ -1,5 +1,6 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.add
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -7,7 +8,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

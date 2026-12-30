@@ -24,7 +24,7 @@ import com.eignex.klause.lp.engine.LpRootGuidance
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.advanceRootGuidance
 import com.eignex.klause.lp.engine.probeColumn
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

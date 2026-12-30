@@ -4,7 +4,7 @@ import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.lp.cut.SourceModelCuts
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
 

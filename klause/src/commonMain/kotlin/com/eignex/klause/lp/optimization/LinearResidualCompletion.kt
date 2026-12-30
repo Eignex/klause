@@ -14,7 +14,7 @@ import com.eignex.klause.lp.engine.acceptNullable
 import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.engine.verifyExactBasis
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 

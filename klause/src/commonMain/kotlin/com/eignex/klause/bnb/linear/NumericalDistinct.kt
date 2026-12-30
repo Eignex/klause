@@ -3,12 +3,12 @@ package com.eignex.klause.bnb.linear
 import com.eignex.klause.bnb.linear.NumericalLinearModel.Selector
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.factor.global.computeBoundsAllDifferent
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.SourceLpFunding
-import com.eignex.klause.propagation.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter

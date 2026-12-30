@@ -11,10 +11,10 @@ import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.realProblem
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.assertTrue
 

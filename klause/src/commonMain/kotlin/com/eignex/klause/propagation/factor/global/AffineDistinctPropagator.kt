@@ -4,6 +4,7 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.RETAINED_AFFINE_GRAPH_NODES
 import com.eignex.klause.factor.global.affineIntegerOperands
+import com.eignex.klause.factor.global.computeBoundsAllDifferent
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
@@ -16,7 +17,6 @@ import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.factor.global.internals.HallHoles
 import com.eignex.klause.propagation.factor.global.internals.ReginCache
 import com.eignex.klause.propagation.factor.global.internals.ReginValueIndex
-import com.eignex.klause.propagation.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.propagation.factor.global.internals.fixedHallReason
 import com.eignex.klause.propagation.factor.global.internals.reginIncremental
 import com.eignex.klause.propagation.factor.global.internals.withHallScratch

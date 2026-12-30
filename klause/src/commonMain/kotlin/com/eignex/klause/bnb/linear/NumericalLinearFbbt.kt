@@ -2,7 +2,7 @@ package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.RowActivityEnd

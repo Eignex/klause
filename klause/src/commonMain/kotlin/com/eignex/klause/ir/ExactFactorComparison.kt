@@ -1,14 +1,6 @@
-package com.eignex.klause.lp
+package com.eignex.klause.ir
 
-import com.eignex.klause.ir.ExactColumnValues
-import com.eignex.klause.ir.ExactComparison
-import com.eignex.klause.ir.ExactOrderedTerms
-import com.eignex.klause.ir.ExactRowForm
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.complemented
-import com.eignex.klause.ir.holds
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
