@@ -1184,7 +1184,7 @@ internal class NativeSatState(
                     val h = raw and Int.MAX_VALUE
                     state.work += work + 1L
                     work = 0L
-                    if (blockerTruth == 1 + (blocker and 1)) {
+                    if (blockerTruth != 0) {
                         if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                         recordConflict(h)
                         return false
@@ -1279,7 +1279,7 @@ internal class NativeSatState(
                 }
                 state.work += work + 1L
                 work = 0L
-                if (otherTruth == 1 + (otherLit and 1)) {
+                if (otherTruth != 0) {
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     recordConflict(h)
                     return false
