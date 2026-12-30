@@ -3,7 +3,6 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.PreparingSatisfaction
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.selector.SolutionGuided
@@ -17,11 +16,7 @@ import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.localsearch.localSearchSupports
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.meta.alns.Alns
-import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.meta.alns.NeighborhoodAllowance
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
@@ -41,12 +36,10 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.execution.finitePins
-import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.quadraticBoxBound
@@ -407,10 +400,6 @@ internal object NonlinearRealWorkerAdapter {
         }
         private val finite: BakedProblem = bakeFinite(binding.preparedPlan, model.finite, this.cancellation)
 
-        // The polynomial route decides exact semantics, so its LP deductions are certified exactly.
-        private fun exactBacktrack() = BacktrackSolver(
-            finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
-        )
         private val enforcingFactors = model.finiteEnforcingFactors
         private val pointCheck = FinitePointCheck(finite, enforcingFactors)
 
@@ -460,7 +449,7 @@ internal object NonlinearRealWorkerAdapter {
             val reals = point.reals.filter { (id, value) -> model.source.admitsReal(id, value) }
             if (pins.isEmpty && reals.isEmpty()) return null
             return PreparingSatisfaction(
-                exactBacktrack(), backtrackParams(reals).copy(assumptions = pins, nativeSat = false),
+                search.backtrack(), backtrackParams(reals).copy(assumptions = pins, nativeSat = false),
                 containingSlice = slice,
             )
         }
@@ -469,17 +458,11 @@ internal object NonlinearRealWorkerAdapter {
             cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
         )
 
-        private fun localSlice(stop: ExecutionControl, instructions: Long?): LocalSearchParams =
-            localParams().let { it.copy(cancellation = it.cancellation or stop).withinInstructions(instructions) }
-
         private var refutedCondition: PolynomialCondition? = null
 
         private val candidateCompletion = CandidateCompletion { candidate, stop ->
-            when (pointCheck.check(Candidate(candidate, Unit), cancellation or stop, params.assumptions)) {
-                is Verification.Rejected -> return@CandidateCompletion Completion.Refuted(work = 1)
-                is Verification.Indeterminate -> return@CandidateCompletion Completion.Undecided(work = 1)
-                is Verification.Accepted -> Unit
-            }
+            pointCheck.settled(candidate, cancellation or stop, params.assumptions)
+                ?.let { return@CandidateCompletion it }
             val pins = model.integerColumns.map { (id, column) -> column to BigFraction.ofLong(candidate.intValue(id)) }
                 .toMap()
             val condition = PolynomialCondition(
@@ -505,6 +488,12 @@ internal object NonlinearRealWorkerAdapter {
                 candidateCompletion.complete(candidate, cancellation)
         }
 
+        private val search = FiniteCompletionSearch(finite, completion, tuning, ::localParams) { local ->
+            backtrackParams().copy(
+                cancellation = params.backtrack.cancellation.withAccounting(local.cancellation) or local.cancellation,
+                nodeBudget = local.nodeBudget ?: params.backtrack.nodeBudget,
+            )
+        }
         private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
         private val realLsModel: SymbolicLocalSearchModel? by lazy {
             if (!hasDiscreteVars && model.source.numRealVars > 0) {
@@ -512,10 +501,6 @@ internal object NonlinearRealWorkerAdapter {
             } else null
         }
         private val usesRealLocalSearch: Boolean get() = realLsModel != null
-
-        private fun localSearch(optimizing: Boolean = false, lsArm: LocalSearchArm? = null): LocalSearchSolver =
-            (lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing))
-                .solver(finite, completion, tuning.localSearch)
 
         private fun realLocalSearch(
             stop: ExecutionControl = ExecutionControl.Never,
@@ -543,9 +528,9 @@ internal object NonlinearRealWorkerAdapter {
         }
 
         fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().solve(backtrackParams())
+            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search.backtrack().solve(backtrackParams())
             FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(
-                if (usesRealLocalSearch) realLocalSearch().solve() else localSearch().solve(localParams()),
+                if (usesRealLocalSearch) realLocalSearch().solve() else search.localSearch().solve(localParams()),
             )
             FiniteEngine.ALNS -> alns(cancellation)
             FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -556,9 +541,9 @@ internal object NonlinearRealWorkerAdapter {
                 "polynomial optimization requires a finite objective"
             }
             return when (engine) {
-                FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> exactBacktrack().minimize(objective, backtrackParams())
+                FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search.backtrack().minimize(objective, backtrackParams())
                 FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(
-                    localSearch(optimizing = true).minimize(objective, localParams()),
+                    search.localSearch(optimizing = true).minimize(objective, localParams()),
                 )
                 FiniteEngine.ALNS -> downgradeHeuristic(alnsMinimize(objective, cancellation))
                 FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
@@ -573,31 +558,21 @@ internal object NonlinearRealWorkerAdapter {
                             TerminationReason.BudgetExhausted
                         }
                     } else {
-                        localSearch().solve(localSlice(stop, instructions))
+                        search.localSearch().solve(search.slice(stop, instructions))
                     },
                 )
             }
-            val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
-            val result = alnsMinimize(objective, stop, instructions, iterations = WITNESS_ITERATIONS)
-            return result.assignment?.let { SolveResult.Sat(it, result.stats) }
-                ?: SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
+            return search.witness(stop, instructions)
         }
-
-        private fun alnsBacktrackParams(local: LocalSearchParams): BacktrackParams = backtrackParams().copy(
-            cancellation = params.backtrack.cancellation.withAccounting(local.cancellation) or local.cancellation,
-            nodeBudget = local.nodeBudget ?: params.backtrack.nodeBudget,
-        )
 
         private fun alnsMinimize(
             objective: LinearObjective,
             stop: ExecutionControl,
             instructions: Long? = null,
-            iterations: Int = params.alnsIterations,
         ): MinimizeResult {
-            val inner = localSearch()
-            val local = localSlice(stop, instructions)
             if (!hasDiscreteVars) {
-                return when (val found = downgradeHeuristic(inner.solve(local))) {
+                val local = search.slice(stop, instructions)
+                return when (val found = downgradeHeuristic(search.localSearch().solve(local))) {
                     is SolveResult.Sat -> MinimizeResult.BestFound(
                         found.assignment, objective.evaluate(found.assignment),
                         TerminationReason.BudgetExhausted, found.stats,
@@ -606,15 +581,7 @@ internal object NonlinearRealWorkerAdapter {
                     is SolveResult.Unsat -> MinimizeResult.Unknown(TerminationReason.BudgetExhausted, found.stats)
                 }
             }
-            return inner.session().use { session ->
-                val alns = Alns(
-                    inner, session = session,
-                    backtrack = exactBacktrack(),
-                    backtrackParams = alnsBacktrackParams(local),
-                    repairOperators = BacktrackRepair.Defaults, maxIterations = iterations,
-                )
-                alns.minimize(objective, local)
-            }
+            return search.minimize(objective, stop, instructions, params.alnsIterations)
         }
 
         @Suppress("LongParameterList")
@@ -629,7 +596,7 @@ internal object NonlinearRealWorkerAdapter {
             ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
                 label,
                 armId,
-                exactBacktrack().session(),
+                search.backtrack().session(),
                 backtrackParams(),
                 objective,
             )
@@ -647,7 +614,7 @@ internal object NonlinearRealWorkerAdapter {
                 }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
             } else {
                 PortfolioWorker.of(
-                    label, armId, localSearch(objective != null, lsArm).session(),
+                    label, armId, search.localSearch(objective != null, lsArm).session(),
                     localParams(), objective,
                     withInstructionBudget = { p, units -> p.withinInstructions(units) })
                     .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
@@ -672,7 +639,7 @@ internal object NonlinearRealWorkerAdapter {
                         alns(stop, instructions)
                     }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
                 }
-                val inner = localSearch()
+                val inner = search.localSearch()
                 val session = slot.own(inner.session())
                 val local = localParams()
                 return PortfolioWorker.ofSolve(label, armId, countsInstructions = true,
@@ -681,21 +648,17 @@ internal object NonlinearRealWorkerAdapter {
                     alns(stop, instructions)
                 }.bindEvidence(ModelIdentity.of(model.source, null), provesResults = false)
             }
-            val inner = localSearch()
-            val session = slot.own(inner.session())
-            val local = localParams()
-            val driver = Alns(inner, session = session, backtrack = if (hasDiscreteVars) exactBacktrack() else null,
-                backtrackParams = alnsBacktrackParams(local), repairOperators = BacktrackRepair.Defaults,
-                maxIterations = if (objective == null) WITNESS_ITERATIONS else params.alnsIterations,
-                rng = kotlin.random.Random(params.localSearch.randomSeed ?: 0))
-            if (objective !=
-                null) return PortfolioWorker.ofMinimize(label, armId, countsInstructions = true,
-                resumable = { driver.resumable(objective, local) }) { _, _, stop, instructions ->
-                sequenceOf(downgradeHeuristic(alnsMinimize(objective, stop, instructions)))
-            }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
-            val probeObjective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
+            if (objective != null) {
+                val driver = search.neighborhood(slot, params.alnsIterations, backtracks = hasDiscreteVars)
+                val local = localParams()
+                return PortfolioWorker.ofMinimize(
+                    label, armId, countsInstructions = true, resumable = { driver.resumable(objective, local) },
+                ) { _, _, stop, instructions ->
+                    sequenceOf(downgradeHeuristic(alnsMinimize(objective, stop, instructions)))
+                }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
+            }
             return PortfolioWorker.ofSolve(label, armId, countsInstructions = true,
-                resumable = { PolynomialAlnsSolve(driver.resumable(probeObjective, local)) },
+                resumable = search.openWitness(slot),
             ) { stop, instructions ->
                 alns(stop, instructions)
             }.bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)

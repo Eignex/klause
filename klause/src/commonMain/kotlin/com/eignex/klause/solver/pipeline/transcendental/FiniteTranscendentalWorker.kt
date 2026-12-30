@@ -1,37 +1,26 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.engine.mapResults
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.meta.alns.Alns
-import com.eignex.klause.meta.alns.BacktrackRepair
 import com.eignex.klause.portfolio.LocalSearchArm
-import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
+import com.eignex.klause.solver.pipeline.polynomial.FiniteCompletionSearch
 import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.downgradeHeuristic
-import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
-import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
+import com.eignex.klause.solver.pipeline.polynomial.settled
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
 import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
@@ -64,10 +53,6 @@ internal class FiniteTranscendentalWorker(
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
 
-    // The transcendental route decides exact semantics, so its LP deductions are certified exactly.
-    private fun exactBacktrack() = BacktrackSolver(
-        finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
-    )
     private val pointCheck = FinitePointCheck(finite)
     private val finiteIntegers = model.finiteIntegerIds.withIndex().associate { (local, source) ->
         local to model.problem.integerCoordinates[source]
@@ -155,7 +140,7 @@ internal class FiniteTranscendentalWorker(
         controls: BacktrackParams,
         capture: (TranscendentalWitness) -> Sample,
     ): ResumableSolve = deepening(condition, backtrackParams(condition, controls, capture), capture) {
-        exactBacktrack().resumableSolve(it)
+        search.backtrack().resumableSolve(it)
     }.publishSource()
 
     private val local by lazy {
@@ -213,11 +198,7 @@ internal class FiniteTranscendentalWorker(
 
     private val completion = CandidateCompletion { candidate, stop ->
         val checking = cancellation or stop
-        when (pointCheck.check(Candidate(candidate, Unit), checking, local.assumptions)) {
-            is Verification.Rejected -> return@CandidateCompletion Completion.Refuted(work = 1)
-            is Verification.Indeterminate -> return@CandidateCompletion Completion.Undecided(work = 1)
-            is Verification.Accepted -> Unit
-        }
+        pointCheck.settled(candidate, checking, local.assumptions)?.let { return@CandidateCompletion it }
         val integers = finiteIntegers.entries.associate { (id, coordinate) ->
             coordinate to BigFraction.ofLong(candidate.intValue(id))
         }
@@ -231,15 +212,12 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch(lsArm: LocalSearchArm? = null): LocalSearchSolver =
-        (lsArm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing = false))
-            .solver(finite, completion, tuning.localSearch)
 
-    private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
+    private val search = FiniteCompletionSearch(finite, completion, tuning, { local }) { repair }
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
-        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, exactBacktrack()::solve)
-        FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(localSearch().solve(local)).publishSource()
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, search.backtrack()::solve)
+        FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(search.localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
@@ -253,38 +231,24 @@ internal class FiniteTranscendentalWorker(
     ): PortfolioWorker = when (strategy) {
         ExecutionStrategy.COMPLETE -> PortfolioWorker.of(
             "${strategy.labelPrefix}+finite-functions", armId,
-            exactBacktrack().session().deepeningSource(), backtrack,
+            search.backtrack().session().deepeningSource(), backtrack,
         ).bindEvidence(identity)
         ExecutionStrategy.LOCAL_SEARCH -> {
             val label = lsArm?.let { "ls/${it.label}+finite-functions" } ?: "${strategy.labelPrefix}+finite-functions"
             PortfolioWorker.of(
-                label, armId, localSearch(lsArm).session().publishingSource(), local,
+                label, armId, search.localSearch(arm = lsArm).session().publishingSource(), local,
                 withInstructionBudget = { p, units -> p.withinInstructions(units) })
                 .bindEvidence(identity, provesResults = false)
         }
         ExecutionStrategy.ALNS -> {
-            val inner = localSearch()
-            val session = slot.own(inner.session())
-            val driver = Alns(inner, session = session, backtrack = exactBacktrack(),
-                backtrackParams = repair, repairOperators = BacktrackRepair.Defaults,
-                maxIterations = WITNESS_ITERATIONS,
-                rng = kotlin.random.Random(local.randomSeed ?: 0))
+            val open = search.openWitness(slot)
             PortfolioWorker.ofSolve("${strategy.labelPrefix}+finite-functions", armId, countsInstructions = true,
-                resumable = { PolynomialAlnsSolve(driver.resumable(objective, local)).publishSource() },
+                resumable = { open().publishSource() },
             ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
         }
         ExecutionStrategy.MIXED -> error("admission supplies participating arms")
     }
 
-    private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
-        val inner = localSearch()
-        val result = inner.session().use { session ->
-            Alns(inner, session = session, backtrack = exactBacktrack(), backtrackParams = repair,
-                repairOperators = BacktrackRepair.Defaults, maxIterations = WITNESS_ITERATIONS)
-                .minimize(objective, local.copy(cancellation = cancellation or stop).withinInstructions(instructions))
-        }
-        return result.assignment?.let { SolveResult.Sat(it, result.stats).publishSource() }
-            ?: SolveResult.Unknown((result as? MinimizeResult.Unknown)?.reason
-                ?: TerminationReason.BudgetExhausted, result.stats)
-    }
+    private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult =
+        search.witness(stop, instructions).publishSource()
 }
