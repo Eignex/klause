@@ -779,10 +779,9 @@ internal class DualSimplexPhase(
     }
 
     // Returns the verified small-pivot magnitude for `a = ρ·A_j` on fresh LU factors, or `0.0` when both BTRAN and
-    // an independent FTRAN `(B⁻¹A_j)[r]` fall within the binary64 BTRAN/LU backward-error floor or stay below
-    // `dualPivotColumnCancellationNoise` without agreeing on sign and leading digit. Non-finite intermediates stay
-    // conservative (`+Infinity`).
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+    // an independent FTRAN `(B⁻¹A_j)[r]` fall within the BTRAN/cancellation noise floor and disagree on sign or
+    // leading digit. Confirmed pivots where BTRAN and FTRAN agree and non-finite intermediates stay conservative.
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
     private fun verifiedSmallPivotMagnitude(
         column: Int,
         row: Int,
@@ -796,11 +795,7 @@ internal class DualSimplexPhase(
         val btranEntryNoise = dualPivotBtranEntryNoise(pivotRowNorm)
         if (!btranEntryNoise.isFinite()) return Double.POSITIVE_INFINITY
         if (column >= numerical.n) {
-            if (magnitude > btranEntryNoise) return magnitude
-            val spikePivot = operations.spike(column)[row]
-            if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
-            val spikeMagnitude = abs(spikePivot)
-            return if (spikeMagnitude > btranEntryNoise) maxOf(magnitude, spikeMagnitude) else 0.0
+            return confirmSmallPivot(column, row, a, magnitude, btranEntryNoise)
         }
         operations.chargeColumn(column)
         var sumAbs = 0.0
@@ -824,22 +819,34 @@ internal class DualSimplexPhase(
         if (terms == 0 || sumAbs == 0.0) return magnitude
         if (allBtranNoise) {
             val spikeNoise = btranEntryNoise * touchedCoeffAbs
-            if (!spikeNoise.isFinite()) return Double.POSITIVE_INFINITY
-            val spikePivot = operations.spike(column)[row]
-            if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
-            val spikeMagnitude = abs(spikePivot)
-            return if (spikeMagnitude > spikeNoise) maxOf(magnitude, spikeMagnitude) else 0.0
+            return if (!spikeNoise.isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                confirmSmallPivot(column, row, a, magnitude, spikeNoise)
+            }
         }
         if (terms < 2) return magnitude
         val noiseLimit = dualPivotColumnCancellationNoise(terms, sumAbs)
-        val irreducibleNoise = dualPivotIrreducibleCancellationNoise(sumAbs)
-        if (!noiseLimit.isFinite() || !irreducibleNoise.isFinite()) return Double.POSITIVE_INFINITY
+        return if (!noiseLimit.isFinite()) {
+            Double.POSITIVE_INFINITY
+        } else {
+            confirmSmallPivot(column, row, a, magnitude, noiseLimit)
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun confirmSmallPivot(
+        column: Int,
+        row: Int,
+        a: Double,
+        magnitude: Double,
+        noiseLimit: Double,
+    ): Double {
         if (magnitude > noiseLimit) return magnitude
         val spikePivot = operations.spike(column)[row]
         if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
         val spikeMagnitude = abs(spikePivot)
         if (spikeMagnitude > noiseLimit) return maxOf(magnitude, spikeMagnitude)
-        if (magnitude <= irreducibleNoise && spikeMagnitude <= irreducibleNoise) return 0.0
         if (spikePivot == 0.0 || (a < 0.0) != (spikePivot < 0.0)) return 0.0
         val scale = maxOf(magnitude, spikeMagnitude)
         return if (abs(a - spikePivot) > scale * DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE) 0.0 else scale

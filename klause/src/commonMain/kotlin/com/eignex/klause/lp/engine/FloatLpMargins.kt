@@ -109,11 +109,10 @@ internal fun dualPivotRowAbsoluteDropLimit(tolerance: Double, supportCount: Int)
 internal fun dualPivotColumnCancellationNoise(terms: Int, magnitudeSum: Double): Double =
     if (terms < 2) 0.0 else maxOf((terms + 4) * UNIT_ROUNDOFF, ROUNDING_MARGIN) * magnitudeSum
 
-// Irreducible binary64 BTRAN/LU backward-error floor for a dual pivot-row component relative to `‖ρ‖₂` and for
-// multi-term cancellation relative to `Σ|ρ_i·A_{i,j}|`: shares `NEGLIGIBLE_DUAL` (~9 * UNIT_ROUNDOFF), below
-// which fresh-LU BTRAN and FTRAN cannot distinguish zero from LU factorization roundoff even when they agree.
+// Relative binary64 BTRAN noise floor for a dual pivot-row component `ρ_i` against `‖ρ‖₂`: shares
+// `NEGLIGIBLE_DUAL` (~9 * UNIT_ROUNDOFF). Entries within this floor are checked against an independent FTRAN on
+// fresh LU factors and discarded only when BTRAN and FTRAN disagree, preserving confirmed small pivots.
 internal fun dualPivotBtranEntryNoise(pivotRowNorm: Double): Double = NEGLIGIBLE_DUAL * pivotRowNorm
-internal fun dualPivotIrreducibleCancellationNoise(magnitudeSum: Double): Double = NEGLIGIBLE_DUAL * magnitudeSum
 
 // Maximum relative discrepancy between BTRAN `ρ·A_j` and independent FTRAN `(B⁻¹A_j)[r]` on fresh LU factors
 // for a near-cancelling small pivot to be confirmed as genuine rather than binary64 cancellation noise. Genuine

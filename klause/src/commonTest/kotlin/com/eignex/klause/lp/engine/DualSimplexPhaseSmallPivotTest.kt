@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,7 +49,7 @@ class DualSimplexPhaseSmallPivotTest {
 
     @Test
     fun `genuine near-cancelling free-column pivot should still decline numerical dual infeasibility`() {
-        for (delta in listOf(1e-8, 1e-14)) {
+        for (delta in listOf(1e-8, 1e-14, 2.0.pow(-50))) {
             val model = LpBuilder().apply {
                 val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
                 val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
@@ -65,6 +66,25 @@ class DualSimplexPhaseSmallPivotTest {
 
             assertEquals(LpVerdict.INDETERMINATE, result.verdict)
             assertNull(result.floatInfeasibility)
+        }
+    }
+
+    @Test
+    fun `genuine small slack pivot below btran noise floor should still decline numerical dual infeasibility`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = 0.0)
+            val z = addRealVar(Double.NEGATIVE_INFINITY, 0.0, cost = 0.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.GE, 2.0)
+            addRealRow(intArrayOf(x, z), doubleArrayOf(5e-16, 1e-6), Relation.EQ, 1.0)
+        }.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            assertNull(solver.solve())
+            assertNull(solver.infeasibleRay)
+            assertTrue(solver.lastTermination != LpFloatTermination.INFEASIBLE_CANDIDATE)
         }
     }
 
