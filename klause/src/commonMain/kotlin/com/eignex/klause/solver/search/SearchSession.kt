@@ -132,6 +132,7 @@ class SearchSession(
         unassignListener?.onUnassign(variable, value)
     }
     private val cancellationRequested: () -> Boolean = ::cancelled
+    private val allocationAdmission: () -> Boolean = ::admitDynamicAllocation
     private val conflictAnalyzer = SearchConflictAnalyzer(
         charge = { executionControls.cancellation.charge(it) },
         cancelled = cancellationRequested,
@@ -173,9 +174,9 @@ class SearchSession(
     }
 
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
-        if (cancelled()) null else atoms?.register(positive, negative, ::admitDynamicAllocation)
+        if (cancelled()) null else atoms?.register(positive, negative, allocationAdmission)
 
-    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean(::admitDynamicAllocation)
+    override fun allocateBoolean(): Int? = if (cancelled()) null else atoms?.allocateBoolean(allocationAdmission)
 
     private fun admitDynamicAllocation(): Boolean {
         executionControls.cancellation.charge(DYNAMIC_ATOM_ALLOCATION_WORK)
