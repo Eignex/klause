@@ -14,6 +14,7 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
+import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
@@ -63,8 +64,8 @@ import com.eignex.klause.theory.qfnra.PolynomialSearchComponent
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 
 /**
@@ -458,7 +459,8 @@ internal object NonlinearRealWorkerAdapter {
             cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
         )
 
-        private var refutedCondition: PolynomialCondition? = null
+        private val refutedCores = ArrayDeque<RefutedDiscreteCore>()
+        private val refutedConditions = LinkedHashSet<PolynomialCondition>()
 
         private val candidateCompletion = CandidateCompletion { candidate, stop ->
             pointCheck.settled(candidate, cancellation or stop, params.assumptions)
@@ -468,17 +470,34 @@ internal object NonlinearRealWorkerAdapter {
             val condition = PolynomialCondition(
                 (0 until model.source.numBoolVars).associateWith(candidate::boolValue), pins, pins,
             )
-            val query = if (!stop() && condition == refutedCondition) QfNraResult.Unsatisfiable(QfNraStats(0, 0, 0))
-            else invocation.check(condition, stop)
+            if (!stop() && (condition in refutedConditions || refutedCores.any { it.matches(condition) })) {
+                return@CandidateCompletion Completion.Refuted(emptyIntArray(), work = 1L)
+            }
+            val workBefore = invocation.stats.workSpent
+            val query = invocation.check(condition, stop, collectConflictCore = true)
+            val work = LeafRealCompletion.movesFor((invocation.stats.workSpent - workBefore).coerceAtLeast(0L).toDouble())
             when (query) {
                 is QfNraResult.Satisfiable -> Completion.Witness(
-                    certified(model.capture(query.assignment, candidate.bools, candidate.ints)), work = 1,
+                    certified(model.capture(query.assignment, candidate.bools, candidate.ints)), work = work,
                 )
                 is QfNraResult.Unsatisfiable -> {
-                    refutedCondition = condition
-                    Completion.Refuted(work = 1)
+                    val core = query.conflictCore
+                    if (core != null) {
+                        recordBoundedCore(refutedCores, RefutedDiscreteCore.of(condition, core))
+                    } else {
+                        if (refutedConditions.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) {
+                            val oldest = refutedConditions.iterator()
+                            if (oldest.hasNext()) {
+                                oldest.next()
+                                oldest.remove()
+                            }
+                        }
+                        refutedConditions.add(condition)
+                    }
+                    val factors = conflictCoreFactors(finite, model.integerColumns, core, includeReals = false)
+                    Completion.Refuted(factors, work = work)
                 }
-                is QfNraResult.Unknown -> Completion.Undecided(work = 1)
+                is QfNraResult.Unknown -> Completion.Undecided(work = work)
             }
         }
 
@@ -495,7 +514,9 @@ internal object NonlinearRealWorkerAdapter {
             )
         }
         private val hasDiscreteVars: Boolean = finite.numBoolVars > 0 || finite.numIntVars > 0
-        private val realLsModel: SymbolicLocalSearchModel? by lazy { buildPolynomialRealLocalSearchModel(model) }
+        private val realLsModel: SymbolicLocalSearchModel? by lazy {
+            buildPolynomialRealLocalSearchModel(model, localParams().assumptions)
+        }
         private val usesRealLocalSearch: Boolean get() = realLsModel != null
 
         private fun realLocalSearch(
@@ -504,21 +525,23 @@ internal object NonlinearRealWorkerAdapter {
             lsArm: LocalSearchArm? = null,
         ): SymbolicSatisfaction {
             val built = checkNotNull(realLsModel)
+            val effectiveParams = localParams()
             val realCompletion = polynomialRealCompletion(
                 model,
                 invocation,
                 pointCheck,
-                params.assumptions,
+                effectiveParams.assumptions,
                 enforcingFactors,
                 cancellation or stop,
+                lsProblem = built.model.problem,
                 certified = ::certified,
             )
             val engine = built.searchEngine(realCompletion, tuning.localSearch, optimizing = false, arm = lsArm)
             val runParams = built.searchParams(
-                localParams().withinInstructions(instructions),
-                params.assumptions,
-                localParams().cancellation or stop,
-                localParams().nodeBudget,
+                effectiveParams.withinInstructions(instructions),
+                effectiveParams.assumptions,
+                effectiveParams.cancellation or stop,
+                effectiveParams.nodeBudget,
             )
             return SymbolicSatisfaction(engine, runParams)
         }

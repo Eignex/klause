@@ -22,6 +22,7 @@ import com.eignex.klause.solver.execution.withSourceWitness
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 
 // The value of every source integer in [candidate], under the coordinate that names its column.
@@ -36,6 +37,16 @@ internal inline fun SymbolicLocalSearchModel.integerPins(
     return pins
 }
 
+private class RefutedDiscreteKey(
+    private val bools: BooleanArray,
+    private val ints: List<BigFraction>,
+) {
+    override fun equals(other: Any?): Boolean = other is RefutedDiscreteKey &&
+        bools.contentEquals(other.bools) && ints == other.ints
+
+    override fun hashCode(): Int = 31 * bools.contentHashCode() + ints.hashCode()
+}
+
 // Decides a candidate by asking [check] for a source point with its Booleans and integers. [spent] counts the work
 // that [check] reports to nobody else.
 internal fun SymbolicLocalSearchModel.sourceCompletion(
@@ -43,22 +54,45 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
     coordinate: (Int) -> Int,
     spent: () -> Long,
     check: (NeighborhoodCondition, ExecutionControl) -> NeighborhoodResult,
-): CandidateCompletion = CandidateCompletion { candidate, cancellation ->
-    val bools = (0 until boolCount).associateWith(candidate::boolValue)
-    val pins = integerPins(candidate, coordinate)
-    val before = spent()
-    val checked = check(NeighborhoodCondition(bools, pins, pins), cancellation)
-    val work = (spent() - before).coerceAtLeast(1L)
-    when (checked) {
-        is NeighborhoodResult.Witness -> {
-            val witness = checked.sample
-            val reals = candidate.reals
-            for (id in 0 until sourceRealCount) reals[id] = witness.approximateRealValue(id)
-            updateAuxReals(candidate, reals)
-            Completion.Witness(candidate.copy(reals = reals).also { it.completedSourceWitness = witness }, work)
+): CandidateCompletion {
+    val refutedCache = LinkedHashSet<RefutedDiscreteKey>()
+    return CandidateCompletion { candidate, cancellation ->
+        val boolArray = BooleanArray(boolCount) { candidate.boolValue(it) }
+        val intValues = List(sourceIntCount) { id ->
+            wideIntPins[id] ?: BigFraction.ofLong(candidate.intValue(id))
         }
-        NeighborhoodResult.Refuted -> Completion.Refuted(work = work)
-        NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
+        val key = RefutedDiscreteKey(boolArray, intValues)
+        if (!cancellation() && key in refutedCache) {
+            return@CandidateCompletion Completion.Refuted(emptyIntArray(), work = 1L)
+        }
+        val bools = (0 until boolCount).associateWith { boolArray[it] }
+        val pins = LinkedHashMap<Int, BigFraction>(sourceIntCount).apply {
+            for (id in 0 until sourceIntCount) put(coordinate(id), intValues[id])
+        }
+        val before = spent()
+        val checked = check(NeighborhoodCondition(bools, pins, pins), cancellation)
+        val work = (spent() - before).coerceAtLeast(1L)
+        when (checked) {
+            is NeighborhoodResult.Witness -> {
+                val witness = checked.sample
+                val reals = candidate.reals
+                for (id in 0 until sourceRealCount) reals[id] = witness.approximateRealValue(id)
+                updateAuxReals(candidate, reals)
+                Completion.Witness(candidate.copy(reals = reals).also { it.completedSourceWitness = witness }, work)
+            }
+            NeighborhoodResult.Refuted -> {
+                if (refutedCache.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) {
+                    val oldest = refutedCache.iterator()
+                    if (oldest.hasNext()) {
+                        oldest.next()
+                        oldest.remove()
+                    }
+                }
+                refutedCache.add(key)
+                Completion.Refuted(refutingFactors?.invoke(candidate) ?: emptyIntArray(), work = work)
+            }
+            NeighborhoodResult.Undecided, NeighborhoodResult.Paused -> Completion.Undecided(work = work)
+        }
     }
 }
 
@@ -119,7 +153,9 @@ internal fun SymbolicLocalSearchModel.searchParams(
     stop: ExecutionControl,
     nodeBudget: NodeBudget?,
 ): LocalSearchParams = controls.copy(
-    assumptions = Assumptions(assumptions.bools, assumptions.ints.filterKeys { it !in wideIntPins }),
+    assumptions = if (wideIntPins.isEmpty()) assumptions else {
+        Assumptions(assumptions.bools, assumptions.ints.filterKeys { it !in wideIntPins })
+    },
     initialAssignment = initialAssignment,
     cancellation = stop,
     nodeBudget = nodeBudget,

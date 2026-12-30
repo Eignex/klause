@@ -242,6 +242,9 @@ internal interface RelaxationDomains {
     // Whether an invented side becomes an open LP column rather than the finite clamp. Only the root view
     // may: in a live search state the bound may be a branch decision indistinguishable from the clamp.
     val honorsOpenSides: Boolean get() = false
+
+    // Optional finite pin for a real column, overriding its static problem bounds on a retained relaxation.
+    fun pinnedRealValue(realId: Int): Double = Double.NaN
 }
 
 // Reads endpoints only, so it never triggers the O(domain span) bake fixpoint a session runs on construction.
@@ -299,9 +302,10 @@ internal fun leafRealFeasibility(
                 acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
             )
         },
-        retryInfeasible = {
-            toleranceCheck.openLeafToleranceSolve({ sample }, cancellation, context, pricing, sink)
-                ?.let { return it.complete() }
+        retryInfeasible = { fallbackFactors ->
+            toleranceCheck.openLeafToleranceSolve(
+                { sample }, cancellation, context, pricing, sink, fallbackFactors = fallbackFactors,
+            )?.let { return it.complete() }
         },
         polish = { retryRefusedFloatLeaf(relaxation, problem, sample, it, cancellation, context, pricing, sink) },
     ).also { it.observeConsumption(sink) }
@@ -319,8 +323,9 @@ internal inline fun LpRelaxation.solveLeaf(
     noinline toleranceCheck: ((Sample) -> Boolean)?,
     context: LpSolveContext,
     sink: LpStatsSink?,
+    realPins: DoubleArray? = null,
     solve: (((FloatLpResult) -> Boolean)?) -> CertifiedLpResult,
-    retryInfeasible: () -> Unit,
+    retryInfeasible: (IntArray) -> Unit,
     polish: (FloatLeafRetry) -> LeafRealResult?,
 ): LeafRealResult {
     val accept = toleranceCheck.floatingOptimumAcceptance()
@@ -329,16 +334,18 @@ internal inline fun LpRelaxation.solveLeaf(
     val certified = solve(
         accept?.let { check ->
             { result ->
-                check(sample.copy(reals = floatReals(result.primal, problem))).also { if (!it) refused = true }
+                check(sample.copy(reals = floatReals(result.primal, problem, realPins))).also {
+                    if (!it) refused = true
+                }
             }
         },
     )
-    if (certified.verdict == LpVerdict.INFEASIBLE) retryInfeasible()
+    if (certified.verdict == LpVerdict.INFEASIBLE) retryInfeasible(factorsOf(certified))
     val target = retryTargetForFloatLeaf(
-        certified, this, problem, sample, accept, unscaled, refused, context.numericalDeductions,
+        certified, this, problem, sample, accept, unscaled, refused, context.numericalDeductions, realPins,
     )
     val polished = if (target != null && !cancellation()) polish(target) else null
-    return (polished ?: leafResult(certified, problem, objective, sample, sink))
+    return (polished ?: leafResult(certified, problem, objective, sample, sink, realPins))
         .checkedEncoding(encoded, sample, cancellation)
 }
 
@@ -348,6 +355,7 @@ internal fun LpRelaxation.leafResult(
     objective: LinearObjective?,
     sample: Sample,
     sink: LpStatsSink?,
+    realPins: DoubleArray? = null,
 ): LeafRealResult {
     certified.float?.let { sink?.observeComponentSplit(it.blocks) }
     problem.emptyRealDomainLeaf()?.let { return it }
@@ -356,17 +364,17 @@ internal fun LpRelaxation.leafResult(
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
     certified.floatOptimum?.let { float ->
-        return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem))
+        return LeafRealResult(LpVerdict.TOLERANCE_OPTIMUM, floatReals(float.primal, problem, realPins))
     }
-    certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample) }
+    certified.floatUnboundedness?.let { return toleranceUnboundedLeaf(it, problem, objective, sample, realPins) }
     if (certified.verdict == LpVerdict.INFEASIBLE) {
         return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutingFactors = factorsOf(certified),
             refutesWithinTolerance = certified.refutesWithinTolerance)
     }
-    val exact = exactLeafResult(certified, problem, objective, sample)
+    val exact = exactLeafResult(certified, problem, objective, sample, realPins)
     return if (exact.verdict in setOf(LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND)) {
         LeafRealResult(exact.verdict, exact.reals, exact.exactReals,
-            uncertifiedReals = certified.float?.let { floatReals(it.primal, problem) })
+            uncertifiedReals = certified.float?.let { floatReals(it.primal, problem, realPins) })
     } else exact
 }
 
@@ -390,6 +398,7 @@ internal fun LpRelaxation.exactLeafResult(
     problem: Problem,
     objective: LinearObjective?,
     sample: Sample,
+    realPins: DoubleArray? = null,
 ): LeafRealResult {
     if (problem.factors.any { it is Product && it.isReal && it.finiteChoices?.hasGuards != true }) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
@@ -397,7 +406,7 @@ internal fun LpRelaxation.exactLeafResult(
     val unboundedness = certified.unboundedness
     val primal = unboundedness?.witness?.primal ?: certified.exactPrimal
         ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-    val exactReals = exactReals(primal, problem)
+    val exactReals = exactReals(primal, problem, realPins)
     val reals = DoubleArray(exactReals.size) { exactReals[it].toDouble() }
     if (unboundedness == null) return LeafRealResult(certified.verdict, reals, exactReals)
     val direction = realDirection(unboundedness.direction, problem)
@@ -416,11 +425,12 @@ internal fun LpRelaxation.toleranceUnboundedLeaf(
     problem: Problem,
     objective: LinearObjective?,
     sample: Sample,
+    realPins: DoubleArray? = null,
 ): LeafRealResult {
     if (problem.factors.any { it is Product && it.isReal }) {
         return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
     }
-    val reals = floatReals(recession.point.primal, problem)
+    val reals = floatReals(recession.point.primal, problem, realPins)
     val undecided = LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray(), uncertifiedReals = reals)
     val policy = problem.semantics.effective.feasibilityTolerance ?: return undecided
     val direction = recession.direction.map { BigFraction.ofDouble(it) ?: return undecided }
@@ -445,7 +455,11 @@ private fun LpRelaxation.realDirection(direction: List<BigFraction>, problem: Pr
 }
 
 // A variable no column carries is in no emitted row and has no objective weight, so it takes restingReal.
-internal fun LpRelaxation.floatReals(primal: DoubleArray, problem: Problem): DoubleArray {
+internal fun LpRelaxation.floatReals(
+    primal: DoubleArray,
+    problem: Problem,
+    realPins: DoubleArray? = null,
+): DoubleArray {
     val reals = DoubleArray(problem.numRealVars)
     val carried = BooleanArray(problem.numRealVars)
     for (col in colRealId.indices) {
@@ -455,11 +469,17 @@ internal fun LpRelaxation.floatReals(primal: DoubleArray, problem: Problem): Dou
             carried[r] = true
         }
     }
-    for (r in reals.indices) if (!carried[r]) reals[r] = restingReal(problem, r)
+    for (r in reals.indices) {
+        if (!carried[r]) reals[r] = restingReal(problem, r, realPins?.getOrElse(r) { Double.NaN } ?: Double.NaN)
+    }
     return reals
 }
 
-internal fun LpRelaxation.exactReals(primal: List<BigFraction>, problem: Problem): MutableList<BigFraction> {
+internal fun LpRelaxation.exactReals(
+    primal: List<BigFraction>,
+    problem: Problem,
+    realPins: DoubleArray? = null,
+): MutableList<BigFraction> {
     val reals = MutableList(problem.numRealVars) { BigFraction.ZERO }
     val carried = BooleanArray(problem.numRealVars)
     for (col in colRealId.indices) {
@@ -469,12 +489,18 @@ internal fun LpRelaxation.exactReals(primal: List<BigFraction>, problem: Problem
             carried[r] = true
         }
     }
-    for (r in reals.indices) if (!carried[r]) reals[r] = checkNotNull(BigFraction.ofDouble(restingReal(problem, r)))
+    for (r in reals.indices) {
+        if (!carried[r]) {
+            val resting = restingReal(problem, r, realPins?.getOrElse(r) { Double.NaN } ?: Double.NaN)
+            reals[r] = checkNotNull(BigFraction.ofDouble(resting))
+        }
+    }
     return reals
 }
 
 // Any point within the bounds completes a leaf for an omitted variable; zero alone may lie outside them.
-private fun restingReal(problem: Problem, r: Int): Double = 0.0.coerceIn(problem.realLower[r], problem.realUpper[r])
+private fun restingReal(problem: Problem, r: Int, pinned: Double = Double.NaN): Double =
+    (if (pinned.isFinite()) pinned else 0.0).coerceIn(problem.realLower[r], problem.realUpper[r])
 
 internal class LeafRealResult(
     val verdict: LpVerdict,

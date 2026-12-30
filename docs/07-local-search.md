@@ -184,11 +184,12 @@ attempts fail as soon as the walk is allowed to try again, it doubles the repair
 so the walk has time to move away. A lower violation, a gap between attempts or a restart
 breaks the streak. The next interval then costs as much as the latest attempt.
 
-With only real variables and unconditional linear rows, every starting point poses the
-same LP. One walk keeps the simplex across portfolio turns and pays for the work done
-in each turn. If the LP finishes without deciding, the walk can try again after more
-moves. Once it publishes the point, it returns the remaining budget. Solving the same
-LP again would give the walk the same point. Only a proof can establish optimality.
+A linear leaf LP keeps its simplex state across portfolio turns and candidates, paying for
+the work done in each turn so partially solved leaves resume instead of starting over. If
+the LP finishes without deciding, the walk can try again after more moves. With only real
+variables and unconditional linear rows, every starting point poses the same LP, so once
+the walk publishes the point it returns the remaining budget; solving the same LP again
+would give the same point, and only a proof can establish optimality.
 
 ## Large neighborhoods
 

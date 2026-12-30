@@ -167,4 +167,41 @@ class SymbolicLocalSearchModelTest {
 
         assertEquals(0L, state.cost)
     }
+
+    @Test
+    fun `sourceCompletion should attribute refutations to violated guide factors and cache repeats`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 6)) (assert (> x 0))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, PolynomialCondition(), listOf(BigFraction.ofLong(2), BigFraction.ofLong(2)),
+        )
+        var calls = 0
+        val completion = built.sourceCompletion(0, { it }, { 0L }) { _, _ ->
+            calls++
+            NeighborhoodResult.Refuted
+        }
+
+        val first = assertIs<Completion.Refuted>(completion.complete(built.initialAssignment, ExecutionControl.Never))
+        val second = assertIs<Completion.Refuted>(completion.complete(built.initialAssignment, ExecutionControl.Never))
+
+        assertTrue(first.factors.isNotEmpty())
+        assertTrue(second.factors.isEmpty())
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun `sourceCompletion should return empty refuting factors when only an overflowing dropped atom fails`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Int) (assert (> x 1)) (assert (> (^ x 2048) 1000000))",
+        ).integerSource()
+        val built = buildNonlinearIntegerLocalSearchModel(
+            source, PolynomialCondition(), listOf(BigFraction.ofLong(2)),
+        )
+        val completion = built.sourceCompletion(0, { it }, { 0L }) { _, _ -> NeighborhoodResult.Refuted }
+
+        val refuted = assertIs<Completion.Refuted>(completion.complete(built.initialAssignment, ExecutionControl.Never))
+
+        assertTrue(refuted.factors.isEmpty())
+    }
 }

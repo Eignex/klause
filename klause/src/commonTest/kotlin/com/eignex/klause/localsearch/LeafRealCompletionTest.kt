@@ -332,4 +332,26 @@ class LeafRealCompletionTest {
     fun `a candidate infeasible beyond the slack should be refuted`() {
         assertIs<Completion.Refuted>(completeGap(0.99))
     }
+
+    @Test
+    fun `mixed leaf completion should reuse retained LP solver state across candidates`() {
+        val retained = mutableListOf<Boolean>()
+        val context = LpSolveContext(onQuery = { retained += it.retained })
+        LeafRealCompletion(problem, objective = null, toleranceCheck = null, context = context).use { completion ->
+            assertIs<Completion.Witness>(completion.complete(candidate(2, 0.4), ExecutionControl.Never))
+            assertIs<Completion.Witness>(completion.complete(candidate(3, 0.4), ExecutionControl.Never))
+        }
+
+        assertEquals(listOf(false, true), retained)
+    }
+
+    @Test
+    fun `openContinuous should provide a resumable cursor on mixed integer models`() {
+        LeafRealCompletion(problem, objective = null).use { completion ->
+            val cursor = assertNotNull(completion.openContinuous(candidate(2, 0.4), ExecutionControl.Never))
+            val result = cursor.complete()
+
+            assertEquals(BigFraction.ofDouble(0.5), assertIs<Completion.Witness>(result).sample.exactReals?.single())
+        }
+    }
 }

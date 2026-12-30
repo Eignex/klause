@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -15,6 +16,10 @@ fun interface CandidateCompletion {
     /** Decide [candidate] under the search's [cancellation]: a [Completion.Witness] is a solution of the model,
      *  anything else is not. */
     fun complete(candidate: Sample, cancellation: ExecutionControl): Completion
+}
+
+internal interface ResumableCandidateCompletion : CandidateCompletion {
+    fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>?
 }
 
 /** What a [CandidateCompletion] made of one candidate; a refutation covers the candidate, never the model. */
