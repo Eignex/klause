@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.solver.search.pageCapacityFor
 
 // The fixed-width policy columns of learned rows, by row index. A page goes with its last row.
 internal open class LearnedPolicyRows(
