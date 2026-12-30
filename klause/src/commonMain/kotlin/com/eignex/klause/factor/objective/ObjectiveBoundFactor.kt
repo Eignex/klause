@@ -24,8 +24,10 @@ import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.IntSwapSet
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedSub
+import com.eignex.util.numbers.subExactOrNull
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.nextDown
 
 internal fun objectiveBoundOverlay(
     problem: BakedProblem,
@@ -64,15 +66,17 @@ internal class MutableObjectiveBound(private val objectiveConstant: Long = 0L) {
     fun tightenBelowSum(sum: Long) {
         strictUpper = if (active) minOf(strictUpper, sum) else sum
         val floatSum = sum.toDouble()
-        val limit = floatSum - REAL_IMPROVEMENT * maxOf(1.0, abs(floatSum))
+        val limit = minOf(floatSum - REAL_IMPROVEMENT * maxOf(1.0, abs(floatSum)), floatSum.nextDown())
         realLimit = if (active) minOf(realLimit, limit) else limit
         active = true
     }
 
-    // The next feasible floating-point variable sum must beat `sum` by a relative margin.
-    fun tightenBelowRealSum(sum: Double) {
+    // The next feasible floating-point variable sum must beat `sum` by a relative margin scaled by the smaller of
+    // the variable sum and the full objective so neither a huge constant nor cancellation inflates the step.
+    fun tightenBelowRealSum(sum: Double, objectiveValue: Double = sum + objectiveConstant.toDouble()) {
         if (!sum.isFinite()) return
-        val limit = sum - REAL_IMPROVEMENT * maxOf(1.0, abs(sum))
+        val magnitude = if (objectiveValue.isFinite()) minOf(abs(sum), abs(objectiveValue)) else abs(sum)
+        val limit = minOf(sum - REAL_IMPROVEMENT * maxOf(1.0, magnitude), sum.nextDown())
         realLimit = if (active) minOf(realLimit, limit) else limit
         active = true
     }
@@ -88,7 +92,8 @@ internal class MutableObjectiveBound(private val objectiveConstant: Long = 0L) {
             else -> upper.toLong()
         }
         strictUpper = if (active) minOf(strictUpper, sum) else sum
-        val limit = shifted - REAL_IMPROVEMENT * maxOf(1.0, abs(shifted))
+        val magnitude = minOf(abs(shifted), abs(objectiveValue))
+        val limit = minOf(shifted - REAL_IMPROVEMENT * maxOf(1.0, magnitude), shifted.nextDown())
         realLimit = if (active) minOf(realLimit, limit) else limit
         active = true
     }
@@ -408,7 +413,7 @@ internal class FloatObjectiveBoundInvariant(
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         if (!bound.active) return 0
-        val step = intCoeff(intVar) * (newValue.toDouble() - state.assignment.intValue(intVar).toDouble())
+        val step = intCoeff(intVar) * exactIntDiffAsDouble(newValue, state.assignment.intValue(intVar))
         return degree(state, cell(state, factorId).sum + step) - state.factorDegree[factorId]
     }
 
@@ -431,7 +436,7 @@ internal class FloatObjectiveBoundInvariant(
         val i = intIndex[intVar]
         if (i < 0) return
         val cell = cell(state, factorId)
-        cell.sum += intCoeffs[i].toDouble() * (state.assignment.intValue(intVar).toDouble() - oldValue.toDouble())
+        cell.sum += intCoeffs[i].toDouble() * exactIntDiffAsDouble(state.assignment.intValue(intVar), oldValue)
         cell.pool?.updateInt(i, state, intVar, intCoeffs[i])
     }
 
@@ -476,3 +481,6 @@ internal fun objectiveSumIsWide(
 }
 
 private const val WIDE_SUM_LIMIT: Double = (1L shl 61).toDouble()
+
+private fun exactIntDiffAsDouble(to: Long, from: Long): Double =
+    subExactOrNull(to, from)?.toDouble() ?: (to.toDouble() - from.toDouble())

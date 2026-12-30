@@ -416,4 +416,68 @@ class ObjectiveBoundFactorTest {
         assertEquals(1, state.breakScore(Move.BoolFlip(1)))
         assertEquals(0, state.makeScore(Move.BoolFlip(1)))
     }
+
+    @Test
+    fun `float objective bound should preserve unit integer steps above 2 to the 53`() {
+        val base = 1L shl 53
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(base + 3L, base + 4L)),
+            factors = emptyList(),
+            numRealVars = 1,
+            realLower = doubleArrayOf(-base.toDouble()),
+            realUpper = doubleArrayOf(0.0),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(1.0))
+        val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+        val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+        state.assignment.setInt(0, base + 4L)
+        state.assignment.setReal(0, -base.toDouble())
+        state.recompute()
+        val invariant = assertIs<FloatObjectiveBoundInvariant>(state.factors[0])
+        bound.tightenBelowRealSum(invariant.currentSum(state, 0), objective.evaluate(state.assignment))
+        state.recompute()
+
+        val move = Move.IntSet(0, base + 3L)
+        val predicted = state.netDelta(move)
+        val before = state.cost
+        state.apply(move)
+
+        assertTrue(before > 0L)
+        assertEquals(state.cost - before, predicted)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `float objective bound margin should follow the smaller objective scale`() {
+        val cases = listOf(
+            Triple(-1_000_000_000_000L, 1_000_000_999_999.0, 1_000_001_000_000.0),
+            Triple(1L shl 53, 2.0, 3.0),
+        )
+        for ((constant, lower, upper) in cases) {
+            val problem = Problem(
+                numBoolVars = 0,
+                numIntVars = 0,
+                intDomains = emptyArray(),
+                factors = emptyList(),
+                numRealVars = 1,
+                realLower = doubleArrayOf(lower),
+                realUpper = doubleArrayOf(upper),
+            )
+            val objective = LinearObjective(constant = constant, realCoefficients = doubleArrayOf(1.0))
+            val (overlay, bound) = assertNotNull(objectiveBoundOverlay(problem, objective))
+            val state = LocalSearchState(LocalSearchModel.open(overlay), Random(0))
+            state.assignment.setReal(0, upper)
+            state.recompute()
+            val invariant = assertIs<FloatObjectiveBoundInvariant>(state.factors[0])
+
+            bound.tightenBelowRealSum(invariant.currentSum(state, 0), objective.evaluate(state.assignment))
+            state.recompute()
+            assertTrue(state.cost > 0L, "constant=$constant")
+
+            state.apply(Move.RealSet(0, lower))
+            assertEquals(0L, state.cost, "constant=$constant")
+        }
+    }
 }
