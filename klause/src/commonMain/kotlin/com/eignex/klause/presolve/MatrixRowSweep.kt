@@ -494,18 +494,18 @@ internal object MatrixRowSweep {
             val rising = c > 0L
             if (columns.hasEnd(ref, lower = rising)) {
                 val prod = mulExactOrNull(c, columns.end(ref, lower = rising))
-                    ?: return applyWideActivity(matrix, row.toWide(), scan)
+                    ?: return applyWideActivity(matrix, row, scan)
                 termMin[k] = prod
-                minSum = addExactOrNull(minSum, prod) ?: return applyWideActivity(matrix, row.toWide(), scan)
+                minSum = addExactOrNull(minSum, prod) ?: return applyWideActivity(matrix, row, scan)
             } else {
                 infMinCount++
                 infMinIdx = k
             }
             if (columns.hasEnd(ref, lower = !rising)) {
                 val prod = mulExactOrNull(c, columns.end(ref, lower = !rising))
-                    ?: return applyWideActivity(matrix, row.toWide(), scan)
+                    ?: return applyWideActivity(matrix, row, scan)
                 termMax[k] = prod
-                maxSum = addExactOrNull(maxSum, prod) ?: return applyWideActivity(matrix, row.toWide(), scan)
+                maxSum = addExactOrNull(maxSum, prod) ?: return applyWideActivity(matrix, row, scan)
             } else {
                 infMaxCount++
                 infMaxIdx = k
@@ -612,6 +612,16 @@ internal object MatrixRowSweep {
         if (!admitsFalse && !admitsTrue) return false
         if (admitsFalse != admitsTrue) matrix.pinBool(Lit.variable(Term.lit(ref)), admitsTrue, scan)
         return !matrix.infeasible
+    }
+
+    // Evaluates overflowing LongRow activity in BigInt while preserving the compact LongRow for later sweep stages.
+    private fun applyWideActivity(
+        matrix: PresolveMatrix,
+        row: MatrixRow.LongRow,
+        scan: PresolveScan,
+    ): RowOutcome {
+        val wide = row.toWide()
+        return applyExactActivity(matrix, row, WideNumbers, wide.coeffs.asList(), wide.lower, wide.upper, scan)
     }
 
     private fun applyWideActivity(

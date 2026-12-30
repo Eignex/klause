@@ -404,13 +404,13 @@ class MatrixRowTest {
         val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
         val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
 
-        // Residual 1 <= 1e-7 * 2 * 1e8 = 20 -> tolerance-feasible tautology, not infeasible.
+        // Residual 1 <= 1e-7 * 2 * 1e8 = 20 -> undecided on conservative scale, retained rather than refuted.
         val feasible = MatrixRow.ofLong(
             intArrayOf(Term.ofIntVar(0)), longArrayOf(100_000_000L), true, 100_000_001L, true, 100_000_001L,
         )
         val subFeasible = feasible.substituteFixed(cols)
-        assertEquals(0, subFeasible.size)
-        assertIs<RowFoldResult.Tombstone>(subFeasible.foldUnconditional(cols))
+        assertEquals(1, subFeasible.size)
+        assertIs<RowFoldResult.Retain>(subFeasible.foldUnconditional(cols))
         assertFalse(cols.infeasible)
 
         // Residual 100 > 1e-7 * 2 * 1e8 = 20 -> refuted.
@@ -447,8 +447,28 @@ class MatrixRowTest {
 
         val substituted = row.substituteFixed(cols)
 
-        assertEquals(0, substituted.size)
-        assertIs<RowFoldResult.Tombstone>(substituted.foldUnconditional(cols))
+        assertEquals(3, substituted.size)
+        assertFalse(cols.infeasible)
+    }
+
+    @Test
+    fun `relaxed fixed substitution should retain an all-fixed row violated beyond its source tolerance`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val row = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofIntVar(0)),
+            coeffs = longArrayOf(6_000_000L),
+            hasLower = false,
+            lower = 0L,
+            hasUpper = true,
+            upper = 5_999_999L,
+        )
+
+        val substituted = row.substituteFixed(cols)
+
+        assertEquals(1, substituted.size)
+        assertIs<RowFoldResult.Retain>(substituted.foldUnconditional(cols))
         assertFalse(cols.infeasible)
     }
 

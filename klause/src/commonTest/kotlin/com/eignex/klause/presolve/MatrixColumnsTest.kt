@@ -133,6 +133,20 @@ class MatrixColumnsTest {
     }
 
     @Test
+    fun `excludeIntValues should carve interior values when hole counts saturate`() {
+        val sparse = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, 0L, Long.MAX_VALUE))
+        val bounds = IntBounds.fromModelBounds(longArrayOf(Long.MIN_VALUE), longArrayOf(Long.MAX_VALUE), null, null)
+        val problem = Problem.of(0, 1, SourceIntDomains.ofDomains(arrayOf(sparse), modelBounds = bounds), emptyArray())
+        val cols = MatrixColumns.fromProblem(problem)
+
+        assertEquals(IntExcludeResult.EXCLUDED, cols.excludeIntValues(0, longArrayOf(0L)))
+        assertTrue(cols.isIntValueExcluded(0, 0L))
+        assertFalse(cols.isIntValueExcluded(0, Long.MIN_VALUE))
+        assertFalse(cols.isIntValueExcluded(0, Long.MAX_VALUE))
+        assertEquals(IntExcludeResult.ALREADY_EXCLUDED, cols.excludeIntValues(0, longArrayOf(0L)))
+    }
+
+    @Test
     fun `restrictIntDomain should intersect existing bounds and holes and refute empty intersections`() {
         val bounds = IntBounds.fromModelBounds(longArrayOf(5L, 0L, 5L), longArrayOf(10L, 10L, 5L), null, null)
         val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray()))

@@ -156,11 +156,13 @@ internal object Probing {
                     val failed = tryTrue is PropagationResult.Unsat
                     if (failed) {
                         if (matrix.pinBool(v, false, control)) changed = true
+                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
                     }
                     !failed
                 }) { v, tryTrue, tryFalse ->
                     if (tryFalse is PropagationResult.Unsat) {
                         if (matrix.pinBool(v, true, control)) changed = true
+                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
                     } else {
                         val whenTrue = tryTrue as PropagationResult.Implied
                         val whenFalse = tryFalse as PropagationResult.Implied
@@ -169,8 +171,11 @@ internal object Probing {
                             whenFalse,
                             probeProblem,
                             domains,
+                            matrix,
                         ) || domainsChanged
+                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
                         if (harvestCommonBoolPins(whenTrue, whenFalse, matrix, control)) changed = true
+                        if (matrix.infeasible) return refuted(matrix, cursor, resume)
                         lifter.liftCandidate(v, whenTrue, whenFalse, domains, matrix, control)
                     }
                 }
@@ -233,7 +238,7 @@ internal object Probing {
     ): Boolean {
         var changed = false
         whenTrue.forEachBool { z, valTrue ->
-            if (whenFalse.boolValueOrNull(z) == valTrue && !matrix.columns.isBoolPinned(z)) {
+            if (whenFalse.boolValueOrNull(z) == valTrue && matrix.columns.boolValueOrNull(z) != valTrue) {
                 if (matrix.pinBool(z, valTrue, control)) changed = true
             }
         }
@@ -246,16 +251,23 @@ internal object Probing {
         whenFalse: PropagationResult.Implied,
         problem: Problem,
         domains: Array<IntDomain>,
+        matrix: PresolveMatrix,
     ): Boolean {
         var changed = false
         for (i in 0 until problem.numIntVars) {
-            val d = domains[i]
+            var d = domains[i]
             val loTrue = impliedMin(whenTrue, i)
             val loFalse = impliedMin(whenFalse, i)
             if (loTrue != null && loFalse != null) {
                 val common = minOf(loTrue, loFalse)
+                if (common > d.max) {
+                    matrix.markInfeasible()
+                    changed = true
+                    break
+                }
                 if (common > d.min) {
-                    domains[i] = domains[i].withMinAtLeast(common)
+                    d = d.withMinAtLeast(common)
+                    domains[i] = d
                     changed = true
                 }
             }
@@ -263,8 +275,13 @@ internal object Probing {
             val hiFalse = impliedMax(whenFalse, i)
             if (hiTrue != null && hiFalse != null) {
                 val common = maxOf(hiTrue, hiFalse)
-                if (common < domains[i].max) {
-                    domains[i] = domains[i].withMaxAtMost(common)
+                if (common < d.min) {
+                    matrix.markInfeasible()
+                    changed = true
+                    break
+                }
+                if (common < d.max) {
+                    domains[i] = d.withMaxAtMost(common)
                     changed = true
                 }
             }

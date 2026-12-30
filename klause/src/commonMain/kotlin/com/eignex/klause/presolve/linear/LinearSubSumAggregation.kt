@@ -293,7 +293,7 @@ internal object LinearSubSumAggregation {
                 PresolveMatrix.recordRowVisit(control, 1L)
                 val longRow = row as MatrixRow.LongRow
                 val k = matchMatrixMultiplier(longRow, def, work) ?: continue
-                val replacement = rewriteMatrixRow(longRow, def, k, work) ?: continue
+                val replacement = rewriteMatrixRow(longRow, def, k, matrix.columns, work) ?: continue
                 matrix.replaceRow(
                     targetSlot, replacement, foldSingleVar = false, control = ExecutionControl.Never,
                 )
@@ -631,6 +631,7 @@ internal object LinearSubSumAggregation {
                 resume.orderedScales[rIdx],
                 resume.orderedMultipliers[rIdx],
                 maxScale,
+                matrix.columns,
                 work,
                 resume,
             )
@@ -805,9 +806,17 @@ internal object LinearSubSumAggregation {
         return if (k == 0L) null else k
     }
 
-    private fun rewriteMatrixRow(row: MatrixRow.LongRow, def: Definition, k: Long, work: Work): MatrixRow? = try {
+    private fun rewriteMatrixRow(
+        row: MatrixRow.LongRow,
+        def: Definition,
+        k: Long,
+        columns: MatrixColumns,
+        work: Work,
+    ): MatrixRow? = try {
         val shift = mulExact(k, def.b)
-        if (!withinGuard(shift) || !sidesWithinGuard(row, row.lower, row.upper)) {
+        if (!withinGuard(shift) || !sidesWithinGuard(row, row.lower, row.upper) ||
+            columns.coeffEquilibrationAdmitsIntegerSlack(k)
+        ) {
             null
         } else {
             val refs = IntArrayList(row.size)
@@ -820,7 +829,10 @@ internal object LinearSubSumAggregation {
                     partner++
                     continue
                 }
-                if (variable == def.y) addExact(row.coeffs[j], k)
+                if (variable == def.y) {
+                    val merged = addExact(row.coeffs[j], k)
+                    if (columns.coeffEquilibrationAdmitsIntegerSlack(merged)) return null
+                }
                 refs.add(row.refs[j])
                 coeffs.add(row.coeffs[j])
             }
@@ -843,6 +855,7 @@ internal object LinearSubSumAggregation {
         scale: Long,
         multiplier: Long,
         maxScale: Long,
+        columns: MatrixColumns,
         work: Work,
         resume: SparsifyResume,
     ): MatrixRow? = try {
@@ -883,7 +896,9 @@ internal object LinearSubSumAggregation {
             }
             if (coeff != 0L) {
                 if (isFillIn) resume.subFillIn++
-                if (coeff !in -growthLimit..growthLimit) return null
+                if (coeff !in -growthLimit..growthLimit || columns.coeffEquilibrationAdmitsIntegerSlack(coeff)) {
+                    return null
+                }
                 outRefs.add(ref)
                 outCoeffs.add(coeff)
             }

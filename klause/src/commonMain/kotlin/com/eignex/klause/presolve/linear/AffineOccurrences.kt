@@ -178,17 +178,32 @@ internal class MatrixAffineState(
         }
     }
 
+    fun foldPreservesTolerance(
+        defSlot: Int,
+        x: Int,
+        termVars: IntArray,
+        termCoeffs: LongArray,
+        scan: PresolveScan,
+    ): Boolean {
+        val columns = matrix.columns
+        if (!columns.semantics.relaxesRows(0)) return true
+        return everyOtherSlot(defSlot, x, scan) { slot ->
+            val row = matrix.readRow(slot, scan)
+            row == null || (
+                isAffineFoldableRow(row, columns) &&
+                    foldMatrixRowPreservesTolerance(row as MatrixRow.LongRow, x, termVars, termCoeffs, columns)
+                )
+        }
+    }
+
     fun aliasPreservesTolerance(defSlot: Int, x: Int, replacement: Int, scan: PresolveScan): Boolean {
         val columns = matrix.columns
         if (!columns.relaxesRows) return true
+        val xRef = Term.ofIntVar(x)
         val yRef = Term.ofIntVar(replacement)
         return everyOtherSlot(defSlot, x, scan) { slot ->
-            val row = matrix.readRow(slot, scan) ?: return@everyOtherSlot true
-            // Merging x into y only alters coefficients/equilibration/activity when y already appears in the row.
-            if (row.indexOfRef(yRef) < 0) return@everyOtherSlot true
-            row is MatrixRow.LongRow && row.isIntOnly &&
-                row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-                !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
+            val row = matrix.readRow(slot, scan)
+            row == null || aliasRowPreservesTolerance(row, xRef, yRef, columns)
         }
     }
 
@@ -389,6 +404,40 @@ private fun termActivity(columns: MatrixColumns, c: AffineCandidate, upper: Bool
     }
 } catch (_: CheckedLongOverflowException) {
     null
+}
+
+private fun aliasRowPreservesTolerance(row: MatrixRow, xRef: Int, yRef: Int, columns: MatrixColumns): Boolean {
+    // Merging x into y only alters coefficients/equilibration/activity when y already appears in the row.
+    val iy = row.indexOfRef(yRef)
+    if (iy < 0) return true
+    val exactInt = row is MatrixRow.LongRow && row.isIntOnly &&
+        row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
+    if (!exactInt) return false
+    val ix = row.indexOfRef(xRef)
+    val merged = if (ix >= 0) addExactOrNull(row.coeffs[ix], row.coeffs[iy]) else 0L
+    return merged != null && !columns.coeffEquilibrationAdmitsIntegerSlack(merged)
+}
+
+private fun foldMatrixRowPreservesTolerance(
+    row: MatrixRow.LongRow,
+    x: Int,
+    termVars: IntArray,
+    termCoeffs: LongArray,
+    columns: MatrixColumns,
+): Boolean {
+    val ix = row.indexOfRef(Term.ofIntVar(x))
+    return ix < 0 || try {
+        val cX = row.coeffs[ix]
+        termVars.indices.all { k ->
+            val prod = mulExact(cX, termCoeffs[k])
+            val iy = row.indexOfRef(Term.ofIntVar(termVars[k]))
+            val nextCoeff = if (iy >= 0) addExact(row.coeffs[iy], prod) else prod
+            !columns.coeffEquilibrationAdmitsIntegerSlack(nextCoeff)
+        }
+    } catch (_: CheckedLongOverflowException) {
+        false
+    }
 }
 
 private fun foldMatrixRowOverflowsLong(

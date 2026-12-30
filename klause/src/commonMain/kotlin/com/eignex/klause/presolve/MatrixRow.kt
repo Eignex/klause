@@ -1068,17 +1068,6 @@ private fun substituteRelaxedRow(
                         lower = 1.0, upper = -1.0, activator = nextActivator,
                     )
                 }
-                if (nextActivator == LinearRow.ALWAYS) {
-                    val strictLowerHolds = !base.hasLower || !base.lowerStrict || act - err > source.lower
-                    val strictUpperHolds = !base.hasUpper || !base.upperStrict || act + err < source.upper
-                    if (strictLowerHolds && strictUpperHolds) {
-                        return MatrixRow.ofDouble(
-                            refs = IntArray(0), coeffs = DoubleArray(0),
-                            lower = Double.NEGATIVE_INFINITY, upper = Double.POSITIVE_INFINITY,
-                        )
-                    }
-                    return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
-                }
                 if (holds == true) {
                     return MatrixRow.ofDouble(
                         refs = IntArray(0), coeffs = DoubleArray(0),
@@ -1086,6 +1075,7 @@ private fun substituteRelaxedRow(
                         activator = nextActivator,
                     )
                 }
+                // Retain the row when undecided so the source tolerance verifier decides against the actual scale.
                 return if (!activatorChanged) base else base.withRefs(base.refs, nextActivator)
             }
         }
