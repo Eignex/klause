@@ -104,6 +104,12 @@ internal class ContiguousDomain(
     override fun includeInteriorValue(value: Long): IntDomain =
         error("includeInteriorValue($value) on a contiguous domain")
 
+    override fun includeInteriorValues(values: LongArray, count: Int): IntDomain {
+        require(count in 0..values.size)
+        if (count == 0) return this
+        error("includeInteriorValues on a contiguous domain")
+    }
+
     override fun forEach(action: IntConsumer) {
         var v = min
         while (v <= max) {

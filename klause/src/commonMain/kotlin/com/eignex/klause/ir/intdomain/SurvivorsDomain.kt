@@ -73,6 +73,29 @@ internal class SurvivorsDomain(
         return intDomainFromSurvivors(out, storage)
     }
 
+    override fun includeInteriorValues(values: LongArray, count: Int): IntDomain {
+        require(count in 0..values.size)
+        if (count == 0) return this
+        if (count == 1) return includeInteriorValue(values[0])
+        val out = LongArray(survivors.size + count)
+        var si = 0
+        var vi = 0
+        var oi = 0
+        while (vi < count) {
+            val v = values[vi]
+            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
+            if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+            while (survivors[si] < v) {
+                out[oi++] = survivors[si++]
+            }
+            require(survivors[si] > v) { "includeInteriorValues($v): not a hole" }
+            out[oi++] = v
+            vi++
+        }
+        survivors.copyInto(out, oi, si, survivors.size)
+        return intDomainFromSurvivors(out, storage)
+    }
+
     internal fun hasSameSurvivors(other: SurvivorsDomain): Boolean = survivors.contentEquals(other.survivors)
 
     override fun forEachRun(action: RunConsumer) {

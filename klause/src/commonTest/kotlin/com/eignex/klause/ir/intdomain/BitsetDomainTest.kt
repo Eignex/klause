@@ -1,9 +1,11 @@
 package com.eignex.klause.ir.intdomain
 
+import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -153,5 +155,62 @@ class BitsetDomainTest {
         assertEquals(195, wideOut.values.size)
         assertEquals(62, wideOut.lower(66))
         assertEquals(66, wideOut.higher(62))
+    }
+
+    @Test
+    fun `includeInteriorValues should restore partial holes in bitset domains`() {
+        val cases = listOf(
+            Triple(
+                ContiguousDomain(0L, 30L).excludeValue(5L).excludeValue(12L).excludeValue(25L),
+                longArrayOf(5L, 25L),
+                longArrayOf(12L),
+            ),
+            Triple(
+                ContiguousDomain(0L, 200L).excludeValues(longArrayOf(63L, 64L, 127L, 128L, 190L))!!,
+                longArrayOf(63L, 128L, 190L),
+                longArrayOf(64L, 127L),
+            ),
+        )
+        for ((domain, restore, remainingHoles) in cases) {
+            val restored = domain.includeInteriorValues(restore)
+
+            assertTrue(restored is BitsetDomain)
+            assertEquals(domain.valueCount + restore.size, restored.valueCount)
+            for (v in restore) assertTrue(v in restored)
+            for (h in remainingHoles) assertFalse(h in restored)
+        }
+    }
+
+    @Test
+    fun `includeInteriorValues should collapse bitset to contiguous when all holes are restored`() {
+        val cases = listOf(
+            ContiguousDomain(0L, 30L) to longArrayOf(5L, 12L, 25L),
+            ContiguousDomain(0L, 200L) to longArrayOf(63L, 64L, 127L, 128L, 190L),
+        )
+        for ((full, holes) in cases) {
+            val carved = full.excludeValues(holes)!!
+
+            val restored = carved.includeInteriorValues(holes)
+
+            assertTrue(restored is ContiguousDomain)
+            assertEquals(full, restored)
+        }
+    }
+
+    @Test
+    fun `includeInteriorValues should reject unsorted duplicate and boundary inputs`() {
+        val wide = ContiguousDomain(0L, 200L).excludeValues(longArrayOf(63L, 64L, 127L, 128L))!!
+        val invalidInputs = listOf(
+            longArrayOf(128L, 64L),
+            longArrayOf(64L, 64L),
+            longArrayOf(0L, 64L),
+            longArrayOf(64L, 200L),
+        )
+        for (invalid in invalidInputs) {
+            assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(invalid) }
+        }
+
+        val valid = wide.includeInteriorValues(longArrayOf(64L, 128L))
+        assertTrue(64L in valid && 128L in valid)
     }
 }

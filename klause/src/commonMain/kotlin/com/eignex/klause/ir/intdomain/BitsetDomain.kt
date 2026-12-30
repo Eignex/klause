@@ -181,6 +181,38 @@ internal class BitsetDomain private constructor(
         return BitsetDomain(min, max, 0L, newBits, activeLo, newSize, storage)
     }
 
+    override fun includeInteriorValues(values: LongArray, count: Int): IntDomain {
+        require(count in 0..values.size)
+        if (count == 0) return this
+        if (count == 1) return includeInteriorValue(values[0])
+        val arr = bitset ?: return includeInteriorSingleWord(values, count)
+        var added = 0
+        for (i in 0 until count) {
+            val v = values[i]
+            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
+            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            if (!contains(v)) added++
+        }
+        if (added == 0) return this
+        val newSize = size + added
+        if (newSize.toLong() == max - min + 1L) return ContiguousDomain(min, max, storage)
+        val base = activeLo
+        val newBits = activeWords(arr)
+        for (i in 0 until count) PackedBits.set(newBits, (values[i] - base).toInt())
+        return fromSlice(min, max, newBits, base, newSize, storage)
+    }
+
+    private fun includeInteriorSingleWord(values: LongArray, count: Int): IntDomain {
+        var word = word0
+        for (i in 0 until count) {
+            val v = values[i]
+            require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
+            if (i > 0) require(v > values[i - 1]) { "includeInteriorValues must be strictly sorted" }
+            word = word or (1L shl (v - bitsetLo).toInt())
+        }
+        return if (word == word0) this else ofWord(word)
+    }
+
     // The nonempty single-word set `word` over this domain's window.
     private fun ofWord(word: Long): IntDomain {
         val newMin = bitsetLo + word.countTrailingZeroBits()

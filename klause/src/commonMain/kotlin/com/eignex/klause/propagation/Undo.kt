@@ -157,37 +157,48 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
     val history = boundHistory
     val numBool = problem.numBoolVars
     val phaseSink = flatBoolPhaseSink
+    var pendingCarves: PendingCarveBatch? = null
     var i = undo.size - 1
-    while (i >= undoSize) {
-        when (val tag = undo.tagAt(i)) {
-            0 -> { // bool pin — prior state is always unassigned
-                val v = undo.variableAt(i)
-                if (phaseSink != null && pins.assignedAt(v)) {
-                    phaseSink[v] = if (pins.valueAt(v)) 2 else 1
+    try {
+        while (i >= undoSize) {
+            when (undo.tagAt(i)) {
+                0 -> { // bool pin — prior state is always unassigned
+                    val v = undo.variableAt(i)
+                    if (phaseSink != null && pins.assignedAt(v)) {
+                        phaseSink[v] = if (pins.valueAt(v)) 2 else 1
+                    }
+                    retracting?.onVariable(v)
+                    if (parities != null) {
+                        for (p in parities.indices) parities[p].onBoolUnassigned(v)
+                    }
+                    val reason = reasons.factorAt(v)
+                    if (mayRetractRoot && reasons.levelAt(v) == 0) {
+                        native?.onRootPinRetracted(reason)
+                        generalLearnedClauses?.onRootPinRetracted(reason)
+                    }
+                    if (reason >= baseFactorCount || reason < -1) {
+                        recheckRetractedLearning(reason)
+                        noteLearnedBoolReason(reason, -1)
+                    }
+                    pins.clear(v)
+                    reasons.clear(v)
+                    unassigned?.onVariable(v)
                 }
-                retracting?.onVariable(v)
-                if (parities != null) {
-                    for (p in parities.indices) parities[p].onBoolUnassigned(v)
+
+                1 -> replayIntChangeUndo(i, numBool, history, retracting, unassigned, pendingCarves)
+
+                2 -> {
+                    val batch = pendingCarves ?: undo.carveBatch().also { pendingCarves = it }
+                    replayIntCarveUndo(i, numBool, history, retracting, unassigned, batch)
                 }
-                val reason = reasons.factorAt(v)
-                if (mayRetractRoot && reasons.levelAt(v) == 0) {
-                    native?.onRootPinRetracted(reason)
-                    generalLearnedClauses?.onRootPinRetracted(reason)
-                }
-                if (reason >= baseFactorCount || reason < -1) {
-                    recheckRetractedLearning(reason)
-                    noteLearnedBoolReason(reason, -1)
-                }
-                pins.clear(v)
-                reasons.clear(v)
-                unassigned?.onVariable(v)
+
+                else -> error("unknown undo tag")
             }
-
-            1, 2 -> replayIntVarUndo(i, tag, numBool, history, retracting, unassigned)
-
-            else -> error("unknown undo tag")
+            i--
         }
-        i--
+        pendingCarves?.flush(intDomains)
+    } finally {
+        pendingCarves?.clear()
     }
 }
 
@@ -230,48 +241,51 @@ private fun PropagationState.replayPureBoolNativeUndo(
     if (cleared > 0) assignments.decrementAssignedCount(cleared)
 }
 
-private fun PropagationState.replayIntVarUndo(
+private fun PropagationState.replayIntChangeUndo(
     i: Int,
-    tag: Int,
     numBool: Int,
     history: BoundHistory,
     retracting: VariableUndoListener?,
     unassigned: VariableUndoListener?,
+    pendingCarves: PendingCarveBatch?,
 ) {
-    when (tag) {
-        1 -> { // int change — restore the full recorded prior int-var state
-            val v = undo.variableAt(i)
-            retracting?.onVariable(numBool + v)
-            recheckRetractedLearning(intMinReason[v])
-            recheckRetractedLearning(intMaxReason[v])
-            history.popMove(v)
-            unassigned?.onVariable(numBool + v)
-            intDomains[v] = requireNotNull(undo.domain[i])
-            intLevel[v] = undo.level[i]
-            intMinLevel[v] = undo.minLvl[i]
-            intMaxLevel[v] = undo.maxLvl[i]
-            intMinReason[v] = undo.minReason[i]
-            intMaxReason[v] = undo.maxReason[i]
-            intMinAntecedents[v] = undo.minAnt[i]
-            intMaxAntecedents[v] = undo.maxAnt[i]
-            // Truncate the interior-hole carve history back to its pre-mutation length so
-            // the (value, level, reason) records stay aligned with the restored domain.
-            history.truncateHoles(v, undo.holeHistLen[i])
-        }
+    val v = undo.variableAt(i)
+    retracting?.onVariable(numBool + v)
+    recheckRetractedLearning(intMinReason[v])
+    recheckRetractedLearning(intMaxReason[v])
+    history.popMove(v)
+    unassigned?.onVariable(numBool + v)
+    // This snapshot predates any later interior carves buffered for `v`, so discard them.
+    pendingCarves?.discard(v)
+    intDomains[v] = requireNotNull(undo.domain[i])
+    intLevel[v] = undo.level[i]
+    intMinLevel[v] = undo.minLvl[i]
+    intMaxLevel[v] = undo.maxLvl[i]
+    intMinReason[v] = undo.minReason[i]
+    intMaxReason[v] = undo.maxReason[i]
+    intMinAntecedents[v] = undo.minAnt[i]
+    intMaxAntecedents[v] = undo.maxAnt[i]
+    // Truncate the interior-hole carve history back to its pre-mutation length so
+    // the (value, level, reason) records stay aligned with the restored domain.
+    history.truncateHoles(v, undo.holeHistLen[i])
+}
 
-        2 -> { // interior carve — re-insert the carved value
-            val v = undo.variableAt(i)
-            retracting?.onVariable(numBool + v)
-            unassigned?.onVariable(numBool + v)
-            intDomains[v] = intDomains[v].includeInteriorValue(undo.carved[i])
-            intLevel[v] = undo.level[i]
-            intMinLevel[v] = undo.minLvl[i]
-            intMaxLevel[v] = undo.maxLvl[i]
-            history.truncateHoles(v, undo.maxReason[i])
-        }
-
-        else -> error("unknown undo tag")
-    }
+private fun PropagationState.replayIntCarveUndo(
+    i: Int,
+    numBool: Int,
+    history: BoundHistory,
+    retracting: VariableUndoListener?,
+    unassigned: VariableUndoListener?,
+    pendingCarves: PendingCarveBatch,
+) {
+    val v = undo.variableAt(i)
+    retracting?.onVariable(numBool + v)
+    unassigned?.onVariable(numBool + v)
+    pendingCarves.add(v, undo.carved[i])
+    intLevel[v] = undo.level[i]
+    intMinLevel[v] = undo.minLvl[i]
+    intMaxLevel[v] = undo.maxLvl[i]
+    history.truncateHoles(v, undo.maxReason[i])
 }
 
 private fun PropagationState.restoreReversibleCells(revSize: Int) {

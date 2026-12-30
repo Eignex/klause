@@ -191,6 +191,45 @@ internal class RunsDomain(
         return intDomainFromRuns(out, storage)
     }
 
+    override fun includeInteriorValues(values: LongArray, count: Int): IntDomain {
+        require(count in 0..values.size)
+        if (count == 0) return this
+        if (count == 1) return includeInteriorValue(values[0])
+        val out = LongArrayList(runs.size + count * 2)
+        var curLo = runs[0]
+        var curHi = runs[1]
+        var ri = 2
+        var vi = 0
+        while (ri < runs.size || vi < count) {
+            val nextLo: Long
+            val nextHi: Long
+            if (vi < count && (ri >= runs.size || values[vi] < runs[ri])) {
+                val v = values[vi]
+                require(v > min && v < max) { "includeInteriorValues($v) outside ($min, $max)" }
+                if (vi > 0) require(v > values[vi - 1]) { "includeInteriorValues must be strictly sorted" }
+                require(v > curHi) { "includeInteriorValues($v): not a hole" }
+                nextLo = v
+                nextHi = v
+                vi++
+            } else {
+                nextLo = runs[ri]
+                nextHi = runs[ri + 1]
+                ri += 2
+            }
+            if (nextLo == curHi + 1L) {
+                curHi = nextHi
+            } else {
+                out.add(curLo)
+                out.add(curHi)
+                curLo = nextLo
+                curHi = nextHi
+            }
+        }
+        out.add(curLo)
+        out.add(curHi)
+        return intDomainFromRuns(out, storage)
+    }
+
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
     internal inline fun walkValues(visit: (Long) -> Unit) {

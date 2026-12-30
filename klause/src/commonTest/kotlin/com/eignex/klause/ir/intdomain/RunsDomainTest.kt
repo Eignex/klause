@@ -1,9 +1,11 @@
 package com.eignex.klause.ir.intdomain
 
 import com.eignex.klause.config.DEFAULT_BITSET_THRESHOLD
+import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -122,5 +124,49 @@ class RunsDomainTest {
         val holes = mutableListOf<Long>()
         d.forEachHoleInRange(90, 120) { holes.add(it) }
         assertEquals(listOf(100L), holes)
+    }
+
+    @Test
+    fun `includeInteriorValues should merge consecutive holes across runs into contiguous`() {
+        val holes = longArrayOf(100L, 101L, 102L, 500L, 9_000L, 9_001L)
+        val carved = ContiguousDomain(0L, 10_000L).excludeValues(holes)!!
+        assertTrue(carved is RunsDomain)
+
+        val restored = carved.includeInteriorValues(holes)
+
+        assertTrue(restored is ContiguousDomain)
+        assertEquals(ContiguousDomain(0L, 10_000L), restored)
+    }
+
+    @Test
+    fun `includeInteriorValues should keep unmentioned holes and transition to survivors`() {
+        val domain = RunsDomain(0L, 10_001L, longArrayOf(0L, 1L, 10_000L, 10_001L))
+
+        val restored = domain.includeInteriorValues(longArrayOf(3_000L, 6_000L))
+
+        assertTrue(restored is SurvivorsDomain)
+        assertEquals(
+            listOf(0L, 1L, 3_000L, 6_000L, 10_000L, 10_001L),
+            (0 until restored.values.size).map(restored.values::valueAt),
+        )
+        assertFalse(4_000L in restored)
+    }
+
+    @Test
+    fun `includeInteriorValues should reject unsorted duplicate present and boundary inputs`() {
+        val domain = RunsDomain(0L, 10_000L, longArrayOf(0L, 10L, 20L, 10_000L))
+        val invalidInputs = listOf(
+            longArrayOf(15L, 12L),
+            longArrayOf(12L, 12L),
+            longArrayOf(10L, 15L),
+            longArrayOf(0L, 15L),
+            longArrayOf(15L, 10_000L),
+        )
+        for (invalid in invalidInputs) {
+            assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(invalid) }
+        }
+
+        val valid = domain.includeInteriorValues(longArrayOf(12L, 15L))
+        assertTrue(12L in valid && 15L in valid && 13L !in valid)
     }
 }
