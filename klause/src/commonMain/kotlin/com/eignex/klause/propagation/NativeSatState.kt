@@ -1331,17 +1331,24 @@ internal class NativeSatState(
         while (remaining > 0) {
             var chunk = if (!pollable || remaining <= NATIVE_WATCH_POLL_STRIDE) remaining else NATIVE_WATCH_POLL_STRIDE
             remaining -= chunk
-            while (chunk-- > 0) {
-                if (k != lIdx && k != otherIdx) {
-                    val lit = lits[litStart + k]
-                    inspected++
-                    if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
-                        state.work += inspected
-                        return k
+            // A poll interval may cross the end of the clause, but still owes the same number of positions.
+            do {
+                val count = minOf(chunk, len - k)
+                chunk -= count
+                val end = k + count
+                while (k < end) {
+                    if (k != lIdx && k != otherIdx) {
+                        val lit = lits[litStart + k]
+                        inspected++
+                        if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
+                            state.work += inspected
+                            return k
+                        }
                     }
+                    k++
                 }
-                if (++k == len) k = 0
-            }
+                if (k == len) k = 0
+            } while (chunk > 0)
             if (remaining > 0 && watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE)) {
                 state.work += inspected
                 inspected = 0L
