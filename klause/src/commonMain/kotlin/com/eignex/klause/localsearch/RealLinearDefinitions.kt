@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 

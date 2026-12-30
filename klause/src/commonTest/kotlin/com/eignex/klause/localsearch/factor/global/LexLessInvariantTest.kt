@@ -1,0 +1,67 @@
+package com.eignex.klause.localsearch.factor.global
+
+import com.eignex.klause.factor.global.LexLess
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move.Compound
+import com.eignex.klause.solution.Move.IntSet
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+class LexLessInvariantTest {
+
+    @Test
+    fun `repair moves should restore violated strict lex at the first decided position`() {
+        val factor = LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true)
+        val problem = intProblem(factor, *Array(4) { IntDomain(0, 5) })
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(3, 1, 2, 4)
+        assertTrue(state.factors[0].isViolated(state, 0))
+        val sink = MoveSink()
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+        val intSets = sink.list.filterIsInstance<IntSet>()
+        assertTrue(intSets.any { it.varId == 0 && it.newValue == 1L }, "$intSets")
+        assertTrue(intSets.any { it.varId == 2 && it.newValue == 4L }, "$intSets")
+    }
+
+    @Test
+    fun `repair should add a swap compound when both opposites fit domains`() {
+        val factor = LexLess(intArrayOf(0), intArrayOf(1), strict = true)
+        val problem = intProblem(factor, *Array(2) { IntDomain(0, 5) })
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(4, 2)
+        assertTrue(state.factors[0].isViolated(state, 0))
+        val sink = MoveSink()
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+        val compounds = sink.list.filterIsInstance<Compound>()
+        assertTrue(
+            compounds.any { c ->
+                c.parts == listOf(
+                    IntSet(0, 2),
+                    IntSet(1, 4),
+                )
+            },
+            "$compounds",
+        )
+    }
+
+    @Test
+    fun `repair should step a lowered x across a hole to the next present value`() {
+        val factor = LexLess(intArrayOf(0), intArrayOf(1), strict = true)
+        val problem = intProblem(factor, IntDomain(0, 5).excludeValue(3), IntDomain(0, 5))
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(4, 2)
+        val sink = MoveSink()
+
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+
+        val xTargets = sink.list.filterIsInstance<IntSet>().filter { it.varId == 0 }.map { it.newValue }
+        assertTrue(2L in xTargets, "$xTargets")
+        assertTrue(3L !in xTargets, "$xTargets")
+    }
+}

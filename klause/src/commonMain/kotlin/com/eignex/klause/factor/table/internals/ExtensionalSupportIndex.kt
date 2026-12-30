@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.table.internals
 
-import com.eignex.klause.localsearch.LocalSearchStepBatch
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 
@@ -144,21 +143,6 @@ internal class ExtensionalSupportIndex internal constructor(val columns: Array<C
         ): ExtensionalSupportIndex? = buildInline(tuples, arity, maxBytes) {
             poll()
             true
-        }
-
-        suspend fun SequenceScope<Unit>.buildSteps(
-            tuples: LongArray,
-            arity: Int,
-            batch: LocalSearchStepBatch,
-            maxBytes: Long = SUPPORT_INDEX_MAX_BYTES,
-            earlyStop: () -> Boolean = { false },
-        ): ExtensionalSupportIndex? = buildInline(tuples, arity, maxBytes) {
-            if (earlyStop()) {
-                false
-            } else {
-                if (batch.isFull()) yield(Unit)
-                true
-            }
         }
 
         internal inline fun buildInline(

@@ -27,7 +27,6 @@ import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.ir.singleRelation
 import com.eignex.klause.ir.singleStrict
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
@@ -37,7 +36,7 @@ import com.eignex.util.numbers.BigInt
  * The single linear factor kind over Boolean, integer and real columns:
  * `Σ coeffs(i)·terms(i) ∈ rhs`, optionally activated by a Boolean literal in [Reification.IMPLIED]
  * or [Reification.EQUIVALENT] mode. Local search keeps the weighted sum of plain word-sized integer
- * rows as the factor's payload, updated incrementally by [Invariant.applyIntSet].
+ * rows as the factor's payload, updated incrementally on integer moves.
  */
 class Linear private constructor(
     /** Canonical Boolean literal terms in ascending variable order. */

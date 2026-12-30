@@ -17,6 +17,8 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.localsearch.factor.objective.FloatObjectiveBoundInvariant
+import com.eignex.klause.localsearch.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.BuiltInPropagationProjectionProvider

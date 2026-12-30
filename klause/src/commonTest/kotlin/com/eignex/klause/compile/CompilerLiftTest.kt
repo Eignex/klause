@@ -7,7 +7,6 @@ import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.smtlib.admitAssertions
 import com.eignex.klause.formats.smtlib.admitSmt
@@ -18,6 +17,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.factor.compressViolation
 import com.eignex.klause.model.IntAbs
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntLit

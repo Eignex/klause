@@ -1,0 +1,103 @@
+package com.eignex.klause.localsearch.factor.global
+
+import com.eignex.klause.factor.arithmetic.internals.predecessorOrNull
+import com.eignex.klause.factor.arithmetic.internals.successorOrNull
+import com.eignex.klause.ir.ceilingOrNull
+import com.eignex.klause.ir.floorOrNull
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.factor.RescoredInvariant
+import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.solution.Move
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
+
+// Violation is the summed overshoot `Σ max(0, xs(i) + gap − xs(i+1))`, so flattening a steep inversion
+// scores. The cascading compounds re-monotonise the whole chain in one move, which a pairwise
+// decomposition cannot express.
+internal class IncreasingInvariant(private val xs: IntArray, private val gap: Int) : RescoredInvariant() {
+
+    private fun violates(a: Long, b: Long): Boolean = if (gap == 0) a > b else a >= b
+
+    private fun step(value: Long, raise: Boolean): Long? = when {
+        gap == 0 -> value
+        raise -> successorOrNull(value)
+        else -> predecessorOrNull(value)
+    }
+
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
+        fun valueAt(i: Int): Long = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
+        var raw = 0L
+        for (i in 0 until xs.size - 1) {
+            val overshoot = saturatedAdd(saturatedSub(valueAt(i), valueAt(i + 1)), gap.toLong())
+            if (overshoot > 0L) raw = saturatedAdd(raw, overshoot)
+        }
+        return compressViolation(raw, state.violationSoftCap)
+    }
+
+    override val providesImplicitNeighbourhood: Boolean get() = true
+
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        var k = -1
+        for (i in 0 until xs.size - 1) {
+            if (violates(state.assignment.intValue(xs[i]), state.assignment.intValue(xs[i + 1]))) {
+                k = i
+                break
+            }
+        }
+        if (k < 0) return
+        val a = state.assignment.intValue(xs[k])
+        val b = state.assignment.intValue(xs[k + 1])
+        step(b, raise = false)?.let { sink.proposeWithin(state, xs[k], limit = it, lowering = true) }
+        step(a, raise = true)?.let { sink.proposeWithin(state, xs[k + 1], limit = it, lowering = false) }
+        proposeCascade(state, sink, raise = true)
+        proposeCascade(state, sink, raise = false)
+    }
+
+    // Aborts when the running bound leaves a domain: no monotone completion exists in that direction.
+    private fun proposeCascade(state: LocalSearchState, sink: MoveSink, raise: Boolean) {
+        val n = xs.size
+        val target = LongArray(n)
+        val indices = if (raise) 0 until n else n - 1 downTo 0
+        var first = true
+        for (i in indices) {
+            val d = state.rootDomains[xs[i]]
+            val cur = state.assignment.intValue(xs[i])
+            if (first) {
+                target[i] = cur
+                first = false
+            } else {
+                val prev = step(if (raise) target[i - 1] else target[i + 1], raise) ?: return
+                val want = if (raise) maxOf(cur, prev) else minOf(cur, prev)
+                target[i] = (if (raise) d.ceilingOrNull(want) else d.floorOrNull(want)) ?: return
+            }
+        }
+        // Last write wins, so a repeated var keeps the compound well-formed.
+        val parts = LinkedHashMap<Int, Long>()
+        for (i in 0 until n) {
+            if (target[i] != state.assignment.intValue(xs[i])) parts[xs[i]] = target[i]
+        }
+        if (parts.isNotEmpty()) sink.addCompound(parts.map { Move.IntSet(it.key, it.value) })
+    }
+
+    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        // On a satisfied chain each variable moves within `[xs(i−1) + gap, xs(i+1) − gap]`, preserving feasibility.
+        val n = xs.size
+        for (i in 0 until n) {
+            val cur = state.assignment.intValue(xs[i])
+            val d = state.rootDomains[xs[i]]
+            val lo = if (i == 0) d.min else
+                maxOf(d.min, step(state.assignment.intValue(xs[i - 1]), raise = true) ?: continue)
+            val hi = if (i == n - 1) d.max else
+                minOf(d.max, step(state.assignment.intValue(xs[i + 1]), raise = false) ?: continue)
+            if (cur > d.min) {
+                val down = d.lower(cur)
+                if (down >= lo) sink.addChannelingIntSet(state, xs[i], down)
+            }
+            if (cur < d.max) {
+                val up = d.higher(cur)
+                if (up <= hi) sink.addChannelingIntSet(state, xs[i], up)
+            }
+        }
+    }
+}

@@ -1,16 +1,16 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Abs
-import com.eignex.klause.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
-import com.eignex.klause.factor.arithmetic.proposeRealFunctionInverseTargets
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.factor.arithmetic.FloatLinearInvariant
+import com.eignex.klause.localsearch.factor.arithmetic.proposeRealFunctionInverseTargets
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.heapInsert
 import com.eignex.klause.util.heapRemoveLeast

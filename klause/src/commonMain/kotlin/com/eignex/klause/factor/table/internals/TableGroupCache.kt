@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.localsearch.LocalSearchStepBatch
 import kotlin.concurrent.Volatile
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -25,21 +24,6 @@ internal class TableGroupCache(
     fun supports(poll: () -> Unit): ExtensionalSupportIndex? = supportsWith {
         poll()
         true
-    }
-
-    suspend fun SequenceScope<Unit>.supportsSteps(batch: LocalSearchStepBatch): ExtensionalSupportIndex? {
-        prepared?.let { return it.index }
-        val index = if (hi == null) {
-            ExtensionalSupportIndex.run {
-                buildSteps(tuples, arity, batch) { prepared != null }
-            }
-        } else {
-            null
-        }
-        prepared?.let { return it.index }
-        if (batch.isFull()) yield(Unit)
-        prepared = Prepared(index)
-        return index
     }
 
     internal inline fun supportsWith(poll: () -> Boolean): ExtensionalSupportIndex? {

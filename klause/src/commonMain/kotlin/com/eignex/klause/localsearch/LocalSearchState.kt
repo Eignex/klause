@@ -1,19 +1,18 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearInvariant
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AffineDistinctInvariant
-import com.eignex.klause.factor.global.AllDifferentInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.factor.DEFAULT_VIOLATION_SOFT_CAP
+import com.eignex.klause.localsearch.factor.arithmetic.LinearInvariant
+import com.eignex.klause.localsearch.factor.global.AffineDistinctInvariant
+import com.eignex.klause.localsearch.factor.global.AllDifferentInvariant
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment

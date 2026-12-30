@@ -6,7 +6,6 @@ import com.eignex.klause.arithmetic.nonlinear.PointPolishLimits
 import com.eignex.klause.arithmetic.nonlinear.PolishedModel
 import com.eignex.klause.arithmetic.nonlinear.differenceQuotient
 import com.eignex.klause.arithmetic.nonlinear.differenceWidth
-import com.eignex.klause.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.localsearch.ComputedReal
 import com.eignex.klause.localsearch.LocalSearchState
@@ -17,6 +16,7 @@ import com.eignex.klause.localsearch.REAL_POLISH_FEASIBLE_ERROR_FLOOR
 import com.eignex.klause.localsearch.REAL_POLISH_INITIAL_ENTRIES
 import com.eignex.klause.localsearch.REAL_POLISH_STRICT_MARGIN_FLOOR
 import com.eignex.klause.localsearch.RealReader
+import com.eignex.klause.localsearch.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 

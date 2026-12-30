@@ -7475,14 +7475,6 @@ final class com.eignex.klause.factor.arithmetic/ArrayMinMax : com.eignex.klause.
     }
 }
 
-final class com.eignex.klause.factor.arithmetic/ArrayMinMaxState { // com.eignex.klause.factor.arithmetic/ArrayMinMaxState|null[0]
-    constructor <init>(kotlin/Long) // com.eignex.klause.factor.arithmetic/ArrayMinMaxState.<init>|<init>(kotlin.Long){}[0]
-
-    final var bestValue // com.eignex.klause.factor.arithmetic/ArrayMinMaxState.bestValue|{}bestValue[0]
-        final fun <get-bestValue>(): kotlin/Long // com.eignex.klause.factor.arithmetic/ArrayMinMaxState.bestValue.<get-bestValue>|<get-bestValue>(){}[0]
-        final fun <set-bestValue>(kotlin/Long) // com.eignex.klause.factor.arithmetic/ArrayMinMaxState.bestValue.<set-bestValue>|<set-bestValue>(kotlin.Long){}[0]
-}
-
 final class com.eignex.klause.factor.arithmetic/ComparisonClause : com.eignex.klause.ir/KeyedFactor { // com.eignex.klause.factor.arithmetic/ComparisonClause|null[0]
     constructor <init>(kotlin/IntArray, kotlin/Array<com.eignex.klause.ir/LinearOp>, kotlin/LongArray) // com.eignex.klause.factor.arithmetic/ComparisonClause.<init>|<init>(kotlin.IntArray;kotlin.Array<com.eignex.klause.ir.LinearOp>;kotlin.LongArray){}[0]
 

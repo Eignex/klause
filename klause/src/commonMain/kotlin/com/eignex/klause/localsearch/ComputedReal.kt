@@ -5,10 +5,10 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFunction
-import com.eignex.klause.factor.arithmetic.derivativeRealFunction
-import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.localsearch.factor.arithmetic.derivativeRealFunction
+import com.eignex.klause.localsearch.factor.arithmetic.evaluateRealFunction
 import com.eignex.util.arrays.emptyIntArray
 import kotlin.math.abs
 import kotlin.math.pow

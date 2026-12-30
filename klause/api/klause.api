@@ -2133,12 +2133,6 @@ public final class com/eignex/klause/factor/arithmetic/ArrayMinMax$Companion {
 	public final fun real (I[IZ)Lcom/eignex/klause/factor/arithmetic/ArrayMinMax;
 }
 
-public final class com/eignex/klause/factor/arithmetic/ArrayMinMaxState {
-	public fun <init> (J)V
-	public final fun getBestValue ()J
-	public final fun setBestValue (J)V
-}
-
 public final class com/eignex/klause/factor/arithmetic/ComparisonClause : com/eignex/klause/ir/KeyedFactor {
 	public fun <init> ([I[Lcom/eignex/klause/ir/LinearOp;[J)V
 	public final fun getConsts ()[J
