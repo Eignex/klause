@@ -8,6 +8,7 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -287,6 +288,25 @@ class SmtLibAdmissionLifecycleTest {
         )
 
         assertEquals(TerminationReason.RepresentationDeclined, assertDeclined(result))
+    }
+
+    @Test
+    fun `caller supplied objective on wide bitvector session route should decline as unsupported`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(
+            SourceAttachment(wide, ProblemSettings()),
+            operation = ExecutionOperation.OPTIMIZE,
+            engine = FiniteEngine.MIXED,
+            objective = LinearObjective(constant = 1L),
+        )
+
+        assertEquals(TerminationReason.Unsupported, invocation.declineReason)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
     }
 
     @Test

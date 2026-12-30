@@ -7,6 +7,7 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
@@ -83,7 +84,11 @@ internal fun prepareNativeSource(
                 formula.problem.prepareExecutionPlan(request.providers, stop).bindObjective(request)),
         )
 
-        is AttachedSourceFormula.Session -> SourceProblemRoute.NativeSession(formula.session)
+        is AttachedSourceFormula.Session -> if (request.objective != null || request.quadraticObjective != null) {
+            request.declined(TerminationReason.Unsupported, "native session route supports only its embedded objective")
+        } else {
+            SourceProblemRoute.NativeSession(formula.session)
+        }
     }
     return if (stop()) request.declined(stopReason(stop)) else route
 }

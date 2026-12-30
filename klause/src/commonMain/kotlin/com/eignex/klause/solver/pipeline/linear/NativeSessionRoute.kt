@@ -19,6 +19,9 @@ internal object NativeSessionRoute : SourceRouteExecutor<SourceProblemRoute.Nati
         if (invocation.arithmetic == SourceArithmetic.UNSUPPORTED) {
             return invocation.declined(TerminationReason.Unsupported)
         }
+        if (invocation.operation == ExecutionOperation.OPTIMIZE && invocation.source.embeddedObjectiveSense == null) {
+            return invocation.declined(TerminationReason.Unsupported)
+        }
         if (!request.sourceArm) {
             return invocation.declined(TerminationReason.RepresentationDeclined)
         }

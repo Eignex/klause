@@ -137,7 +137,7 @@ private class SmtDeferredSession(
                 if (live.isRefuted) {
                     OpenTheoryOptimum.Infeasible(stats, semantics = semantics)
                 } else {
-                    OpenTheoryOptimum.Bounded(assignment, null, stopReason(state, params, stop), stats,
+                    OpenTheoryOptimum.Bounded(null, null, stopReason(state, params, stop), stats,
                         semantics = semantics)
                 },
                 semantics,
