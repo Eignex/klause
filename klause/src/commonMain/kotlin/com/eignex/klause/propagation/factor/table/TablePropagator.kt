@@ -363,7 +363,10 @@ internal class TablePropagator(
         private val xs: IntArray,
         private val atTrail: Int,
     ) {
-        val intervals = IntervalHistories(state, atTrail)
+        private var intervalCache: IntervalHistories? = null
+        val intervals: IntervalHistories
+            get() = intervalCache ?: IntervalHistories(state, atTrail).also { intervalCache = it }
+
         val minima = LongArray(xs.size)
         val maxima = LongArray(xs.size)
         val domains = Array(xs.size) { col ->
