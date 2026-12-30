@@ -104,7 +104,6 @@ class SearchExecutionControlAdapter(
     override fun operationAllowance(parent: ExecutionControl): ExecutionControl = allowance(parent)
 
     internal val usesDefaultAllowance: Boolean get() = allowance === halfRemainingDeadline
-    internal val hasUnlimitedAccounting: Boolean get() = accounting === SearchExecutionAccounting.Unlimited
 
     override fun reportStop(cause: SearchStopCause) {
         if ((
@@ -135,11 +134,6 @@ class SearchExecutionControlAdapter(
 // The default allowance only shortens its parent's deadline. Other implementations may stop on anything.
 internal val SearchExecutionControls.allowanceSharesDeadline: Boolean
     get() = this is SearchExecutionControlAdapter && usesDefaultAllowance
-
-// A session binds its controls before search. Custom contexts may change them between checkpoints.
-internal val SearchContext.hasUnlimitedNativeAccounting: Boolean
-    get() = this is SearchSession &&
-        (executionControls as? SearchExecutionControlAdapter)?.hasUnlimitedAccounting == true
 
 private val halfRemainingDeadline: (ExecutionControl) -> ExecutionControl = { it.shorten(0.5) }
 
