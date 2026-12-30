@@ -220,8 +220,12 @@ internal class DualSimplexPhase(
                 }
             }
 
-            val dualStallThreshold = maxOf(tuning.dualStallThreshold, 2 * model.m)
-            val dualEpochLimit = tuning.dualStallEpochFactor.toLong() * dualStallThreshold.toLong()
+            val dualEpochBase = maxOf(tuning.dualStallThreshold, 2 * model.m)
+            val dualStallThreshold = maxOf(
+                tuning.dualStallThreshold,
+                minOf(2 * model.m, tuning.dualStallMaxThreshold),
+            )
+            val dualEpochLimit = tuning.dualStallEpochFactor.toLong() * dualEpochBase.toLong()
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
                 (progress.dualStallPressure >= dualStallThreshold || progress.dualEpochSteps >= dualEpochLimit)
             ) {

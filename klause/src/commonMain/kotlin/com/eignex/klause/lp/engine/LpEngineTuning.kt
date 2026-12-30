@@ -93,11 +93,17 @@ internal data class LpEngineTuning(
     val blandStallBase: Int = 50,
     val primalRefreshInterval: Int = 8,
     val primalDevexMinRows: Int = 8,
-    // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); dualStallEpochFactor
-    // bounds total dual pivots per perturbation epoch (`dualStallEpochFactor * dualStallThreshold`) so oscillating
-    // Harris micro-steps still escalate to perturbation and primal handoff; theorySampleLimit caps zero-objective
-    // entering candidates probed for minimum bound support.
+    // Dual phase: stall threshold triggers cost perturbation on net zero-step / Harris-ministep stalls
+    // (`maxOf(dualStallThreshold, minOf(2 * m, dualStallMaxThreshold))`, relieved by `dualStallRelief` on
+    // non-degenerate steps). Capping the row-scaled stall threshold at `dualStallMaxThreshold` (96, chosen over a
+    // fixed-node sweep of 64..512 on degenerate MIP/LP relaxations) keeps large dual-degenerate bases from burning
+    // `2 * m` consecutive zero-step pivots before breaking degeneracy; exceeding it installs cost perturbation
+    // without stopping the solve. `dualStallEpochFactor` bounds total dual pivots per perturbation epoch against
+    // the uncapped `maxOf(dualStallThreshold, 2 * m)` so oscillating Harris micro-steps still escalate while
+    // productive solves on large bases are not perturbed early. `theorySampleLimit` caps zero-objective entering
+    // candidates probed for minimum bound support.
     val dualStallThreshold: Int = 48,
+    val dualStallMaxThreshold: Int = 96,
     val dualStallRelief: Int = 4,
     val dualStallEpochFactor: Int = 4,
     val theorySampleLimit: Int = 8,
@@ -240,6 +246,7 @@ internal data class LpEngineTuning(
         require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
         require(primalDevexMinRows >= 1) { "primalDevexMinRows must be positive" }
         require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
+        require(dualStallMaxThreshold >= 1) { "dualStallMaxThreshold must be positive" }
         require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
         require(dualStallEpochFactor >= 1) { "dualStallEpochFactor must be positive" }
         require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }
