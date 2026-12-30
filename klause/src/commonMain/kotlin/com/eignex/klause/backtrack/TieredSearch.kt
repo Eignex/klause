@@ -7,13 +7,13 @@ import com.eignex.klause.backtrack.selector.WrappedIntLiterals
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
 import com.eignex.klause.backtrack.selector.boolOccurrenceCount
 import com.eignex.klause.backtrack.selector.firstOpenVariable
-import com.eignex.klause.backtrack.selector.forEachFactorVariable
 import com.eignex.klause.backtrack.selector.forEachOpenVariable
 import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.highestOpenVariable
 import com.eignex.klause.backtrack.selector.intOccurrenceCount
 import com.eignex.klause.backtrack.selector.mostConstrainedOpenVariable
 import com.eignex.klause.backtrack.selector.randomOpenVariable
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
@@ -216,8 +216,7 @@ class TieredVariableSelector(
     }
 
     private fun applyFactorBump(problem: Problem, fid: Int, bWeights: LongArray, iWeights: LongArray) {
-        problem.forEachFactorVariable(
-            fid,
+        problem.factors[fid].forEachVariable(
             onBool = { b -> if (b in bWeights.indices) bWeights[b]++ },
             onInt = { i -> if (i in iWeights.indices) iWeights[i]++ },
         )

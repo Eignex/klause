@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.plan
 
-import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.FactorComponents
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.factor.symmetry.SymmetryHandling
+import com.eignex.klause.factor.variableVisits
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -22,7 +24,6 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntDisjointSet
 
 internal class IndependentSourceProjection(
     val source: Problem,
@@ -100,71 +101,29 @@ private fun PreparedFactorProjections.independentGroups(
     if (count != null) count.work = width
     if (stop.stoppedAfter(width)) return null
     if (items == 0) return emptyList()
-    var groups = items
     val targets = if (hasEncoderRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
-    val hasInts = source.numIntVars > 0
-    val hasReals = source.numRealVars > 0
-    val sets = IntDisjointSet(items)
-    val boolFactors = IntArray(source.numBoolVars) { -1 }
-    val intFactors = IntArray(source.numIntVars) { -1 }
-    val realFactors = IntArray(source.numRealVars) { -1 }
-    fun connect(owners: IntArray, variable: Int, item: Int) {
-        val previous = owners[variable]
-        if (previous < 0) {
-            owners[variable] = item
-        } else {
-            val rf = sets.find(item)
-            val rp = sets.find(previous)
-            if (rf != rp) {
-                sets.union(rf, rp)
-                groups--
-            }
-        }
-    }
+    val components = FactorComponents(items, source.numBoolVars, source.numIntVars, source.numRealVars)
     ScanMeter(stop).use { scan ->
-        fun visit(): Boolean {
-            if (count != null) count.work++
-            return scan.visit(1)
+        fun visit(units: Long = 1L): Boolean {
+            if (count != null) count.work += units
+            return scan.visit(units)
         }
         val factors = source.factors
         for (index in factors.indices) {
-            if (!visit()) return null
             val factor = factors[index]
-            if (factor is Clause && !factor.tautological) {
-                val lits = factor.literals
-                for (k in lits.indices) {
-                    if (!visit()) return null
-                    connect(boolFactors, Lit.variable(lits[k]), index)
-                }
-            } else {
-                for (variable in factor.boolVars) {
-                    if (!visit()) return null
-                    connect(boolFactors, variable, index)
-                }
-                if (hasInts) {
-                    for (variable in factor.intVars) {
-                        if (!visit()) return null
-                        connect(intFactors, variable, index)
-                    }
-                }
-                if (hasReals) {
-                    for (variable in factor.variables.reals) {
-                        if (!visit()) return null
-                        connect(realFactors, variable, index)
-                    }
-                }
-            }
+            if (!visit(1L + factor.variableVisits)) return null
+            components.link(factor, index)
             for (target in targets) {
                 val encoder = encoder(index, target)
                 for (id in encoder.requiredBooleans.keys) {
                     if (!visit()) return null
-                    if (id.index !in boolFactors.indices) return emptyList()
-                    connect(boolFactors, id.index, index)
+                    if (id.index !in 0 until source.numBoolVars) return emptyList()
+                    components.linkBool(id.index, index)
                 }
                 for (id in encoder.requiredIntegers) {
                     if (!visit()) return null
-                    if (id.index !in intFactors.indices) return emptyList()
-                    connect(intFactors, id.index, index)
+                    if (id.index !in 0 until source.numIntVars) return emptyList()
+                    components.linkInt(id.index, index)
                 }
             }
         }
@@ -175,36 +134,20 @@ private fun PreparedFactorProjections.independentGroups(
                 for (lit in weighted.softLiterals[soft]) {
                     if (!visit()) return null
                     val variable = Lit.variable(lit)
-                    if (variable !in boolFactors.indices) return emptyList()
-                    connect(boolFactors, variable, source.numFactors + soft)
+                    if (variable !in 0 until source.numBoolVars) return emptyList()
+                    components.linkBool(variable, source.numFactors + soft)
                 }
             }
         }
         if (!scan.check()) return null
-        if (groups == 1) {
+        if (components.size == 1) {
             // Only the unsupported-source checker needs the actual indices for a connected model.
             if (count == null) return listOf(IntArray(items) { it })
             count.connected = true
             return emptyList()
         }
-        val sizes = IntArray(items)
-        for (index in 0 until items) {
-            if (!visit()) return null
-            sizes[sets.find(index)]++
-        }
-        val result = ArrayList<IntArray>(groups)
-        val offsets = IntArray(groups)
-        for (index in 0 until items) {
-            if (!visit()) return null
-            val representative = sets.find(index)
-            if (sizes[representative] > 0) {
-                result.add(IntArray(sizes[representative]))
-                sizes[representative] = -result.size
-            }
-            val group = -sizes[representative] - 1
-            result[group][offsets[group]++] = index
-        }
-        return result.takeIf { scan.check() }
+        if (!visit(2L * items)) return null
+        return components.groups().takeIf { scan.check() }
     }
 }
 
@@ -385,24 +328,11 @@ private inline fun PreparedFactorProjections.readCoordinates(
     onReal: (Int) -> Unit,
 ): Boolean {
     val targets = if (hasEncoderRequirements) providers.encodingTargets.toTypedArray() else emptyArray()
-    val hasInts = problem.numIntVars > 0
-    val hasReals = problem.numRealVars > 0
     val factors = problem.factors
     for (index in indices) {
         val factor = factors[index]
-        if (factor is Clause && !factor.tautological) {
-            val lits = factor.literals
-            if (!scan.visit(1L + lits.size)) return false
-            for (lit in lits) onBool(Lit.variable(lit))
-        } else {
-            val bvs = factor.boolVars
-            val ivs = if (hasInts) factor.intVars else emptyIntArray()
-            val rvs = if (hasReals) factor.variables.reals else emptyIntArray()
-            if (!scan.visit(1L + bvs.size + ivs.size + rvs.size)) return false
-            for (id in bvs) onBool(id)
-            for (id in ivs) onInt(id)
-            for (id in rvs) onReal(id)
-        }
+        if (!scan.visit(1L + factor.variableVisits)) return false
+        factor.forEachVariable(onBool, onInt, onReal)
         for (target in targets) {
             val encoder = encoder(index, target)
             for (id in encoder.requiredBooleans.keys) {

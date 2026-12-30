@@ -1,5 +1,6 @@
 package com.eignex.klause.lowering
 
+import com.eignex.klause.factor.FactorComponents
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.NormalizedExactRow
 import com.eignex.klause.factor.arithmetic.buildExactIntervalRow
@@ -33,7 +34,6 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -736,15 +736,17 @@ private fun emitGroupedAuxiliaryTerms(
         realCoeffs.add(emitAuxObjectiveRow(aux, auxRefs, auxCoeffs, factors))
         return nextReals
     }
-    val components = computeConstraintComponents(
-        factors, constraintFactorCount, booleans, integers, reals, stop,
-    ) ?: return null
+    val components = FactorComponents(constraintFactorCount, booleans, integers, reals)
+    for (index in 0 until constraintFactorCount) {
+        if (stop.stoppedAfter()) return null
+        components.link(factors[index], index)
+    }
     val grouped = LinkedHashMap<Int, Pair<IntArrayList, ArrayList<BigFraction>>>()
     for (idx in 0 until auxRefs.size) {
         if (stop.stoppedAfter()) return null
         val ref = auxRefs[idx]
-        val key = components.keyOf(ref, idx)
-        val bucket = grouped.getOrPut(key) { IntArrayList() to ArrayList() }
+        val reader = components.readerOf(ref)
+        val bucket = grouped.getOrPut(if (reader >= 0) reader else -(idx + 1)) { IntArrayList() to ArrayList() }
         bucket.first.add(ref)
         bucket.second.add(auxCoeffs[idx])
     }
@@ -754,59 +756,6 @@ private fun emitGroupedAuxiliaryTerms(
         realCoeffs.add(emitAuxObjectiveRow(aux, bucketRefs, bucketCoeffs, factors))
     }
     return nextReals
-}
-
-private class ConstraintComponents(
-    private val sets: IntDisjointSet,
-    private val boolOwner: IntArray,
-    private val intOwner: IntArray,
-    private val realOwner: IntArray,
-) {
-    fun keyOf(ref: Int, fallbackIndex: Int): Int {
-        val owner = when {
-            Term.isBool(ref) -> boolOwner[Lit.variable(Term.lit(ref))]
-            Term.isInt(ref) -> intOwner[Term.intVar(ref)]
-            else -> realOwner[Term.realVar(ref)]
-        }
-        return if (owner >= 0) sets.find(owner) else -(fallbackIndex + 1)
-    }
-}
-
-private fun computeConstraintComponents(
-    factors: List<Factor>,
-    constraintFactorCount: Int,
-    booleans: Int,
-    integers: Int,
-    reals: Int,
-    stop: ExecutionControl,
-): ConstraintComponents? {
-    val sets = IntDisjointSet(constraintFactorCount)
-    val boolOwner = IntArray(booleans) { -1 }
-    val intOwner = IntArray(integers) { -1 }
-    val realOwner = IntArray(reals) { -1 }
-    fun connect(owners: IntArray, variable: Int, factorIndex: Int) {
-        val previous = owners[variable]
-        if (previous < 0) {
-            owners[variable] = factorIndex
-        } else {
-            val rf = sets.find(factorIndex)
-            val rp = sets.find(previous)
-            if (rf != rp) sets.union(rf, rp)
-        }
-    }
-    for (factorIndex in 0 until constraintFactorCount) {
-        if (stop.stoppedAfter()) return null
-        val factor = factors[factorIndex]
-        if (factor is Clause && !factor.tautological) {
-            val lits = factor.literals
-            for (k in lits.indices) connect(boolOwner, Lit.variable(lits[k]), factorIndex)
-        } else {
-            for (variable in factor.boolVars) connect(boolOwner, variable, factorIndex)
-            for (variable in factor.intVars) connect(intOwner, variable, factorIndex)
-            for (variable in factor.variables.reals) connect(realOwner, variable, factorIndex)
-        }
-    }
-    return ConstraintComponents(sets, boolOwner, intOwner, realOwner)
 }
 
 // Power-of-two scaling (`2^k >= max |c_i|`) keeps the defining row normalized by `2^k * denom` so `aux`

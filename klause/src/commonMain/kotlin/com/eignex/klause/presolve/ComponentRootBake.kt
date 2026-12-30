@@ -1,7 +1,10 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.FactorComponents
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
+import com.eignex.klause.factor.forEachVariable
+import com.eignex.klause.factor.variableVisits
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -23,7 +26,6 @@ import com.eignex.klause.util.ScanMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedMul
 
@@ -114,22 +116,7 @@ internal object ComponentRootBake {
                     true
                 }
             },
-            hasEmptyClause = { factor -> factor is Clause && !factor.tautological && factor.literals.isEmpty() },
         ) ?: return if (token()) ComponentBakeResult.Interrupted else ComponentBakeResult.Fallback
-
-        if (partition.emptyClauseFound) {
-            return ComponentBakeResult.Ready(
-                prebaked.bakedWithTrustedRoot(
-                    domains = domains,
-                    deductions = PropagationResult.Unsat(),
-                    complete = true,
-                    refuted = true,
-                    alreadyFolded = false,
-                    cancellation = token,
-                    selection = selected,
-                ),
-            )
-        }
 
         // Single-component models keep the ordinary whole-model root bake path unless unread columns are dropped.
         if (partition.componentCount < 2 &&
@@ -333,24 +320,7 @@ internal object ComponentRootBake {
                 isFactorActive = { fi, factor ->
                     dirtyFactor[fi] || factorTouchesDirty(factor, dirtyBool, dirtyInt, dirtyReal)
                 },
-                hasEmptyClause = { factor -> factor is Clause && !factor.tautological && factor.literals.isEmpty() },
             ) ?: return if (token()) ComponentBakeResult.Interrupted else ComponentBakeResult.Fallback
-
-            if (partition.emptyClauseFound) {
-                return ComponentBakeResult.Ready(
-                    BakedProblem.fromPresolvedRoot(
-                        base = base,
-                        domains = domains,
-                        factors = materialized.factors.asList(),
-                        deductions = PropagationResult.Unsat(),
-                        cancellation = token,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        numBoolVars = numBools,
-                        rootBakeComplete = true,
-                    ),
-                )
-            }
 
             if (partition.activeFactors.isEmpty()) {
                 return ComponentBakeResult.Ready(
@@ -444,7 +414,6 @@ internal object ComponentRootBake {
                 }
                 active
             },
-            hasEmptyClause = { false },
         ) ?: return ProbeComponentProjection.WholeModel
         if (partition.activeFactors.isEmpty()) return ProbeComponentProjection.NoneToProbe
         val totalVars = problem.numBoolVars + problem.numIntVars + problem.numRealVars
@@ -519,7 +488,6 @@ internal object ComponentRootBake {
         val componentCount: Int,
         val activeFactors: IntArray,
         val usedVars: Int,
-        val emptyClauseFound: Boolean,
     )
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -527,72 +495,37 @@ internal object ComponentRootBake {
         problem: Problem,
         token: ExecutionControl,
         isFactorActive: (Int, Factor) -> Boolean,
-        hasEmptyClause: (Factor) -> Boolean,
     ): ComponentPartition? {
         val factors = problem.factors
         val numFactors = factors.size
-        if (numFactors == 0) return ComponentPartition(0, emptyIntArray(), 0, false)
-        val hasInts = problem.numIntVars > 0
-        val hasReals = problem.numRealVars > 0
-        val sets = IntDisjointSet(numFactors)
-        val boolOwner = IntArray(problem.numBoolVars) { -1 }
-        val intOwner = IntArray(problem.numIntVars) { -1 }
-        val realOwner = IntArray(problem.numRealVars) { -1 }
+        if (numFactors == 0) return ComponentPartition(0, emptyIntArray(), 0)
+        val components = FactorComponents(numFactors, problem.numBoolVars, problem.numIntVars, problem.numRealVars)
         val factorActive = BooleanArray(numFactors)
-        var components = numFactors
-        var usedVars = 0
-
-        fun connect(owners: IntArray, variable: Int, fi: Int) {
-            val prev = owners[variable]
-            if (prev < 0) {
-                owners[variable] = fi
-                usedVars++
-            } else {
-                val r1 = sets.find(fi)
-                val r2 = sets.find(prev)
-                if (r1 != r2) {
-                    sets.union(r1, r2)
-                    components--
-                }
-            }
-        }
 
         ScanMeter(token).use { scan ->
             for (fi in 0 until numFactors) {
                 val factor = factors[fi]
                 if (factor is Propagator) return null
-                if (hasEmptyClause(factor)) return ComponentPartition(components, emptyIntArray(), usedVars, true)
-                if (factor is Clause && !factor.tautological) {
-                    val lits = factor.literals
-                    if (!scan.visit(1L + lits.size)) return null
-                    for (k in lits.indices) connect(boolOwner, Lit.variable(lits[k]), fi)
-                } else {
-                    val bvs = factor.boolVars
-                    val ivs = if (hasInts) factor.intVars else emptyIntArray()
-                    val rvs = if (hasReals) factor.variables.reals else emptyIntArray()
-                    if (!scan.visit(1L + bvs.size + ivs.size + rvs.size)) return null
-                    for (v in bvs) connect(boolOwner, v, fi)
-                    for (v in ivs) connect(intOwner, v, fi)
-                    for (r in rvs) connect(realOwner, r, fi)
-                }
+                if (!scan.visit(1L + factor.variableVisits)) return null
+                components.link(factor, fi)
                 if (isFactorActive(fi, factor)) factorActive[fi] = true
             }
             val activeRoot = BooleanArray(numFactors)
             for (fi in 0 until numFactors) {
                 if (!scan.visit(1)) return null
-                if (factorActive[fi]) activeRoot[sets.find(fi)] = true
+                if (factorActive[fi]) activeRoot[components.componentOf(fi)] = true
             }
             var activeCount = 0
             for (fi in 0 until numFactors) {
-                if (activeRoot[sets.find(fi)]) activeCount++
+                if (activeRoot[components.componentOf(fi)]) activeCount++
             }
             val activeFactors = IntArray(activeCount)
             var out = 0
             for (fi in 0 until numFactors) {
-                if (activeRoot[sets.find(fi)]) activeFactors[out++] = fi
+                if (activeRoot[components.componentOf(fi)]) activeFactors[out++] = fi
             }
             if (!scan.check()) return null
-            return ComponentPartition(components, activeFactors, usedVars, false)
+            return ComponentPartition(components.size, activeFactors, components.readVariables)
         }
     }
 
@@ -613,19 +546,12 @@ internal object ComponentRootBake {
         ScanMeter(token).use { scan ->
             for (fi in indices) {
                 val factor = factors[fi]
-                if (factor is Clause && !factor.tautological) {
-                    val lits = factor.literals
-                    if (!scan.visit(1L + lits.size)) return null
-                    for (lit in lits) boolSeen[Lit.variable(lit)] = true
-                } else {
-                    val bvs = factor.boolVars
-                    val ivs = if (numInts > 0) factor.intVars else emptyIntArray()
-                    val rvs = if (numReals > 0) factor.variables.reals else emptyIntArray()
-                    if (!scan.visit(1L + bvs.size + ivs.size + rvs.size)) return null
-                    for (v in bvs) boolSeen[v] = true
-                    for (v in ivs) intSeen[v] = true
-                    for (r in rvs) realSeen[r] = true
-                }
+                if (!scan.visit(1L + factor.variableVisits)) return null
+                factor.forEachVariable(
+                    onBool = { boolSeen[it] = true },
+                    onInt = { intSeen[it] = true },
+                    onReal = { realSeen[it] = true },
+                )
             }
             if (!scan.visit(numBools.toLong() + numInts + numReals)) return null
             val boolMap = IntArray(numBools) { -1 }
@@ -921,13 +847,11 @@ internal object ComponentRootBake {
         dirtyInt: BooleanArray,
         dirtyReal: BooleanArray,
     ): Boolean {
-        if (factor is Clause && !factor.tautological) {
-            for (lit in factor.literals) if (dirtyBool[Lit.variable(lit)]) return true
-            return false
-        }
-        for (v in factor.boolVars) if (dirtyBool[v]) return true
-        for (v in factor.intVars) if (dirtyInt[v]) return true
-        for (r in factor.variables.reals) if (dirtyReal[r]) return true
+        factor.forEachVariable(
+            onBool = { if (dirtyBool[it]) return true },
+            onInt = { if (dirtyInt[it]) return true },
+            onReal = { if (dirtyReal[it]) return true },
+        )
         return false
     }
 
