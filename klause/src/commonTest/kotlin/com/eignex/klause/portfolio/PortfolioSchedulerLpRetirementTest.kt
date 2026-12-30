@@ -598,9 +598,8 @@ class PortfolioSchedulerLpRetirementTest {
                 )
                 val shares = if (reserved) doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0) else doubleArrayOf()
                 val scheduler = schedulerFor(arms, minShares = shares)
-                val threshold = if (reserved) LP_RESERVED_UNPRODUCTIVE_SEGMENTS else LP_UNPRODUCTIVE_SEGMENTS
                 var retiredArm: Int? = null
-                repeat(threshold) { turn ->
+                repeat(LP_UNPRODUCTIVE_SEGMENTS) { turn ->
                     val stats = SolveStats(
                         run = RunStats(backend = "backtrack"),
                         lp = LpStats(

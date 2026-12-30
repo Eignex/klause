@@ -602,6 +602,44 @@ class CoveragePolicyTest {
     }
 
     @Test
+    fun `pre incumbent local search that stalls after early violation drop should still taper`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(2)
+        val slices = IntArray(2)
+        val lsBase = ScriptedSearch({ false }) {
+            slices[1]++
+            elapsed[1] += 100L
+            clock += 100.milliseconds
+        }
+        val ls = object : ResumableSearch by lsBase {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = if (slices[1] <= 1) 1_000.0 else 500.0,
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("bt", 0, ScriptedSearch({ false }) {
+                slices[0]++
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }).also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("ls", 1, countsInstructions = true, resumable = { ls }) { _, _, _, _ ->
+                error("the retained handle must resume")
+            },
+        )
+        val profile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
+
+        Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0, profile = profile).also {
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+
+        assertTrue(elapsed[0] > 7 * elapsed[1], "complete=${elapsed[0]} stalledLs=${elapsed[1]}")
+    }
+
+    @Test
     fun `zero reward route complete arm should lend share while local search improves and reclaim when rewarded`() {
         for (btRewarded in listOf(false, true)) {
             val clock = TestTimeSource()

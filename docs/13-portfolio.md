@@ -155,10 +155,10 @@ rewards second:
   single active heuristic walk, without lowering constraint violation), their combined share
   — including stalled companion arms — tapers geometrically toward a small floor so
   complete search receives the bulk of remaining optimality and refutation time. Before a
-  first solution, a walk that has actively reduced constraint violation keeps a guaranteed
-  feasibility floor while it continues making progress, receives extra patience before
-  tapering, and keeps a higher floor so near-feasible walks are not starved by backtrack
-  internal learning rewards. Only heuristic progress (an improvement or lower violation from
+  first solution, a walk that has substantially reduced constraint violation and continues
+  making progress keeps a guaranteed feasibility floor so near-feasible walks are not
+  starved by backtrack internal learning rewards, while stalled walks still taper cleanly
+  for UNSAT proofs. Only heuristic progress (an improvement or lower violation from
   local or neighborhood search) resets the taper, so steady complete-search improvements do
   not restore stalled heuristics; conversely, a strongly reserved complete proof worker
   earning zero post-incumbent reward does not taper neighborhood search further, and lends

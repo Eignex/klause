@@ -491,7 +491,11 @@ private class LpRetirementPolicy(
         }
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        val threshold = if (reserved) LP_RESERVED_UNPRODUCTIVE_SEGMENTS else LP_UNPRODUCTIVE_SEGMENTS
+        val threshold = if (reserved && (observedBnb[arm] || stats.lp.solves.sum == 0.0)) {
+            LP_RESERVED_UNPRODUCTIVE_SEGMENTS
+        } else {
+            LP_UNPRODUCTIVE_SEGMENTS
+        }
         return if (!claim.initialProbe && unproductiveSegments[arm] >= threshold) {
             ArmRetirement(arm, "lp-unproductive")
         } else {

@@ -31,7 +31,7 @@ internal class CoveragePolicy(
     private val armRewarded = BooleanArray(workers.size)
     private val armStaleSegments = IntArray(workers.size)
     private val bestViolation = DoubleArray(workers.size) { Double.POSITIVE_INFINITY }
-    private val violationReduced = BooleanArray(workers.size)
+    private val initialViolation = DoubleArray(workers.size) { Double.NaN }
     private var lastIncumbentArm = -1
 
     // The bounded early trial needs initial coverage once, across incumbent and proof-slice accounting resets.
@@ -120,7 +120,7 @@ internal class CoveragePolicy(
             armRewarded.fill(false)
             armStaleSegments.fill(0)
             bestViolation.fill(Double.POSITIVE_INFINITY)
-            violationReduced.fill(false)
+            initialViolation.fill(Double.NaN)
         }
         if (firstIncumbent || arm == null || workers[arm].family.observable) {
             incompleteEpochElapsed = snapshot
@@ -133,7 +133,7 @@ internal class CoveragePolicy(
         armRewarded.fill(false)
         armStaleSegments.fill(0)
         bestViolation.fill(Double.POSITIVE_INFINITY)
-        violationReduced.fill(false)
+        initialViolation.fill(Double.NaN)
     }
 
     private fun elapsedNanos(arm: Int): Double =
@@ -180,32 +180,22 @@ internal class CoveragePolicy(
                 !workers[it].improvementOnly && !workers[it].startAfterIncumbent
         } <= 1
 
-    private fun hasPreIncumbentViolationProgress(): Boolean = incumbentElapsed == null &&
-        workers.indices.any {
-            !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable &&
-                !workers[it].improvementOnly && !workers[it].startAfterIncumbent && violationReduced[it]
-        }
+    private fun hasSubstantialViolationProgress(arm: Int): Boolean {
+        val initial = initialViolation[arm]
+        val best = bestViolation[arm]
+        return initial.isFinite() && initial > 0.0 && best.isFinite() &&
+            (initial - best) / initial >= FAST_START_VIOLATION_PROGRESS
+    }
 
     private fun incompleteShareCap(): Double? {
         if (!canTaperIncomplete()) return null
-        val preIncumbentProgress = hasPreIncumbentViolationProgress()
-        val staleThreshold = if (preIncumbentProgress) {
-            INCOMPLETE_PRE_INCUMBENT_PROGRESS_STALE_SEGMENTS
-        } else {
-            INCOMPLETE_TAPER_STALE_SEGMENTS
-        }
-        val excess = incompleteStaleSegments - staleThreshold + 1
+        val excess = incompleteStaleSegments - INCOMPLETE_TAPER_STALE_SEGMENTS + 1
         if (excess <= 0 || workers.indices.none {
                 !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable
             }
         ) return null
         val decayed = (1.0 - IMPROVEMENT_PROOF_SHARE) / (1 shl minOf(excess, MAX_TAPER_SHIFT))
-        val floor = if (preIncumbentProgress) {
-            INCOMPLETE_PRE_INCUMBENT_PROGRESS_MIN_SHARE
-        } else {
-            INCOMPLETE_TAPER_MIN_SHARE
-        }
-        return maxOf(floor, decayed)
+        return maxOf(INCOMPLETE_TAPER_MIN_SHARE, decayed)
     }
 
     private fun withinIncompleteShare(eligible: List<Int>): List<Int> {
@@ -276,8 +266,8 @@ internal class CoveragePolicy(
             violation.isFinite() && violation < bestViolation[arm]
         ) {
             val improved = bestViolation[arm].isFinite()
+            if (!initialViolation[arm].isFinite()) initialViolation[arm] = violation
             bestViolation[arm] = violation
-            if (improved) violationReduced[arm] = true
             improved
         } else {
             false
@@ -376,12 +366,7 @@ internal class CoveragePolicy(
         var deficit = 0.0
         for (arm in eligibleArms) {
             if (!roster.free(arm)) continue
-            val staleLimit = if (incumbentElapsed == null && violationReduced[arm]) {
-                INCOMPLETE_PRE_INCUMBENT_PROGRESS_STALE_SEGMENTS
-            } else {
-                INCOMPLETE_TAPER_STALE_SEGMENTS
-            }
-            if (workers[arm].family.observable && armStaleSegments[arm] >= staleLimit) continue
+            if (workers[arm].family.observable && armStaleSegments[arm] >= INCOMPLETE_TAPER_STALE_SEGMENTS) continue
             val mainShare = if (activeMain) {
                 val raw = minShares[arm]
                 if (isLendingRouteCompleteShare(arm, eligibleArms, improving)) {
@@ -410,7 +395,8 @@ internal class CoveragePolicy(
         if (active.none { workers[it].family == ArmFamily.Backtrack }) return null
         val observable = active.filter { workers[it].family.observable }
         val freeImproving = observable.filter {
-            !roster.busy(it) && violationReduced[it] && armStaleSegments[it] < INCOMPLETE_TAPER_STALE_SEGMENTS
+            !roster.busy(it) && hasSubstantialViolationProgress(it) &&
+                armStaleSegments[it] <= PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE
         }
         if (freeImproving.isEmpty()) return null
         val elapsed = active.associateWith { elapsedNanos(it) }

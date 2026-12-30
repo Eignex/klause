@@ -20,18 +20,13 @@ internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 internal const val INCOMPLETE_TAPER_STALE_SEGMENTS: Int = 4
 internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
 
-// Pre-incumbent feasibility patience and minimum share floor for incomplete arms that have actively reduced
-// constraint violation while no complete arm has found a solution: twice INCOMPLETE_TAPER_STALE_SEGMENTS before
-// tapering and a 20% floor (instead of INCOMPLETE_TAPER_MIN_SHARE) so near-feasible walks can cross to zero
-// violation while truly stalled walks on UNSAT models still yield the majority of the budget to complete search.
-internal const val INCOMPLETE_PRE_INCUMBENT_PROGRESS_STALE_SEGMENTS: Int = INCOMPLETE_TAPER_STALE_SEGMENTS * 2
-internal const val INCOMPLETE_PRE_INCUMBENT_PROGRESS_MIN_SHARE: Double = 0.20
-
-// Minimum elapsed-time share owed during pre-incumbent feasibility to non-stale observable arms that have actively
-// reduced constraint violation alongside complete peers. Keeps active walks from being starved by complete-search
-// internal rewards while leaving complete search its 50% feasibility coverage; exceeding
-// INCOMPLETE_TAPER_STALE_SEGMENTS non-reducing turns disables this floor.
+// Minimum elapsed-time share owed during pre-incumbent feasibility to actively descending observable arms (having
+// removed at least FAST_START_VIOLATION_PROGRESS of their initial violation and stayed within
+// PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE non-reducing segments) alongside complete peers. Keeps active walks
+// from being starved by complete-search internal rewards while preserving complete search's 50% feasibility
+// coverage; exceeding the stale limit disables this floor so stalled walks taper cleanly during UNSAT proofs.
 internal const val PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE: Double = 0.25
+internal const val PRE_INCUMBENT_ACTIVE_OBSERVABLE_MAX_STALE: Int = 1
 
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
