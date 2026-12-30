@@ -169,11 +169,8 @@ internal abstract class WatchedLiteralPool(
             charge(1L)
             val rank = watchRank(literals[start + offset], host)
             if (rank > best0Rank) {
-                // Keep a tied second watch already past slot 0 in place when slot 0 is displaced.
-                if (best0Offset != 0 || best1Rank < best0Rank) {
-                    best1Offset = best0Offset
-                    best1Rank = best0Rank
-                }
+                best1Offset = best0Offset
+                best1Rank = best0Rank
                 best0Offset = offset
                 best0Rank = rank
             } else if (rank > best1Rank) {
