@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
@@ -11,6 +12,7 @@ import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
@@ -43,12 +45,26 @@ class PortfolioInvocationTest {
         SolveResult.Unknown(TerminationReason.BudgetExhausted)
     }
 
+    private fun singleSliceWorker(onSolve: () -> Unit): PortfolioWorker {
+        val handle = object : ResumableSolve {
+            override val isDone: Boolean get() = true
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult {
+                onSolve()
+                return SolveResult.Unknown(TerminationReason.BudgetExhausted)
+            }
+        }
+        return PortfolioWorker.ofSolve("source", 0, resumable = { handle }) { _, _ ->
+            error("Expected a resumable worker")
+        }
+    }
+
     @Test
     fun `ordinary portfolio workers join nested tasks on the same bounded scope`() {
         val scopes = arrayOfNulls<ExecutionScope>(2)
         val results = Array(2) { IntArray(3) }
         val factory = boundFactory { slot ->
-            undecidedWorker {
+            singleSliceWorker {
                 val scope = slot.executionScope
                 scopes[slot.index] = scope
                 scope.forkJoin(3) { results[slot.index][it]++ }
@@ -67,14 +83,16 @@ class PortfolioInvocationTest {
     @Test
     fun `a borrowed scope remains available after the portfolio returns`() {
         executionScope(2) { parent ->
+            val scopes = arrayOfNulls<ExecutionScope>(2)
             val factory = boundFactory { slot ->
-                undecidedWorker { assertSame(parent, slot.executionScope) }
+                singleSliceWorker { scopes[slot.index] = slot.executionScope }
             }
             val controls = PortfolioInvocationControls(parallelism = 2, executionScope = parent)
             val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
 
             invocation.use { it.solve(ExecutionControl.Never) }
 
+            for (scope in scopes) assertSame(parent, scope)
             val results = BooleanArray(2)
             parent.forkJoin(2) { results[it] = true }
             assertContentEquals(booleanArrayOf(true, true), results)
@@ -88,7 +106,7 @@ class PortfolioInvocationTest {
         val closed = BooleanArray(2)
         val factory = boundFactory { slot ->
             slot.own(AutoCloseable { closed[slot.index] = true })
-            undecidedWorker { slot.executionScope.forkJoin(2) { if (it == 1) throw failure } }
+            singleSliceWorker { slot.executionScope.forkJoin(2) { if (it == 1) throw failure } }
         }
         val invocation = PortfolioInvocation(plan, listOf(factory), PortfolioInvocationControls(parallelism = 2), evidence)
 
