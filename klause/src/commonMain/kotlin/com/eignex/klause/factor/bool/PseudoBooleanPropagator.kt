@@ -1,7 +1,9 @@
 package com.eignex.klause.factor.bool
 
+import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.pbConflictAntecedents
 import com.eignex.klause.factor.bool.internals.propagatePbBounds
+import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.LongConsts
@@ -22,10 +24,10 @@ internal open class PseudoBooleanPropagator(
 ) : Propagator {
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean =
-        propagatePbBounds(state, coefficients, literals, op, bound)
+        propagatePbBounds(state, coefficients, literals, op.lower(bound), op.upper(bound))
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        pbConflictAntecedents(state, coefficients, literals, op, bound)
+        pbConflictAntecedents(state, coefficients, literals, op.lower(bound), op.upper(bound))
 
     fun loadReason(acc: PbAccumulator, forcedLit: Int, state: PropagationState): Boolean =
         loadPseudoBooleanReason(acc, forcedLit, state, coefficients, literals, op, bound)
@@ -37,14 +39,20 @@ internal object IndexedPseudoBooleanPropagator : Propagator {
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val source = state.problem.factors[factorId] as PseudoBoolean
         val words = checkNotNull(source.integerConstants)
-        return propagatePbBounds(state, words.coefficients, source.literals, source.op, words.bound)
+        val op = source.op
+        return propagatePbBounds(
+            state, words.coefficients, source.literals, op.lower(words.bound), op.upper(words.bound),
+        )
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
         state.basePbRows?.conflictClause(factorId)?.let { return it }
         val source = state.problem.factors[factorId] as PseudoBoolean
         val words = checkNotNull(source.integerConstants)
-        return pbConflictAntecedents(state, words.coefficients, source.literals, source.op, words.bound)
+        val op = source.op
+        return pbConflictAntecedents(
+            state, words.coefficients, source.literals, op.lower(words.bound), op.upper(words.bound),
+        )
     }
 
     override fun explain(

@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.LINEAR_REPAIR_SAMPLE_CAP
 import com.eignex.klause.factor.arithmetic.forEachRepairIndex
 import com.eignex.klause.factor.bool.internals.buildSignedWeightByVar
 import com.eignex.klause.factor.bool.internals.nonReifiedBoolUpdateBreakMakeLoop
+import com.eignex.klause.factor.bool.internals.rangeDistance
 import com.eignex.klause.factor.bool.internals.signedFlipDelta
 import com.eignex.klause.factor.bool.internals.weightedTrueSum
 import com.eignex.klause.factor.compressViolation
@@ -43,7 +44,7 @@ internal class CardinalityInvariant(
     private fun cardHolds(n: Long): Boolean = n >= min && n <= max
 
     private fun cardDegree(n: Long, softCap: Int): Int {
-        val dist = (if (n < min) min - n else 0L) + (if (n > max) n - max else 0L)
+        val dist = rangeDistance(n, min.toLong(), max.toLong())
         if (dist == 0L) return 0
         return compressViolation(dist, softCap)
     }

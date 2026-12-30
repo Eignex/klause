@@ -1,13 +1,15 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.ReifiedFactor
 import com.eignex.klause.factor.arithmetic.ImpliedLinearPropagator
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearIntervalPropagator
 import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.arithmetic.LinearRowPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
@@ -23,7 +25,6 @@ import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
-import com.eignex.klause.model.PbOp
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
@@ -41,7 +42,7 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
         is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
         is ElementPropagator, is LinearIntervalPropagator, is LearnedIntegerPropagator -> true
         IndexedPseudoBooleanPropagator, is ExactPseudoBooleanPropagator,
-        is ReifiedPseudoBooleanPropagator, is CardinalityPropagator,
+        is ReifiedSumPropagator, is CardinalityPropagator,
         is PseudoBooleanPropagator -> factorId < baseFactorCount
         is ObjectiveCutoffPropagator -> factor.bound != null
         else -> false
@@ -261,11 +262,27 @@ internal class GuardedIntegerSource(
                         LinearOp.EQ, value), guard)
                 }
             }
-            is PseudoBoolean -> discoverPseudoBoolean(original, original.literals, original.constants, original.op,
-                guard = Lit.NONE)
-            is ReifiedPseudoBoolean -> discoverReifiedPseudoBoolean(original, trail)
-            is Cardinality -> discoverCardinality(original)
-            is Clause -> if (forBoundReason) discoverClause(original, original.literals) else null
+            is PseudoBoolean -> discoverSum(
+                original, original.literals, SumBounds.of(original.op, original.constants.exactBound), guard = Lit.NONE,
+            ) { original.constants.exactCoeff(it) }
+            is ReifiedPseudoBoolean -> discoverReified(
+                original, original.literals, SumBounds.of(original.op, original.constants.exactBound), trail,
+            ) { original.constants.exactCoeff(it) }
+            is Cardinality -> discoverSum(
+                original,
+                original.literals,
+                SumBounds.ofCount(original.min, original.max, original.literals.size),
+                guard = Lit.NONE,
+            ) { BIG_ONE }
+            is ReifiedCardinality -> discoverReified(
+                original,
+                original.distinctLiterals,
+                SumBounds.ofCount(original.min, original.max, original.literalCount),
+                trail,
+            ) { bigIntOf(original.literalWeights.at(it)) }
+            is Clause -> if (forBoundReason) {
+                discoverSum(original, original.literals, SumBounds(BIG_ONE, null), guard = Lit.NONE) { BIG_ONE }
+            } else null
             else -> null
         }
     }
@@ -311,16 +328,31 @@ internal class GuardedIntegerSource(
         bytes = 96 + source.vars.size.toLong() * 2 * Int.SIZE_BYTES,
     )
 
-    private fun discoverPseudoBoolean(
+    private inline fun discoverReified(
+        original: ReifiedFactor,
+        literals: IntArray,
+        bounds: SumBounds,
+        trail: Int,
+        weight: (Int) -> BigInt,
+    ): IntegerSourceRow? {
+        val aux = original.auxBoolVar
+        if (aux !in 0 until state.problem.numBoolVars) return null
+        val truth = state.boolValues[aux] ?: return null
+        val guard = Lit.make(aux, truth)
+        if (!state.integerGuardTrueAt(guard, trail)) return null
+        val active = if (truth) bounds else bounds.complement(budget) ?: return null
+        return discoverSum(original, literals, active, guard, weight)
+    }
+
+    private inline fun discoverSum(
         identity: Any,
         literals: IntArray,
-        constants: IntegralConstants,
-        op: PbOp,
+        bounds: SumBounds,
         guard: Int,
-        adjustedBound: BigInt = constants.exactBound,
+        weight: (Int) -> BigInt,
     ): IntegerSourceRow? {
         val n = literals.size
-        if (n == 0) return null
+        if (n == 0 || (bounds.lower == null && bounds.upper == null)) return null
         budget.spend(work = n.toLong(), bytes = n.toLong() * 48L + 80L)
         val variables = IntArray(n)
         val coefficients = Array(n) { BIG_ZERO }
@@ -332,78 +364,25 @@ internal class GuardedIntegerSource(
             val lit = literals[src]
             val boolVar = Lit.variable(lit)
             if (boolVar !in 0 until state.problem.numBoolVars) return null
-            val weight = constants.exactCoeff(src)
+            val term = weight(src)
             variables[k] = boolRowVar(boolVar)
             if (Lit.isPositive(lit)) {
-                coefficients[k] = weight
+                coefficients[k] = term
             } else {
-                budget.scalar(weight, BIG_ONE)
-                coefficients[k] = -weight
-                budget.scalar(negShift, weight)
-                negShift += weight
+                budget.scalar(term, BIG_ONE)
+                coefficients[k] = -term
+                budget.scalar(negShift, term)
+                negShift += term
             }
         }
-        budget.scalar(adjustedBound, negShift)
-        val rhs = adjustedBound - negShift
-        val lower = if (op == PbOp.GE || op == PbOp.EQ) rhs else null
-        val upper = if (op == PbOp.LE || op == PbOp.EQ) rhs else null
+        val lower = shifted(bounds.lower, negShift)
+        val upper = shifted(bounds.upper, negShift)
         return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, lower, upper), guard)
     }
 
-    private fun discoverReifiedPseudoBoolean(original: ReifiedPseudoBoolean, trail: Int): IntegerSourceRow? {
-        val aux = original.auxBoolVar
-        if (aux !in 0 until state.problem.numBoolVars) return null
-        val truth = state.boolValues[aux] ?: return null
-        val guard = Lit.make(aux, truth)
-        if (!state.integerGuardTrueAt(guard, trail)) return null
-        val op = if (truth) original.op else when (original.op) {
-            PbOp.LE -> PbOp.GE
-            PbOp.GE -> PbOp.LE
-            PbOp.EQ -> return null
-        }
-        val rawBound = original.constants.exactBound
-        if (!truth) budget.scalar(rawBound, BIG_ONE)
-        val bound = if (truth) rawBound else when (original.op) {
-            PbOp.LE -> rawBound + BIG_ONE
-            PbOp.GE -> rawBound - BIG_ONE
-            PbOp.EQ -> rawBound
-        }
-        return discoverPseudoBoolean(original, original.literals, original.constants, op, guard, bound)
-    }
-
-    private fun discoverCardinality(original: Cardinality): IntegerSourceRow? {
-        val literals = original.literals
-        val upper = original.max.takeIf { it < literals.size }
-        return discoverCount(original, literals, original.min.takeIf { it > 0 }, upper)
-    }
-
-    private fun discoverClause(identity: Any, literals: IntArray): IntegerSourceRow? =
-        discoverCount(identity, literals, minimum = 1, maximum = null)
-
-    private fun discoverCount(
-        identity: Any, literals: IntArray, minimum: Int?, maximum: Int?,
-    ): IntegerSourceRow? {
-        val n = literals.size
-        if (n == 0) return null
-        budget.spend(work = n.toLong(), bytes = n.toLong() * 32L + 80L)
-        val variables = IntArray(n)
-        val coefficients = Array(n) { BIG_ONE }
-        var negCount = 0L
-        for (k in 0 until n) {
-            budget.spend()
-            val lit = literals[n - 1 - k]
-            val boolVar = Lit.variable(lit)
-            if (boolVar !in 0 until state.problem.numBoolVars) return null
-            variables[k] = boolRowVar(boolVar)
-            if (!Lit.isPositive(lit)) {
-                coefficients[k] = -BIG_ONE
-                negCount++
-            }
-        }
-        if (minimum == null && maximum == null) return null
-        val lower = minimum?.let { bigIntOf(it - negCount) }
-        val upper = maximum?.let { bigIntOf(it - negCount) }
-        return IntegerSourceRow(IntegerBoundsRow(identity, variables, coefficients, lower, upper))
+    private fun shifted(bound: BigInt?, shift: BigInt): BigInt? = bound?.let {
+        budget.scalar(it, shift)
+        it - shift
     }
 }
 
