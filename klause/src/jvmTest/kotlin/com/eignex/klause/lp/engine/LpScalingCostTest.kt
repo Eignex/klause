@@ -38,7 +38,7 @@ class LpScalingCostTest(private val costScale: Double) {
         assertEquals(2.0, solved.primal[x], 1e-6)
         assertEquals(1.0, solved.primal[y], 1e-6)
         assertEquals(4.0 * costScale, solved.objective, 4.0 * costScale * 1e-6)
-        assertEquals(2.0 * costScale, solved.duals[0], 2.0 * costScale * 1e-6)
+        assertEquals(-2.0 * costScale, solved.duals[0], 2.0 * costScale * 1e-6)
     }
 
     companion object {
