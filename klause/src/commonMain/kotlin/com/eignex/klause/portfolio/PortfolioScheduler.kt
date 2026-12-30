@@ -37,7 +37,7 @@ internal class PortfolioScheduler(
     private val probed = BooleanArray(workers.size)
     private val probeWorkLeft = LongArray(workers.size) { settings.slices.probeWork }
     private val probeMillisLeft = LongArray(workers.size) { settings.slices.probeMillis }
-    private val declinedLpSegments = IntArray(workers.size)
+    private val lpRetirement = LpRetirementPolicy(roster, settings, dedicated)
     private val fastStart = SingleCoreFastStart(roster, settings, dedicated)
     private var segmentIndex = 0L
     private var feasibilityComplete = false
@@ -250,7 +250,9 @@ internal class PortfolioScheduler(
             ladder.advance(minOf(settings.lanes, activeArms).coerceAtLeast(1))
         }
         val retirement = trial.trialExit?.let { ArmRetirement(arm, it) }
-            ?: declinedLpRetirement(claim, stats, work, failed, initializationCancelled, turnInterrupted)
+            ?: lpRetirement.settle(
+                claim, stats, progress, newSearch, work, charge, failed, initializationCancelled, turnInterrupted,
+            )
         if (fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
                 turnInterrupted, retiredNow = retirement != null)
         ) {
@@ -259,64 +261,6 @@ internal class PortfolioScheduler(
             probeMillisLeft[arm] = 0L
         }
         return SegmentSettlement(reward, retirement)
-    }
-
-    @Suppress("LongParameterList")
-    private fun declinedLpRetirement(
-        claim: PortfolioClaim,
-        stats: SolveStats?,
-        work: Long,
-        failed: Boolean,
-        initializationCancelled: Boolean,
-        turnInterrupted: Boolean,
-    ): ArmRetirement? {
-        val arm = claim.arm
-        if (!canRetireDeclinedLp(arm, claim, work, failed, initializationCancelled, turnInterrupted) || stats == null) {
-            return null
-        }
-        val lp = stats.lp
-        val admittedBlocks = lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("BLOCKS_SUM") ?: 0L
-        val activeLp = hasNodeLpEffect(stats)
-        if (activeLp) declinedLpSegments[arm] = 0
-        val declined = !activeLp && admittedBlocks == 0L && !(lp.componentBlocks.max > 0.0) &&
-            lp.componentSplits.sum == 0.0 && lp.nodePasses.sum > 0.0 && hasNonLpCompletePeer(arm)
-        if (!declined) return null
-        val noRootLpActivity = lp.rootPasses.sum == 0.0 && lp.rootPivots.sum == 0.0 &&
-            lp.standalonePasses.sum == 0.0 && lp.componentPasses.sum == 0.0 && lp.rootBound.isNaN()
-        declinedLpSegments[arm]++
-        val threshold = if (noRootLpActivity) 1 else LP_DECLINED_POST_ROOT_SEGMENTS
-        return if (declinedLpSegments[arm] >= threshold) ArmRetirement(arm, "lp-declined") else null
-    }
-
-    @Suppress("LongParameterList")
-    private fun canRetireDeclinedLp(
-        arm: Int,
-        claim: PortfolioClaim,
-        work: Long,
-        failed: Boolean,
-        initializationCancelled: Boolean,
-        turnInterrupted: Boolean,
-    ): Boolean = !dedicated &&
-        workers[arm].backtrackArm == BacktrackArm.LpDefault &&
-        settings.minShares.getOrElse(arm) { 0.0 } == 0.0 &&
-        !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
-        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
-        !claim.preparing && !(roster[arm].hasResumableSearch && roster[arm].preparationPending) &&
-        work > 0L
-
-    private fun hasNodeLpEffect(stats: SolveStats): Boolean {
-        val lp = stats.lp
-        val scheduling = stats.scheduling
-        return lp.solves.sum > 0.0 || lp.pivots.sum > 0.0 ||
-            lp.pruned.sum > 0.0 || lp.fixed.sum > 0.0 || lp.cuts.sum > 0.0 ||
-            scheduling.lagrangianPruned.sum > 0.0 || scheduling.energeticPruned.sum > 0.0
-    }
-
-    private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
-        other != arm && !roster.retired(other) &&
-            workers[other].family == ArmFamily.Backtrack &&
-            !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
-            workers[other].backtrackArm?.role != ArmRole.LpBounding
     }
 
     private fun settleInitialProbe(
@@ -347,6 +291,196 @@ internal class PortfolioScheduler(
 }
 
 private const val NANOS_PER_MILLI: Long = 1_000_000L
+
+// Consecutive completed non-improving segments in which an unreserved LP-bounding or native B&B arm produces no
+// LP pruning, domain fixing, backjumps, bound progress, or peer-used cuts/bounds before retiring it alongside an
+// active non-LP complete peer. Exceeding it retires the unproductive arm so surviving peers keep the lane budget
+// while giving LP startup and post-root search multiple full segments to prove value.
+private const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
+
+private class LpRetirementPolicy(
+    private val roster: SchedulingRoster,
+    private val settings: SchedulerSettings,
+    private val dedicated: Boolean,
+) {
+    private val workers = roster.workers
+    private val declinedSegments = IntArray(workers.size)
+    private val unproductiveSegments = IntArray(workers.size)
+    private val prevPruned = DoubleArray(workers.size)
+    private val prevFixed = DoubleArray(workers.size)
+    private val prevBackjumps = DoubleArray(workers.size)
+    private val prevSolves = DoubleArray(workers.size)
+    private val prevPivots = DoubleArray(workers.size)
+    private val prevRootBound = DoubleArray(workers.size) { Double.NaN }
+    private val observedBnb = BooleanArray(workers.size)
+
+    @Suppress("LongParameterList")
+    fun settle(
+        claim: PortfolioClaim,
+        stats: SolveStats?,
+        progress: PortfolioProgress,
+        newSearch: Boolean,
+        work: Long,
+        charge: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): ArmRetirement? {
+        if (stats == null) return null
+        val arm = claim.arm
+        if (stats.run.backend == "bnb") observedBnb[arm] = true
+        if (!isLpBoundingArm(arm)) return null
+        if (newSearch) resetBaseline(arm)
+        val declined = checkDeclined(arm, claim, stats, work, failed, initializationCancelled, turnInterrupted)
+        if (declined != null) return declined
+        return checkUnproductive(arm, claim, stats, progress, charge, failed, initializationCancelled, turnInterrupted)
+    }
+
+    private fun resetBaseline(arm: Int) {
+        declinedSegments[arm] = 0
+        unproductiveSegments[arm] = 0
+        prevPruned[arm] = 0.0
+        prevFixed[arm] = 0.0
+        prevBackjumps[arm] = 0.0
+        prevSolves[arm] = 0.0
+        prevPivots[arm] = 0.0
+        prevRootBound[arm] = Double.NaN
+    }
+
+    private fun isLpBoundingArm(arm: Int): Boolean =
+        workers[arm].backtrackArm?.role == ArmRole.LpBounding || observedBnb[arm]
+
+    @Suppress("LongParameterList")
+    private fun checkDeclined(
+        arm: Int,
+        claim: PortfolioClaim,
+        stats: SolveStats,
+        work: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): ArmRetirement? {
+        if (!canRetireDeclined(arm, claim, work, failed, initializationCancelled, turnInterrupted)) return null
+        val lp = stats.lp
+        val admittedBlocks = lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("BLOCKS_SUM") ?: 0L
+        val activeLp = hasNodeLpEffect(stats)
+        if (activeLp) declinedSegments[arm] = 0
+        val declined = !activeLp && admittedBlocks == 0L && !(lp.componentBlocks.max > 0.0) &&
+            lp.componentSplits.sum == 0.0 && lp.nodePasses.sum > 0.0 && hasNonLpCompletePeer(arm)
+        if (!declined) return null
+        val noRootLpActivity = lp.rootPasses.sum == 0.0 && lp.rootPivots.sum == 0.0 &&
+            lp.standalonePasses.sum == 0.0 && lp.componentPasses.sum == 0.0 && lp.rootBound.isNaN()
+        declinedSegments[arm]++
+        val threshold = if (noRootLpActivity) 1 else LP_DECLINED_POST_ROOT_SEGMENTS
+        return if (declinedSegments[arm] >= threshold) ArmRetirement(arm, "lp-declined") else null
+    }
+
+    @Suppress("LongParameterList")
+    private fun checkUnproductive(
+        arm: Int,
+        claim: PortfolioClaim,
+        stats: SolveStats,
+        progress: PortfolioProgress,
+        charge: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): ArmRetirement? {
+        val productive = recordLpProgress(arm, claim, stats, progress)
+        if (productive) {
+            unproductiveSegments[arm] = 0
+            return null
+        }
+        if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) return null
+        if (!hasNonLpCompletePeer(arm)) return null
+        unproductiveSegments[arm]++
+        return if (!claim.initialProbe && unproductiveSegments[arm] >= LP_UNPRODUCTIVE_SEGMENTS) {
+            ArmRetirement(arm, "lp-unproductive")
+        } else {
+            null
+        }
+    }
+
+    private fun recordLpProgress(
+        arm: Int,
+        claim: PortfolioClaim,
+        stats: SolveStats,
+        progress: PortfolioProgress,
+    ): Boolean {
+        val lp = stats.lp
+        val scheduling = stats.scheduling
+        val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum
+        val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
+        val backjumps = lp.backjumps.sum
+        val solves = lp.solves.sum
+        val totalPivots = lp.pivots.sum + lp.rootPivots.sum + lp.componentPivots.sum + lp.standalonePivots.sum
+        val rootBound = lp.rootBound
+        val prevBound = prevRootBound[arm]
+        val rootBoundRaised = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
+        val firstPivotingSolve = !prevBound.isFinite() && !rootBound.isFinite() &&
+            prevSolves[arm] == 0.0 && solves > 0.0 && lp.pivots.sum > 0.0
+        val lpPivoted = totalPivots > prevPivots[arm]
+        val sharedUse = Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
+        val floorProgress = Signal.Floor.name in progress.credit &&
+            (observedBnb[arm] || lpPivoted || rootBoundRaised)
+        val productive = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
+            rootBoundRaised || firstPivotingSolve || floorProgress || sharedUse ||
+            claim.improved || claim.acceptedIncumbents > 0L || claim.closedProof
+        prevPruned[arm] = maxOf(prevPruned[arm], pruned)
+        prevFixed[arm] = maxOf(prevFixed[arm], fixed)
+        prevBackjumps[arm] = maxOf(prevBackjumps[arm], backjumps)
+        prevSolves[arm] = maxOf(prevSolves[arm], solves)
+        prevPivots[arm] = maxOf(prevPivots[arm], totalPivots)
+        if (rootBoundRaised) prevRootBound[arm] = rootBound
+        return productive
+    }
+
+    @Suppress("LongParameterList")
+    private fun canRetireDeclined(
+        arm: Int,
+        claim: PortfolioClaim,
+        work: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): Boolean = !dedicated &&
+        settings.minShares.getOrElse(arm) { 0.0 } == 0.0 &&
+        !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
+        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
+        !claim.preparing && !(roster[arm].hasResumableSearch && roster[arm].preparationPending) &&
+        work > 0L
+
+    @Suppress("LongParameterList")
+    private fun canRetireUnproductive(
+        arm: Int,
+        claim: PortfolioClaim,
+        charge: Long,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): Boolean = !dedicated &&
+        settings.minShares.getOrElse(arm) { 0.0 } == 0.0 &&
+        settings.profile?.realColumns != true &&
+        !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
+        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
+        charge > 0L
+
+    private fun hasNodeLpEffect(stats: SolveStats): Boolean {
+        val lp = stats.lp
+        val scheduling = stats.scheduling
+        return lp.solves.sum > 0.0 || lp.pivots.sum > 0.0 ||
+            lp.pruned.sum > 0.0 || lp.fixed.sum > 0.0 || lp.cuts.sum > 0.0 ||
+            scheduling.lagrangianPruned.sum > 0.0 || scheduling.energeticPruned.sum > 0.0
+    }
+
+    private fun hasNonLpCompletePeer(arm: Int): Boolean = workers.indices.any { other ->
+        other != arm && !roster.retired(other) &&
+            workers[other].family == ArmFamily.Backtrack &&
+            !workers[other].auxiliaryProof && !workers[other].improvementOnly && !workers[other].leads &&
+            workers[other].permitsSourceProofs &&
+            !isLpBoundingArm(other)
+    }
+}
 
 // Single-core fast start and lazy cold-arm stagger: excludes seat 0's one-time preparation from its initial search
 // window, keeps seat 0 running within its fast-start grace while closing or making rapid progress, and interleaves
