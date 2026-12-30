@@ -578,4 +578,115 @@ class SearchRunCancellationTest {
         assertEquals(1, session.learnedClauseCount)
         assertEquals(SearchRunEvent.Exhausted, run.next())
     }
+
+    @Test
+    fun `a slice pause during root model exclusion should resume propagation and exhaust cleanly`() {
+        for (disposition in listOf(SearchModelDisposition.Surface, SearchModelDisposition.Continue)) {
+            var interruptBlock = false
+            var cancelled = false
+            val models = ArrayList<Boolean>()
+            val cp = freeBooleans(1)
+            LpPropagator(object : LpSearchPolicy {
+                override fun check(context: SearchContext): ComponentCheck = ComponentCheck.Feasible
+                override fun propagate(context: SearchContext): ComponentResult {
+                    if (!interruptBlock) return ComponentResult.Consistent
+                    interruptBlock = false
+                    cancelled = true
+                    return ComponentResult.Indeterminate
+                }
+            }).use { lp ->
+                val session = initializedSession(cp, lp, cancellation = ExecutionControl { cancelled })
+                val run = session.openRun(
+                    1,
+                    modelContinuation = SearchModelContinuation.BlockAtRoot,
+                    modelPolicy = decideModels { model ->
+                        models += checkNotNull(model.valueOf(SearchBoolValue(0)))
+                        if (models.size == 1) interruptBlock = true
+                        disposition
+                    },
+                    lifecycle = pauseOnCancellation,
+                )
+
+                val first = run.next()
+                if (disposition == SearchModelDisposition.Surface) {
+                    assertEquals(false, assertIs<SearchRunEvent.Satisfied>(first).model.valueOf(SearchBoolValue(0)))
+                    assertIs<SearchRunEvent.Paused>(run.next())
+                } else {
+                    assertIs<SearchRunEvent.Paused>(first)
+                }
+                assertEquals(0, session.decisionLevel)
+                cancelled = false
+
+                val resumed = run.next()
+                if (disposition == SearchModelDisposition.Surface) {
+                    assertEquals(true, assertIs<SearchRunEvent.Satisfied>(resumed).model.valueOf(SearchBoolValue(0)))
+                    assertEquals(SearchRunEvent.Exhausted, run.next())
+                } else {
+                    assertEquals(SearchRunEvent.Exhausted, resumed)
+                }
+                assertEquals(listOf(false, true), models)
+                assertNull(session.executionControls.stopCause)
+            }
+        }
+    }
+
+    @Test
+    fun `an alternative made true by owed work before a slice pause should still be searched`() {
+        var cancelled = false
+        var interrupted = false
+        val brancher = object : SearchBrancher {
+            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
+                if (context.decisionLevel == 0) {
+                    listOf(SearchDecision.IntEqual(0, 0L), SearchDecision.IntEqual(0, 1L))
+                } else {
+                    null
+                }
+        }
+        val first = object : SearchComponent {
+            var owed: SearchContext? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision == SearchDecision.IntEqual(0, 0L)) {
+                    owed = context
+                    return ComponentResult.Conflict()
+                }
+                return ComponentResult.Consistent
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null) return ComponentResult.Consistent
+                owed = null
+                return context.publish(SearchDecision.IntEqual(0, 1L))
+            }
+        }
+        val second = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (context.decisionLevel == 1 && decision == SearchDecision.IntEqual(0, 1L) && !interrupted) {
+                    interrupted = true
+                    cancelled = true
+                    return ComponentResult.Indeterminate
+                }
+                return ComponentResult.Consistent
+            }
+        }
+        val session = SearchSession(
+            listOf(first, second),
+            cancellation = ExecutionControl { cancelled },
+            branchers = listOf(brancher),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val run = session.openRun(0, booleanBranching = BooleanBranching.None, lifecycle = pauseOnCancellation)
+
+        assertIs<SearchRunEvent.Paused>(run.next())
+        assertFalse(session.owesPropagation)
+        assertEquals(1L, session.intLowerBound(0))
+        assertEquals(1L, session.intUpperBound(0))
+        cancelled = false
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+        assertEquals(SearchRunEvent.Exhausted, run.next())
+    }
 }

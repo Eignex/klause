@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -12,6 +13,7 @@ import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -166,6 +168,34 @@ class ResumableMinimizeNodeSliceTest {
         val verdict = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = 1L) { }
 
         assertIs<MinimizeResult.Infeasible>(verdict)
+    }
+
+    @Test
+    fun `a slice pause while excluding a consumed model should keep the optimality proof`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(1, 3), IntDomain(1, 3)),
+            AllDifferent(intArrayOf(0, 1)),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, 2L))
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            lpConfig = LpConfig.AUTO,
+            assumptions = Assumptions.None.withInt(0, 1L),
+        )
+        for (pauseAt in listOf(240, 241)) {
+            var polls = 0
+            val search = BacktrackSolver(problem).resumable(objective, params)
+            assertIs<SlicePausableSearch>(search).use {
+                val first = it.runSlice(
+                    SliceAllowance(
+                        ExecutionControl.Never, 60_000L, -1L,
+                        pause = Cancellation { ++polls >= pauseAt },
+                    ),
+                ) {}
+                val verdict = first ?: it.runSlice(ExecutionControl.Never, 60_000L, -1L) {}
+                assertEquals(2.0, assertIs<MinimizeResult.Optimal>(verdict).objective)
+            }
+        }
     }
 }
 

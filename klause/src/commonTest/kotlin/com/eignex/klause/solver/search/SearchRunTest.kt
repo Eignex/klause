@@ -459,6 +459,78 @@ class SearchRunTest {
             assertEquals(true, result.model.valueOf(SearchBoolValue(2)))
         }
     }
+
+    @Test
+    fun `an alternative made true by owed work during an earlier conflict should still be searched`() {
+        val brancher = object : SearchBrancher {
+            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
+                if (context.decisionLevel == 0) {
+                    listOf(
+                        SearchDecision.Bool(Lit.make(0, true)),
+                        SearchDecision.Bool(Lit.make(1, true)),
+                        SearchDecision.Bool(Lit.make(2, true)),
+                    )
+                } else {
+                    null
+                }
+        }
+        val component = object : SearchComponent {
+            var owed: SearchContext? = null
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision == SearchDecision.Bool(Lit.make(0, true))) {
+                    owed = context
+                    return ComponentResult.Conflict()
+                }
+                if (decision == SearchDecision.Bool(Lit.make(1, true))) return ComponentResult.Conflict()
+                return ComponentResult.Consistent
+            }
+
+            override fun retract(decisionLevel: Int) {
+                owed?.requestPropagation()
+            }
+
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (owed == null) return ComponentResult.Consistent
+                owed = null
+                return context.publish(Lit.make(2, true))
+            }
+
+            override fun check(context: SearchContext): ComponentCheck =
+                if (context.boolValue(2) == true) ComponentCheck.Feasible else ComponentCheck.Infeasible()
+        }
+        val session = SearchSession(listOf(component), branchers = listOf(brancher))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        val result = session.openRun(0, booleanBranching = BooleanBranching.None).next()
+
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(result)
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue(2)))
+    }
+
+    @Test
+    fun `a true alternative covered by a completed sibling should be skipped`() {
+        val brancher = object : SearchBrancher {
+            override fun nextBranch(context: SearchContext): List<SearchDecision>? =
+                if (context.decisionLevel == 0) {
+                    listOf(
+                        SearchDecision.IntAtMost(0, 2L),
+                        SearchDecision.IntEqual(0, 2L),
+                    )
+                } else {
+                    null
+                }
+        }
+        val component = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.IntEqual(0, 2L))
+        }
+        val session = SearchSession(listOf(component), branchers = listOf(brancher))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val run = session.openRun(0, booleanBranching = BooleanBranching.None)
+
+        assertIs<SearchRunEvent.Satisfied>(run.next())
+        assertEquals(SearchRunEvent.Exhausted, run.next())
+    }
 }
 
 // Applying this step refutes its level; the next step, if any, is the consequence that refutation yields.

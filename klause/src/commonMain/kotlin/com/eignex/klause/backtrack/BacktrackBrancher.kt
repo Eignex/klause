@@ -71,7 +71,7 @@ internal class BacktrackBrancher(
     private var sink: SolveStatsSink?,
     private val branching: BacktrackBranching = BacktrackBranching.Selectors,
     private val nativeConflict: () -> PropagationResult.Unsat? = { null },
-    leafColumns: LeafColumns? = null,
+    private val leafColumns: LeafColumns? = null,
     preferCompactDiffnEnds: Boolean = false,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : SearchBrancher,
@@ -332,6 +332,7 @@ internal class BacktrackBrancher(
     }
 
     internal fun attachTo(cp: CpSearchComponent) {
+        cp.leafColumns = leafColumns
         if (variables.needsPropagationImplied()) {
             cp.propagationObserver = ::onPropagation
         } else {

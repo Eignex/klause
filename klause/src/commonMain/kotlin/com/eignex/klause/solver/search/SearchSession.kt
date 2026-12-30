@@ -553,6 +553,17 @@ class SearchSession(
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
+    // SearchRun enters an uncovered alternative that is already true at its parent so its subtree is searched.
+    internal fun pushAlternative(decision: SearchDecision): ComponentResult {
+        val result = push(decision)
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterDecision(decision)
+        return result
+    }
+
+    internal val hasPendingPropagation: Boolean
+        get() = trail.pendingAssertions.isNotEmpty() || selfPublicationsPending || owesPropagation ||
+            learning.hasPendingWork(trail)
+
     private fun recordAndDispatch(decision: SearchDecision): ComponentResult {
         conflictResolver = null
         conflictOwner = null
@@ -1105,14 +1116,13 @@ class SearchSession(
         it.restartBeforeBranch = policy.restartBeforeBranch
     }
 
-    internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
+    internal fun recordModelBlockAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
         rootConflict?.let { return it }
         val result = runComponents(components) {
             if (it is SearchModelBlocker) it.blockModel(model, this) else ComponentResult.Consistent
         }
-        if (result !is ComponentResult.Consistent) return noteRootConflict(result)
-        return propagate()
+        return if (result !is ComponentResult.Consistent) noteRootConflict(result) else ComponentResult.Consistent
     }
 
     /** Number of sound clause-form explanations retained by the shared Boolean engine. */
@@ -1232,7 +1242,9 @@ class SearchSession(
     }
 
     private fun reportRepresentationDecline() {
-        if (executionControls.stopCause == null) executionControls.reportStop(SearchStopCause.RepresentationDecline)
+        if (!cancelled() && executionControls.stopCause == null) {
+            executionControls.reportStop(SearchStopCause.RepresentationDecline)
+        }
     }
 
     private fun recordConflict(component: SearchComponent, result: ComponentResult): ComponentResult {
