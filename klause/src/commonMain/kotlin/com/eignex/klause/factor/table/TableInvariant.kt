@@ -241,6 +241,7 @@ internal class TableInvariant(
 private inline fun cellDistanceChange(tuples: LongArray, hi: LongArray?, index: Int, old: Long, new: Long): Int {
     val lower = tuples[index]
     val upper = hi?.get(index) ?: lower
+    if (lower == upper) return (if (new == lower) 0 else 1) - (if (old == lower) 0 else 1)
     return (if (new in lower..upper) 0 else 1) - (if (old in lower..upper) 0 else 1)
 }
 
