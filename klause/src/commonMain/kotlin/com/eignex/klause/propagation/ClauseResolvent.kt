@@ -62,15 +62,17 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         // Clear only the variables touched by the previous conflict instead of scanning the full universe.
         val states = varState
         for (i in 0 until bumpBoolVars.size) states[bumpBoolVars[i]] = STATE_UNSEEN
-        for (i in 0 until offTrailFrontier.size) states[offTrailFrontier[i]] = STATE_UNSEEN
+        if (state.problem.numIntVars > 0) {
+            for (i in 0 until offTrailFrontier.size) states[offTrailFrontier[i]] = STATE_UNSEEN
+            offTrailFrontier.clear()
+            bumpIntVars.clear()
+            pending.clear()
+            if (!substituted.isEmpty()) substituted.clear()
+            if (!litsInLearned.isEmpty()) litsInLearned.clear()
+        }
         this.universe = universe
         if (varState.size < universe) varState = ByteArray(maxOf(universe, varState.size * 2))
-        if (!offTrailFrontier.isEmpty()) offTrailFrontier.clear()
-        if (!pending.isEmpty()) pending.clear()
-        if (!substituted.isEmpty()) substituted.clear()
-        if (!litsInLearned.isEmpty()) litsInLearned.clear()
         bumpBoolVars.clear()
-        if (!bumpIntVars.isEmpty()) bumpIntVars.clear()
         currentLevelCount = 0
         learned.clear()
     }
@@ -93,13 +95,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // The literal of [v] the current path falsifies, or [Lit.NONE] while [v] is undetermined.
     private fun falsifiedLitOrNone(v: Int): Int {
         val numBoolVars = state.numBoolVars
-        val truth = state.assignments.denseTruth
-        val holds = when {
-            v >= numBoolVars -> state.atomCurrentTruth(v - numBoolVars)
-            truth == null -> state.boolValues[v]
-            truth[v] == 0.toByte() -> null
-            else -> truth[v] == 2.toByte()
-        }
+        val holds = if (v >= numBoolVars) state.atomCurrentTruth(v - numBoolVars) else state.assignments[v]
         return if (holds == null) Lit.NONE else Lit.make(v, !holds)
     }
 
@@ -116,9 +112,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         val v = Lit.variable(lit)
         val states = varState
         if (states[v] != STATE_UNSEEN) return
-        val reasons = state.booleanReasons
-        val denseLevels = reasons.denseLevels
-        val lvl = denseLevels?.get(v) ?: reasons.levelAt(v)
+        val lvl = state.booleanReasons.levelAt(v)
         if (lvl <= state.bindingTop) return
         bumpBoolVars.add(v)
         if (lvl == currentLevel) {
@@ -126,9 +120,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             currentLevelCount++
         } else {
             states[v] = STATE_CLOSED
-            val denseTruth = state.assignments.denseTruth
-            val truth = if (denseTruth != null) denseTruth[v] == 2.toByte() else state.boolValueAt(v)
-            learned.add(Lit.make(v, !truth))
+            learned.add(Lit.make(v, !state.boolValueAt(v)))
         }
     }
 
