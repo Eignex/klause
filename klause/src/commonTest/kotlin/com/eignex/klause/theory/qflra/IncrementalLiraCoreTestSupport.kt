@@ -1,11 +1,15 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.linearRows
+import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.exactForm
 import com.eignex.klause.realProblem
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.SearchAtomPremise
@@ -18,13 +22,28 @@ import kotlin.test.assertTrue
 internal inline fun withInstalledSystem(
     problem: Problem = source(),
     maxRows: Int = Int.MAX_VALUE,
-    body: (LpPropagator, LiveQfLraSystem) -> Unit,
+    body: (LpPropagator, IncrementalLiraCore) -> Unit,
 ) {
     LpPropagator(object : LpSearchPolicy {}, effort = { LpEffortProfile(maxRows = maxRows) }).use { lp ->
-        val system = LiveQfLraSystem(problem, lp)
-        assertTrue(system.install())
+        val system = installedSystem(problem, lp)
         body(lp, system)
     }
+}
+
+internal fun installedSystem(problem: Problem, lp: LpPropagator, strictMargin: Boolean = false): IncrementalLiraCore {
+    val system = IncrementalLiraCore(
+        lp = lp,
+        modelKey = problem,
+        marginPosition = if (strictMargin) MarginPosition.Trailing else MarginPosition.None,
+    )
+    system.registerStaticProblemColumns(problem)
+    val terms = LinkedHashSet<ExactOrderedTerms>()
+    for (row in problem.factors.flatMap { it.linearRows }) {
+        if (row.activator != LinearRow.ALWAYS) continue
+        system.preInternRow(row.exactForm(problem.numRealVars), strictSides = emptyList(), terms)
+    }
+    assertTrue(system.install(terms.toList()))
+    return system
 }
 
 internal fun initializedSession(lp: LpPropagator) = SearchSession(listOf(lp)).also { it.initialize() }
