@@ -167,20 +167,10 @@ internal object Compiler {
             val startIndex = arrayStartIndex(e, id)
             validateArrayShape(id, dims, startIndex)
             val shape = ArrayShape(dims, startIndex)
-            if (e.children.any { it.tag == "domain" }) {
-                if (e.attr("as").isNotBlank()) {
-                    throw UnsupportedXcsp3Exception("array '$id' combines 'as' with <domain> children")
-                }
-                arrayShapes[id] = shape // retained so `<matrix>` refs and slices reshape from the shape
-                if (e.children.none { "others" in it.attr("for").splitWhitespace() }) {
-                    declareSparseCells(e, id, shape)
-                } else {
-                    val mixed = checkNotNull(mixedCellDomains(e, id, shape))
-                    declareDenseCells(id, shape) { flat, _ -> checkNotNull(mixed[flat]) }
-                }
+            if (e.children.isNotEmpty()) {
+                declareDomainChildren(e, id, shape)
                 return
             }
-            if (e.children.isNotEmpty()) throw UnsupportedXcsp3Exception("array child '${e.children.first().tag}'")
             val text = e.textContent.trim()
             if (text.isNotEmpty()) {
                 val uniform = parseDomain(text)
@@ -192,6 +182,22 @@ internal object Compiler {
             val alias = e.attr("as")
             if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
             declareAliasedArray(id, shape, alias)
+        }
+
+        private fun declareDomainChildren(e: XmlElement, id: String, shape: ArrayShape) {
+            e.children.firstOrNull { it.tag != "domain" }?.let {
+                throw UnsupportedXcsp3Exception("array child '${it.tag}'")
+            }
+            if (e.attr("as").isNotBlank()) {
+                throw UnsupportedXcsp3Exception("array '$id' combines 'as' with <domain> children")
+            }
+            arrayShapes[id] = shape // retained so `<matrix>` refs and slices reshape from the shape
+            if (e.children.none { "others" in it.attr("for").splitWhitespace() }) {
+                declareSparseCells(e, id, shape)
+            } else {
+                val mixed = checkNotNull(mixedCellDomains(e, id, shape))
+                declareDenseCells(id, shape) { flat, _ -> checkNotNull(mixed[flat]) }
+            }
         }
 
         private fun declareAliasedArray(id: String, shape: ArrayShape, alias: String) {
@@ -364,10 +370,12 @@ internal object Compiler {
             if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
             varIds[alias]?.let { return domains[it] }
             arrayUniformDomains[alias]?.let { return it }
-            if (alias in arrayShapes) {
-                throw UnsupportedXcsp3Exception("cannot alias mixed array '$alias' as a single domain")
+            val reason = if (alias in arrayShapes) {
+                "cannot alias mixed array '$alias' as a single domain"
+            } else {
+                "unknown domain alias '$alias'"
             }
-            throw UnsupportedXcsp3Exception("unknown domain alias '$alias'")
+            throw UnsupportedXcsp3Exception(reason)
         }
 
         internal fun parseDomain(text: String): IntDomain {
@@ -473,10 +481,7 @@ internal object Compiler {
             val rawType = e.attr("type").trim()
             val hasListOrCoeffs = e.child("list") != null || e.child("coeffs") != null
             if (rawType == "expression" || (rawType.isEmpty() && !hasListOrCoeffs)) {
-                if (e.children.isNotEmpty()) {
-                    throw UnsupportedXcsp3Exception("objective: type='expression' does not accept child elements")
-                }
-                objective = expressionObjective(e.textContent, maximize)
+                objective = expressionObjective(e, maximize)
                 return
             }
             val type = rawType.ifEmpty { "sum" }
@@ -519,38 +524,37 @@ internal object Compiler {
             objective = singleVarObjective(result, maximize)
         }
 
-        private fun expressionObjective(text: String, maximize: Boolean): LinearObjectiveSpec {
-            val expr = text.trim()
+        private fun expressionObjective(e: XmlElement, maximize: Boolean): LinearObjectiveSpec {
+            if (e.children.isNotEmpty()) {
+                throw UnsupportedXcsp3Exception("objective: type='expression' does not accept child elements")
+            }
+            val expr = e.textContent.trim()
             if (expr.isEmpty()) throw UnsupportedXcsp3Exception("objective: empty expression")
             varIds[expr]?.let { return singleVarObjective(it, maximize) }
             return when (val node = FExpr.parse(expr)) {
                 is FExpr.Ref -> singleVarObjective(ref(node.name), maximize)
 
-                is FExpr.Num -> {
-                    val constant = node.value.toLong()
-                    LinearObjectiveSpec(constant = if (maximize) -constant else constant)
-                }
+                is FExpr.Num -> LinearObjectiveSpec(constant = signedObjectiveLong(node.value.toLong(), maximize))
 
                 else -> {
                     val lin = linear(node)
                     if (lin is IntComb.Narrow) {
                         val arr = LongArray(domains.size)
-                        for ((v, coeff) in lin.lin.coeffs) {
-                            if (maximize && coeff == Long.MIN_VALUE) {
-                                throw UnsupportedXcsp3Exception("objective coefficient out of 64-bit range")
-                            }
-                            arr[v] = if (maximize) -coeff else coeff
-                        }
-                        val constant = lin.lin.constant
-                        if (maximize && constant == Long.MIN_VALUE) {
-                            throw UnsupportedXcsp3Exception("objective constant out of 64-bit range")
-                        }
-                        LinearObjectiveSpec(intCoefficients = arr, constant = if (maximize) -constant else constant)
+                        for ((v, coeff) in lin.lin.coeffs) arr[v] = signedObjectiveLong(coeff, maximize)
+                        val constant = signedObjectiveLong(lin.lin.constant, maximize)
+                        LinearObjectiveSpec(intCoefficients = arr, constant = constant)
                     } else {
                         singleVarObjective(materializeVar(lin), maximize)
                     }
                 }
             }
+        }
+
+        private fun signedObjectiveLong(value: Long, maximize: Boolean): Long {
+            if (maximize && value == Long.MIN_VALUE) {
+                throw UnsupportedXcsp3Exception("objective coefficient out of 64-bit range")
+            }
+            return if (maximize) -value else value
         }
 
         internal fun singleVarObjective(v: Int, maximize: Boolean): LinearObjectiveSpec {
@@ -964,16 +968,17 @@ internal object Compiler {
         }
 
         internal fun requireSupportedAttribute(name: String, value: String) {
-            when {
+            val reason = when {
                 name in GUARDED_ATTRIBUTES || (name == "type" && value == "soft") ->
-                    throw UnsupportedXcsp3Exception("reified or soft constraint attribute '$name'")
+                    "reified or soft constraint attribute '$name'"
 
-                name == "restriction" ->
-                    throw UnsupportedXcsp3Exception("unsupported list attribute 'restriction=\"$value\"'")
+                name == "restriction" -> "unsupported list attribute 'restriction=\"$value\"'"
 
-                name == "as" ->
-                    throw UnsupportedXcsp3Exception("unsupported element alias 'as=\"$value\"'")
+                name == "as" -> "unsupported element alias 'as=\"$value\"'"
+
+                else -> return
             }
+            throw UnsupportedXcsp3Exception(reason)
         }
 
         private fun applyGroupRow(
