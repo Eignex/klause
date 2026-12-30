@@ -174,7 +174,12 @@ internal object NonlinearRealWorkerAdapter {
                 ),
                 sink,
                 { native.work },
-                complete = { sample, cancellation -> completion.prepare(sample, condition(sample), cancellation) },
+                complete = { sample, cancellation ->
+                    completion.prepare(
+                        sample, condition(sample), cancellation,
+                        onFeasible = { incumbent -> ledger.accept(incumbent) },
+                    )
+                },
                 tuning = tuning,
             ).also { traversal = it }
             val event = cursor.advance(global, millis, work) { result ->
@@ -234,7 +239,10 @@ internal object NonlinearRealWorkerAdapter {
             val candidateCompletion = CandidateCompletion { candidate, cancellation ->
                 readIncumbent()?.let { ledger.accept(it, heuristic = true) }
                 val before = native.work
-                val checked = completion.check(candidate, condition(candidate), cancellation)
+                val checked = completion.prepare(
+                    candidate, condition(candidate), cancellation,
+                    onFeasible = { incumbent -> ledger.accept(incumbent, heuristic = true) },
+                ).finish()
                 val work = alnsNativeInstructions((native.work - before).coerceAtLeast(0L)).coerceAtLeast(1L)
                 val point = when (checked) {
                     is QuadraticBranchResult.Optimal -> checked.incumbent
@@ -342,7 +350,7 @@ internal object NonlinearRealWorkerAdapter {
             return TraversalRepair(QuadraticTraversalCursor(
                 finite, controls, sink, { native.work }, tuning = tuning, repair = true,
             ) { sample, cancellation ->
-                completion.prepare(sample, condition(sample, lower, upper), cancellation)
+                completion.prepare(sample, condition(sample, lower, upper), cancellation, feasibilityOnly = true)
             })
         }
 

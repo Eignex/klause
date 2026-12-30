@@ -11,9 +11,16 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         val hessian = model.hessian
         var value = model.constant + dot(model.linear, point)
         for (i in point.indices) {
+            control.step()
+            val pi = point[i]
+            if (pi.isZero) continue
+            val row = hessian[i]
             for (j in point.indices) {
-                control.exactStep(point[i], hessian[i][j], point[j])
-                value += half * point[i] * hessian[i][j] * point[j]
+                val hij = row[j]
+                val pj = point[j]
+                if (hij.isZero || pj.isZero) continue
+                control.exactStep(pi, hij, pj)
+                value += half * pi * hij * pj
             }
         }
         return@operation value
@@ -32,7 +39,11 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         }
     }
 
-    fun bound(model: QuadraticModel, certificate: QuadraticStationaryCertificate): CheckedQuadraticBound? =
+    fun bound(
+        model: QuadraticModel,
+        certificate: QuadraticStationaryCertificate,
+        psdVerified: Boolean = false,
+    ): CheckedQuadraticBound? =
         control.operation {
             control.step()
             val point = certificate.anchor
@@ -41,24 +52,30 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
             val hessian = model.hessian
             val linear = model.linear
             if (point.size != model.dimension || multipliers.size != rows.size) return@operation null
-            if (!positiveSemidefinite(model)) return@operation null
+            if (!psdVerified && !positiveSemidefinite(model)) return@operation null
             for (i in rows.indices) {
                 control.step()
                 if (rows[i].relation != QuadraticRowRelation.EQ && multipliers[i].signum() < 0) return@operation null
             }
+            val rowCoeffs = List(rows.size) { rows[it].coefficients }
             for (i in point.indices) {
                 var gradient = linear[i] + dot(hessian[i], point)
                 for (j in rows.indices) {
-                    val coefficient = rows[j].coefficients[i]
-                    control.exactStep(multipliers[j], coefficient)
-                    gradient += multipliers[j] * coefficient
+                    val mult = multipliers[j]
+                    if (mult.isZero) continue
+                    val coefficient = rowCoeffs[j][i]
+                    if (coefficient.isZero) continue
+                    control.exactStep(mult, coefficient)
+                    gradient += mult * coefficient
                 }
                 if (!gradient.isZero) return@operation null
             }
             var value = evaluate(model, point)
             for (i in rows.indices) {
-                control.exactStep(multipliers[i])
-                value += multipliers[i] * (dot(rows[i].coefficients, point) - rows[i].rhs)
+                val mult = multipliers[i]
+                if (mult.isZero) continue
+                control.exactStep(mult)
+                value += mult * (dot(rowCoeffs[i], point) - rows[i].rhs)
             }
             control.poll()
             return@operation CheckedQuadraticBound(model, value, certificate)
@@ -140,10 +157,17 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
                     if (!matrix[i][j].isZero) return@operation false
                 }
             } else {
+                val invPivot = pivot.reciprocal()
                 for (j in i + 1 until matrix.size) {
+                    control.step()
+                    val mji = matrix[j][i]
+                    if (mji.isZero) continue
+                    val factor = mji * invPivot
                     for (k in j until matrix.size) {
-                        control.exactStep(matrix[j][k], matrix[j][i], matrix[i][k], pivot)
-                        val entry = matrix[j][k] - matrix[j][i] * matrix[i][k] * pivot.reciprocal()
+                        val mik = matrix[i][k]
+                        if (mik.isZero) continue
+                        control.exactStep(matrix[j][k], mji, mik, pivot)
+                        val entry = matrix[j][k] - factor * mik
                         matrix[j][k] = entry
                         matrix[k][j] = entry
                     }
@@ -158,8 +182,14 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         require(left.size == right.size)
         var value = BigFraction.ZERO
         for (i in left.indices) {
-            control.exactStep(left[i], right[i])
-            value += left[i] * right[i]
+            val l = left[i]
+            val r = right[i]
+            if (l.isZero || r.isZero) {
+                control.step()
+                continue
+            }
+            control.exactStep(l, r)
+            value += l * r
         }
         return value
     }
