@@ -195,9 +195,13 @@ internal class IncrementalDifferences {
         } else {
             ComponentResult.Consistent
         }
-        // In a difference system, activating an edge already catches negative cycles. In a mixed
-        // system, implications can also prune branches that would need a full LP certificate.
-        val sweep = mixed || context.decisionLevel == 0
+        // Root-level sweeps refute contradicted difference guards once for the query. Below the
+        // root, edge activation and active-disequality checks catch conflicts along the trail
+        // without repeating open-guard shortest-path sweeps on every propagation.
+        val sweep = context.decisionLevel == 0
+        if (!sweep && !hasPendingWork) {
+            return if (stop()) ComponentResult.Indeterminate else ComponentResult.Consistent
+        }
         return current.propagateWithLate(
             trail,
             values,

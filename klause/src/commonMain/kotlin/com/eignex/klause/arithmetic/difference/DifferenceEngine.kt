@@ -17,7 +17,7 @@ import com.eignex.util.numbers.signum
 private val HALF = BigFraction.of(1L, 2L)
 
 internal sealed interface DifferenceActivation {
-    enum class Consistent : DifferenceActivation { AlreadyActive, Slack, Implied, Tight }
+    enum class Consistent : DifferenceActivation { AlreadyActive, Slack, Implied, OrderedTight, Tight }
 
     class Conflict(val cycleEdges: IntArray) : DifferenceActivation
 
@@ -117,7 +117,8 @@ internal class DifferenceEngine private constructor(
         }
         if (result is DifferenceActivation.Consistent) {
             linkActive(edge, level)
-            // A slack edge or a tight edge inside one known zero-reduced SCC preserves the component labels.
+            // A slack edge, an intra-SCC tight edge, or an order-preserving inter-SCC tight edge
+            // preserves the component labels and reverse topological order.
             if (result == DifferenceActivation.Consistent.Tight) invalidateScc()
         }
         return result
@@ -133,10 +134,10 @@ internal class DifferenceEngine private constructor(
         lane.clear()
         if (!lane.reduce(edge, u, v, accounting)) return null
         if (lane.reducedIsZero()) {
-            return if (sameZeroReducedScc(u, v)) {
-                DifferenceActivation.Consistent.Implied
-            } else {
-                DifferenceActivation.Consistent.Tight
+            return when {
+                sameZeroReducedScc(u, v) -> DifferenceActivation.Consistent.Implied
+                preservesZeroReducedOrder(u, v) -> DifferenceActivation.Consistent.OrderedTight
+                else -> DifferenceActivation.Consistent.Tight
             }
         }
         if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent.Slack
@@ -247,6 +248,10 @@ internal class DifferenceEngine private constructor(
     }
 
     fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
+
+    // Tarjan labels components in reverse topological order, so an edge `u -> v` with
+    // `sccId[v] < sccId[u]` preserves that order and cannot close a zero-reduced cycle.
+    private fun preservesZeroReducedOrder(u: Int, v: Int): Boolean = sccValid && sccId[v] < sccId[u]
 
     // Filters open edges into `origin` to those violated by the current feasible potential
     // (`gamma(e) < (0, 0)`), then runs bounded reduced-weight Dijkstra pruned at `max(-gamma(e))`.

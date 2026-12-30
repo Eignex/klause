@@ -160,9 +160,9 @@ interface equalities as search proceeds. When every constraint in the query is a
 constraint, the graph refutes conflicts along the trail and supplies the exact leaf model
 directly from its potentials, without building or solving a simplex tableau; disequalities
 that cannot be separated integrally fall back to difference splits within the same graph.
-When only some rows are differences, the graph still rules out contradicted guards and
-checks conflicts along the trail while deferring LP solves after the root until an integer
-split or a leaf model is needed.
+When only some rows are differences, the graph still rules out contradicted guards at the
+root and checks conflicts along the trail while deferring LP solves after the root until an
+integer split or a leaf model is needed.
 
 A short probe for a nonlinear query makes a different trade-off. The linear relaxation
 can satisfy the bounds on `x`, `y` and `p` while missing `p = x * y`. Deciding the open
