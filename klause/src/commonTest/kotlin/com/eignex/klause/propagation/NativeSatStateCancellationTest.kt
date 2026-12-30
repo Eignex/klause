@@ -222,4 +222,68 @@ class NativeSatStateCancellationTest {
         assertEquals(true, polled.boolValue(40))
         assertEquals(true, polled.boolValue(81))
     }
+
+    @Test
+    fun `a paused learned clause scan should wrap from its retained cursor to find a reopened replacement`() {
+        val len = 3000
+        val session = clauseSession(len + 2, Clause(intArrayOf(len * 2, (len + 1) * 2)), nativeSat = true)
+        session.addLearnedClause(Clause(IntArray(len) { it * 2 }), lbd = 5)
+        for (v in 2 until 1500) session.pinBool(v, false)
+        session.pinBool(0, false)
+        session.popToLevel(0)
+
+        val state = session.explanationState
+        for (v in 0 until len) {
+            if (v != 1 && v != 100 && v != 1500) assertTrue(state.pinBool(v, false))
+        }
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(1500, false))
+        var paused = 0
+
+        do {
+            var polls = 0
+            state.runCancelled = false
+            val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            if (state.runCancelled) paused++
+        } while (state.runCancelled && paused < 16)
+
+        assertTrue(paused > 0)
+        assertFalse(state.runCancelled)
+        assertNull(session.boolValue(1))
+        session.pinBool(100, false)
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `a paused learned clause scan with a retained cursor should imply the other watch when exhausted`() {
+        val len = 3000
+        val session = clauseSession(len + 2, Clause(intArrayOf(len * 2, (len + 1) * 2)), nativeSat = true)
+        session.addLearnedClause(Clause(IntArray(len) { it * 2 }), lbd = 5)
+        for (v in 2 until 1500) session.pinBool(v, false)
+        session.pinBool(0, false)
+        session.popToLevel(0)
+
+        val state = session.explanationState
+        for (v in 0 until len) {
+            if (v != 1 && v != 1500) assertTrue(state.pinBool(v, false))
+        }
+        assertNull(state.runToFixpoint(false))
+        assertTrue(state.pinBool(1500, false))
+        var paused = 0
+
+        do {
+            var polls = 0
+            state.runCancelled = false
+            val stop = ExecutionControl { ++polls == 2 }.withBoundedPolling()
+            assertNull(state.runToFixpoint(false, cancellation = stop))
+            if (state.runCancelled && paused++ == 0) {
+                assertNull(session.boolValue(1))
+            }
+        } while (state.runCancelled && paused < 16)
+
+        assertTrue(paused > 0)
+        assertFalse(state.runCancelled)
+        assertEquals(true, session.boolValue(1))
+    }
 }

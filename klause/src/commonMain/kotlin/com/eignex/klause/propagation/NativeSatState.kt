@@ -1185,7 +1185,6 @@ internal class NativeSatState(
                 val rowOffset: Int
                 val i0: Int
                 val i1: Int
-                val scanStart: Int
                 if (h < baseCount) {
                     lits = baseLitsOf(h)
                     litStart = 0
@@ -1194,7 +1193,6 @@ internal class NativeSatState(
                     rowOffset = 0
                     i0 = watchPos[h, 0, len]
                     i1 = watchPos[h, 1, len]
-                    scanStart = 0
                 } else {
                     val learnedIdx = h - baseCount
                     val page = learnedPayloads.pageFor(learnedIdx)
@@ -1206,7 +1204,6 @@ internal class NativeSatState(
                     rowOffset = metadata.rowOffset(learnedIdx)
                     i0 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_FIRST]
                     i1 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_SECOND]
-                    scanStart = learnedRow[rowOffset + NativeLearnedMetadata.SCAN]
                 }
                 val slot0IsFalse = lits[litStart + i0] == falseLit
                 val lIdx = if (slot0IsFalse) i0 else i1
@@ -1221,21 +1218,30 @@ internal class NativeSatState(
                     wi++
                     continue
                 }
-                val workBeforeScan = if (len > 3 && pollable) state.work else 0L
-                val replacement = findNonFalse(
-                    lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, remaining,
-                )
-                if (replacement < -1) {
-                    state.work += work
-                    return pauseWatch(
-                        WatchResume(wi, cleaned || initialSize != listSize, remaining = replacement.inv()),
+                val replacement: Int
+                if (len == 3) {
+                    val rep = 3 - lIdx - otherIdx
+                    val lit = lits[litStart + rep]
+                    work++
+                    replacement = if (watchTruth(lit, truthPage) != 1 + (lit and 1)) rep else -1
+                } else {
+                    val scanStart = if (learnedRow == null) 0 else learnedRow[rowOffset + NativeLearnedMetadata.SCAN]
+                    val workBeforeScan = if (pollable) state.work else 0L
+                    replacement = findNonFalse(
+                        lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, remaining,
                     )
-                }
-                if (len > 3 && pollable) {
-                    val scanned = (state.work - workBeforeScan).toInt()
-                    val unpolled = if (scanned <= NATIVE_WATCH_POLL_STRIDE) scanned
-                    else scanned and (NATIVE_WATCH_POLL_STRIDE - 1)
-                    pollLeft -= unpolled
+                    if (replacement < -1) {
+                        state.work += work
+                        return pauseWatch(
+                            WatchResume(wi, cleaned || initialSize != listSize, remaining = replacement.inv()),
+                        )
+                    }
+                    if (pollable) {
+                        val scanned = (state.work - workBeforeScan).toInt()
+                        val unpolled = if (scanned <= NATIVE_WATCH_POLL_STRIDE) scanned
+                        else scanned and (NATIVE_WATCH_POLL_STRIDE - 1)
+                        pollLeft -= unpolled
+                    }
                 }
                 if (replacement >= 0) {
                     val slot = if (slot0IsFalse) 0 else 1
@@ -1300,7 +1306,8 @@ internal class NativeSatState(
     }
 
     // A nonnegative result is a replacement, -1 exhausts the clause, and a complemented positive count
-    // preserves the unexamined suffix of a circular scan across a cooperative pause.
+    // preserves the unexamined suffix of a circular scan across a cooperative pause. Unpolled dense scans
+    // walk two flat spans [scanStart, len) and [0, scanStart) without wrap or chunk bookkeeping.
     private fun findNonFalse(
         lits: IntArray,
         litStart: Int,
@@ -1312,13 +1319,69 @@ internal class NativeSatState(
         cancellation: ExecutionControl,
         polling: StopPolling?,
         pending: Int,
+    ): Int = if (
+        pending == 0 && truthPage != null &&
+        (cancellation === ExecutionControl.Never || len <= NATIVE_WATCH_POLL_STRIDE)
+    ) {
+        findNonFalseDense(lits, litStart, len, lIdx, otherIdx, scanStart, truthPage)
+    } else {
+        findNonFalsePolled(lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, pending)
+    }
+
+    private fun findNonFalseDense(
+        lits: IntArray,
+        litStart: Int,
+        len: Int,
+        lIdx: Int,
+        otherIdx: Int,
+        scanStart: Int,
+        truth: ByteArray,
     ): Int {
-        if (len == 3) {
-            val remaining = 3 - lIdx - otherIdx
-            val lit = lits[litStart + remaining]
-            state.work++
-            return if (watchTruth(lit, truthPage) != 1 + (lit and 1)) remaining else -1
+        val end = litStart + len
+        val mid = litStart + scanStart
+        val lPos = litStart + lIdx
+        val otherPos = litStart + otherIdx
+        var inspected = 0
+        var p = mid
+        while (p < end) {
+            if (p != lPos && p != otherPos) {
+                val lit = lits[p]
+                inspected++
+                if (truth[lit ushr 1].toInt() != 1 + (lit and 1)) {
+                    state.work += inspected
+                    return p - litStart
+                }
+            }
+            p++
         }
+        p = litStart
+        while (p < mid) {
+            if (p != lPos && p != otherPos) {
+                val lit = lits[p]
+                inspected++
+                if (truth[lit ushr 1].toInt() != 1 + (lit and 1)) {
+                    state.work += inspected
+                    return p - litStart
+                }
+            }
+            p++
+        }
+        state.work += inspected
+        return -1
+    }
+
+    private fun findNonFalsePolled(
+        lits: IntArray,
+        litStart: Int,
+        len: Int,
+        lIdx: Int,
+        otherIdx: Int,
+        scanStart: Int,
+        truthPage: ByteArray?,
+        cancellation: ExecutionControl,
+        polling: StopPolling?,
+        pending: Int,
+    ): Int {
         var inspected = 0L
         val pollable = cancellation !== ExecutionControl.Never
         // Backtracking can reopen a prefix that an earlier scan passed while every literal was false.
@@ -1333,17 +1396,25 @@ internal class NativeSatState(
         while (remaining > 0) {
             var chunk = if (!pollable || remaining <= NATIVE_WATCH_POLL_STRIDE) remaining else NATIVE_WATCH_POLL_STRIDE
             remaining -= chunk
-            while (chunk-- > 0) {
-                if (k != lIdx && k != otherIdx) {
+            do {
+                val span = minOf(chunk, len - k)
+                chunk -= span
+                val end = k + span
+                while (k < end) {
+                    if (k == lIdx || k == otherIdx) {
+                        k++
+                        continue
+                    }
                     val lit = lits[litStart + k]
                     inspected++
                     if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
                         state.work += inspected
                         return k
                     }
+                    k++
                 }
-                if (++k == len) k = 0
-            }
+                if (k == len) k = 0
+            } while (chunk > 0)
             if (remaining > 0 && watchPollDue(polling, NATIVE_WATCH_POLL_STRIDE)) {
                 state.work += inspected
                 inspected = 0L
