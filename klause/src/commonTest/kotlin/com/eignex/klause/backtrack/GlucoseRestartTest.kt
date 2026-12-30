@@ -8,12 +8,13 @@ class GlucoseRestartTest {
 
     @Test
     fun `Glucose restart should be blocked by a trail size spike`() {
-        fun warmedPolicy(): GlucoseRestart {
+        fun restartsAfter(trailSize: Int): Boolean {
             val g = GlucoseRestart(lbdWindow = 4, trailWindow = 4, restartMargin = 0.8, blockingFactor = 1.4)
             repeat(20) { g.recordConflict(lbd = 2, trailSize = 10) }
-            return g
+            g.recordConflict(lbd = 50, trailSize = trailSize)
+            return g.shouldRestart(decisionsThisRun = 0L)
         }
-        assertTrue(warmedPolicy().recordConflict(lbd = 50, trailSize = 10))
-        assertFalse(warmedPolicy().recordConflict(lbd = 50, trailSize = 100))
+        assertTrue(restartsAfter(trailSize = 10))
+        assertFalse(restartsAfter(trailSize = 100))
     }
 }
