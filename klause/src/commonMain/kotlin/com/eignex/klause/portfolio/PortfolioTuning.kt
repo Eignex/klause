@@ -191,6 +191,14 @@ internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
 internal const val MAXSAT_CORE_SHARE: Double = 0.5
 internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
+// Minimum pre-incumbent share of covered effort owed to non-LP complete peers while a single-lane reserved LP arm
+// has proved LP productivity (pruning, fixing, backjumps, bound/floor improvement, or peer-used cuts/bounds) and is
+// not slow. Keeps backup complete search alive for combinatorial witnesses without forcing an even complete-family
+// split that caps a productive LP B&B search at LINEAR_MIP_LP_SHARE before it reaches a first witness; once peers
+// meet this floor, discretionary complete turns go to the productive LP arm while active heuristics keep
+// PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE. If LP lacks evidence or slows down, peers retain equal complete coverage.
+internal const val PRODUCTIVE_LP_PEER_COMPLETE_SHARE: Double = 0.1
+
 // Minimum complete-search schedule floor on open, polynomial, quadratic, and transcendental mixed portfolios:
 // complete search retains 75% of the schedule for proofs and refutations while heuristics share the remaining 25%.
 // When a strongly reserved complete arm has zero post-incumbent reward while an active observable peer is finding

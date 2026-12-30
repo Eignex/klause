@@ -20,7 +20,13 @@ internal class CoveragePolicy(
         settings.lanes == 1 && preIncumbentShares.getOrElse(it) { 0.0 } == 0.0 &&
             workers[it].backtrackArm == BacktrackArm.LpDefault
     }
+    private val preIncumbentReservedLp = reservedLp ?: preIncumbentShares.indices.singleOrNull {
+        preIncumbentShares[it] > 0.0
+    }?.takeIf {
+        settings.lanes == 1 && workers[it].backtrackArm == BacktrackArm.LpDefault
+    }
     private var slowLp = false
+    private var productiveReservedLp = false
     private var lpSharedUse = false
     private var lending = false
     private var waivedDeficit = 0.0
@@ -63,6 +69,30 @@ internal class CoveragePolicy(
     private var totalNodeCharges = 0L
 
     fun elapsedOf(arm: Int): Double = elapsedNanos(arm)
+
+    // Before the first incumbent, complete-search arms ordinarily split discretionary turns by least elapsed effort.
+    // When a single-lane reserved LP arm has proved LP productivity and is not stalled, comparing raw elapsed effort
+    // against unreserved peers turns its reservation into a ceiling because the reserved arm always leads on elapsed
+    // effort; let it take discretionary complete turns once peer coverage is satisfied.
+    fun completeSelectionCost(arm: Int): Double =
+        if (isProductiveReservedLp(arm)) Double.NEGATIVE_INFINITY else elapsedNanos(arm)
+
+    fun observeLpEvidence(arm: Int, hasEvidence: Boolean) {
+        if (arm == preIncumbentReservedLp) productiveReservedLp = hasEvidence
+    }
+
+    fun handleClosed(arm: Int) {
+        if (arm == preIncumbentReservedLp) productiveReservedLp = false
+    }
+
+    private fun isProductiveReservedLp(arm: Int): Boolean =
+        arm == preIncumbentReservedLp && incumbentElapsed == null &&
+            productiveReservedLp && !(arm == reservedLp && slowLp)
+
+    private fun activeProductiveReservedLp(eligibleArms: List<Int>): Int? =
+        preIncumbentReservedLp?.takeIf { lp ->
+            isProductiveReservedLp(lp) && !roster.retired(lp) && lp in eligibleArms
+        }
 
     fun start(arm: Int) {
         activeSince[arm] = settings.timeSource.markNow()
@@ -421,7 +451,15 @@ internal class CoveragePolicy(
         val lag = if (workScheduled) baseSliceWork else settings.slices.baseMillis.milliseconds.inWholeNanoseconds
         val covered = (elapsed.values.sum() - lag).coerceAtLeast(0.0)
         val owed = covered / activeFamilyCount / complete.size
-        return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
+        val productiveLp = activeProductiveReservedLp(active)
+        val candidate = free.minBy { elapsed.getValue(it) }
+        val floor = if (productiveLp != null && candidate != productiveLp) {
+            val nonLpPeers = (complete.size - 1).coerceAtLeast(1)
+            minOf(owed, covered * PRODUCTIVE_LP_PEER_COMPLETE_SHARE / nonLpPeers)
+        } else {
+            owed
+        }
+        return candidate.takeIf { elapsed.getValue(it) < floor }
     }
 
     fun owedProofArm(eligibleArms: List<Int>, awaitingTrial: (Int) -> Boolean): Int? {

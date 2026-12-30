@@ -92,6 +92,7 @@ internal class PortfolioScheduler(
     fun handleClosed(arm: Int) {
         continuations.releaseDecisions(arm)
         ladder.handleClosed(arm)
+        coverage.handleClosed(arm)
     }
 
     fun reseedAllowed(arm: Int): Boolean = !roster.retired(arm) &&
@@ -183,7 +184,8 @@ internal class PortfolioScheduler(
             ?: revisit
             ?: priorityPick(pool)
         val reserve = if (priority == null) continuations.reserve(pool, ladder.resumptionWork) else null
-        val arm = priority ?: reserve?.takeIf { it.funded }?.arm ?: rewards.pick(pool, coverage::elapsedOf, ladder)
+        val arm = priority ?: reserve?.takeIf { it.funded }?.arm
+            ?: rewards.pick(pool, coverage::completeSelectionCost, ladder)
         if (arm < 0 || arm !in eligible || !roster.free(arm)) return null
         val revisiting = continuations.selected(arm, canRevisit)
         val initialProbe = !dedicatedLane && !probed[arm]
@@ -309,6 +311,7 @@ internal class PortfolioScheduler(
             publish(idle)
             coverage.observeIdleCredit(idle.arm, idle.credit, idle.ordinaryReward)
             lpRetirement.observeIdleCredit(idle)
+            coverage.observeLpEvidence(idle.arm, lpRetirement.hasLpEvidence(idle.arm))
             if (idle.ordinaryReward > 0.0) trials.credit(idle.arm)
         }
         val eligibleAfter = coverage.eligibleArms(improving, feasibilityComplete)
@@ -321,6 +324,7 @@ internal class PortfolioScheduler(
         val lpExit = lpRetirement.settle(
             claim, stats, progress, newSearch, work, charge, failed, initializationCancelled, turnInterrupted,
         )
+        coverage.observeLpEvidence(arm, lpRetirement.hasLpEvidence(arm))
         if (ordinary && !claim.turnCapped && !turnInterrupted && !initializationCancelled) {
             ladder.observe(
                 progress,
@@ -409,6 +413,7 @@ private class LpRetirementPolicy(
     fun observeIdleCredit(idle: PortfolioProgress) {
         if (Signal.CutUses.name in idle.credit || Signal.BoundUses.name in idle.credit) {
             idleSharedUse[idle.arm] = true
+            if (isLpBoundingArm(idle.arm)) lpEvidence[idle.arm] = true
         }
     }
 

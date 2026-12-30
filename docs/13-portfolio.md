@@ -59,11 +59,15 @@ The order counts too. For a satisfaction problem, local search goes first becaus
 first solution ends the run. For clausal optimization, the core worker goes first and retains
 half of the single-core schedule alongside conflict-driven search, Boolean local search, and
 neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
-goes first and normally keeps half the schedule. Before the first solution the scheduler
+goes first and normally keeps at least half the schedule. Before the first solution the scheduler
 allows startup probe work and lends that reservation to a complete worker without LP if
 an opening relaxation stalls past its probe allowance, or if completed relaxations spend
 at least a turn per solve without fixings, pruning, peer-used cuts or bounds, or reward.
-The LP worker still gets regular turns and regains its share as soon as it helps; on
+Conversely, once the reserved LP worker proves LP progress and stays responsive on a single
+core, non-LP complete peers hold a smaller backup coverage floor and discretionary
+complete-search turns go to the LP worker so its reservation does not cap a productive
+branch-and-bound feasibility descent before the first witness (while actively descending
+local search keeps its feasibility floor). The LP worker still gets regular turns and regains its share as soon as it helps; on
 pure integer models, sustained zero-reward, zero-prune turns alongside a complete peer
 eventually retire the LP worker and free its share.
 For other optimization models,
@@ -121,7 +125,8 @@ checking whether something else has started to work better. Klause uses Thompson
 in two steps. It first draws a family and then a worker within it, so a family does not
 gain influence by having more members (before a first solution exists, complete-search
 workers within their family are picked by least elapsed effort — elapsed time in timed
-runs, work in reproducible runs — instead).
+runs, work in reproducible runs — except when a single-core reserved LP worker has proved
+active LP progress and its non-LP peers have met their backup floor).
 
 The reward measures progress per unit of work. When a timed run includes local
 search or neighborhood search, the pool compares progress per second instead, and every
