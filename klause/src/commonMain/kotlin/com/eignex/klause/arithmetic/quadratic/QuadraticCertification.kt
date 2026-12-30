@@ -26,17 +26,12 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         return@operation value
     }
 
-    fun feasible(model: QuadraticModel, point: List<BigFraction>): Boolean = control.operation {
+    fun feasible(model: QuadraticModel, point: List<BigFraction>): Boolean =
+        point.size == model.dimension && feasible(model.rows, point)
+
+    fun feasible(rows: List<QuadraticRow>, point: List<BigFraction>): Boolean = control.operation {
         control.step()
-        if (point.size != model.dimension) return@operation false
-        return@operation model.rows.all { row ->
-            val residual = dot(row.coefficients, point) - row.rhs
-            when (row.relation) {
-                QuadraticRowRelation.LE -> residual.signum() <= 0
-                QuadraticRowRelation.LT -> residual.signum() < 0
-                QuadraticRowRelation.EQ -> residual.isZero
-            }
-        }
+        return@operation rows.all { it.relation.holds((dot(it.coefficients, point) - it.rhs).signum()) }
     }
 
     fun bound(

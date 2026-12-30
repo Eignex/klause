@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.quadratic.CheckedQuadraticOptimum
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.SmtLibPolynomialProblem
@@ -20,8 +21,8 @@ class ConvexPolynomialOptimumTest {
 
         val result = source.convexOptimum(objective)
 
-        assertEquals(BigFraction.ofLong(4), assertNotNull(result).certificate.bound.value)
-        assertEquals(BigFraction.ofLong(2), result.assignment.realValue(0).rational)
+        assertEquals(BigFraction.ofLong(4), assertNotNull(result).bound.value)
+        assertEquals(BigFraction.ofLong(2), result.point.single())
     }
 
     @Test
@@ -59,8 +60,9 @@ class ConvexPolynomialOptimumTest {
         assertNull(result)
     }
 
-    private fun SmtLibPolynomialProblem.convexOptimum(objective: PolynomialExpression): ConvexPolynomialOptimum? =
-        tryConvexPolynomialOptimum(
-            formula, objective, boolCount, realCount, emptyMap(), PolynomialArithmetic(), QuadraticControl(),
-        )
+    private fun SmtLibPolynomialProblem.convexOptimum(objective: PolynomialExpression): CheckedQuadraticOptimum? {
+        val control = QuadraticControl()
+        return polynomialQuadraticModel(formula, objective, realCount, emptyMap(), PolynomialArithmetic(), control)
+            ?.let { tryConvexCompactOptimum(it, control) }
+    }
 }
