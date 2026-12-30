@@ -991,6 +991,9 @@ internal class FiniteBnbAdapter(
     override fun exportGlobalCuts(): List<SharedCut> =
         if (hasAssumptions) emptyList() else cutPool.exportGlobalCuts()
 
+    override fun exportNewGlobalCuts(): List<SharedCut> =
+        if (hasAssumptions) emptyList() else cutPool.drainNewGlobalCuts()
+
     override fun importCuts(cuts: List<SharedCut>, origins: IntArray) {
         for (i in cuts.indices) {
             val cut = cuts[i].toCut(relaxation) ?: continue

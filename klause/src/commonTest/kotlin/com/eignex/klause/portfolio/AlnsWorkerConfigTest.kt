@@ -118,6 +118,51 @@ class AlnsWorkerConfigTest {
     }
 
     @Test
+    fun `alns repair should skip multi literal peer clauses instead of draining the full pool`() {
+        // Minimize 1*b0 + 2*b1 + 3*b2 subject to (b0 | b1 | b2) and (b3).
+        // Peer clause (~b0 | ~b3) is multi-literal; importing it would force b0 = false and block cost 1.
+        val clauses = listOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(3, true))),
+        )
+        val problem = Problem(4, 0, emptyArray(), clauses).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 3L, 0L))
+        val identity = ModelIdentity.of(problem, objective)
+        val pool = SharedClausePool(booleanOnly = true)
+        pool.publish(
+            listOf(SharedClause(intArrayOf(Lit.make(0, false), Lit.make(3, false)), LongArray(0), lbd = 1)),
+            origin = 7,
+        )
+        val solutions = IncumbentExchange.minimizing<Sample>()
+        solutions.offer(Sample(booleanArrayOf(false, false, true, true), LongArray(0)), 3.0)
+        val pools = SharedPools(clauses = pool, cuts = null, solutions = solutions, identity = identity)
+        val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.75, 1.0)).materialize(
+            WorkerSite(problem, index = 1, armId = 1, seed = 3L, lsLambda = 1.0, pools = pools),
+            objective,
+            lsObjective = null,
+        )
+        try {
+            val handle = assertNotNull(
+                worker.newResumableSearch(
+                    { Double.POSITIVE_INFINITY },
+                    ExecutionControl.Never,
+                    sharedIncumbents = solutions,
+                ),
+            )
+            try {
+                handle.runSlice(ExecutionControl.Never, sliceMillis = Long.MAX_VALUE, sliceNodes = 2_000L) {}
+            } finally {
+                handle.close()
+            }
+            val best = assertNotNull(solutions.current())
+            assertEquals(1.0, best.objective)
+            assertTrue(best.assignment.bools[0])
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
     fun `pinned ALNS repair with a single variable objective should never leak fragment clauses globally`() {
         // True global optimum is x0 = 0 (b0 = true, b1 = false, b2 = false).
         // Under a fragment pinning b1 = true and b2 = true (from the suboptimal incumbent x0 = 2),

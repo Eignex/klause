@@ -14,6 +14,12 @@ internal abstract class PortfolioSegment<H : ResumableHandle, R : Any> {
     var result: R? = null
         protected set
 
+    // Handle detached during `settled` for stale-arm reseeding, closed outside `Schedule.lock`.
+    var pendingReseedHandle: H? = null
+        protected set
+
+    fun takePendingReseedHandle(): H? = pendingReseedHandle.also { pendingReseedHandle = null }
+
     abstract val resultStats: SolveStats?
 
     // Whether the result claims to settle the run's question. An arm whose claim cannot be verified is retired.

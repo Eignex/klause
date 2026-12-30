@@ -44,6 +44,7 @@ internal class CutPool(
     private var activeSourcesIndexed = true
     private var portableGlobalsIndexed = false
     private val entries = ArrayList<Entry>()
+    private val unexportedGlobals = ArrayList<SourceCut>()
     private val cosineIndex = MutableIntLongMap()
     private var columnLayout: CutColumnLayout? = null
     private var projectionCandidates = 0
@@ -130,12 +131,14 @@ internal class CutPool(
                 raw.source = source
                 raw.cut = cut
                 index(raw)
+                if (source.provenance.global && origin == NO_ORIGIN) unexportedGlobals.add(source)
                 return false
             }
         }
         val entry = Entry(cut, source, origin)
         entries.add(entry)
         index(entry)
+        if (source != null && source.provenance.global && origin == NO_ORIGIN) unexportedGlobals.add(source)
         observe(family, "ADMISSION", if (cut == null) "DORMANT" else "ADMITTED")
         return true
     }
@@ -321,6 +324,13 @@ internal class CutPool(
 
     fun exportGlobalCuts(): List<SharedCut> = entries.mapNotNull { entry ->
         entry.source?.takeIf { it.provenance.global }?.let { SharedCut(it) }
+    }
+
+    fun drainNewGlobalCuts(): List<SharedCut> {
+        if (unexportedGlobals.isEmpty()) return emptyList()
+        val exported = List(unexportedGlobals.size) { SharedCut(unexportedGlobals[it]) }
+        unexportedGlobals.clear()
+        return exported
     }
 
     fun addAll(cuts: Iterable<Cut>): Int {

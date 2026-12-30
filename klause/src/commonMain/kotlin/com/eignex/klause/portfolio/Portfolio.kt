@@ -466,6 +466,8 @@ class Portfolio(
         val observedCutoffs = arrayOfNulls<Double>(workers.size)
         val staleCredits = DoubleArray(workers.size)
         val callbackFailure = AtomicReference<Throwable?>(null)
+        val callbackLock = Mutex(concurrent = lanes > 1)
+        val pendingCallbacks = ArrayDeque<PendingImprovement<V>>()
         var unbounded: MinimizeResult.Unbounded? = null
         var exhausted = false
         var solutionsRejected = false
@@ -475,28 +477,24 @@ class Portfolio(
         var terminalPublished = false
         var sliceIncumbent: ((MinimizeResult.WithSample) -> Unit)? = null
 
-        // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock, so the
-        // check, the callback and the install are one step: concurrent lanes report improvements in the order they
-        // installed and never report one a peer already beat.
-        fun install(claim: PortfolioClaim, candidate: Candidate<MinimizeResult.WithSample, V>) {
+        // Install a strictly-improving incumbent and credit it to `claim`'s arm. Called under the run's lock so the
+        // check and install are atomic; callbacks queue in installation order and fire outside Schedule.lock under
+        // `callbackLock` so slow callbacks never stall peer lanes.
+        fun install(claim: PortfolioClaim, candidate: Candidate<MinimizeResult.WithSample, V>): Boolean {
             val r = qualify(candidate.assignment)
             val before = incumbent.current()
-            if (!incumbents.isImproving(candidate.objective)) return
+            if (!incumbents.isImproving(candidate.objective)) return false
             val worker = workers[claim.arm]
             val published = incumbent.offer(r.sample, candidate.objective)
-            if (published !is Publication.Installed) return
+            if (published !is Publication.Installed) return false
             claim.acceptedIncumbents++
             run.scheduler.endFeasibilityCoverage()
             run.scheduler.incumbentImproved(claim.arm)
             run.incumbentAvailable(incumbent.current()?.version ?: 0)
-            try {
-                onAccepted?.invoke(published.incumbent)
-                onImprovement?.invoke(AttributedImprovement(worker.label, worker.armId, start.elapsedNow(), r))
-                sliceIncumbent?.invoke(r)
-            } catch (failure: Throwable) {
-                callbackFailure.compareAndSet(null, failure)
-                run.finish()
-                throw failure
+            if (onAccepted != null || onImprovement != null || sliceIncumbent != null) {
+                pendingCallbacks.addLast(
+                    PendingImprovement(published.incumbent, worker.label, worker.armId, start.elapsedNow(), r),
+                )
             }
             claim.improved = true
             if (before != null) {
@@ -508,6 +506,29 @@ class Portfolio(
             } else if (!claim.foundFirst) {
                 claim.foundFirst = true
                 run.scheduler.credit(claim.arm, Signal.FirstSolution, 1.0)
+            }
+            return true
+        }
+
+        fun drainCallbacks() {
+            if (onAccepted == null && onImprovement == null && sliceIncumbent == null) return
+            callbackLock.withLock {
+                while (true) {
+                    callbackFailure.load()?.let { throw it }
+                    val next = run.locked { pendingCallbacks.removeFirstOrNull() } ?: break
+                    try {
+                        onAccepted?.invoke(next.incumbent)
+                        onImprovement?.invoke(
+                            AttributedImprovement(next.label, next.armId, next.elapsed, next.result),
+                        )
+                        sliceIncumbent?.invoke(next.result)
+                    } catch (failure: Throwable) {
+                        callbackFailure.compareAndSet(null, failure)
+                        run.locked { pendingCallbacks.clear() }
+                        run.finish()
+                        throw failure
+                    }
+                }
             }
         }
 
@@ -524,7 +545,7 @@ class Portfolio(
             claim.checkingNanos += started.elapsedNow().inWholeNanoseconds
             if (verification !is Verification.Accepted) return
             claim.checked(started.elapsedNow())
-            run.locked { install(claim, candidate) }
+            if (run.locked { install(claim, candidate) }) drainCallbacks()
         }
 
         // Offer `claim`'s arm's candidate. Re-deriving a whole assignment can cost far more than the search took to
@@ -780,12 +801,10 @@ class Portfolio(
                     minOf(work.toDouble() / baseSliceWork, 1.0)
                 } else 1.0
                 if (staleCredits[arm] < reseedStaleThreshold) return
-                val closed = runCatching { run.closeHandle(arm) }
-                closed.onFailure {
-                    run.log.failure(arm, it, FailurePhase.Close)
-                    run.retire(arm, "close-failure")
-                }
-                if (closed.isSuccess) {
+                val detached = run.detachHandle(arm)
+                if (detached != null) {
+                    pendingReseedHandle = detached
+                } else {
                     run.log.reseeded(arm)
                     diagnostics?.onEvent?.invoke(PortfolioEvent.Reseeded(arm))
                 }
@@ -935,39 +954,85 @@ class Portfolio(
         // A failing arm leaves the others to answer; an unsound one answered wrongly, so it is quarantined too.
         if (failure is UnsoundnessException) claim.fault = failure.message
         segment.conclude(outcome)
-        run.locked {
-            segment.settling(outcome)
-            val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats
-                ?: segment.resultStats
-            run.record(
-                claim,
-                stats,
-                cumulative = handle != null,
-                newSearch = opening,
-                work = work,
-                failed = outcome.failed,
-                failure = failure,
-                phase = when {
-                    openingFailure != null -> FailurePhase.Opening
-                    handle != null -> FailurePhase.Slice
-                    else -> FailurePhase.OneShot
-                },
-                turnInterrupted = segment.result == null &&
-                    run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
-            )
-            if (claim.fault != null) {
-                run.quarantine(claim)
-                return@locked
-            }
-            segment.settled(outcome, stats)
-            // An arm that threw is retired like one that finished: rescheduling it would only fail again.
-            if (failure != null || (handle != null && segment.result != null) ||
-                (claim.indeterminate && segment.claimsVerdict)
-            ) {
-                segment.retiring()
-                run.retire(arm, retirementCause(failure))
+        settleSegment(run, claim, segment, outcome, openingFailure)
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun <H : ResumableHandle, R : Any> settleSegment(
+        run: Schedule<H>,
+        claim: PortfolioClaim,
+        segment: PortfolioSegment<H, R>,
+        outcome: SegmentOutcome<H>,
+        openingFailure: Throwable?,
+    ) {
+        val arm = claim.arm
+        val handle = outcome.handle
+        val failure = outcome.failure
+        var pendingDisposals: MutableList<DetachedHandle<H>>? = null
+        fun deferDispose(detached: DetachedHandle<H>?) {
+            if (detached != null) {
+                (pendingDisposals ?: ArrayList<DetachedHandle<H>>(1).also { pendingDisposals = it }).add(detached)
             }
         }
+        var faultToReport: ArmFault? = null
+        var lockFailure: Throwable? = null
+        try {
+            run.locked {
+                segment.settling(outcome)
+                val stats = handle?.stats ?: (failure as? SearchInitializationCancelled)?.stats
+                    ?: segment.resultStats
+                deferDispose(
+                    run.record(
+                        claim,
+                        stats,
+                        cumulative = handle != null,
+                        newSearch = outcome.opening,
+                        work = outcome.work,
+                        failed = outcome.failed,
+                        failure = failure,
+                        phase = when {
+                            openingFailure != null -> FailurePhase.Opening
+                            handle != null -> FailurePhase.Slice
+                            else -> FailurePhase.OneShot
+                        },
+                        turnInterrupted = segment.result == null &&
+                            run.activeTurn?.let { claim.turnCapped || it.paused(nodeBudget) } == true,
+                    ),
+                )
+                if (claim.fault != null) {
+                    faultToReport = run.quarantine(claim) { deferDispose(it) }
+                    return@locked
+                }
+                segment.settled(outcome, stats)
+                segment.takePendingReseedHandle()?.let {
+                    deferDispose(DetachedHandle(arm, it, reseed = true))
+                }
+                // An arm that threw is retired like one that finished: rescheduling it would only fail again.
+                if (failure != null || (handle != null && segment.result != null) ||
+                    (claim.indeterminate && segment.claimsVerdict)
+                ) {
+                    segment.retiring()
+                    deferDispose(run.retire(arm, retirementCause(failure)))
+                }
+            }
+        } catch (caught: Throwable) {
+            lockFailure = caught
+            throw caught
+        } finally {
+            val disposals = pendingDisposals
+            if (disposals != null) {
+                if (lockFailure != null) {
+                    try {
+                        run.disposeDetached(disposals)
+                    } catch (disposalFailure: Throwable) {
+                        lockFailure.suppressSafely(disposalFailure)
+                    }
+                } else {
+                    run.disposeDetached(disposals)
+                }
+            }
+        }
+        faultToReport?.let { onFault?.invoke(it) }
     }
 
     private fun updateClaimPreparing(claim: PortfolioClaim, handle: ResumableHandle) {
@@ -989,6 +1054,20 @@ class Portfolio(
         claim.handleNodes < 0L -> turn.decisionsLeft(nodeBudget)
         else -> minOf(claim.handleNodes, turn.decisionsLeft(nodeBudget))
     }
+
+    private class PendingImprovement<V>(
+        val incumbent: VerifiedIncumbent<Sample, V>,
+        val label: String,
+        val armId: Int,
+        val elapsed: Duration,
+        val result: MinimizeResult.WithSample,
+    )
+
+    private class DetachedHandle<H : ResumableHandle>(
+        val arm: Int,
+        val handle: H,
+        val reseed: Boolean = false,
+    )
 
     private class ActiveTurn(
         val decisionAllowance: Long,
@@ -1310,16 +1389,33 @@ class Portfolio(
             }
         }
 
-        private fun claim(lane: Int): PortfolioClaim? = locked {
-            if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
-            for (decision in scheduler.retirements()) retire(decision.arm, decision.cause)
-            if (remaining == 0) return@locked null
-            val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget)) ?: return@locked null
-            claim.decisionsBefore = nodeBudget?.spent ?: 0L
-            busy[claim.arm] = true
-            diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
-                workers[claim.arm].label, claim.sliceWork))
-            claim
+        private fun claim(lane: Int): PortfolioClaim? {
+            var pending: MutableList<DetachedHandle<H>>? = null
+            val claimed = locked {
+                if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
+                for (decision in scheduler.retirements()) {
+                    val detached = retire(decision.arm, decision.cause)
+                    if (detached != null) {
+                        (pending ?: ArrayList<DetachedHandle<H>>(1).also { pending = it }).add(detached)
+                    }
+                }
+                if (remaining == 0) return@locked null
+                val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget)) ?: return@locked null
+                claim.decisionsBefore = nodeBudget?.spent ?: 0L
+                busy[claim.arm] = true
+                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
+                    workers[claim.arm].label, claim.sliceWork))
+                claim
+            }
+            if (pending != null) {
+                try {
+                    disposeDetached(pending)
+                } catch (failure: Throwable) {
+                    if (claimed != null) locked { busy[claimed.arm] = false }
+                    throw failure
+                }
+            }
+            return claimed
         }
 
         private fun snapshot(claim: PortfolioClaim, failed: Boolean): ArmSnapshot {
@@ -1352,7 +1448,7 @@ class Portfolio(
             failure: Throwable?,
             phase: FailurePhase,
             turnInterrupted: Boolean = false,
-        ) {
+        ): DetachedHandle<H>? {
             val arm = claim.arm
             if (stats != null) {
                 if (cumulative) {
@@ -1380,27 +1476,28 @@ class Portfolio(
             }
             log.record(arm, work, claim.started.elapsedNow().inWholeMilliseconds, settlement.reward, failed)
             if (failed && failure != null && failure !is UnsoundnessException) log.failure(arm, failure, phase)
-            settlement.retirement?.let { retire(it.arm, it.cause) }
+            return settlement.retirement?.let { retire(it.arm, it.cause) }
         }
 
         // Call under locked.
-        fun quarantine(claim: PortfolioClaim) {
+        fun quarantine(claim: PortfolioClaim, deferDispose: (DetachedHandle<H>?) -> Unit): ArmFault? {
             val worker = workers[claim.arm]
             log.fault(claim.arm)
-            retire(claim.arm, "source-fault")
-            onFault?.invoke(ArmFault(worker.label, worker.armId, checkNotNull(claim.fault)))
+            deferDispose(retire(claim.arm, "source-fault"))
+            return onFault?.let { ArmFault(worker.label, worker.armId, checkNotNull(claim.fault)) }
         }
 
-        // Call under locked.
-        fun retire(arm: Int, cause: String) {
-            if (retired[arm]) return
+        // Call under locked. Returns any detached handle so callers close it outside `Schedule.lock`.
+        fun retire(arm: Int, cause: String): DetachedHandle<H>? {
+            if (retired[arm]) return null
             retired[arm] = true
             lifecycle(arm, PortfolioLifecycleKind.RETIRED)
             emitExit(arm, cause)
             diagnostics?.onEvent?.invoke(PortfolioEvent.Retired(arm))
             remaining--
-            closeHandle(arm)
+            val detached = detachHandle(arm)?.let { DetachedHandle(arm, it, reseed = false) }
             if (remaining == 0) finish()
+            return detached
         }
 
         private fun emitExit(arm: Int, cause: String) {
@@ -1423,11 +1520,46 @@ class Portfolio(
             )
         }
 
-        fun closeHandle(arm: Int) {
-            val handle = handles[arm] ?: return
+        // Call under locked. Retires the handle reference so it can be closed outside `Schedule.lock`.
+        fun detachHandle(arm: Int): H? {
+            val handle = handles[arm] ?: return null
+            handles[arm] = null
             snapshots[arm] = ArmSnapshot()
             scheduler.handleClosed(arm)
-            dispose(arm, handle)
+            return handle
+        }
+
+        // Closes detached handles outside `Schedule.lock` and folds their final stats back under `Schedule.lock`.
+        fun disposeDetached(detached: List<DetachedHandle<H>>) {
+            var primaryFailure: Throwable? = null
+            for (item in detached) {
+                val closingStarted = runTimeSource.markNow()
+                val closed = runCatching { item.handle.close() }
+                val elapsedNanos = closingStarted.elapsedNow().inWholeNanoseconds
+                val final = runCatching { item.handle.stats }
+                val failure = closed.exceptionOrNull()?.also { f ->
+                    final.exceptionOrNull()?.let(f::suppressSafely)
+                } ?: final.exceptionOrNull()
+                locked {
+                    progressLog.disposed(item.arm, elapsedNanos)
+                    val stats = final.getOrNull() ?: liveStats[item.arm]
+                    if (stats != null) complete(item.arm, stats)
+                    liveStats[item.arm] = null
+                    if (item.reseed) {
+                        if (failure != null) {
+                            log.failure(item.arm, failure, FailurePhase.Close)
+                            retire(item.arm, "close-failure")
+                        } else {
+                            log.reseeded(item.arm)
+                            diagnostics?.onEvent?.invoke(PortfolioEvent.Reseeded(item.arm))
+                        }
+                    }
+                }
+                if (!item.reseed && failure != null) {
+                    if (primaryFailure == null) primaryFailure = failure else primaryFailure.suppressSafely(failure)
+                }
+            }
+            if (primaryFailure != null) throw primaryFailure
         }
 
         private fun complete(arm: Int, stats: SolveStats) {

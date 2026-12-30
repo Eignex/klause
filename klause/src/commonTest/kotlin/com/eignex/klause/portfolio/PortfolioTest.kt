@@ -16,9 +16,13 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -125,5 +129,99 @@ class PortfolioTest {
         for (handle in handles) {
             assertEquals(if (handle.sliceCount > 0) 1 else 0, handle.closes)
         }
+    }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @Test
+    fun `parallel improvement callbacks should stay ordered without holding the schedule lock`() {
+        val observed = mutableListOf<Double>()
+        lateinit var portfolioHandle: PortfolioMinimizeHandle
+        val workers = List(2) { arm ->
+            val handle = object : SlicedSearch() {
+                override fun advance(slice: Slice): MinimizeResult? {
+                    val value = 100.0 - sliceCount * 10.0 - arm
+                    slice.publish(value)
+                    return if (sliceCount >= 4) MinimizeResult.Unknown(TerminationReason.BudgetExhausted) else null
+                }
+            }
+            trackingWorker("arm$arm", arm, handle)
+        }
+
+        Portfolio.thompson(workers, lanes = 2, baseSliceWork = 1).use { portfolio ->
+            portfolioHandle = portfolio.openMinimize(ExecutionControl.Never) { improvement ->
+                // Reading stats acquires Schedule.lock; PlatformMutex asserts non-reentrancy under -ea.
+                portfolioHandle.stats
+                observed.add(improvement.result.objective)
+            }
+            portfolioHandle.use {
+                it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: it.finish()
+            }
+        }
+
+        assertTrue(observed.isNotEmpty())
+        for (i in 1 until observed.size) {
+            assertTrue(observed[i] < observed[i - 1], "expected strictly decreasing improvements: $observed")
+        }
+    }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @Test
+    fun `parallel handle disposal on retirement and reseed should not hold the schedule lock`() {
+        val retiredClosed = AtomicBoolean(false)
+        val reseedClosed = AtomicBoolean(false)
+        lateinit var portfolioHandle: PortfolioMinimizeHandle
+
+        val retiring = object : SlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult {
+                slice.publish(10.0)
+                return MinimizeResult.Unknown(TerminationReason.Unsupported)
+            }
+
+            override fun close() {
+                super.close()
+                portfolioHandle.stats
+                retiredClosed.store(true)
+            }
+        }
+        var generations = 0
+        val reseeding = PortfolioWorker.ofMinimize(
+            label = "stale",
+            armId = 1,
+            resumable = { _ ->
+                val gen = generations++
+                object : SlicedSearch() {
+                    override val work: Long get() = sliceCount.toLong()
+                    override fun advance(slice: Slice): MinimizeResult? {
+                        if (gen == 0 && sliceCount == 1) slice.publish(5.0)
+                        return if (gen >= 1 && (retiredClosed.load() || sliceCount >= 100)) {
+                            MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 5.0)
+                        } else {
+                            null
+                        }
+                    }
+
+                    override fun close() {
+                        super.close()
+                        if (gen == 0) {
+                            portfolioHandle.stats
+                            reseedClosed.store(true)
+                        }
+                    }
+                }
+            },
+            improvements = { _, _, _, _ -> error("the resumable handle must run") },
+        ).also { it.family = ArmFamily.LocalSearch }
+
+        val workers = listOf(trackingWorker("retiring", 0, retiring), reseeding)
+        Portfolio.thompson(workers, lanes = 2, reseedStaleThreshold = 1, baseSliceWork = 1).use { portfolio ->
+            portfolioHandle = portfolio.openMinimize(ExecutionControl.Never)
+            val result = portfolioHandle.use {
+                it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: it.finish()
+            }
+            assertIs<MinimizeResult.Optimal>(result)
+        }
+
+        assertTrue(retiredClosed.load())
+        assertTrue(reseedClosed.load())
     }
 }

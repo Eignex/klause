@@ -193,7 +193,7 @@ Complete workers — both conflict-driven and branch-and-bound — also exchange
 clauses, short pseudo-Boolean rows, globally valid LP cuts, proved bounds on variables and
 on the objective, and the root LP point. Core-guided workers share incumbents, lower bounds
 and learned clauses over original Booleans (withholding clause exports once weight
-hardening is active). Neighborhood repairs import globally valid clauses from the pool
+hardening is active). Neighborhood repairs import a bounded set of globally valid unit clauses from the pool
 while keeping neighborhood-local learning private. Clauses are kept to the short and
 promising ones, because each import costs the receiver a little on every later step, and
 workers flush new exports on cooperative slice pauses as well as at restarts.

@@ -100,4 +100,34 @@ class SharedCutPoolTest {
         assertContentEquals(intArrayOf(3, 4), first.origins)
         assertTrue(pool.drainSince(first.cursor).cuts.isEmpty())
     }
+
+    @Test
+    fun `incremental cut export should emit only newly added global cuts`() {
+        val r = relax(LinearObjective(intCoefficients = longArrayOf(1, 1, 1)))
+        val pool = SharedCutPool()
+        val localA = CutPool()
+        val exportedCounts = mutableListOf<Int>()
+        val sharingA = object : CutSharing {
+            override fun exportGlobalCuts(): List<SharedCut> = localA.exportGlobalCuts()
+            override fun exportNewGlobalCuts(): List<SharedCut> = localA.drainNewGlobalCuts().also {
+                exportedCounts.add(it.size)
+            }
+            override fun importCuts(cuts: List<SharedCut>, origins: IntArray) {
+                for (i in cuts.indices) cuts[i].toCut(r)?.let { localA.add(it, r, origins[i]) }
+            }
+        }
+        val exA = PoolCutExchange(pool, origin = 1)
+
+        localA.add(Cut(intArrayOf(r.intColOf[0], r.intColOf[1]), longArrayOf(1, 1), Relation.LE, 2, global = true), r)
+        exA.exchange(sharingA)
+        exA.exchange(sharingA)
+
+        localA.add(Cut(intArrayOf(r.intColOf[1], r.intColOf[2]), longArrayOf(1, 1), Relation.LE, 3, global = true), r)
+        exA.exchange(sharingA)
+        exA.exchange(sharingA)
+
+        assertEquals(listOf(1, 0, 1, 0), exportedCounts)
+        assertEquals(2, localA.exportGlobalCuts().size)
+        assertEquals(2, pool.drainSince(0).cuts.size)
+    }
 }

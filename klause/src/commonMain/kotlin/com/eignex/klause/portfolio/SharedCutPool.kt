@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalAtomicApi::class)
+
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.lp.cut.CutExchange
@@ -8,18 +10,20 @@ import com.eignex.klause.stats.SharingChannel
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 // Append-only, de-duplicated pool of globally valid cuts shared across the LP-bearing arms of one problem. The
 // `lock` comes from the executor's `Concurrency`. Reaching `cap` stops growth without evicting, so per-arm
-// cursors stay valid.
+// cursors stay valid and `publishedSize` lets up-to-date readers return without acquiring `lock`.
 internal class SharedCutPool(
     private val lock: Mutex = Mutex(concurrent = false),
     private val cap: Int = SHARED_CUT_POOL_CAP,
 ) {
     private val cuts = ArrayList<SharedCut>()
     private val keys = HashSet<SourceCutKey>()
-
     private val origins = IntArrayList()
+    private val publishedSize = AtomicInt(0)
 
     // A cut already pooled keeps the arm that published it first.
     fun publish(batch: List<SharedCut>, origin: Int = NO_ORIGIN) {
@@ -32,15 +36,19 @@ internal class SharedCutPool(
                     origins.add(origin)
                 }
             }
+            publishedSize.store(cuts.size)
         }
     }
 
-    fun drainSince(cursor: Int): Drained = lock.withLock {
-        val size = cuts.size
-        if (cursor >= size) {
-            Drained(emptyList(), emptyIntArray(), size)
-        } else {
-            Drained(ArrayList(cuts.subList(cursor, size)), IntArray(size - cursor) { origins[cursor + it] }, size)
+    fun drainSince(cursor: Int): Drained {
+        if (cursor >= publishedSize.load()) return Drained(emptyList(), emptyIntArray(), cursor)
+        return lock.withLock {
+            val size = cuts.size
+            if (cursor >= size) {
+                Drained(emptyList(), emptyIntArray(), size)
+            } else {
+                Drained(ArrayList(cuts.subList(cursor, size)), IntArray(size - cursor) { origins[cursor + it] }, size)
+            }
         }
     }
 
@@ -65,16 +73,28 @@ internal class PoolCutExchange(
     override fun exchange(sharing: CutSharing) = meter.metered(SharingChannel.Cuts) {
         val drained = pool.drainSince(cursor)
         cursor = drained.cursor
-        val fresh = drained.cuts.indices.filter { seen.add(drained.cuts[it].key) }
-        val origins = IntArray(fresh.size) {
-            drained.origins[fresh[it]].takeIf { o -> o != origin } ?: SharedCutPool.NO_ORIGIN
+        val imported: Int
+        val duplicates: Int
+        if (drained.cuts.isNotEmpty()) {
+            val fresh = drained.cuts.indices.filter { seen.add(drained.cuts[it].key) }
+            if (fresh.isNotEmpty()) {
+                val origins = IntArray(fresh.size) {
+                    drained.origins[fresh[it]].takeIf { o -> o != origin } ?: SharedCutPool.NO_ORIGIN
+                }
+                sharing.importCuts(fresh.map { drained.cuts[it] }, origins)
+            }
+            imported = fresh.size
+            duplicates = drained.cuts.size - fresh.size
+        } else {
+            imported = 0
+            duplicates = 0
         }
-        sharing.importCuts(fresh.map { drained.cuts[it] }, origins)
         tally?.let { t -> sharing.drainImportUses { from, uses -> t.note(Contribution.Cut, from, uses.toDouble()) } }
-        val exported = sharing.exportGlobalCuts().filter { seen.add(it.key) }
-        pool.publish(exported, origin)
-        meter?.imported(SharingChannel.Cuts, fresh.size, drained.cursor.toLong())
-        meter?.duplicates(SharingChannel.Cuts, drained.cuts.size - fresh.size)
+        val candidates = sharing.exportNewGlobalCuts()
+        val exported = if (candidates.isEmpty()) emptyList() else candidates.filter { seen.add(it.key) }
+        if (exported.isNotEmpty()) pool.publish(exported, origin)
+        meter?.imported(SharingChannel.Cuts, imported, drained.cursor.toLong())
+        meter?.duplicates(SharingChannel.Cuts, duplicates)
         meter?.exported(SharingChannel.Cuts, exported.size)
     }
 }

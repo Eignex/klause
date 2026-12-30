@@ -684,6 +684,8 @@ internal class LpEngine(
             object : CutSharing {
                 override fun exportGlobalCuts(): List<SharedCut> = cutPool.exportGlobalCuts()
 
+                override fun exportNewGlobalCuts(): List<SharedCut> = cutPool.drainNewGlobalCuts()
+
                 override fun importCuts(cuts: List<SharedCut>, origins: IntArray) {
                     for (i in cuts.indices) cuts[i].toCut(relaxation)?.let { cutPool.add(it, relaxation, origins[i]) }
                 }
