@@ -334,7 +334,7 @@ internal class TablePropagator(
         val d = snapshot.domains[c]
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
-            val hole = snapshot.points.hole(c, lo, into != null)
+            val hole = snapshot.hole(c, lo, into != null)
             if (hole == CARVED_LATER) return Cell.LIVE
             if (hole >= 0) into?.add(hole)
             return Cell.KILLED
@@ -363,13 +363,7 @@ internal class TablePropagator(
         private val xs: IntArray,
         private val atTrail: Int,
     ) {
-        private var intervalCache: IntervalHistories? = null
-        private var pointCache: PointHistory? = null
-        val intervals: IntervalHistories
-            get() = intervalCache ?: IntervalHistories(state, atTrail).also { intervalCache = it }
-        val points: PointHistory
-            get() = pointCache ?: PointHistory(state, xs, atTrail).also { pointCache = it }
-
+        val intervals = IntervalHistories(state, atTrail)
         val minima = LongArray(xs.size)
         val maxima = LongArray(xs.size)
         val domains = Array(xs.size) { col ->
@@ -379,6 +373,9 @@ internal class TablePropagator(
             maxima[col] = domain.max
             domain
         }
+        private val firstKey = LongArray(xs.size)
+        private val firstHole = IntArray(xs.size) { UNKNOWN }
+        private val holes = arrayOfNulls<MutableLongIntMap>(xs.size)
         private val lower = IntArray(xs.size) { -1 }
         private val upper = IntArray(xs.size) { -1 }
 
@@ -391,16 +388,6 @@ internal class TablePropagator(
             if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
             return upper[col]
         }
-    }
-
-    private class PointHistory(
-        private val state: PropagationState,
-        private val xs: IntArray,
-        private val atTrail: Int,
-    ) {
-        private val firstKey = LongArray(xs.size)
-        private val firstHole = IntArray(xs.size) { UNKNOWN }
-        private val holes = arrayOfNulls<MutableLongIntMap>(xs.size)
 
         // Keep one hole inline per column. A lookup without a citation must not intern an atom.
         // Nonnegative entries are literals, negative entries describe the historical membership.

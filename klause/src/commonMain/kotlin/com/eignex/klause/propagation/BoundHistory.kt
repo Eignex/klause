@@ -122,8 +122,14 @@ internal class BoundHistory private constructor(
     fun latestSurvivorRestriction(v: Int): SurvivorRestrictionHistory? =
         survivorRestrictionHistory?.get(v)?.value
 
-    private fun survivorRestrictionFor(v: Int, value: Long): SurvivorRestrictionHistory? =
-        latestSurvivorRestriction(v)?.removalOf(value)
+    private fun survivorRestrictionFor(v: Int, value: Long): SurvivorRestrictionHistory? {
+        var history = latestSurvivorRestriction(v)
+        while (history != null) {
+            if (value in history.before && value !in history.after) return history
+            history = history.previous
+        }
+        return null
+    }
 
     fun recordHole(v: Int, value: Long, level: Int, ant: IntArray?, position: Int, undoLogging: Boolean) {
         if (!undoLogging && position == 0 && level == 0 && ant == null && !hasHole(v, value)) {
@@ -279,26 +285,7 @@ internal class SurvivorRestrictionHistory(
     val reason: IntArray?,
     val allowed: LongArray?,
     val previous: SurvivorRestrictionHistory?,
-) {
-    // A late equality atom asks for the same carve's position, level and reason. Keeping the hit on
-    // the immutable history chain's head makes undo restore the matching lookup along with the head.
-    private var lastValue = 0L
-    private var lastRemoval: SurvivorRestrictionHistory? = null
-
-    fun removalOf(value: Long): SurvivorRestrictionHistory? {
-        if (value == lastValue && lastRemoval != null) return lastRemoval
-        var entry: SurvivorRestrictionHistory? = this
-        while (entry != null) {
-            if (value in entry.before && value !in entry.after) {
-                lastValue = value
-                lastRemoval = entry
-                return entry
-            }
-            entry = entry.previous
-        }
-        return null
-    }
-}
+)
 
 internal class RootHoleHistory {
     private val runs = LongArrayList()

@@ -244,7 +244,7 @@ internal class ReginHallCuts private constructor(
             for (b in 0..sccCount) compStart[b + 1] += compStart[b]
             val order = IntArray(compStart[sccCount + 1])
             val write = compStart.copyOf(sccCount + 1)
-            val dirtyValRank = MutableIntIntMap(dirtyNodes.size - order.size)
+            val dirtyValRank = MutableIntIntMap()
             for (c in 0 until dirtyNodes.size) {
                 val node = dirtyNodes[c]
                 if (node < n) {
