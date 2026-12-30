@@ -117,7 +117,7 @@ class WatchedLiteralPoolTest {
     @Test
     fun `first watch binary conflict on a large list should preserve every remaining watch`() {
         val suffixCount = 4_000
-        val store = WatchedClauseStore(initialClauses = suffixCount + 1, initialLiterals = (suffixCount + 1) * 2)
+        val store = WatchedClauseStore()
         val host = RecordingWatchHost()
         val firstClause = store.add(intArrayOf(0, 2))
         assertIs<ComponentResult.Consistent>(store.attach(firstClause, host))
@@ -143,7 +143,7 @@ class WatchedLiteralPoolTest {
 
     @Test
     fun `first watch non binary conflict should keep suffix watches intact`() {
-        val store = WatchedClauseStore(initialClauses = 4, initialLiterals = 12)
+        val store = WatchedClauseStore()
         val host = RecordingWatchHost()
         val conflictClause = store.add(intArrayOf(0, 2, 4))
         val tailA = store.add(intArrayOf(0, 6))
@@ -164,7 +164,7 @@ class WatchedLiteralPoolTest {
 
     @Test
     fun `mixed watch move hole and early conflict should compact holes and preserve suffix order`() {
-        val store = WatchedClauseStore(initialClauses = 4, initialLiterals = 12)
+        val store = WatchedClauseStore()
         val host = RecordingWatchHost()
         val movableClause = store.add(intArrayOf(0, 4, 6))
         val conflictClause = store.add(intArrayOf(0, 2))
@@ -191,7 +191,7 @@ class WatchedLiteralPoolTest {
     @Test
     fun `early indeterminate stop should preserve suffix watches with and without holes`() {
         for (withLeadingHole in listOf(false, true)) {
-            val store = WatchedClauseStore(initialClauses = 4, initialLiterals = 12)
+            val store = WatchedClauseStore()
             val stoppingHost = RecordingWatchHost(stopAfterImplications = 1)
             if (withLeadingHole) {
                 val movable = store.add(intArrayOf(0, 12, 14))
@@ -386,7 +386,7 @@ class WatchedLiteralPoolTest {
         )
 
         for (case in cases) {
-            val store = WatchedClauseStore(initialClauses = 1, initialLiterals = case.clause.size)
+            val store = WatchedClauseStore()
             val host = RecordingWatchHost()
             for (lit in case.trueLiterals) host.assignLiteral(lit, true)
             for (lit in case.falseLiterals) host.assignLiteral(lit, false)

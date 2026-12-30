@@ -408,28 +408,30 @@ class FlatLearnedClauseStoreTest {
     }
 
     @Test
-    fun `a sliding clause should remain readable and movable through overlapping copies`() {
-        val store = FlatLearnedClauseStore(0)
-        val host = TrailWatchHost()
-        val hole = store.add(intArrayOf(0), 1)
-        val literals = IntArray(512) { 2 * it + 2 }
-        val live = store.add(literals, 4)
-        store.attach(live, host)
-        store.retireScoped(hole)
-        repeat(LEARNED_COMPACTION_MIN_RETIRED - 1) {
-            store.retireScoped(store.add(intArrayOf(2 * it + 4), 1))
-        }
+    fun `reclamation should shrink a sparse clause page when a window can pay for the copy`() {
+        for (window in listOf(32L, 10_000L)) {
+            val store = FlatLearnedClauseStore(0)
+            val literals = IntArray(500) { 2 * it + 2 }
+            val live = store.add(literals, 4)
+            store.attach(live, TrailWatchHost())
+            val hole = store.add(IntArray(500) { 2 * it + 2_000 }, 4)
+            repeat(LEARNED_COMPACTION_MIN_RETIRED - 1) {
+                store.retireScoped(store.add(intArrayOf(2 * it + 4), 1))
+            }
+            store.retireScoped(hole)
+            val held = store.usedLiteralInts
 
-        var windows = 0
-        while (store.shouldReclaim() && windows < 100) {
-            stepReclamation(store, 32)
-            windows++
+            var windows = 0
+            while (store.shouldReclaim() && windows < 200) {
+                stepReclamation(store, window)
+                windows++
+            }
+
+            assertFalse(store.shouldReclaim())
+            assertEquals(window > 32L, store.usedLiteralInts < held)
             assertEquals(literals.toSet(), store.copyExplanation(live).literals.toSet())
+            assertEquals(-1, store.add(literals, 4))
         }
-
-        assertFalse(store.shouldReclaim())
-        assertTrue(windows > 70)
-        assertEquals(-1, store.add(literals, 4))
     }
 
     @Test

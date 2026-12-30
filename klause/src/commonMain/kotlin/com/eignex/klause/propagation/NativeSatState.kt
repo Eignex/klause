@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ClausePages
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.ReclamationPreparation
@@ -43,7 +44,7 @@ internal class NativeSatState(
     }
 
     // Learned handles remain stable while each payload can release independently of other rows.
-    private val learnedPayloads = NativeLearnedPayloads()
+    private val learnedPayloads = ClausePages()
     private var incrementalClauseCount = 0
     private var capPendingReplayCalls = 0L
 
@@ -154,7 +155,7 @@ internal class NativeSatState(
         if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
         val page = learnedPayloads.pageOrNull(index) ?: return false
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val slot = index and ClausePages.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
@@ -278,7 +279,7 @@ internal class NativeSatState(
 
     private fun flagRetiredPostings(index: Int) {
         val page = learnedPayloads.pageFor(index)
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val slot = index and ClausePages.PAGE_MASK
         val start = page.offsets[slot]
         val slab = page.slab
         watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
@@ -1195,7 +1196,7 @@ internal class NativeSatState(
                 } else {
                     val learnedIdx = h - baseCount
                     val page = learnedPayloads.pageFor(learnedIdx)
-                    val pSlot = learnedIdx and NativeLearnedPayloads.PAGE_MASK
+                    val pSlot = learnedIdx and ClausePages.PAGE_MASK
                     lits = page.slab
                     litStart = page.offsets[pSlot]
                     len = page.lengths[pSlot]

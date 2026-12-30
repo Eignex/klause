@@ -1,12 +1,10 @@
-package com.eignex.klause.propagation
+package com.eignex.klause.solver.search
 
-import com.eignex.klause.solver.search.RECLAMATION_ATOMIC_PRICE
-import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.util.arrays.emptyIntArray
 
-// Contiguous per-page slab storage for learned clauses. Each 64-row page packs its clauses' literals into one
-// flat IntArray slab so BCP and conflict analysis avoid per-clause heap objects, and a page goes with its last clause.
-internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
+// The literals of learned clauses, by clause id. Each 64-row page packs its clauses' literals into one flat IntArray
+// slab so unit propagation and conflict analysis avoid per-clause heap objects, and a page goes with its last clause.
+internal class ClausePages(private val trackScan: Boolean = false) {
     internal class Page(capacity: Int, initialSlabCapacity: Int, private val trackScan: Boolean = false) {
         var offsets = IntArray(capacity)
         var lengths = IntArray(capacity)
@@ -41,7 +39,7 @@ internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
         private fun growthCapacity(addedLiterals: Int): Int {
             if (addedLiterals <= slab.size - slabUsed) return 0
             // A fragmented page needs only the live spans after repacking.
-            require(addedLiterals <= Int.MAX_VALUE - liveLiterals) { "Learned payload exceeds the slab index range" }
+            require(addedLiterals <= Int.MAX_VALUE - liveLiterals) { "clause page exceeds the slab index range" }
             val current = if (liveLiterals == slabUsed) slab.size else 0
             return slabCapacityFor(current, liveLiterals + addedLiterals)
         }
@@ -52,14 +50,28 @@ internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
             if (liveLiterals == slabUsed) slab = slab.copyOf(cap) else repack(cap)
         }
 
+        // The capacity a sparse slab shrinks to, or 0 when its live literals fill enough of it.
+        private fun compactedCapacity(): Int {
+            val sparse = live != 0 && slab.size > CLAUSE_PAGE_MIN_SLAB_CAPACITY &&
+                liveLiterals.toLong() * CLAUSE_PAGE_COMPACT_DIVISOR < slab.size.toLong()
+            return if (sparse) maxOf(liveLiterals, CLAUSE_PAGE_MIN_SLAB_CAPACITY) else 0
+        }
+
         fun compactSlabIfSparse(): Long {
-            if (live == 0) return 0L
-            if (slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY ||
-                liveLiterals.toLong() * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= slab.size.toLong()
-            ) {
-                return 0L
-            }
-            return repack(maxOf(liveLiterals, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY))
+            val capacity = compactedCapacity()
+            return if (capacity == 0) 0L else repack(capacity)
+        }
+
+        // Leaves a page that would take more than half a window alone, so a window that also reduces the store
+        // still finishes.
+        fun compactSlabIfSparse(budget: ReclamationPreparation) {
+            val capacity = compactedCapacity()
+            if (capacity == 0) return
+            val work = capacity * 2L + liveLiterals + 4L
+            val scratch = capacity.toLong() * Int.SIZE_BYTES
+            if (!budget.supports(work * 2L, scratch)) return
+            budget.fund(work, scratch)
+            repack(capacity)
         }
 
         // Copies the live spans to the front of a new slab of [capacity].
@@ -281,12 +293,12 @@ internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
         if (totalLits > Int.MAX_VALUE) throw ReclamationPreparation.Deferred
         if (movedLits == 0L) {
             val dstPage = pages[dstPageIdx] ?: return
-            if (dstPage.slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY ||
-                totalLits * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= dstPage.slab.size.toLong()
+            if (dstPage.slab.size <= CLAUSE_PAGE_MIN_SLAB_CAPACITY ||
+                totalLits * CLAUSE_PAGE_COMPACT_DIVISOR >= dstPage.slab.size.toLong()
             ) {
                 return
             }
-            val tightCap = maxOf(totalLits, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY.toLong())
+            val tightCap = maxOf(totalLits, CLAUSE_PAGE_MIN_SLAB_CAPACITY.toLong())
             val work = tightCap * 2L + totalLits + 4L
             val atomicUnits = (work + RECLAMATION_ATOMIC_PRICE - 1L) / RECLAMATION_ATOMIC_PRICE
             budget.atomic(atomicUnits, tightCap * Int.SIZE_BYTES)
@@ -306,7 +318,7 @@ internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
         const val PAGE_MASK = PAGE_SIZE - 1
 
         fun slabCapacityFor(current: Int, needed: Int): Int {
-            var cap = maxOf(current, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)
+            var cap = maxOf(current, CLAUSE_PAGE_MIN_SLAB_CAPACITY)
             while (cap < needed) {
                 if (cap > Int.MAX_VALUE / 2) return needed
                 cap *= 2

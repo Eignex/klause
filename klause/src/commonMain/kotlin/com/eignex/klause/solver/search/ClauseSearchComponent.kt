@@ -10,7 +10,7 @@ import com.eignex.util.collections.IntArrayList
 class ClauseSearchComponent(clauses: Iterable<Clause>) :
     SearchComponent,
     ClauseWatchHost {
-    private var store = WatchedClauseStore(initialClauses = 1, initialLiterals = 1)
+    private var store = WatchedClauseStore()
     private var sourceClauses: Iterable<Clause>? = clauses
 
     // Falsified literals not yet propagated through the watch index.
@@ -24,7 +24,6 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         val clauses = raw as? Collection<Clause> ?: raw.toList().also { sourceClauses = it }
         val session = context as? SearchSession
         var clauseCount = 0
-        var totalLiterals = 0L
         var maxLiteral = -1
         for (clause in clauses) {
             if ((clauseCount and CLAUSE_INSTALL_POLL_MASK) == 0 && context.cancelled()) {
@@ -40,16 +39,13 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
                 if (!accepted) return@withContext ComponentResult.Indeterminate
                 if (literal > maxLiteral) maxLiteral = literal
             }
-            if (literals.isNotEmpty()) {
-                clauseCount++
-                totalLiterals += literals.size
-            }
+            if (literals.isNotEmpty()) clauseCount++
         }
         if (clauseCount == 0) {
             sourceClauses = null
             return@withContext ComponentResult.Consistent
         }
-        val result = installClauses(clauses, context, clauseCount, totalLiterals, maxLiteral)
+        val result = installClauses(clauses, context, clauseCount, maxLiteral)
         if (result is ComponentResult.Consistent) sourceClauses = null
         result
     }
@@ -58,7 +54,6 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         clauses: Collection<Clause>,
         context: SearchContext,
         clauseCount: Int,
-        totalLiterals: Long,
         maxLiteral: Int,
     ): ComponentResult {
         val denseCapacity = if (
@@ -70,11 +65,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         } else {
             0
         }
-        val packed = WatchedClauseStore(
-            initialClauses = clauseCount,
-            initialLiterals = minOf(totalLiterals, Int.MAX_VALUE.toLong()).toInt(),
-            denseLiteralCapacity = denseCapacity,
-        )
+        val packed = WatchedClauseStore(denseCapacity)
         store = packed
         pending.clear()
         unitsPending = false
