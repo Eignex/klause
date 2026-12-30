@@ -1,9 +1,9 @@
 package com.eignex.klause.factor.scheduling.internals
 
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -95,7 +95,7 @@ class EdgeFindingOmegasTest {
     }
 
     @Test
-    fun `interrupted suffix scan and reused scratch should stay consistent`() {
+    fun `interrupted suffix scan and reused scratch should resume under bounded grants`() {
         val ests = longArrayOf(0, 0, 0, 0)
         val lcts = longArrayOf(2, 2, 2, 2)
         val energies = longArrayOf(1, 1, 1, 1)
@@ -105,21 +105,32 @@ class EdgeFindingOmegasTest {
         val scratch = OmegaScratch(4)
         val omegas = EdgeFindingOmegas(order, ranks, ests, lcts, energies, scratch)
 
-        var calls = 0
-        assertFailsWith<IllegalStateException> {
-            omegas.earliestStartAfter(4, 1L, 2L) {
-                if (++calls == 2) error("interrupt during build")
+        var totalSteps = 0
+        var grants = 0
+        var bound: Long? = null
+        while (grants < 20) {
+            grants++
+            var remaining = 2
+            try {
+                bound = omegas.earliestStartAfter(4, 1L, 2L) {
+                    if (remaining == 0) throw FinitePropagationInterrupted()
+                    remaining--
+                    totalSteps++
+                }
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
             }
         }
-        calls = 0
-        assertFailsWith<IllegalStateException> {
-            omegas.earliestStartAfter(4, 1L, 2L) {
-                if (++calls == 6) error("interrupt during scan")
-            }
-        }
-        assertEquals(2L, omegas.earliestStartAfter(4, 1L, 2L))
+        var uninterruptedSteps = 0
+        val reference = EdgeFindingOmegas(order, ranks, ests, lcts, energies)
+        assertEquals(2L, reference.earliestStartAfter(4, 1L, 2L) { uninterruptedSteps++ })
+
+        assertTrue(grants > 1, "expected multiple grants to exercise resumable cursors")
+        assertEquals(2L, bound)
         assertEquals(0L, omegas.windowStart)
         assertEquals(2L, omegas.windowEnd)
+        assertEquals(uninterruptedSteps, totalSteps)
 
         val nextEnergies = longArrayOf(2, 2, 2, 2)
         val fresh = EdgeFindingOmegas(order, ranks, ests, lcts, nextEnergies, scratch)

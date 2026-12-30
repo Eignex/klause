@@ -1,8 +1,8 @@
 package com.eignex.klause.factor.scheduling.internals
 
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -139,7 +139,7 @@ class MandatoryProfileTest {
     }
 
     @Test
-    fun `repeated wide peak queries should scale logarithmically and survive interrupted build`() {
+    fun `repeated wide peak queries should scale logarithmically and resume under bounded grants`() {
         val m = 256
         val profile = MandatoryProfile()
         for (i in 0 until m) {
@@ -148,12 +148,41 @@ class MandatoryProfileTest {
         assertTrue(profile.build(100L))
         assertEquals(m, profile.segCount)
 
-        var interruptSteps = 0
-        assertFailsWith<IllegalStateException> {
-            profile.maxLevelOver(0L, m.toLong()) {
-                if (++interruptSteps == 10) error("interrupt during tree build")
+        var grants = 0
+        var resumedPeak = -1L
+        while (grants < 64) {
+            grants++
+            var remaining = 16
+            try {
+                resumedPeak = profile.maxLevelOver(0L, m.toLong()) {
+                    if (remaining == 0) throw FinitePropagationInterrupted()
+                    remaining--
+                }
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
             }
         }
+        assertTrue(grants > 1, "expected multiple grants to exercise resumable tree build")
+        assertEquals(17L, resumedPeak)
+
+        var queryGrants = 0
+        var queryPeak = -1L
+        while (queryGrants < 16) {
+            queryGrants++
+            var remaining = 2
+            try {
+                queryPeak = profile.maxLevelOver(1L, (m - 1).toLong()) {
+                    if (remaining == 0) throw FinitePropagationInterrupted()
+                    remaining--
+                }
+                break
+            } catch (_: FinitePropagationInterrupted) {
+                continue
+            }
+        }
+        assertTrue(queryGrants > 1, "expected multiple grants to exercise resumable tree query")
+        assertEquals(17L, queryPeak)
 
         var steps = 0
         repeat(m) {
