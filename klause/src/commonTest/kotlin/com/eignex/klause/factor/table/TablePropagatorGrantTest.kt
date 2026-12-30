@@ -1,15 +1,16 @@
 package com.eignex.klause.factor.table
 
-import com.eignex.klause.factor.PropagationReasonOracle
-import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.completePendingFiniteMutation
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.rootPropagatedState
@@ -123,15 +124,14 @@ class TablePropagatorGrantTest {
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         check(state.excludeIntValue(0, 0L))
-        state.currentFactor = 0
-        val factor = state.factorAt(0)
+        state.beginSeedFixpoint().forEach { }
         // First short grant trips the resumable path; second pauses inside the sweep after visiting low rows.
         repeat(2) {
             state.workLimit = state.work + 64
-            assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
+            assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+            assertTrue(state.rootFixpointPending)
         }
         check(state.tightenIntMin(0, 128L))
-        state.beginSeedFixpoint().forEach { }
 
         repeat(256) {
             if (state.rootFixpointPending) {
@@ -183,7 +183,7 @@ class TablePropagatorGrantTest {
     }
 
     @Test
-    fun `warm search filtering with short grants finishes and preserves valid reasons`() {
+    fun `warm search filtering with short grants finishes and prunes unsupported values`() {
         val problem = Problem(
             0, 2, Array(2) { IntDomain(0, 255) },
             arrayOf<Factor>(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
@@ -205,21 +205,49 @@ class TablePropagatorGrantTest {
         assertEquals(128L, state.intDomains[1].valueCount)
         assertFalse(1L in state.intDomains[1])
         assertTrue(2L in state.intDomains[1])
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "warm-table-short-grants") { oracleState ->
-            var ok = true
-            for (odd in 1L..15L step 2L) ok = ok && oracleState.excludeIntValue(0, odd)
-            ok
+    }
+
+    @Test
+    fun `resumed short-grant exclusions cite the exact premises from the paused search run`() {
+        val problem = Problem(
+            0, 2, Array(2) { IntDomain(0, 255) },
+            arrayOf<Factor>(Table(intArrayOf(0, 1), LongArray(512) { (it / 2).toLong() })),
+        )
+        val state = rootPropagatedState(problem, resumable = true)
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        for (odd in 1L..255L step 2L) check(state.excludeIntValue(0, odd))
+        state.beginSeedFixpoint().forEach { }
+        var grants = 0
+
+        repeat(256) {
+            if (state.rootFixpointPending) {
+                grants++
+                state.workLimit = state.work + 64
+                assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+            }
         }
-        assertEquals(Outcome.DEDUCTION, outcome)
+
+        assertFalse(state.rootFixpointPending)
+        assertTrue(grants > 2)
+        state.workLimit = Long.MAX_VALUE
+        assertEquals(listOf(Triple(0, AtomKind.LE, 254L)), state.citedAtoms(state.intMaxAntecedents[1]))
+        for (odd in listOf(1L, 127L, 253L)) {
+            assertEquals(listOf(Triple(0, AtomKind.EQ, odd)), state.citedAtoms(state.holeReasonFor(1, odd)))
+        }
     }
 
     @Test
     fun `aliased table columns still detect conflict under short grants`() {
         val tuples = LongArray(256 * 2) { cell ->
             val row = cell / 2
-            if (cell % 2 == 0) row.toLong() else ((row + 1) % 256).toLong()
+            if (row < 128) {
+                if (cell % 2 == 0) 0L else 1L
+            } else {
+                if (cell % 2 == 0) 1L else 2L
+            }
         }
-        val problem = intProblem(Table(intArrayOf(0, 0), tuples), IntDomain(0, 255))
+        val problem = intProblem(Table(intArrayOf(0, 0), tuples), IntDomain(0, 2))
         val state = PropagationState(problem, Assumptions.None)
         state.beginRootFixpoint().forEach { }
         var conflict: IntArray? = null
