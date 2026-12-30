@@ -319,15 +319,39 @@ class IndicatedLinearPropagatorTest(private val reified: Boolean) {
         state.workLimit = state.work + 8L
         assertFailsWith<FinitePropagationInterrupted> { longFactor.propagate(state, 0) }
         assertNull(state.boolValues[0])
+        val scansBeforeShort = state.compactScanAllocations
+        assertTrue(scansBeforeShort > 0L)
 
         state.workLimit = Long.MAX_VALUE
         assertTrue(shortFactor.propagate(state, 1))
         assertNull(state.boolValues[1])
+        assertEquals(scansBeforeShort, state.compactScanAllocations)
 
         // Resuming the paused row after an intervening non-mutating fire preserves its partial prefix.
         state.workLimit = state.work + (longSize - 8)
         assertTrue(longFactor.propagate(state, 0))
         assertEquals(false, state.boolValues[0])
+    }
+
+    @Test
+    fun `fast indicated linear path tightens bounds without allocating a resumable scan`() {
+        val guard = Lit.make(0, true)
+        val coeffs = longArrayOf(1L, 1L)
+        val vars = intArrayOf(0, 1)
+        val row = if (reified) {
+            Linear.reified(guard, coeffs, vars, LinearOp.LE, 4L)
+        } else {
+            Linear.implied(guard, coeffs, vars, LinearOp.LE, 4L)
+        }
+        val state = recordingState(intProblem(arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)), row, numBoolVars = 1))
+        assertTrue(state.pinBool(0, true))
+        assertTrue(state.tightenIntMin(0, 2L))
+        val factor = state.factorAt(0)
+
+        assertTrue(factor.propagate(state, 0))
+
+        assertEquals(2L, state.intDomains[1].max)
+        assertEquals(0L, state.compactScanAllocations)
     }
 
     companion object {

@@ -436,6 +436,7 @@ class PropagationState private constructor(
 
     // Count of parked compact linear scans so completed fires skip factor and payload lookups.
     internal var pausedCompactScans: Int = 0
+    internal var compactScanAllocations: Long = 0L
 
     internal var affineDistinctGraph: ReginGraphScratch? = null
 

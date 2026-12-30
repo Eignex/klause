@@ -90,6 +90,7 @@ class LinearHelpersTest {
 
         assertEquals(IntDomain(2L, 5L), state.intDomains[0])
         assertEquals(IntDomain(2L, 5L), state.intDomains[1])
+        assertEquals(0L, state.compactScanAllocations)
     }
 
     @Test
@@ -104,6 +105,7 @@ class LinearHelpersTest {
         assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
         assertEquals(5L, state.intDomains.first().max)
         assertEquals(10L, state.intDomains.last().max)
+        assertTrue(state.compactScanAllocations > 0L)
 
         var finished = false
         for (attempt in 1..16) {

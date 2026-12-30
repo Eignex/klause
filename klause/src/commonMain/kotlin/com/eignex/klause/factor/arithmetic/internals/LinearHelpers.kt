@@ -506,6 +506,35 @@ internal interface CompactBoundsReason {
 private const val HALF_PREPARATION_BATCH = PROPAGATION_PREPARATION_BATCH_SIZE / 2
 
 @Suppress("LongParameterList")
+private fun newCompactScan(
+    state: PropagationState,
+    interruptible: Boolean,
+    scanned: Int = 0,
+    sumLo: Long = 0L,
+    sumHi: Long = 0L,
+    loOverflow: Boolean = false,
+    hiOverflow: Boolean = false,
+    productOverflow: Boolean = false,
+    widest: ULong = 0uL,
+    enforcing: Boolean = false,
+    untilPoll: Int = PROPAGATION_PREPARATION_BATCH_SIZE,
+): CompactScan {
+    state.compactScanAllocations++
+    return CompactScan(
+        interruptible = interruptible,
+        scanned = scanned,
+        sumLo = sumLo,
+        sumHi = sumHi,
+        loOverflow = loOverflow,
+        hiOverflow = hiOverflow,
+        productOverflow = productOverflow,
+        widest = widest,
+        enforcing = enforcing,
+        untilPoll = untilPoll,
+    )
+}
+
+@Suppress("LongParameterList")
 private class CompactScan(
     val interruptible: Boolean,
     private var scanned: Int = 0,
@@ -852,7 +881,7 @@ private fun propagateLinearIntervalResumable(
         )
     }
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = paused ?: CompactScan(interruptible = standalone || direct)
+    val scan = paused ?: newCompactScan(state, interruptible = standalone || direct)
     return runIntervalCompactScan(
         state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
         extraLit, includeExtraLit, factorId, termIndex, standalone, progress, scan,
@@ -981,7 +1010,7 @@ private fun propagateIndicatedCompactResumable(
         )
     }
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = paused ?: CompactScan(interruptible = ownsSlot || direct)
+    val scan = paused ?: newCompactScan(state, interruptible = ownsSlot || direct)
     return runIndicatedCompactScan(
         state, coeffs, vars, factorId, ownsSlot, progress, scan, indicator, effectiveOp, effectiveBound,
         complementOverflow, cause,
@@ -1012,7 +1041,8 @@ private fun finishIndicatedFromScan(
     val ownsSlot = resumable && owner is IndicatedLinearPropagator
     val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = CompactScan(
+    val scan = newCompactScan(
+        state = state,
         interruptible = ownsSlot || direct,
         scanned = scanned,
         sumLo = sumLo,
@@ -1172,7 +1202,8 @@ private fun finishEnforceFromScan(
     }
     val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = CompactScan(
+    val scan = newCompactScan(
+        state = state,
         interruptible = ownsSlot || direct,
         scanned = scanned,
         sumLo = sumLo,
