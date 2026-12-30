@@ -88,8 +88,9 @@ internal class CoveragePolicy(
         val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
         armWork[arm] += charge
         chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
+        val preparationOnly = claim.preparing && work <= 0L
         pendingIncompleteArm = if (workers[arm].family.observable && arm !in settings.incumbentProbeArms &&
-            !failed && !claim.preparing && !claim.turnCapped && claim.fault == null
+            !failed && !preparationOnly && !claim.turnCapped && claim.fault == null
         ) {
             arm
         } else {

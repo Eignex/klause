@@ -312,4 +312,44 @@ class CoveragePolicyTest {
 
         assertEquals(2, next.arm)
     }
+
+    @Test
+    fun `opening incomplete segment with search work should count toward tapering`() {
+        for (searchedAfterPrep in listOf(false, true)) {
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+                SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+            )
+            val roster = SchedulingRoster(
+                arms,
+                Array(2) { ArmSnapshot(hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
+            val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
+            val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
+            repeat(FAST_START_COMPLETE_PROBES) { turn ->
+                val btProbe = checkNotNull(scheduler.claim(0) { it == 0 })
+                scheduler.settle(btProbe, null, newSearch = turn == 0, work = btProbe.sliceWork, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(btProbe, 0L)
+            }
+            repeat(INCOMPLETE_TAPER_STALE_SEGMENTS) { turn ->
+                val claim = checkNotNull(scheduler.claim(0) { it == 1 })
+                if (turn == 0) claim.preparing = true
+                val work = if (turn == 0 && !searchedAfterPrep) 0L else claim.sliceWork
+                scheduler.settle(claim, null, newSearch = turn == 0, work = work, failed = false,
+                    initializationCancelled = false)
+                if (turn == INCOMPLETE_TAPER_STALE_SEGMENTS - 1) {
+                    scheduler.paused(claim, openingConsumedSlice = true, noMoves = false)
+                }
+                scheduler.finish(claim, 0L)
+            }
+            scheduler.endFeasibilityCoverage()
+
+            val next = checkNotNull(scheduler.claim(0))
+
+            assertEquals(if (searchedAfterPrep) 0 else 1, next.arm, "searchedAfterPrep=$searchedAfterPrep")
+        }
+    }
 }
