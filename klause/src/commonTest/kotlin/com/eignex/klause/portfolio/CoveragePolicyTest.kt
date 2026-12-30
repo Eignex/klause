@@ -265,6 +265,9 @@ class CoveragePolicyTest {
         val roster = SchedulingRoster(arms, Array(3) { ArmSnapshot(hasResumableSearch = true) }, busy, BooleanArray(3))
         val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true)
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(3, 1))
+        scheduler.endFeasibilityCoverage()
+        scheduler.incumbentImproved(0)
+        scheduler.startImprovementPhase()
         repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 3) {
             val claim = checkNotNull(scheduler.claim(0) { it == 1 })
             scheduler.settle(claim, null, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
@@ -301,6 +304,9 @@ class CoveragePolicyTest {
         scheduler.settle(btProbe, null, newSearch = true, work = btProbe.sliceWork, failed = false,
             initializationCancelled = false)
         scheduler.finish(btProbe, 0L)
+        scheduler.endFeasibilityCoverage()
+        scheduler.incumbentImproved(0)
+        scheduler.startImprovementPhase()
         repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) {
             val claim = checkNotNull(scheduler.claim(0) { it == 1 })
             scheduler.settle(claim, null, newSearch = claim.initialProbe, work = claim.sliceWork, failed = false,
@@ -351,5 +357,50 @@ class CoveragePolicyTest {
 
             assertEquals(if (searchedAfterPrep) 0 else 1, next.arm, "searchedAfterPrep=$searchedAfterPrep")
         }
+    }
+
+    @Test
+    fun `multiple pre incumbent local search walks should not taper while a peer catches up`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(3) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(3),
+            BooleanArray(3),
+        )
+        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 1, workScheduled = true)
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(3, 2))
+        repeat(FAST_START_COMPLETE_PROBES) { turn ->
+            val btProbe = checkNotNull(scheduler.claim(0) { it == 0 })
+            scheduler.settle(btProbe, null, newSearch = turn == 0, work = btProbe.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(btProbe, 0L)
+        }
+        val leaderClaim = checkNotNull(scheduler.claim(0) { it == 1 })
+        val leaderStats = SolveStats(ls = LocalSearchStats(moves = SumResult(10.0), incumbentViolation = 10.0))
+        scheduler.settle(leaderClaim, leaderStats, newSearch = true, work = leaderClaim.sliceWork, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(leaderClaim, 0L)
+        repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) { turn ->
+            val claim = checkNotNull(scheduler.claim(0) { it == 2 })
+            val violation = 100.0 / (turn + 1)
+            val stats = SolveStats(ls = LocalSearchStats(moves = SumResult((turn + 1) * 10.0),
+                incumbentViolation = violation))
+            scheduler.settle(claim, stats, newSearch = turn == 0, work = claim.sliceWork, failed = false,
+                initializationCancelled = false)
+            if (turn == INCOMPLETE_TAPER_STALE_SEGMENTS + 1) {
+                scheduler.paused(claim, openingConsumedSlice = true, noMoves = false)
+            }
+            scheduler.finish(claim, 0L)
+        }
+        scheduler.endFeasibilityCoverage()
+
+        val next = checkNotNull(scheduler.claim(0))
+
+        assertEquals(2, next.arm)
     }
 }

@@ -89,8 +89,9 @@ internal class CoveragePolicy(
         armWork[arm] += charge
         chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
         val preparationOnly = claim.preparing && work <= 0L
-        pendingIncompleteArm = if (workers[arm].family.observable && arm !in settings.incumbentProbeArms &&
-            !failed && !preparationOnly && !claim.turnCapped && claim.fault == null
+        pendingIncompleteArm = if (workers[arm].family.observable && canTaperIncomplete() &&
+            arm !in settings.incumbentProbeArms && !failed && !preparationOnly &&
+            !claim.turnCapped && claim.fault == null
         ) {
             arm
         } else {
@@ -137,7 +138,17 @@ internal class CoveragePolicy(
         return withinIncompleteShare(afterLeading)
     }
 
+    // Before feasibility, pool-wide violation reward only credits a new team record; with multiple active
+    // pre-incumbent walks a catching-up walk can lower its own violation with zero reward, so pre-incumbent
+    // tapering applies only when at most one pre-incumbent incomplete arm is live.
+    private fun canTaperIncomplete(): Boolean = incumbentElapsed != null ||
+        workers.indices.count {
+            !roster.retired(it) && workers[it].family.observable &&
+                !workers[it].improvementOnly && !workers[it].startAfterIncumbent
+        } <= 1
+
     private fun incompleteShareCap(): Double? {
+        if (!canTaperIncomplete()) return null
         val excess = incompleteStaleSegments - INCOMPLETE_TAPER_STALE_SEGMENTS + 1
         if (excess <= 0 || workers.indices.none { !roster.retired(it) && workers[it].family.observable }) return null
         val decayed = (1.0 - IMPROVEMENT_PROOF_SHARE) / (1 shl minOf(excess, MAX_TAPER_SHIFT))

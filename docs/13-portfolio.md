@@ -140,10 +140,11 @@ rewards second:
   stalled heuristic search tapers, divided across the active complete proof workers. Most
   of the standard workers do restart, and compete by reward instead.
 - When complete proof workers are available and local or neighborhood search runs several
-  consecutive turns without lowering violation or improving the best solution, their
-  combined share tapers geometrically toward a small floor so complete search receives the
-  bulk of remaining optimality and refutation time. Any new improvement or lower violation
-  resets the taper immediately.
+  consecutive turns without improving the best solution (or, before a first solution with a
+  single active heuristic walk, without lowering constraint violation), their combined share
+  tapers geometrically toward a small floor so complete search receives the bulk of
+  remaining optimality and refutation time. Any new improvement or lower violation resets
+  the taper immediately.
 - Whatever remains is assigned by reward.
 
 A heuristic worker that makes no headway for several turns may be restarted from a fresh
