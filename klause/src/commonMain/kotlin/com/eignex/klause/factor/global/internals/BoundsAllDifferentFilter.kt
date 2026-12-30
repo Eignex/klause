@@ -16,7 +16,7 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
 // Two O(n log n) sweeps (the second over negated bounds) push bounds to Hall interval edges with
-// union-find chains over the sorted endpoints. Returns a conflict reason when a Hall interval is over-full.
+// union-find chains over the sorted endpoints.
 //
 // López-Ortiz, Quimper, Tromp, van Beek, "A fast and simple algorithm for bounds consistency of the
 // alldifferent constraint", IJCAI 2003, https://mlanthology.org/ijcai/2003/lopezortiz2003ijcai-fast
@@ -25,7 +25,7 @@ internal fun boundsAllDifferentFilter(
     vars: IntArray,
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
-): IntArray? {
+): AllDifferentConflict? {
     val n = vars.size
     if (n < 2) return null
 
@@ -36,17 +36,21 @@ internal fun boundsAllDifferentFilter(
     val newHi = hi.copyOf()
 
     val conflict = runBoundsSweeps(lo, hi, newLo, newHi, vars, state.finiteWork)
-    if (conflict != null) return conflict
+    if (conflict != null) return AllDifferentConflict.Hall(conflict)
 
     for (i in 0 until n) {
         state.finiteWork.check()
         if (newLo[i] > lo[i]) {
             val ant = boundsReason(state, tag, vars[i], true, newLo[i], premises)
-            if (!state.tightenIntMin(vars[i], newLo[i], ant)) return vars
+            if (!state.tightenIntMin(vars[i], newLo[i], ant)) {
+                return AllDifferentConflict.BoundsTighten(vars, vars[i], lower = true, bound = newLo[i])
+            }
         }
         if (newHi[i] < hi[i]) {
             val ant = boundsReason(state, tag, vars[i], false, newHi[i], premises)
-            if (!state.tightenIntMax(vars[i], newHi[i], ant)) return vars
+            if (!state.tightenIntMax(vars[i], newHi[i], ant)) {
+                return AllDifferentConflict.BoundsTighten(vars, vars[i], lower = false, bound = newHi[i])
+            }
         }
     }
     return null
@@ -57,13 +61,13 @@ internal fun filterFixedDistinctness(
     vars: IntArray,
     exceptValues: LongHashSet,
     premises: IntArray,
-): IntArray? {
+): AllDifferentConflict? {
     val fixed = MutableLongIntMap()
     for (variable in vars) {
         val domain = state.intDomains[variable]
         if (domain.min != domain.max || domain.min in exceptValues) continue
         val previous = fixed.getOrDefault(domain.min, -1)
-        if (previous >= 0) return intArrayOf(previous, variable)
+        if (previous >= 0) return AllDifferentConflict.Hall(intArrayOf(previous, variable))
         fixed.put(domain.min, variable)
     }
     for (variable in vars) {
@@ -76,7 +80,7 @@ internal fun filterFixedDistinctness(
                 failure = intArrayOf(owner, variable)
             }
         }
-        if (failure != null) return failure
+        if (failure != null) return AllDifferentConflict.Hall(failure)
     }
     return null
 }
@@ -90,6 +94,12 @@ private fun boundsRangeFits(lo: LongArray, hi: LongArray): Boolean {
     return upper - lower <= Long.MAX_VALUE - 6
 }
 
+private fun boundsHallPayload(tag: Int, x: Int, lower: Boolean, bound: Long, premises: IntArray): IntArray {
+    val head = intArrayOf(BOUNDS_HALL, tag, x, if (lower) 1 else 0, 0, 0)
+    putLong(head, 4, bound)
+    return if (premises.isEmpty()) head else head + premises
+}
+
 // A lazy reason explainBoundsHall later builds from the crossed Hall interval; without the undo log nothing
 // reads reasons and the presence premises stand in.
 private fun boundsReason(
@@ -100,13 +110,38 @@ private fun boundsReason(
     bound: Long,
     premises: IntArray,
 ): IntArray? = state.deductionReason(
-    payload = {
-        val head = intArrayOf(BOUNDS_HALL, tag, x, if (lower) 1 else 0, 0, 0)
-        putLong(head, 4, bound)
-        head + premises
-    },
+    payload = { boundsHallPayload(tag, x, lower, bound, premises) },
     eager = { premises },
 )
+
+// Explains a conflict where a Hall-implied bound tightening emptied a variable's domain: combine the
+// Hall interval proving `x >= bound` (or `x <= bound`) with `x`'s opposing bound that holds now.
+internal fun boundsConflictReason(
+    state: PropagationState,
+    conflict: AllDifferentConflict.BoundsTighten,
+    premises: IntArray,
+): IntArray? {
+    val now = state.undo.size
+    val level = state.currentLevel
+    val payload = boundsHallPayload(
+        tag = 0,
+        x = conflict.variable,
+        lower = conflict.lower,
+        bound = conflict.bound,
+        premises = premises,
+    )
+    val base = explainBoundsHall(state, conflict.vars, { true }, payload, now, level)
+    val reason = ReasonLiterals()
+    for (lit in base) reason.add(lit)
+    val opposing = if (conflict.lower) {
+        state.boundLiteral(conflict.variable, false, conflict.bound - 1L, now, level)
+    } else {
+        state.boundLiteral(conflict.variable, true, conflict.bound + 1L, now, level)
+    }
+    reason.add(opposing)
+    val literals = reason.literals()
+    return if (literals.isEmpty() && level == 0) null else literals
+}
 
 // Marks a lazy bounds-Hall reason; its second entry tags the filtered variable array.
 internal const val BOUNDS_HALL = -10
@@ -125,7 +160,7 @@ internal fun explainBoundsHall(
     val lower = payload[3] == 1
     val bound = longAt(payload, 4)
     if (if (lower) bound == Long.MIN_VALUE else bound == Long.MAX_VALUE) {
-        return fallbackBoundsReason(state, vars, payload, atTrail, atLevel)
+        return fallbackBoundsReason(state, vars, present, payload, atTrail, atLevel)
     }
     val fixedEdge = if (lower) bound - 1 else bound + 1
     val own = state.domainAt(x, atTrail)
@@ -146,7 +181,7 @@ internal fun explainBoundsHall(
         }
     }
     val chosenEdge = findHallEdge(eligibleEdge, eligibleCount, lower, fixedEdge, ownEdge, state.finiteWork)
-        ?: return fallbackBoundsReason(state, vars, payload, atTrail, atLevel)
+        ?: return fallbackBoundsReason(state, vars, present, payload, atTrail, atLevel)
     val a = if (lower) chosenEdge else fixedEdge
     val b = if (lower) fixedEdge else chosenEdge
     val reason = ReasonLiterals()
@@ -164,16 +199,19 @@ internal fun explainBoundsHall(
 }
 
 // The bound came from a Hall interval when it was moved, so one is normally found above; if not, every
-// variable's bounds still imply it.
+// present variable's bounds still imply it.
 private fun fallbackBoundsReason(
     state: PropagationState,
     vars: IntArray,
+    present: (Int) -> Boolean,
     payload: IntArray,
     atTrail: Int,
     atLevel: Int,
 ): IntArray {
     val out = IntArrayList()
-    for (v in vars) {
+    for (i in vars.indices) {
+        if (!present(i)) continue
+        val v = vars[i]
         state.finiteWork.check()
         val d = state.domainAt(v, atTrail)
         val bl = state.boundLiteral(v, true, d.min, atTrail, atLevel)

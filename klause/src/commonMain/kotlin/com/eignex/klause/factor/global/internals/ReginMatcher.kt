@@ -22,7 +22,7 @@ internal fun interface ReginDeletionMirror {
 }
 
 // Domain-consistency filtering for the alldifferent family (`AllDifferent` and both permutations of
-// `Inverse`). Returns null after pruning, or the Hall-violator variable ids on infeasibility.
+// `Inverse`). Returns null after pruning, or the conflict descriptor on infeasibility.
 //
 // Régin, "A filtering algorithm for constraints of difference in CSPs", AAAI 1994,
 // https://mlanthology.org/aaai/1994/regin1994aaai-filtering
@@ -40,7 +40,7 @@ internal fun reginFilter(
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
     mirror: ReginDeletionMirror? = null,
-): IntArray? {
+): AllDifferentConflict? {
     val n = filteredVars.size
     if (n < 2) return null
 
@@ -55,7 +55,7 @@ internal fun reginFilter(
     }
 
     if (cache.fixpointHolds(state, filteredVars)) return null
-    return reginIncremental(state, filteredVars, cache, premises, mirror)
+    return reginIncremental(state, filteredVars, cache, premises, mirror)?.let(AllDifferentConflict::Hall)
 }
 
 internal interface ReginValueIndex {
@@ -217,9 +217,9 @@ internal class ReginCache(
         return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
     }
 
-    // The Hall violator of the latest propagate failure, read right after by the analyzer. It lives in the
+    // The conflict of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
-    var conflictVars: IntArray? = null
+    var conflict: AllDifferentConflict? = null
 }
 
 // A paused row and its matching belong to this exact vector of immutable domains.

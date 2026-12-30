@@ -5,13 +5,11 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.global.internals.InverseCache
 import com.eignex.klause.factor.global.internals.ReginDeletionMirror
 import com.eignex.klause.factor.global.internals.explainBoundsHall
-import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginFilter
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
 
@@ -32,12 +30,11 @@ internal class InversePropagator(
 
     override val consumesIntEventDelta: Boolean = true
 
-    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
-        state.failureReason?.let { hallReason(state, it, emptyIntArray()) }
-            ?: collectHoleAndBoundAntecedents(
-                state,
-                (state.refPayload[factorId] as? InverseCache)?.conflictVars ?: intVars,
-            )
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? {
+        val cache = state.refPayload[factorId] as? InverseCache
+        cache?.allDifferentConflict?.let { return it.toReason(state) }
+        return collectHoleAndBoundAntecedents(state, cache?.conflictVars ?: intVars)
+    }
 
     private fun confine(state: PropagationState, cache: InverseCache, vars: IntArray, lo: Long, hi: Long): Boolean {
         for (v in vars) {
@@ -88,6 +85,7 @@ internal class InversePropagator(
             fresh
         }
         cache.conflictVars = null
+        cache.allDifferentConflict = null
         val full = !cache.initialized
         val fDirty = BooleanArray(f.size)
         val gDirty = BooleanArray(g.size)
@@ -147,17 +145,17 @@ internal class InversePropagator(
                 state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null
             })
         val mirror = if (singleMatching) matchingMirror(state, cache) else null
-        val fHall = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0, mirror = mirror)
-        if (fHall != null) {
-            if (cache.conflictVars == null) state.failureReason = fHall
+        val fConflict = reginFilter(state, f, NO_EXCEPT, cache.fRegin, tag = 0, mirror = mirror)
+        if (fConflict != null) {
+            if (cache.conflictVars == null) cache.allDifferentConflict = fConflict
             return false
         }
         // At channel closure both arrays represent the same edges of a square bipartite graph.
         // Its perfect matchings support both directions. Bounds filtering has no such guarantee.
         if (!singleMatching) {
-            val gHall = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
-            if (gHall != null) {
-                state.failureReason = gHall
+            val gConflict = reginFilter(state, g, NO_EXCEPT, cache.gRegin, tag = 1)
+            if (gConflict != null) {
+                cache.allDifferentConflict = gConflict
                 return false
             }
         }
