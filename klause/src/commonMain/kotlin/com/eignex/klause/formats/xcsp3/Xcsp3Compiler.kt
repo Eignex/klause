@@ -567,9 +567,9 @@ internal object Compiler {
         // maximizing a Long.MIN_VALUE coefficient or constant would overflow signed negation.
         private fun narrowObjectiveOrNull(lin: IntComb, maximize: Boolean): LinearObjectiveSpec? {
             if (lin !is IntComb.Narrow) return null
-            if (maximize && (lin.lin.constant == Long.MIN_VALUE || lin.lin.coeffs.values.any { it == Long.MIN_VALUE })) {
-                return null
-            }
+            val overflowsNegation = maximize &&
+                (lin.lin.constant == Long.MIN_VALUE || lin.lin.coeffs.values.any { it == Long.MIN_VALUE })
+            if (overflowsNegation) return null
             val arr = LongArray(domains.size)
             for ((v, coeff) in lin.lin.coeffs) arr[v] = if (maximize) -coeff else coeff
             val constant = if (maximize) -lin.lin.constant else lin.lin.constant
