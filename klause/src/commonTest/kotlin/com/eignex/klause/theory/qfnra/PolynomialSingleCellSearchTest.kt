@@ -446,13 +446,43 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `section projection without redundant leading coefficient keeps witness where other leading vanishes`() {
-        val satAtVanishingLead = unprobedSource(
-            "(assert (and (= x1 1) (< (+ (* (- x0 2) x1 x1) (- 1)) 0) (= x0 2)))",
-        ).satisfyingAssignment()
+    fun `section projection omits redundant leading coefficient when resultant is nonzero`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val eq = PolynomialAtom(arithmetic.subtract(x1, Polynomial.ONE), PolynomialRelation.EQ)
+        val nonNeg = PolynomialAtom(x0, PolynomialRelation.GE)
+        val vanishingLead = PolynomialAtom(
+            arithmetic.subtract(
+                arithmetic.multiply(arithmetic.subtract(x0, constant(2)), arithmetic.power(x1, 2)),
+                Polynomial.ONE,
+            ),
+            PolynomialRelation.GT,
+        )
+        val constantLead = PolynomialAtom(
+            arithmetic.subtract(arithmetic.add(arithmetic.power(x1, 2), x0), constant(4)),
+            PolynomialRelation.GT,
+        )
 
-        assertEquals(BigFraction.ofLong(2), satAtVanishingLead.realValue(0).rational)
-        assertEquals(BigFraction.ONE, satAtVanishingLead.realValue(1).rational)
+        fun runDirect(atoms: List<PolynomialAtom>): Pair<PolynomialSingleCellSearch, QfNraWork> {
+            val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+            val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+            val work = QfNraWork(QfNraParams())
+            val searchArithmetic = PolynomialArithmetic(work)
+            val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+            val outcome = prepareSingleCellCadSearch(
+                formula, region, 2, searchArithmetic, searchAlgebraic, work, emptyMap(),
+            ).complete()
+            val point = assertNotNull(outcome.point)
+            for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+            return outcome to work
+        }
+
+        val (_, vanishingWork) = runDirect(listOf(nonNeg, eq, vanishingLead))
+        val (_, constantWork) = runDirect(listOf(nonNeg, eq, constantLead))
+
+        assertTrue(vanishingWork.projectedPolynomials > 0L)
+        assertEquals(constantWork.projectedPolynomials, vanishingWork.projectedPolynomials)
+        assertEquals(constantWork.liftedCells, vanishingWork.liftedCells)
     }
 
     @Test
@@ -465,7 +495,7 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `multi level guard tower reuse and linear barrier chaining refute inconsistent system`() {
+    fun `multi level guard tower reuse refutes inconsistent system`() {
         val unsat = unprobedSource(
             "(assert (and (>= x0 (- 2)) (<= x0 2) (>= x1 (* x0 x0)) (<= x1 (- 1)) " +
                 "(<= x2 (+ x1 1)) (>= (* x2 x2) (+ (* x0 x0) 2))))",
@@ -475,7 +505,7 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `multi level guard tower reuse and linear barrier chaining preserve satisfiable witness`() {
+    fun `multi level guard tower reuse preserves satisfiable witness`() {
         val sat = unprobedSource(
             "(assert (and (>= x0 (- 2)) (<= x0 2) (> x1 (- (* x0 x0) 5)) (< x1 (+ (* x0 x0) 5)) " +
                 "(> x1 (- x0 1)) (= (+ (* x2 x2) (- (* x1 x1))) 1) (> x2 0)))",
