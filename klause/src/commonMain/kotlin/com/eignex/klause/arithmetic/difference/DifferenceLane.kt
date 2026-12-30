@@ -272,125 +272,8 @@ internal class LongDifferenceLane(
     ): Long {
         val budget = stop.unmeteredSteps()
         if (budget <= 0 || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
-        return when {
-            hasStrictEdge -> advanceSccStrict(
-                scc, sccEnd, nodePos, diseq, budget, sccId, sccNodes,
-                activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-            )
-            allDisequalityBoundsZero -> advanceSccZeroBounds(
-                scc, sccEnd, nodePos, diseq, budget, sccId, sccNodes,
-                activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-            )
-            else -> advanceSccNonStrict(
-                scc, sccEnd, nodePos, diseq, budget, sccId, sccNodes,
-                activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
-            )
-        }
-    }
-
-    @Suppress("LongParameterList")
-    private fun advanceSccZeroBounds(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        budget: Int,
-        sccId: IntArray,
-        sccNodes: IntArray,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long {
         val potential = this.potential
-        var pos = nodePos
-        var d = diseq
-        var remaining = budget
-        while (pos < sccEnd && remaining > 0) {
-            val source = sccNodes[pos]
-            if (d < 0) {
-                val head = activeDiseqBySourceHead[source]
-                if (head < 0) {
-                    pos++
-                    remaining--
-                    continue
-                }
-                d = head
-            }
-            val sourcePotential = potential[source]
-            while (d >= 0 && remaining > 0) {
-                val target = diseqTarget[d]
-                if (potential[target] == sourcePotential && sccId[target] == scc) break
-                d = activeDiseqBySourceNext[d]
-                remaining--
-            }
-            if (d >= 0) break
-            pos++
-        }
-        if (budget != remaining) stop.consumeUnmeteredSteps(budget - remaining)
-        return packSccCursor(pos, d)
-    }
-
-    @Suppress("LongParameterList")
-    private fun advanceSccNonStrict(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        budget: Int,
-        sccId: IntArray,
-        sccNodes: IntArray,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long {
-        val potential = this.potential
-        val bounds = this.disequalityBounds
-        var pos = nodePos
-        var d = diseq
-        var remaining = budget
-        while (pos < sccEnd && remaining > 0) {
-            val source = sccNodes[pos]
-            if (d < 0) {
-                val head = activeDiseqBySourceHead[source]
-                if (head < 0) {
-                    pos++
-                    remaining--
-                    continue
-                }
-                d = head
-            }
-            val sourcePotential = potential[source]
-            while (d >= 0 && remaining > 0) {
-                val target = diseqTarget[d]
-                if (sccId[target] == scc && matchesScaledBound(sourcePotential, potential[target], bounds[d])) break
-                d = activeDiseqBySourceNext[d]
-                remaining--
-            }
-            if (d >= 0) break
-            pos++
-        }
-        if (budget != remaining) stop.consumeUnmeteredSteps(budget - remaining)
-        return packSccCursor(pos, d)
-    }
-
-    @Suppress("LongParameterList")
-    private fun advanceSccStrict(
-        scc: Int,
-        sccEnd: Int,
-        nodePos: Int,
-        diseq: Int,
-        budget: Int,
-        sccId: IntArray,
-        sccNodes: IntArray,
-        activeDiseqBySourceHead: IntArray,
-        activeDiseqBySourceNext: IntArray,
-        diseqTarget: IntArray,
-        stop: ExecutionControl,
-    ): Long {
-        val potential = this.potential
-        val bounds = this.disequalityBounds
+        val bounds = if (allDisequalityBoundsZero) null else disequalityBounds
         val eps = this.potentialEps
         var pos = nodePos
         var d = diseq
@@ -407,12 +290,12 @@ internal class LongDifferenceLane(
                 d = head
             }
             val sourcePotential = potential[source]
-            val sourceEps = eps[source]
+            val sourceEps = if (hasStrictEdge) eps[source] else 0L
             while (d >= 0 && remaining > 0) {
                 val target = diseqTarget[d]
-                if (sccId[target] == scc &&
-                    matchesScaledBound(sourcePotential, potential[target], bounds[d]) &&
-                    eps[target] == sourceEps
+                val bound = bounds?.get(d) ?: 0L
+                if (matchesScaledBound(sourcePotential, potential[target], bound) &&
+                    sccId[target] == scc && (!hasStrictEdge || eps[target] == sourceEps)
                 ) {
                     break
                 }
