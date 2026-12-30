@@ -13,7 +13,6 @@ import com.eignex.klause.ir.UnitConsts
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.collections.IntLongMap
 
 internal class CardinalityInvariant(
@@ -79,8 +78,7 @@ internal class CardinalityInvariant(
 
     // Swaps one true literal with one false literal, preserving the count during objective descent.
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (boolVars.size < 2 || literals.size < 2) return
-        if (boolVars.size != literals.size) return
+        if (literals.size < 2 || boolVars.size != literals.size) return
         val capacity = minOf(literals.size, LINEAR_REPAIR_SAMPLE_CAP)
         val trueLits = IntArray(capacity)
         val falseLits = IntArray(capacity)
@@ -100,12 +98,7 @@ internal class CardinalityInvariant(
         if (total <= BOOL_PAIR_PROPOSAL_CAP) {
             for (i in 0 until nT) {
                 for (j in 0 until nF) {
-                    sink.addCompound(
-                        listOf(
-                            BoolFlip(trueLits[i]),
-                            BoolFlip(falseLits[j]),
-                        ),
-                    )
+                    sink.addBoolPair(trueLits[i], falseLits[j])
                 }
             }
         } else {
@@ -113,12 +106,7 @@ internal class CardinalityInvariant(
             repeat(BOOL_PAIR_PROPOSAL_CAP) {
                 val a = trueLits[rng.nextInt(nT)]
                 val b = falseLits[rng.nextInt(nF)]
-                sink.addCompound(
-                    listOf(
-                        BoolFlip(a),
-                        BoolFlip(b),
-                    ),
-                )
+                sink.addBoolPair(a, b)
             }
         }
     }
