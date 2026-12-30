@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -121,8 +121,8 @@ class ValidationToleranceTest {
     @Test
     fun `measured tolerance should zero slack for exact relations`() {
         val policy = SourceTolerance(
-            absolute = SemanticRational.of(BigFraction.of(1L, 1_000L)),
-            relative = SemanticRational.of(BigFraction.of(1L, 100L)),
+            absolute = BigFraction.of(1L, 1_000L).semantic(),
+            relative = BigFraction.of(1L, 100L).semantic(),
         )
         val tol = MeasuredTolerance(policy)
 
@@ -132,8 +132,8 @@ class ValidationToleranceTest {
     @Test
     fun `measured tolerance should scale row slack by the negative row exponent`() {
         val policy = SourceTolerance(
-            absolute = SemanticRational.of(BigFraction.of(1L, 1_000L)),
-            relative = SemanticRational.of(BigFraction.of(1L, 100L)),
+            absolute = BigFraction.of(1L, 1_000L).semantic(),
+            relative = BigFraction.of(1L, 100L).semantic(),
         )
         val tol = MeasuredTolerance(policy)
 
@@ -143,8 +143,8 @@ class ValidationToleranceTest {
     @Test
     fun `measured tolerance should preserve undecided magnitudes when relative slack is active`() {
         val policy = SourceTolerance(
-            absolute = SemanticRational.of(BigFraction.of(1L, 1_000L)),
-            relative = SemanticRational.of(BigFraction.of(1L, 100L)),
+            absolute = BigFraction.of(1L, 1_000L).semantic(),
+            relative = BigFraction.of(1L, 100L).semantic(),
         )
         val tol = MeasuredTolerance(policy)
 
