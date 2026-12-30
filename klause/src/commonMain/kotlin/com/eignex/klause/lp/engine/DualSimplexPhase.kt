@@ -2,6 +2,8 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.SparseSlices
+import com.eignex.klause.util.productTail
+import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
@@ -50,8 +52,14 @@ internal class DualSimplexPhase(
     private var smallPivotSeen = false
     private var smallPivotCapacity = 0.0
     private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
+    private var smallPivotSafeDualStepCeiling = Double.POSITIVE_INFINITY
     private var pivotRowDropFloor = 0.0
     private val smallPivotCols = IntArrayList()
+    private var residualHi = DoubleArray(0)
+    private var residualLo = DoubleArray(0)
+    private var residualEpochs = IntArray(0)
+    private var residualTouched = IntArray(0)
+    private var residualEpoch = 0
     var dualFeasibilityUncertain: Boolean = false
         private set
     var infeasibleRow: Int = -1
@@ -343,7 +351,9 @@ internal class DualSimplexPhase(
                         progress.dualIterations--
                         continue
                     }
-                    when (verifySmallPivotRepair(model, numerical, pivotRow, rowMaxAbs, r, elig, worst)) {
+                    when (verifySmallPivotRepair(
+                        model, numerical, pivotRow, pivotRowNorm, rowMaxAbs, r, elig, worst,
+                    )) {
                         SmallPivotVerification.CAN_REPAIR -> return DualPhaseResult.NUMERICAL_FAILURE
                         SmallPivotVerification.CANNOT_REPAIR -> Unit
                         SmallPivotVerification.CANCELLED ->
@@ -377,15 +387,25 @@ internal class DualSimplexPhase(
                         progress.dualIterations--
                         continue
                     }
-                    if (!progress.dualNumericalRecoveryTried && operations.updateCount > 0) {
+                    if (operations.updateCount > 0) {
+                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
                         tryNumericalRecovery(model, progress)?.let { return it }
                         reducedPricing.clear()
                         progress.dualIterations--
                         continue
                     }
-                    return DualPhaseResult.NUMERICAL_FAILURE
+                    when (verifySmallPivotDualStep(numerical, pivotRow, pivotRowNorm, rowMaxAbs, r, dualStep)) {
+                        SmallPivotStepVerification.BLOCKED -> return DualPhaseResult.NUMERICAL_FAILURE
+                        SmallPivotStepVerification.CLEAR_SAFE -> Unit
+                        SmallPivotStepVerification.CLEAR_UNCERTAIN -> dualFeasibilityUncertain = true
+                        SmallPivotStepVerification.CANCELLED ->
+                            return stop(LpFloatTermination.CANCELLED, model.exactState == null)
+                        SmallPivotStepVerification.WORK_EXHAUSTED ->
+                            return stop(LpFloatTermination.WORK, true)
+                    }
+                } else if (dualStep > smallPivotSafeDualStepCeiling) {
+                    dualFeasibilityUncertain = true
                 }
-                dualFeasibilityUncertain = true
             }
 
             val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
@@ -679,6 +699,7 @@ internal class DualSimplexPhase(
         smallPivotSeen = false
         smallPivotCapacity = 0.0
         smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
+        smallPivotSafeDualStepCeiling = Double.POSITIVE_INFINITY
         if (touchedCount < 0) {
             val numVars = model.numVars
             for (j in 0 until numVars) {
@@ -765,44 +786,198 @@ internal class DualSimplexPhase(
     }
 
     // Returns the verified small-pivot magnitude for `a = ρ·A_j` on fresh LU factors, or `0.0` when both BTRAN and
-    // an independent FTRAN `(B⁻¹A_j)[r]` stay below `dualPivotColumnCancellationNoise` and disagree on the entry's
-    // sign or leading digit. A non-finite intermediate returns `+Infinity` so verification stays conservative.
+    // an independent FTRAN `(B⁻¹A_j)[r]` fall within the BTRAN/cancellation noise floor and either disagree on sign
+    // or leading digit or collapse to zero under compensated residual refinement `x_r + ρ·(A_j - B·x)`. Genuine
+    // small pivots and non-finite intermediates stay conservative.
     @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
     private fun verifiedSmallPivotMagnitude(
         column: Int,
         row: Int,
         numerical: LpScalingView,
         pivotRow: IndexedVector,
+        pivotRowNorm: Double,
         rowMaxAbs: DoubleArray,
         a: Double,
     ): Double {
         val magnitude = abs(a)
-        if (column >= numerical.n) return magnitude
+        val btranEntryNoise = dualPivotBtranEntryNoise(pivotRowNorm)
+        if (!btranEntryNoise.isFinite()) return Double.POSITIVE_INFINITY
+        if (column >= numerical.n) {
+            return confirmSmallPivot(numerical, pivotRow, column, row, a, magnitude, btranEntryNoise)
+        }
         operations.chargeColumn(column)
         var sumAbs = 0.0
+        var touchedCoeffAbs = 0.0
         var terms = 0
+        var allBtranNoise = true
         val dropFloor = pivotRowDropFloor
         numerical.forEachInColumn(column) { i, coeff ->
             val rho = pivotRow[i]
             if (rho != 0.0 && (dropFloor == 0.0 || abs(rho) * rowMaxAbs[i] > dropFloor)) {
-                val product = abs(rho * coeff)
+                val coeffAbs = abs(coeff)
+                val product = abs(rho) * coeffAbs
                 if (!product.isFinite()) return Double.POSITIVE_INFINITY
+                if (abs(rho) > btranEntryNoise) allBtranNoise = false
                 sumAbs += product
+                touchedCoeffAbs += coeffAbs
                 terms++
             }
         }
-        if (!sumAbs.isFinite()) return Double.POSITIVE_INFINITY
-        if (terms < 2 || sumAbs == 0.0) return magnitude
+        if (!sumAbs.isFinite() || !touchedCoeffAbs.isFinite()) return Double.POSITIVE_INFINITY
+        if (terms == 0 || sumAbs == 0.0) return magnitude
+        if (allBtranNoise) {
+            val spikeNoise = btranEntryNoise * touchedCoeffAbs
+            return if (!spikeNoise.isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                confirmSmallPivot(numerical, pivotRow, column, row, a, magnitude, spikeNoise)
+            }
+        }
+        if (terms < 2) return magnitude
         val noiseLimit = dualPivotColumnCancellationNoise(terms, sumAbs)
-        if (!noiseLimit.isFinite()) return Double.POSITIVE_INFINITY
+        return if (!noiseLimit.isFinite()) {
+            Double.POSITIVE_INFINITY
+        } else {
+            confirmSmallPivot(numerical, pivotRow, column, row, a, magnitude, noiseLimit)
+        }
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun confirmSmallPivot(
+        numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        column: Int,
+        row: Int,
+        a: Double,
+        magnitude: Double,
+        noiseLimit: Double,
+    ): Double {
         if (magnitude > noiseLimit) return magnitude
-        val spikePivot = operations.spike(column)[row]
+        val spike = operations.spike(column)
+        val spikePivot = spike[row]
         if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
         val spikeMagnitude = abs(spikePivot)
         if (spikeMagnitude > noiseLimit) return maxOf(magnitude, spikeMagnitude)
         if (spikePivot == 0.0 || (a < 0.0) != (spikePivot < 0.0)) return 0.0
         val scale = maxOf(magnitude, spikeMagnitude)
-        return if (abs(a - spikePivot) > scale * DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE) 0.0 else scale
+        if (abs(a - spikePivot) > scale * DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE) return 0.0
+        val refined = refinedSmallPivot(numerical, pivotRow, column, spike, spikePivot)
+        if (!refined.isFinite()) return Double.POSITIVE_INFINITY
+        val refinedMagnitude = abs(refined)
+        return if (refinedMagnitude <= scale * DUAL_SMALL_PIVOT_CONFIRMATION_TOLERANCE) {
+            0.0
+        } else {
+            maxOf(scale, refinedMagnitude)
+        }
+    }
+
+    // One step of compensated residual refinement `spike[r] + ρ·(A_j - B·spike)` on fresh LU factors: detects
+    // LU backward error `LU = B + E` that fools both BTRAN and FTRAN equally while preserving genuine small pivots.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    private fun refinedSmallPivot(
+        numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        column: Int,
+        spike: IndexedVector,
+        spikePivot: Double,
+    ): Double {
+        val epoch = beginResidualAccumulation()
+        var touchedCount = 0
+        if (column >= numerical.n) {
+            touchedCount = addResidualTerm(epoch, touchedCount, column - numerical.n, 1.0, 0.0)
+            if (touchedCount < 0) return Double.NaN
+        } else {
+            numerical.forEachInColumn(column) { i, coeff ->
+                touchedCount = addResidualTerm(epoch, touchedCount, i, coeff, 0.0)
+                if (touchedCount < 0) return Double.NaN
+            }
+        }
+        spike.forEachStored { k, xk ->
+            val bCol = basicVar[k]
+            operations.chargeColumn(bCol)
+            if (bCol >= numerical.n) {
+                touchedCount = addResidualTerm(epoch, touchedCount, bCol - numerical.n, -xk, 0.0)
+                if (touchedCount < 0) return Double.NaN
+            } else {
+                numerical.forEachInColumn(bCol) { i, bij ->
+                    val negBij = -bij
+                    val pHi = negBij * xk
+                    val pLo = productTail(negBij, xk, pHi)
+                    touchedCount = addResidualTerm(epoch, touchedCount, i, pHi, pLo)
+                    if (touchedCount < 0) return Double.NaN
+                }
+            }
+        }
+        return applyResidualCorrection(pivotRow, touchedCount, spikePivot)
+    }
+
+    private fun beginResidualAccumulation(): Int {
+        val m = basicVar.size
+        if (residualHi.size < m) {
+            residualHi = DoubleArray(m)
+            residualLo = DoubleArray(m)
+            residualEpochs = IntArray(m)
+            residualTouched = IntArray(m)
+            residualEpoch = 0
+        }
+        var epoch = residualEpoch + 1
+        if (epoch == Int.MAX_VALUE) {
+            residualEpochs.fill(0)
+            epoch = 1
+        }
+        residualEpoch = epoch
+        return epoch
+    }
+
+    @Suppress("ReturnCount")
+    private fun addResidualTerm(epoch: Int, touchedCount: Int, row: Int, hi: Double, lo: Double): Int {
+        if (!hi.isFinite() || !lo.isFinite()) return -1
+        if (residualEpochs[row] != epoch) {
+            residualEpochs[row] = epoch
+            residualTouched[touchedCount] = row
+            residualHi[row] = hi
+            residualLo[row] = lo
+            return touchedCount + 1
+        }
+        val s = residualHi[row] + hi
+        val e = sumTail(residualHi[row], hi, s)
+        val tail = residualLo[row] + lo + e
+        if (!s.isFinite() || !tail.isFinite()) return -1
+        val normHi = s + tail
+        val normLo = sumTail(s, tail, normHi)
+        if (!normHi.isFinite() || !normLo.isFinite()) return -1
+        residualHi[row] = normHi
+        residualLo[row] = normLo
+        return touchedCount
+    }
+
+    @Suppress("ReturnCount")
+    private fun applyResidualCorrection(pivotRow: IndexedVector, touchedCount: Int, spikePivot: Double): Double {
+        var corrHi = 0.0
+        var corrLo = 0.0
+        for (t in 0 until touchedCount) {
+            val i = residualTouched[t]
+            val rho = pivotRow[i]
+            if (rho == 0.0) continue
+            val rHi = residualHi[i]
+            val rLo = residualLo[i]
+            if (rHi == 0.0 && rLo == 0.0) continue
+            val pHi = rho * rHi
+            val pLo = productTail(rho, rHi, pHi)
+            val termLo = pLo + rho * rLo
+            if (!pHi.isFinite() || !termLo.isFinite()) return Double.NaN
+            val s = corrHi + pHi
+            val e = sumTail(corrHi, pHi, s)
+            val tail = corrLo + termLo + e
+            if (!s.isFinite() || !tail.isFinite()) return Double.NaN
+            corrHi = s + tail
+            corrLo = sumTail(s, tail, corrHi)
+            if (!corrHi.isFinite() || !corrLo.isFinite()) return Double.NaN
+        }
+        val sum = spikePivot + corrHi
+        val sumErr = sumTail(spikePivot, corrHi, sum)
+        val refined = sum + (sumErr + corrLo)
+        return if (refined.isFinite()) refined else Double.NaN
     }
 
     @Suppress("LongParameterList", "ReturnCount")
@@ -810,6 +985,7 @@ internal class DualSimplexPhase(
         model: LpModel,
         numerical: LpScalingView,
         pivotRow: IndexedVector,
+        pivotRowNorm: Double,
         rowMaxAbs: DoubleArray,
         r: Int,
         elig: IntArrayList,
@@ -833,7 +1009,7 @@ internal class DualSimplexPhase(
             if (control.workExhausted()) return SmallPivotVerification.WORK_EXHAUSTED
             val col = smallPivotCols[i]
             val verifiedMagnitude = verifiedSmallPivotMagnitude(
-                col, r, numerical, pivotRow, rowMaxAbs, pivotRowEntries[col],
+                col, r, numerical, pivotRow, pivotRowNorm, rowMaxAbs, pivotRowEntries[col],
             )
             if (verifiedMagnitude == 0.0) continue
             val range = artificialBounds.boundRange(model, numerical, col)
@@ -844,6 +1020,57 @@ internal class DualSimplexPhase(
             if (!total.isFinite() || total >= worst - margin) return SmallPivotVerification.CAN_REPAIR
         }
         return SmallPivotVerification.CANNOT_REPAIR
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+    private fun verifySmallPivotDualStep(
+        numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        pivotRowNorm: Double,
+        rowMaxAbs: DoubleArray,
+        r: Int,
+        dualStep: Double,
+    ): SmallPivotStepVerification {
+        var uncertain = false
+        for (i in 0 until smallPivotCols.size) {
+            if (cancellation()) return SmallPivotStepVerification.CANCELLED
+            if (control.workExhausted()) return SmallPivotStepVerification.WORK_EXHAUSTED
+            val col = smallPivotCols[i]
+            val side = status[col]
+            val reduced = reducedPricing.price(numerical, col)
+            val oriented = when (side) {
+                VarStatus.AT_LOWER -> reduced
+                VarStatus.FREE -> -abs(reduced)
+                else -> -reduced
+            }
+            if (!oriented.isFinite()) return SmallPivotStepVerification.BLOCKED
+            val rawMagnitude = abs(pivotRowEntries[col])
+            if (dualStep <= safeSmallPivotDualStepCeiling(oriented, rawMagnitude)) continue
+            val rawCeiling = if (oriented < -tolerance) -1.0 else (oriented + tolerance) / rawMagnitude
+            if (dualStep <= rawCeiling) {
+                uncertain = true
+                continue
+            }
+            val verifiedMagnitude = verifiedSmallPivotMagnitude(
+                col, r, numerical, pivotRow, pivotRowNorm, rowMaxAbs, pivotRowEntries[col],
+            )
+            if (verifiedMagnitude == 0.0) continue
+            if (!verifiedMagnitude.isFinite()) return SmallPivotStepVerification.BLOCKED
+            val verifiedCeiling = if (oriented < -tolerance) -1.0 else (oriented + tolerance) / verifiedMagnitude
+            if (dualStep > verifiedCeiling) return SmallPivotStepVerification.BLOCKED
+            if (dualStep > safeSmallPivotDualStepCeiling(oriented, verifiedMagnitude)) uncertain = true
+        }
+        return if (uncertain) {
+            SmallPivotStepVerification.CLEAR_UNCERTAIN
+        } else {
+            SmallPivotStepVerification.CLEAR_SAFE
+        }
+    }
+
+    private fun safeSmallPivotDualStepCeiling(oriented: Double, magnitude: Double): Double = when {
+        oriented < -tolerance -> -1.0
+        oriented <= tolerance -> 0.0
+        else -> (oriented - tolerance) / magnitude
     }
 
     // Tracks a repairing-direction column skipped because `|a| < tolerance`: its bound span may still
@@ -881,6 +1108,8 @@ internal class DualSimplexPhase(
             } else {
                 val ceiling = if (oriented < -tolerance) -1.0 else (oriented + tolerance) / magnitude
                 if (ceiling < smallPivotDualStepCeiling) smallPivotDualStepCeiling = ceiling
+                val safeCeiling = safeSmallPivotDualStepCeiling(oriented, magnitude)
+                if (safeCeiling < smallPivotSafeDualStepCeiling) smallPivotSafeDualStepCeiling = safeCeiling
             }
         }
         return valid
@@ -1381,6 +1610,14 @@ private sealed interface EnteringChoice {
 private enum class SmallPivotVerification {
     CAN_REPAIR,
     CANNOT_REPAIR,
+    CANCELLED,
+    WORK_EXHAUSTED,
+}
+
+private enum class SmallPivotStepVerification {
+    BLOCKED,
+    CLEAR_SAFE,
+    CLEAR_UNCERTAIN,
     CANCELLED,
     WORK_EXHAUSTED,
 }
