@@ -1,11 +1,36 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.ir.BoolFoldDefinition
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MoveSinkTest {
+
+    @Test
+    fun `a Boolean pair should keep only the independent flip in either order`() {
+        val problem = Problem(2, 0, emptyArray(), emptyArray())
+        val sweep = foldSweep(problem, BoolFoldDefinition(1, intArrayOf(Lit.make(0, true)), true))
+        val sink = MoveSink().also { it.setInvariants(sweep.network(0, 2)) }
+
+        for (first in 0..1) {
+            sink.clear()
+            sink.addBoolPair(first, 1 - first)
+            assertEquals(Move.BoolFlip(0), sink.list.single())
+        }
+    }
+
+    @Test
+    fun `a frozen Boolean should veto the entire pair`() {
+        val sink = MoveSink(Assumptions(bools = mapOf(1 to true)))
+
+        sink.addBoolPair(0, 1)
+
+        assertEquals(emptyList(), sink.list)
+    }
 
     @Test
     fun `indexed moves should retain filtered primitives and compound order across clear`() {

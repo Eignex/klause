@@ -77,9 +77,25 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     /** Queue a Boolean-flip move on [varId]. */
     fun addBoolFlip(varId: Int) {
         if (!allowsBool(varId)) return
+        appendBoolFlip(varId)
+    }
+
+    private fun appendBoolFlip(varId: Int) {
         lane.add(encodeBoolFlip(varId))
         valueLane.add(0L)
         cachedList = null
+    }
+
+    internal fun addBoolPair(first: Int, second: Int) {
+        if (assumptions.isFrozenBool(first) || assumptions.isFrozenBool(second)) return
+        val net = invariants
+        val keepFirst = net?.isDefinedBool(first) != true
+        val keepSecond = net?.isDefinedBool(second) != true
+        when {
+            keepFirst && keepSecond -> appendCompound(listOf(Move.BoolFlip(first), Move.BoolFlip(second)))
+            keepFirst -> appendBoolFlip(first)
+            keepSecond -> appendBoolFlip(second)
+        }
     }
 
     internal fun addChannelingBoolFlip(state: LocalSearchState, varId: Int) {
@@ -132,8 +148,12 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
             addPrimitive(keyOf(kept[0]), operandOf(kept[0]))
             return
         }
+        appendCompound(kept)
+    }
+
+    private fun appendCompound(parts: List<Move>) {
         val side = compounds ?: ArrayList<Move.Compound>(2).also { compounds = it }
-        side.add(Move.Compound(kept))
+        side.add(Move.Compound(parts))
         cachedList = null
     }
 

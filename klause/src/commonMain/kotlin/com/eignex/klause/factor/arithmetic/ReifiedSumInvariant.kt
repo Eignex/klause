@@ -12,7 +12,6 @@ import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.util.collections.IntLongMap
 
 // `auxBoolVar ↔ (lower ≤ Σ weights(i)·literals(i) ≤ upper)` with the weighted sum as the payload. The extreme
@@ -74,7 +73,7 @@ internal class ReifiedSumInvariant(
             if (if (wantHolds) moved <= current else moved >= current) {
                 sink.addBoolFlip(v)
             } else {
-                sink.addCompound(listOf(BoolFlip(auxBoolVar), BoolFlip(v)))
+                sink.addBoolPair(auxBoolVar, v)
             }
         }
     }
