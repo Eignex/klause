@@ -31,18 +31,6 @@ internal fun linearDegree(sum: Long, op: LinearOp, bound: Long, softCap: Int): I
     }
 }
 
-internal fun pbHolds(sum: Long, op: PbOp, bound: Long): Boolean = when (op) {
-    PbOp.LE -> sum <= bound
-    PbOp.GE -> sum >= bound
-    PbOp.EQ -> sum == bound
-}
-
-internal fun pbDistance(sum: Long, op: PbOp, bound: Long): Long = when (op) {
-    PbOp.LE -> if (sum > bound) sum - bound else 0L
-    PbOp.GE -> if (sum < bound) bound - sum else 0L
-    PbOp.EQ -> if (sum >= bound) sum - bound else bound - sum
-}
-
 internal fun rangeDistance(sum: Long, lower: Long, upper: Long): Long = when {
     sum < lower -> lower - sum
     sum > upper -> sum - upper
@@ -97,16 +85,10 @@ internal fun snapLinearTarget(
     return (if (roundDown) domain.floorOrNull(target) else domain.ceilingOrNull(target)) ?: domain.clamp(target)
 }
 
-internal fun pbDegree(sum: Long, op: PbOp, bound: Long, softCap: Int): Int {
-    if (pbHolds(sum, op, bound)) return 0
-    return compressViolation(pbDistance(sum, op, bound), softCap)
-}
-
-internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray, exclude: Int = -1): IntLongMap {
+internal fun buildSignedWeightByVar(weights: LongConstList, literals: IntArray): IntLongMap {
     val signs = MutableIntLongMap()
     for (i in literals.indices) {
         val v = Lit.variable(literals[i])
-        if (v == exclude) continue
         val w = weights.at(i)
         signs.addTo(v, if (Lit.isPositive(literals[i])) w else -w)
     }

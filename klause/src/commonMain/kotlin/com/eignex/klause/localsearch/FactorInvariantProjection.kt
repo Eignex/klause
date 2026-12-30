@@ -4,6 +4,8 @@ import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.ReifiedInvariant
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
+import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
+import com.eignex.klause.factor.bool.internals.PB_NO_UPPER
 import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.factor.bool.internals.upper
@@ -48,7 +50,13 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ArrayMinMax -> if (isReal) RealArrayMinMaxInvariant(this) else ArrayMinMaxInvariant(result, xs, max)
 
-    is Cardinality -> CardinalityInvariant(boolVars, literals, min, max)
+    is Cardinality -> PseudoBooleanInvariant(
+        literalWeights,
+        distinctLiterals,
+        boolVars,
+        lower = if (min == 0) PB_NO_LOWER else min.toLong(),
+        upper = if (max == literalCount) PB_NO_UPPER else max.toLong(),
+    )
 
     is Circuit -> if (subcircuit) {
         SubcircuitInvariant(succ, n, CircuitScoring(succ, subcircuit))
@@ -138,7 +146,10 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is RealFiniteDomain -> RealFiniteDomainInvariant(this)
 
     is PseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        PseudoBooleanInvariant(this)
+        val words = checkNotNull(integerConstants)
+        PseudoBooleanInvariant(
+            words.coefficients, literals, boolVars, op.lower(words.bound), op.upper(words.bound),
+        )
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
