@@ -7,9 +7,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PausedScan
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
-import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.util.linearRowExtrema
@@ -192,39 +192,7 @@ private fun settleOrStartIndicatedWide(
     }
 }
 
-// Another fire can narrow a scanned domain while this row waits. Undo can widen it even at the same trail depth.
-// Trail the slot rather than the products so a finished pass releases its storage.
-private class WideProgress : Trailed {
-    private var pending: WideScan? = null
-    private var trail = 0
-    private var propagations = 0L
-    private var level = 0
-    private var dirty = 0
-    private var boolPins = 0
-
-    fun resume(state: PropagationState): WideScan? {
-        if (state.undo.size != trail || state.propagations != propagations || state.currentLevel != level ||
-            state.boolPinOrder.size != boolPins || (!state.undoLogging && state.dirtyInts.size != dirty)
-        ) {
-            restore()
-        }
-        return pending
-    }
-
-    fun park(state: PropagationState, scan: WideScan) {
-        if (pending == null && state.undoLogging) state.logReversible(this)
-        pending = scan
-        trail = state.undo.size
-        propagations = state.propagations
-        level = state.currentLevel
-        dirty = state.dirtyInts.size
-        boolPins = state.boolPinOrder.size
-    }
-
-    override fun restore() {
-        pending = null
-    }
-}
+private class WideProgress : PausedScan<WideScan>()
 
 private class WideScan(
     private val vars: IntArray,

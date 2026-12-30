@@ -2,6 +2,7 @@ package com.eignex.klause.factor.table.internals
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationMark
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevLongArray
@@ -149,11 +150,7 @@ internal class TablePausedSweep(private val xs: IntArray) : Trailed {
     var steps: Iterator<Boolean?>? = null
         private set
     private val expectedDomains = arrayOfNulls<IntDomain>(xs.size)
-    private var trail = 0
-    private var propagations = 0L
-    private var level = 0
-    private var logging = false
-    private var dirtyInts = 0
+    private val mark = PropagationMark()
 
     fun snapshotDomains(state: PropagationState) {
         for (col in xs.indices) expectedDomains[col] = state.intDomains[xs[col]]
@@ -166,11 +163,8 @@ internal class TablePausedSweep(private val xs: IntArray) : Trailed {
     }
 
     fun valid(state: PropagationState, factorId: Int): Boolean {
-        if (steps == null || state.currentLevel != level || state.undoLogging != logging || state.undo.size < trail) {
-            return false
-        }
-        val unchanged = state.propagations == propagations && state.undo.size == trail &&
-            state.dirtyInts.size == dirtyInts && !state.hasIntEventDirtyVars(factorId)
+        if (steps == null || !mark.precedes(state)) return false
+        val unchanged = mark.holds(state) && !state.hasIntEventDirtyVars(factorId)
         return unchanged || xs.indices.all { col -> state.intDomains[xs[col]] === expectedDomains[col] }
     }
 
@@ -182,11 +176,7 @@ internal class TablePausedSweep(private val xs: IntArray) : Trailed {
         }
         if (steps == null && state.undoLogging) state.logReversible(this)
         steps = pass
-        trail = state.undo.size
-        propagations = state.propagations
-        level = state.currentLevel
-        logging = state.undoLogging
-        dirtyInts = state.dirtyInts.size
+        mark.set(state)
         throw FinitePropagationInterrupted()
     }
 
