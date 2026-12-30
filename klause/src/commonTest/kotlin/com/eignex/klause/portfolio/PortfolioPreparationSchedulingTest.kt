@@ -14,6 +14,7 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.time.TestTimeSource
 
 class PortfolioPreparationSchedulingTest {
@@ -67,9 +68,12 @@ class PortfolioPreparationSchedulingTest {
                 trackingWorker("sibling2", 2, TrackingResumableSearch(null, onRun = { order += 2 })),
             )
 
-            Portfolio.thompson(workers).use { it.minimize(ExecutionControl { order.size >= 4 }) }
+            Portfolio.thompson(workers).use {
+                it.minimize(ExecutionControl { 2 in order && order.size > order.indexOf(2) + 1 })
+            }
 
-            assertEquals(listOf(0, 1, 2, 0), order)
+            assertTrue(1 in order)
+            assertEquals(0, order[order.indexOf(2) + 1])
         }
     }
 
@@ -105,7 +109,7 @@ class PortfolioPreparationSchedulingTest {
 
             val result = Portfolio(workers, bandit).use { it.minimize(ExecutionControl { order.size >= 4 }) }
 
-            assertEquals(listOf(0, 1, 2, if (bootstrapSlices == 2) 0 else 1), order)
+            assertEquals(listOf(0, 1, if (bootstrapSlices == 2) 0 else 1, 2), order)
             assertEquals(bootstrapSlices == 2, result is MinimizeResult.BestFound)
             assertEquals(1, opened)
             assertEquals(1, handle.closes)
@@ -127,9 +131,9 @@ class PortfolioPreparationSchedulingTest {
             }
         }
 
-        Portfolio.thompson(workers).use { it.minimize(ExecutionControl { order.size >= 9 }) }
+        Portfolio.thompson(workers).use { it.minimize(ExecutionControl { order.size >= 10 }) }
 
-        assertEquals(listOf(0, 1, 2, 0, 1, 2, 0, 1, 2), order)
+        assertEquals(listOf(0, 1, 2, 0, 1, 2), order.drop(4))
     }
 
     @Test

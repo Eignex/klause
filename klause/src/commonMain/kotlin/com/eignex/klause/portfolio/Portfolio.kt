@@ -270,6 +270,7 @@ class Portfolio(
                 proofTasks?.open(arm, token) ?: worker.newResumableSolve(token)
 
             override fun opened(handle: ResumableSolve?, failure: Throwable?) {
+                claim.preparing = handle?.preparationPending == true
                 if (failure == null) run.locked { run.firstQuery(arm) }
             }
 
@@ -920,11 +921,13 @@ class Portfolio(
         val arm = claim.arm
         val worker = workers[arm]
         val opening = run.handles[arm] == null
+        val materializationStart = runTimeSource.markNow()
         val materializationFailure = if (opening) {
             runCatching { worker.ensureMaterialized() }.exceptionOrNull()
         } else {
             null
         }
+        if (opening) claim.materializationNanos = materializationStart.elapsedNow().inWholeNanoseconds
         val armToken = segmentToken(worker, run.token, claim, run.activeTurn)
         val setup = runTimeSource.markNow()
         val opened = if (materializationFailure != null) {
@@ -949,6 +952,7 @@ class Portfolio(
             val auxiliaryBefore = auxiliaryWorkOf(handle)
             val instructionsBefore = if (counted) chargedInstructionsOf(handle) else 0L
             failure = runCatching { segment.resume(handle, remainingMillis(armToken), opening) }.exceptionOrNull()
+            claim.preparationPendingAfter = handle.preparationPending
             claim.repaidWork = (handle as? SliceWorkAccounting)?.repaidWork ?: 0L
             work = if (counted) {
                 countedInstructions(
@@ -1562,7 +1566,11 @@ class Portfolio(
             val left = turn?.millisLeft() ?: Long.MAX_VALUE
             return if (left == Long.MAX_VALUE) cancellation else until(left.coerceAtLeast(1L)) or cancellation
         }
-        val base = if (claim.probing && worker.acceptsInstructionBudget) probeSliceMillis else claim.sliceMillis
+        val base = if (claim.probing && worker.acceptsInstructionBudget) {
+            minOf(claim.sliceMillis, probeSliceMillis)
+        } else {
+            claim.sliceMillis
+        }
         val slice = turn?.let { minOf(base, it.millisLeft().coerceAtLeast(1L)) } ?: base
         return until(slice) or cancellation.shorten(remainingShare(claim))
     }

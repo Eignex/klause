@@ -139,10 +139,10 @@ class PortfolioSchedulingIncumbentTest {
                 it.runTimeSource = clock
             }.use {
                 it.reserveBeforeIncumbentOnly = feasibilityOnly
-                it.minimize(ExecutionControl { reached.size >= 3 })
+                it.minimize(ExecutionControl { reached.size >= 4 })
             }
 
-            assertEquals(listOf(0, 1, if (feasibilityOnly) 1 else 0), reached)
+            assertEquals(listOf(0, 0, 1, if (feasibilityOnly) 1 else 0), reached)
         }
     }
 
@@ -161,12 +161,12 @@ class PortfolioSchedulingIncumbentTest {
                 it.runTimeSource = TestTimeSource()
             }.use {
                 it.incumbentProbeArms = setOf(1)
-                it.minimize(ExecutionControl { reached.size >= 15 })
+                it.minimize(ExecutionControl { reached.size >= 16 })
             }
 
             assertIs<MinimizeResult.BestFound>(result)
             if (productive) {
-                assertEquals(listOf(0) + List(14) { 1 }, reached)
+                assertEquals(listOf(0, 0) + List(14) { 1 }, reached)
             } else {
                 assertEquals(listOf(0, 0), reached.takeLast(2))
             }
