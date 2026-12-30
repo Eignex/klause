@@ -228,11 +228,15 @@ class PresolveConfig(
             .associateWith { false },
     )
 
-    // Soft clauses read the original literals directly. Keep hard deductions that preserve that coordinate frame.
+    // Soft clauses remap through proven hard pins and signed equivalences. Keep only passes that
+    // preserve every hard-feasible assignment or replace variables by exact literal equivalences.
     internal fun forWeightedClauses(): PresolveConfig = copyWith(
         overrides = overrides + PresolvePass.entries.filter {
             it.stage != PresolvePass.Stage.CONSTRUCTION &&
-                it != PresolvePass.PROBE && it != PresolvePass.SUBSUME_CLAUSES
+                it != PresolvePass.REMOVE_REDUNDANT &&
+                it != PresolvePass.PROBE &&
+                it != PresolvePass.IMPLICATION_GRAPH &&
+                it != PresolvePass.SUBSUME_CLAUSES
         }.associateWith { false },
     )
 

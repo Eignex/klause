@@ -20,6 +20,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.factor.scheduling.Cumulative
@@ -231,6 +232,7 @@ class FactorRemapTest {
         "LexLess" to LexLess(intArrayOf(1, 3), intArrayOf(5, 0), strict = true),
         "SymmetricAllDifferent" to SymmetricAllDifferent(intArrayOf(2, 4, 6), indexOffset = 0),
         "ValuePrecede" to ValuePrecede(2L, 5L, intArrayOf(1, 3, 0)),
+        "ValuePrecedeChain" to ValuePrecedeChain(longArrayOf(2L, 5L, 7L), intArrayOf(1, 3, 0), covered = true),
         "ReifiedCardinality" to ReifiedCardinality(0, intArrayOf(pos(4), neg(1), pos(6)), 1, 2),
         "ReifiedPseudoBoolean" to
             ReifiedPseudoBoolean(0, longArrayOf(2, 1, 3), intArrayOf(pos(4), neg(2), pos(7)), PbOp.LE, 2),

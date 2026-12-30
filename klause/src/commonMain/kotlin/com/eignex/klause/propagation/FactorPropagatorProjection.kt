@@ -145,6 +145,8 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is ValuePrecede -> ValuePrecedePropagator(s, t, xs)
 
+    is ValuePrecedeChain -> ValuePrecedeChainPropagator(values, xs, covered)
+
     is Xor -> XorPropagator(boolVars, literals, targetParity)
 
     else -> error("no propagation projection for ${this::class.simpleName}")

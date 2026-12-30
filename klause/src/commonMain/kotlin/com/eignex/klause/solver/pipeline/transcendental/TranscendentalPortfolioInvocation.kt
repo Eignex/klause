@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
+import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
@@ -15,6 +17,7 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
+import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
 import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
@@ -52,10 +55,24 @@ internal class TranscendentalPortfolioInvocation(
             if (cores > 1) Concurrency.Relaxed else Concurrency.None,
         )
         val workers = ArrayList<TranscendentalWorkerAdapter>()
-        val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
+        val lsArms = LocalSearchCatalog.compatibleArms(
+            LocalSearchCatalog.nonlinearArms(Kind.CSP),
+            hasRealColumns = completion == null,
+            linearObjective = true,
+        )
+        val armSpecs = expandStrategyArms(
+            plan.capabilities.admission(engine).portfolioArms(engine),
+            cores,
+            "exact-transcendental",
+            lsArms,
+        )
+        val factories = armSpecs.map { spec ->
+            val strategy = spec.strategy
             strategyArmFactory(
                 plan, strategy, route = "exact-transcendental", identity, binding.assumptions,
                 binding = { SourceWorkerBinding(binding, provesResults = it) },
+                armId = spec.armId,
+                label = spec.label,
             ) { slot ->
                 val strategyParams = params.strategy
                 val controls = params.copy(
@@ -77,7 +94,7 @@ internal class TranscendentalPortfolioInvocation(
                     controls, strategy.engine, binding, completion, tuning,
                 ))
                 workers += adapter
-                adapter.worker(strategy, slot)
+                adapter.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
             }
         }
         val budget = params.nodeBudget ?: params.strategy.nodeBudget

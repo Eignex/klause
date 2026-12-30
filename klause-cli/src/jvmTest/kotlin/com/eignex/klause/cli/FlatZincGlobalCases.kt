@@ -30,7 +30,7 @@ internal val flatZincGlobalCases: List<Triple<String, String, String?>> = listOf
     Triple("lex_less_int", "lex_less_int([0],[x])", "LexLess"),
     Triple("lex_lesseq_int", "lex_lesseq_int([1],[x])", "LexLess"),
     Triple("value_precede_int", "value_precede_int(1,0,[x,0])", "ValuePrecede"),
-    Triple("value_precede_chain_int", "value_precede_chain_int([1,0],[x,0])", "ValuePrecede"),
+    Triple("value_precede_chain_int", "value_precede_chain_int([1,0],[x,0])", "ValuePrecedeChain"),
     Triple("diffn", "diffn([0,x],[0,0],[1,1],[1,1])", "Diffn"),
     Triple("diffn_nonstrict", "diffn_nonstrict([0,x],[0,0],[1,1],[1,1])", "Diffn"),
     Triple("diffn-variable", "fzn_diffn([0,x],[0,0],[d,d],[d,d])", "Diffn"),

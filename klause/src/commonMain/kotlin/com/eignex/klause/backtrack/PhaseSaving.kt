@@ -69,6 +69,29 @@ internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, privat
         return preferred?.let { it != 0L }
     }
 
+    // Polarity for an active integer conflict literal (`BOUND`: true = `x <= threshold`, false = `x >= threshold + 1`;
+    // `EQ`: true = `x == threshold`, false = `x != threshold`), following rephasing and solution phasing when active.
+    fun preferredIntLiteralPolarity(
+        varId: Int,
+        isEq: Boolean,
+        threshold: Long,
+        savedPreferFirst: Boolean,
+        rng: Random? = null,
+    ): Boolean {
+        val sols = solutionInts
+        if (rephaseMode == RephaseMode.SOLUTION && sols != null && hasSolution && varId in sols.indices) {
+            val sol = sols[varId]
+            return if (isEq) sol == threshold else sol <= threshold
+        }
+        if (denseBoolTarget == null && boolTarget == null) return savedPreferFirst
+        return when (rephaseMode) {
+            RephaseMode.SOLUTION, RephaseMode.TARGET, RephaseMode.SAVED -> savedPreferFirst
+            RephaseMode.TRUE -> isEq
+            RephaseMode.FALSE -> !isEq
+            RephaseMode.RANDOM -> (rng ?: Random.Default).nextBoolean()
+        }
+    }
+
     // For a Boolean the preferred value is the target phase, the saved phase, or a rephase-mode polarity; for an
     // integer it is the saved value. It is tried first and dropped from the rest of the order.
     fun applyPhase(varRef: VarRef, values: Sequence<Long>, rng: Random? = null): Sequence<Long> = when (varRef) {

@@ -24,6 +24,7 @@ internal fun PropagationState.forEachBinaryPartner(lit: Int, action: (other: Int
         it.forEachBinaryPartner(lit, action)
         return
     }
+    generalLearnedClauses?.forEachBinaryPartner(lit, action)
     if (Lit.variable(lit) >= numBoolVars) {
         forEachAtomBinaryPartner(lit, action)
         return
@@ -285,6 +286,10 @@ internal fun PropagationState.addLearnedLiterals(
     // The native-SAT lane keeps learned clauses in its own slab-backed store with its own watches
     // and policy columns, not the general learned database.
     nativeEngine?.let { return it.addLearned(literals, lbd, permanent, origin, ownedLiterals) }
+    if (keepsBoolPinOrder) {
+        val clauses = generalLearnedClauses ?: GeneralLearnedClauses(this).also { generalLearnedClauses = it }
+        return clauses.addLearned(literals, lbd, permanent, origin)
+    }
     val copy = if (ownedLiterals) literals else literals.copyOf()
     return addLearnedClause(ClausePropagator(null, emptyIntArray(), copy), lbd, permanent, origin)
 }
@@ -422,7 +427,7 @@ internal fun PropagationState.forgetLearnedClauses(
                 learned.markRetiredBit(w)
             } else {
                 work += learned.trackCapObject(w, learned.store[w, GeneralLearnedRows.PERMANENT] == 1, learnedKind(w))
-                if (propagator !is ClausePropagator) {
+                if (propagator !is ClausePropagator && propagator !== FlatLearnedClausePropagator) {
                     learned.nonClauseCount++
                     work++
                 }
@@ -438,6 +443,7 @@ internal fun PropagationState.forgetLearnedClauses(
         if (rows.isEmpty()) learned.integerRows = null
     }
     generalPbRows?.remap(baseFactorCount, remap)
+    generalLearnedClauses?.remap(remap, newCount)
 
     for (lit in 0 until watches.compactionLiterals) {
         work++
@@ -561,6 +567,7 @@ internal fun PropagationState.retireLearnedRow(index: Int) {
     val propagator = learned.store[index]
     learned.retire(index, learnedKind(index))
     if (propagator is ClausePropagator) forgetDeferredClause(propagator.literals)
+    if (propagator === FlatLearnedClausePropagator) generalLearnedClauses?.retire(index)
     if (propagator is WatchedPseudoBooleanPropagator) generalPbRows?.retireFactor(baseFactorCount + index)
     if (propagator is LearnedIntegerPropagator) {
         val rows = checkNotNull(learned.integerRows)
@@ -587,6 +594,7 @@ internal fun PropagationState.recheckRetractedLearning(fid: Int) {
         it.recheckAfterUndo(fid)
         return
     }
+    if (generalLearnedClauses?.recheckAfterUndo(fid) == true) return
     if (generalPbRows?.recheckAfterUndo(fid) == true) return
     deferLearnedAttachment(fid)
 }
@@ -594,6 +602,10 @@ internal fun PropagationState.recheckRetractedLearning(fid: Int) {
 internal fun PropagationState.deferLearnedAttachment(fid: Int) {
     val index = fid - baseFactorCount
     if (index !in 0 until learned.size || learned.retiredOf(index)) return
+    if (learned.store[index] === FlatLearnedClausePropagator) {
+        generalLearnedClauses?.deferAttachment(index)
+        return
+    }
     if (learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0) return
     learned.store[index, GeneralLearnedRows.STAGES] = learned.store[index, GeneralLearnedRows.STAGES] or 4
     learned.pendingAttach.add(fid)
@@ -639,6 +651,7 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
             learned.store[index, GeneralLearnedRows.STAGES] and 2 == 0
         ) protect(fid)
     }
+    generalLearnedClauses?.forEachReferencedRow(count, visit, reference)
 }
 
 // The factor id after a learned-store compaction, or -1 when the compaction dropped the row.

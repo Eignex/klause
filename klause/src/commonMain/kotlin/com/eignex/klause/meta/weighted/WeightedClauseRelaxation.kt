@@ -5,7 +5,9 @@ package com.eignex.klause.meta.weighted
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lowering.WeightedUnitCosts
+import com.eignex.klause.lowering.coalesceWeightedClauses
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -30,7 +32,7 @@ internal class WeightedClauseRelaxation private constructor(
     val objective: LinearObjective,
     private val sourceObjective: WeightedClauseObjective,
     private val sourceWidth: Int,
-    private val guardedClauses: IntArray,
+    private val guardedLiterals: Array<IntArray>,
 ) {
     // Each original point extends at its exact cost. A guarded point can pay for extra relaxations.
     // Re-evaluating the projected point is therefore necessary before publishing a source incumbent.
@@ -121,16 +123,16 @@ internal class WeightedClauseRelaxation private constructor(
 
     fun extend(sample: Sample, cancellation: ExecutionControl): Sample? {
         require(sample.numBoolVars == sourceWidth)
-        if (guardedClauses.isEmpty()) return sample
+        if (guardedLiterals.isEmpty()) return sample
         if (cancellation()) return null
         val values = BooleanArray(problem.numBoolVars)
         for (variable in 0 until sourceWidth) {
             if (cancellation.stoppedAfter()) return null
             values[variable] = sample.boolValue(variable)
         }
-        for (index in guardedClauses.indices) {
+        for (index in guardedLiterals.indices) {
             values[sourceWidth + index] =
-                sourceObjective.violated(guardedClauses[index], cancellation, sample::boolValue) ?: return null
+                clauseViolated(guardedLiterals[index], cancellation, sample::boolValue) ?: return null
         }
         return Sample.fromOwned(values, emptyLongArray()).withSourceSemantics(problem.semantics)
     }
@@ -170,7 +172,20 @@ internal class WeightedClauseRelaxation private constructor(
             cancellation: ExecutionControl,
         ): WeightedClauseRelaxation? {
             if (cancellation()) return null
-            val source = sourceObjective.source
+            val raw = sourceObjective.source
+            val source = if (raw.coalesced) {
+                raw
+            } else {
+                val coalesced = coalesceWeightedClauses(raw.softLiterals, raw.softWeights, cancellation) ?: return null
+                if (!coalesced.changed) {
+                    raw
+                } else {
+                    WeightedClauseSource(
+                        raw.problem, raw.numOriginalBoolVars, coalesced.softLiterals, coalesced.softWeights,
+                        raw.fixedCost, coalesced = true,
+                    )
+                }
+            }
             val guarded = IntArrayList()
             val units = WeightedUnitCosts(hard.numBoolVars, source.fixedCost)
             // Equal-weight unit objectives can fold into source columns; differently
@@ -184,35 +199,38 @@ internal class WeightedClauseRelaxation private constructor(
                 guarded.add(index)
                 if (literals.size == 1) guardedUnits++
             }
-            return finish(hard, sourceObjective, units, guarded.toIntArray(), guardedUnits, cancellation)
+            val guardedLiterals = Array(guarded.size) { source.softLiterals[guarded[it]] }
+            val guardedWeights = LongArray(guarded.size) { source.softWeights[guarded[it]] }
+            return finish(hard, sourceObjective, units, guardedLiterals, guardedWeights, guardedUnits, cancellation)
         }
 
+        @Suppress("LongParameterList")
         private fun finish(
             hard: BakedProblem,
             sourceObjective: WeightedClauseObjective,
             units: WeightedUnitCosts,
-            guarded: IntArray,
+            guardedLiterals: Array<IntArray>,
+            guardedWeights: LongArray,
             guardedUnits: Int,
             cancellation: ExecutionControl,
         ): WeightedClauseRelaxation? {
-            if (guarded.isEmpty()) {
+            if (guardedLiterals.isEmpty()) {
                 return WeightedClauseRelaxation(
-                    hard, units.objective().toLinearObjective(), sourceObjective, hard.numBoolVars, guarded,
+                    hard, units.objective().toLinearObjective(), sourceObjective, hard.numBoolVars, emptyArray(),
                 )
             }
-            val width = hard.numBoolVars + guarded.size
+            val width = hard.numBoolVars + guardedLiterals.size
             units.reserveColumns(width)
-            val source = sourceObjective.source
             var nextGuard = 0
             var reverseUnit = false
-            val factors = Array<Factor>(hard.numFactors + guarded.size + guardedUnits) { position ->
+            val factors = Array<Factor>(hard.numFactors + guardedLiterals.size + guardedUnits) { position ->
                 if (cancellation.stoppedAfter()) return null
                 if (position < hard.numFactors) {
                     hard.factors[position]
                 } else {
-                    val clause = guarded[nextGuard]
                     val variable = hard.numBoolVars + nextGuard
-                    val literals = source.softLiterals[clause]
+                    val literals = guardedLiterals[nextGuard]
+                    val weight = guardedWeights[nextGuard]
                     val relaxationLiteral = Lit.make(variable, positive = true)
                     if (reverseUnit) {
                         nextGuard++
@@ -221,11 +239,11 @@ internal class WeightedClauseRelaxation private constructor(
                     } else if (literals.size == 1) {
                         // Keep the priced unit's channel available to branch and propagate in both directions.
                         reverseUnit = true
-                        units.priceGuard(variable, source.softWeights[clause])
+                        units.priceGuard(variable, weight)
                         Clause(intArrayOf(relaxationLiteral, literals[0]))
                     } else {
                         nextGuard++
-                        units.priceGuard(variable, source.softWeights[clause])
+                        units.priceGuard(variable, weight)
                         val guard = IntArray(literals.size + 1)
                         for (i in literals.indices) {
                             if (cancellation.stoppedAfter()) return null
@@ -239,7 +257,19 @@ internal class WeightedClauseRelaxation private constructor(
             }
             val complete = BakedProblem.fromAugmentedRoot(hard, width, factors)
             val costs = units.objective().toLinearObjective()
-            return WeightedClauseRelaxation(complete, costs, sourceObjective, hard.numBoolVars, guarded)
+            return WeightedClauseRelaxation(complete, costs, sourceObjective, hard.numBoolVars, guardedLiterals)
+        }
+
+        private inline fun clauseViolated(
+            literals: IntArray,
+            cancellation: ExecutionControl,
+            value: (Int) -> Boolean,
+        ): Boolean? {
+            for (literal in literals) {
+                if (cancellation.stoppedAfter()) return null
+                if (Lit.evaluate(literal, value(Lit.variable(literal)))) return false
+            }
+            return true
         }
     }
 }

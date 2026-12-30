@@ -10,13 +10,13 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.lowering.WeightedClauseAccumulator
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.evaluateCost
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.collections.LongArrayList
 
 internal fun lowerCnfDocument(
     document: CnfDocument,
@@ -47,8 +47,7 @@ internal fun lowerWcnfDocument(
     if (!ids.includeClauses(document.hardClauses, cancellation)) {
         return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     }
-    val softLiterals = ArrayList<IntArray>(document.softClauses.size)
-    val softWeights = LongArrayList(document.softClauses.size)
+    val softAccumulator = WeightedClauseAccumulator(document.softClauses.size)
     var fixedCost = document.fixedCost
     for (soft in document.softClauses) {
         if (cancellation.stoppedAfter(soft.literals.size.toLong().coerceAtLeast(1L))) {
@@ -68,11 +67,14 @@ internal fun lowerWcnfDocument(
         val literals = Lit.distinctOrNull(soft.literals)
         if (literals != null) {
             ids.includeLiterals(literals)
-            softLiterals.add(literals)
-            softWeights.add(soft.weight)
+            if (!softAccumulator.addNormalized(literals, soft.weight, cancellation)) {
+                return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+            }
         }
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+    val coalesced = softAccumulator.build()
+    val softLiterals = coalesced.softLiterals
     val layout = ids.build()
     val problem = clauseProblem(numVars, layout, document.hardClauses, settings, document.semantics, cancellation)
         ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
@@ -88,9 +90,10 @@ internal fun lowerWcnfDocument(
     val weighted = WeightedClauseSource(
         problem,
         document.numOriginalBoolVars,
-        softLiterals.toTypedArray(),
-        softWeights.toLongArray(),
+        softLiterals,
+        coalesced.softWeights,
         fixedCost,
+        coalesced = true,
     )
     return DeferredSourceOutcome.Ready(
         SourceAttachment(weighted),

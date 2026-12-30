@@ -84,13 +84,13 @@ When there is a core for every worker, everybody simply runs. Except for pure co
 models, the default team has at least six workers, and two more than the core count beyond
 four cores. They take short turns, and each worker pauses at the end of its turn with its
 state intact. Turns start small so everyone gets an early chance, then grow to let searches
-go deeper. Each turn ends when it runs out of time or work. If one local search can
-finish its moves in a fraction of the time, slower walks could take most of the
-run even with equal numbers of turns. The scheduler uses each walk’s latest cost
-per move to estimate how long the fastest active walk needs for the next work
-allowance. A stalled walk gets at most the time the least-served walk has had
-in total, with room for a short probe. A walk that made progress can use a
-fraction of the remaining allowance proportional to its last reward. Before
+go deeper. Each turn ends when it runs out of time or work. When a timed run includes local
+search or neighborhood search, a stalled heuristic turn gets at most the time the
+least-served live peer has had in total, with room for a short probe, while a
+productive turn can use a fraction of the remaining allowance proportional to its
+last reward. When several local searches compete, the scheduler also uses each
+walk’s latest cost per move to estimate how long the fastest active walk needs for
+the next work allowance. Before
 the first solution, only a new team record earns shared credit for reducing
 violation. A walk with just one peer ahead can still earn a longer next turn
 by reducing its own best violation. The fraction it removes earns the same
@@ -108,9 +108,10 @@ in two steps. It first draws a family and then a worker within it, so a family d
 gain influence by having more members (before a first solution exists, complete-search
 workers within their family are picked by least work instead).
 
-The reward measures progress per unit of work. When several local searches compete
-in a timed run, the pool compares progress per second instead. A walk that uses a
-tenth of its time carries a tenth of an observation in the choice between walks.
+The reward measures progress per unit of work. When a timed run includes local
+search or neighborhood search, the pool compares progress per second instead. A
+local-search or neighborhood-search turn carries an observation weight equal to
+the fraction of its full timed turn it spent.
 Each arm contributes at most one observation per turn so an uninterruptible overshoot
 cannot erase peer evidence. Reproducible runs keep both rates and turns in work units.
 Workers also earn credit when others use their learned clauses, cuts or bounds. Old

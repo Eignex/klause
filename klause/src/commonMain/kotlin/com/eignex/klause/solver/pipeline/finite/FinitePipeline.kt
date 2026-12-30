@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.portfolio.EngineMix
@@ -16,6 +17,7 @@ import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.preparationRefuted
 import com.eignex.klause.presolve.presolvedModelSignature
+import com.eignex.klause.presolve.remapWeightedClauses
 import com.eignex.klause.presolve.writtenBool
 import com.eignex.klause.presolve.writtenInt
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -232,6 +234,19 @@ internal object FinitePipeline {
                 outcome.problem, outcome.objective ?: objective, sourceToPresolved, outcome.stats,
             ).also { if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan }
         }
+        val weighted = request.preparedPlan.weightedClauses
+        // Remap soft clauses against proven hard pins and equivalences before eliminated columns are pinned.
+        val remappedWeighted = if (weighted != null && !outcome.stats.infeasible && searchModel is BakedProblem) {
+            remapWeightedClauses(weighted, searchModel, outcome.mapping, request.solveCancellation) ?: run {
+                val projections = searchModel.projectionsBy(request.preparedPlan.finiteProviders)
+                val cancelledPlan = searchModel.replan(request.preparedPlan, projections, request.solveCancellation)
+                return unsearched(
+                    outcome.problem, outcome.objective ?: objective, sourceToPresolved, outcome.stats,
+                ).also { it.executionPlan = cancelledPlan }
+            }
+        } else {
+            weighted
+        }
         // Reconstruction overwrites an eliminated column, so its value in the engine's model never reaches the score.
         val bakedModel = if (request.solutionCoverage && searchModel is BakedProblem) {
             searchModel.withRebuiltColumnsPinned(outcome.mapping)
@@ -270,15 +285,23 @@ internal object FinitePipeline {
             finiteModel.numFactors == request.problem.numFactors &&
             finiteModel.factors.indices.all { finiteModel.factors[it] === request.problem.factors[it] }
         val executionPlan = if (outcome.stats.infeasible || sameCoordinatesAndFactors) {
-            request.preparedPlan
+            if (remappedWeighted != null && remappedWeighted !== weighted) {
+                request.preparedPlan.withWeightedClauses(remappedWeighted)
+            } else {
+                request.preparedPlan
+            }
         } else {
             val model = requireNotNull(finiteModel as? BakedProblem)
             val projections = model.projectionsBy(request.preparedPlan.finiteProviders)
             request.presolveBudget.observePreparation(
                 PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.FINITE, model, request.solveCancellation,
             ) { token, observation ->
-                model.replan(request.preparedPlan, projections, token)
-                    .withPresolvedObjective(outcome.objective ?: objective, request.preparedPlan.maximize, observation)
+                model.replan(
+                    request.preparedPlan,
+                    projections,
+                    token,
+                    remappedWeighted ?: request.preparedPlan.sourceWeightedClauses,
+                ).withPresolvedObjective(outcome.objective ?: objective, request.preparedPlan.maximize, observation)
             }
         }
         val finalObjective = outcome.objective ?: objective
@@ -330,6 +353,7 @@ private fun Problem.replan(
     binding: PreparedSourcePlan,
     projections: PreparedFactorProjections,
     cancellation: ExecutionControl,
+    weightedClauses: WeightedClauseSource? = binding.sourceWeightedClauses,
 ): PreparedSourcePlan = prepareExecutionPlan(
     original = requireNotNull(binding.sourceModel),
     objective = binding.workingLinearObjective,
@@ -338,7 +362,7 @@ private fun Problem.replan(
     providers = projections.providers,
     projections = projections,
     cancellation = cancellation,
-).retainingLinearSource(binding).retainingWeightedClauses(binding).retainingCallerScore(binding)
+).retainingLinearSource(binding).retainingWeightedClauses(binding, weightedClauses).retainingCallerScore(binding)
 
 private fun PreparedSourcePlan.withPresolvedObjective(
     objective: LinearObjective?,
@@ -348,7 +372,13 @@ private fun PreparedSourcePlan.withPresolvedObjective(
     if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
 }
 
-private fun PreparedSourcePlan.retainingWeightedClauses(sourcePlan: PreparedSourcePlan): PreparedSourcePlan =
-    sourcePlan.sourceWeightedClauses?.let {
+private fun PreparedSourcePlan.retainingWeightedClauses(
+    sourcePlan: PreparedSourcePlan,
+    weightedClauses: WeightedClauseSource?,
+): PreparedSourcePlan = if (decline != null) {
+    this
+} else {
+    weightedClauses?.let {
         withWeightedClauses(it, sourcePlan.workingLinearObjective, sourcePlan.objective)
     } ?: this
+}

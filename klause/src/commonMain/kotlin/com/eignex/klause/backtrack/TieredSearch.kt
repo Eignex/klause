@@ -1,11 +1,15 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
+import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.boolOccurrenceCount
 import com.eignex.klause.backtrack.selector.firstOpenVariable
 import com.eignex.klause.backtrack.selector.forEachFactorVariable
 import com.eignex.klause.backtrack.selector.forEachOpenVariable
+import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.highestOpenVariable
 import com.eignex.klause.backtrack.selector.intOccurrenceCount
 import com.eignex.klause.backtrack.selector.mostConstrainedOpenVariable
@@ -16,6 +20,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.IntBranchChoice
+import com.eignex.klause.solver.search.IntConflictLiteralBuffer
+import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.saturatedSub
@@ -89,11 +96,15 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
+    private val fallbackLiterals: IntConflictLiteralSelector? = fallback.asIntConflictLiteralSelector()
     private val hasDomWdegTier = tiers.any { it.varSelect == TierVarSelect.DomWdeg }
     private var problemRef: Problem? = null
     private var boolWeights: LongArray? = null
     private var intWeights: LongArray? = null
     private val pendingBumps = if (hasDomWdegTier) IntArrayList(8) else null
+
+    internal val supportsIntConflictLiterals: Boolean
+        get() = fallbackLiterals?.supportsIntConflictLiterals == true
 
     override fun fresh(): TieredVariableSelector {
         val freshFallback = fallback.fresh()
@@ -103,12 +114,37 @@ class TieredVariableSelector(
 
     override fun onSessionCreated(session: PropagationSession) = fallback.onSessionCreated(session)
 
+    internal fun onSessionAttached(session: PropagationSession) {
+        fallbackLiterals?.onSessionAttached(session)
+    }
+
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         for (tier in tiers) {
             pickInTier(tier, session, rng)?.let { return it }
         }
         return fallback.pick(session, rng)
     }
+
+    internal fun pickBranch(
+        session: PropagationSession,
+        rng: Random,
+        allowIntLiterals: Boolean,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): IntBranchChoice? {
+        for (tier in tiers) {
+            pickInTier(tier, session, rng)?.let { return out.setVariable(it) }
+        }
+        return fallbackLiterals?.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+            ?: fallback.pick(session, rng)?.let(out::setVariable)
+    }
+
+    internal fun pickOpenIntLiteralForVar(
+        session: PropagationSession,
+        varId: Int,
+        out: IntBranchChoice,
+        openPredicate: IntLiteralOpenPredicate,
+    ): Boolean = fallbackLiterals?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) ?: false
 
     private fun pickInTier(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? =
         when (tier.varSelect) {
@@ -212,19 +248,41 @@ class TieredVariableSelector(
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
     override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) = fallback.onConflict(varRef, conflict)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
-        if (hasDomWdegTier) {
-            val problem = problemRef
-            val bWeights = boolWeights
-            val iWeights = intWeights
-            for (fid in unsat.conflictFactors) {
-                if (problem == null || bWeights == null || iWeights == null) {
-                    pendingBumps?.add(fid)
-                } else if (fid in 0 until problem.numFactors) {
-                    applyFactorBump(problem, fid, bWeights, iWeights)
-                }
+        recordDomWdegConflict(unsat)
+        fallback.onConflict(varRef, unsat)
+    }
+
+    internal fun onConflictWithLiterals(
+        varRef: VarRef?,
+        conflict: BranchingConflict,
+        unsat: PropagationResult.Unsat?,
+        intLiterals: IntConflictLiteralBuffer?,
+    ) {
+        if (varRef != null && unsat != null) recordDomWdegConflict(unsat)
+        val litFallback = fallbackLiterals
+        when {
+            litFallback != null -> litFallback.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+            varRef != null && unsat != null -> fallback.onConflict(varRef, unsat)
+            else -> fallback.onConflict(varRef, conflict)
+        }
+    }
+
+    internal fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+        fallbackLiterals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
+    }
+
+    private fun recordDomWdegConflict(unsat: PropagationResult.Unsat) {
+        if (!hasDomWdegTier) return
+        val problem = problemRef
+        val bWeights = boolWeights
+        val iWeights = intWeights
+        for (fid in unsat.conflictFactors) {
+            if (problem == null || bWeights == null || iWeights == null) {
+                pendingBumps?.add(fid)
+            } else if (fid in 0 until problem.numFactors) {
+                applyFactorBump(problem, fid, bWeights, iWeights)
             }
         }
-        fallback.onConflict(varRef, unsat)
     }
 
     override fun onCommit(varRef: VarRef) = fallback.onCommit(varRef)
@@ -249,6 +307,8 @@ class TieredValueSelector(
     numBoolVars: Int,
     numIntVars: Int,
 ) : ValueSelector {
+    internal fun allowsIntConflictLiteralBranching(): Boolean = fallback.allowsIntConflictLiteralBranching()
+    internal fun guidedIntValue(varId: Int): Long? = fallback.guidedIntValueOrNull(varId)
 
     override fun fresh(): TieredValueSelector {
         val freshFallback = fallback.fresh()

@@ -31,6 +31,9 @@ private const val OBJECTIVE_CUTOFF = -4
 // The factor slot of a lazy reason for a pin a native-lane learned PB row made ([nativePbReason]).
 private const val NATIVE_PB_ROW = -5
 
+// The factor slot of a lazy reason for an atom pin a flat general-lane learned clause made ([flatClauseReason]).
+private const val FLAT_LEARNED_CLAUSE = -6
+
 // A premise bound takes three payload slots: the variable and side, then the endpoint's high and low words.
 private const val PREMISE_BOUND_SLOTS = 3
 
@@ -176,6 +179,63 @@ internal fun PropagationState.nativePbReason(rowId: Int, termIndex: Int, excess:
     return out
 }
 
+// The flat general-lane learned clause index and forced virtual variable for a lazy atom-pin reason.
+internal fun PropagationState.flatClauseReason(learnedIndex: Int, forcedVar: Int): IntArray {
+    val out = lazyMarker(FLAT_LEARNED_CLAUSE, 2)
+    out[LAZY_PAYLOAD] = learnedIndex
+    out[LAZY_PAYLOAD + 1] = forcedVar
+    return out
+}
+
+internal fun isFlatClauseLazyReason(reason: IntArray?): Boolean =
+    isLazyReason(reason) && requireNotNull(reason)[1] == FLAT_LEARNED_CLAUSE
+
+internal fun flatClauseLazyIndex(reason: IntArray): Int = reason[LAZY_PAYLOAD]
+
+internal fun stageRemapFlatClauseMarker(reason: IntArray?, remap: IntArray) {
+    if (!isLazyReason(reason)) return
+    val marker = requireNotNull(reason)
+    var offset = 0
+    while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
+        when (marker[offset + 1]) {
+            FLAT_LEARNED_CLAUSE -> {
+                val oldIdx = marker[offset + LAZY_PAYLOAD]
+                if (oldIdx >= 0 && oldIdx in remap.indices && remap[oldIdx] >= 0) {
+                    marker[offset + LAZY_PAYLOAD] = remap[oldIdx].inv()
+                }
+                return
+            }
+            EXTENDED -> {
+                val count = marker[offset + HEADER]
+                offset = offset + HEADER + 1 + count
+            }
+            else -> return
+        }
+    }
+}
+
+internal fun finishRemapFlatClauseMarker(reason: IntArray?) {
+    if (!isLazyReason(reason)) return
+    val marker = requireNotNull(reason)
+    var offset = 0
+    while (offset + HEADER <= marker.size && marker[offset] == LAZY_MARKER) {
+        when (marker[offset + 1]) {
+            FLAT_LEARNED_CLAUSE -> {
+                val encoded = marker[offset + LAZY_PAYLOAD]
+                if (encoded < 0) {
+                    marker[offset + LAZY_PAYLOAD] = encoded.inv()
+                }
+                return
+            }
+            EXTENDED -> {
+                val count = marker[offset + HEADER]
+                offset = offset + HEADER + 1 + count
+            }
+            else -> return
+        }
+    }
+}
+
 internal fun isNativeObjectiveCutoffLazyReason(reason: IntArray?): Boolean =
     isLazyReason(reason) && requireNotNull(reason)[1] == OBJECTIVE_CUTOFF
 
@@ -273,6 +333,8 @@ private fun PropagationState.buildLazyReason(marker: IntArray): IntArray? {
             marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1], longAt(marker, LAZY_PAYLOAD + 2),
             marker[2], marker[3],
         )
+    } else if (fid == FLAT_LEARNED_CLAUSE) {
+        checkNotNull(generalLearnedClauses).explainAtomPin(marker[LAZY_PAYLOAD], marker[LAZY_PAYLOAD + 1])
     } else {
         // A lazily recorded deduction is never a decision, so a reason with no literals (every premise a root
         // fact) is an empty clause body, not the null that marks a decision.

@@ -53,7 +53,8 @@ internal class QuadraticStrategyAdapters(
             .execute(
                 onAccepted = { publication?.accepted(it.objective, it.version) },
                 sources = QuadraticSourceArms(sourceArms, params.strategy.backtrack.decisionLimit, ::pointCompletion),
-            ) { strategy, slot, scope, read ->
+            ) { spec, slot, scope, read ->
+                val strategy = spec.strategy
                 val controls = params.copy(maximumWork = null, cancellation = scope.polynomial,
                     strategy = strategyOf(slot))
                 val worker = slot.own(
@@ -69,7 +70,13 @@ internal class QuadraticStrategyAdapters(
                     ),
                 )
                 worker.readIncumbent = read
-                worker.worker(strategy, plan)
+                worker.worker(
+                    strategy,
+                    plan,
+                    armId = spec.armId,
+                    labelOverride = if (spec.lsArm != null) spec.label else null,
+                    lsArm = spec.lsArm,
+                )
             }
     }
 

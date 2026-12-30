@@ -160,6 +160,8 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is ValuePrecede -> ValuePrecedeInvariant(s, t, xs)
 
+    is ValuePrecedeChain -> ValuePrecedeChainInvariant(values, xs, covered)
+
     is Xor -> XorInvariant(boolVars, literals, targetParity)
 
     else -> error("no scoring projection for ${this::class.simpleName}")

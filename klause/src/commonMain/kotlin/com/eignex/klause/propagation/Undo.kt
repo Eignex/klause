@@ -102,6 +102,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     learned.unitsPending = learned.units.size > 0
     nativeConflictReason = null
     nativeConflictClause = -1
+    generalConflictClause = -1
     nativeCutoffConflict = false
     nativeConflictPbRow = -1
     nativeEngine?.let {
@@ -113,6 +114,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
         for (i in parities.indices) parities[i].onTrailTruncated(pinSize)
     }
     rewindMixedBaseClauses()
+    generalLearnedClauses?.onRetraction(boolPinOrder.size, levelToDecisionVar.size, mayRetractRoot = mark.ltdvSize == 0)
     basePbRows?.onRetraction(boolPinOrder.size)
     generalPbRows?.onRetraction(boolPinOrder.size, levelToDecisionVar.size)
     // Copied again so a later undo to the same mark returns to the same logical state.
@@ -168,7 +170,10 @@ private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolea
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
                 val reason = reasons.factorAt(v)
-                if (native != null && mayRetractRoot && reasons.levelAt(v) == 0) native.onRootPinRetracted(reason)
+                if (mayRetractRoot && reasons.levelAt(v) == 0) {
+                    native?.onRootPinRetracted(reason)
+                    generalLearnedClauses?.onRootPinRetracted(reason)
+                }
                 if (reason >= baseFactorCount || reason < -1) {
                     recheckRetractedLearning(reason)
                     noteLearnedBoolReason(reason, -1)

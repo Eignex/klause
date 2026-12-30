@@ -83,6 +83,7 @@ internal class PortfolioArmFactory(
 
 // The arm that runs [strategy] in an engine of its own, which [route] names. Only complete search proves results of the
 // source, and [binding] ties a worker to the source with or without that authority.
+@Suppress("LongParameterList")
 internal fun strategyArmFactory(
     preparedPlan: PreparedSourcePlan,
     strategy: ExecutionStrategy,
@@ -91,12 +92,14 @@ internal fun strategyArmFactory(
     assumptions: Assumptions,
     binding: (provesResults: Boolean) -> SourceWorkerBinding,
     startAfterIncumbent: Boolean = false,
+    armId: Int = strategy.arm,
+    label: String = "${strategy.labelPrefix}+$route",
     create: (PortfolioWorkerSlot) -> PortfolioWorker,
 ): PortfolioArmFactory {
     val proves = strategy == ExecutionStrategy.COMPLETE
     val descriptor = PortfolioWorkerDescriptor(
-        label = "${strategy.labelPrefix}+$route",
-        armId = strategy.arm,
+        label = label,
+        armId = armId,
         family = strategy.family,
         withInstructions = !proves,
         startAfterIncumbent = startAfterIncumbent,
@@ -105,6 +108,6 @@ internal fun strategyArmFactory(
         executionAssumptions = assumptions,
     )
     return PortfolioArmFactory(
-        preparedPlan, strategy.arm, strategy.family, { binding(it.permitsSourceProofs) }, descriptor, create,
+        preparedPlan, armId, strategy.family, { binding(it.permitsSourceProofs) }, descriptor, create,
     )
 }

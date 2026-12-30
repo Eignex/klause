@@ -37,6 +37,7 @@ import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
@@ -680,5 +681,94 @@ class LeafRealSolverTest {
 
         assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
         assertEquals(1.021410599634374e-7, result.reals.single(), 1e-12)
+    }
+
+    @Test
+    fun `refused leaf optima on outward rounded inequality bounds should recover inward`() {
+        val tol = BigFraction.of(bigIntOf(1), bigIntOf(10_000_000))
+        val upperX = BigFraction.ONE + tol
+        val peakY = BigFraction.ofLong(2) + BigFraction.ofLong(3) * tol
+        val rightX = BigFraction.ofLong(3)
+        val rightY = BigFraction.MINUS_ONE + tol
+        val chordSlope = (rightY - peakY) * (rightX - upperX).reciprocal()
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, upperX),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
+                LinearOp.LE,
+                tol,
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, BigFraction.ofLong(-2)),
+                LinearOp.GE,
+                tol.negated(),
+            ),
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(1), Term.ofRealVar(0)),
+                listOf(BigFraction.ONE, chordSlope.negated()),
+                LinearOp.LE,
+                peakY - chordSlope * upperX,
+            ),
+            realLower = doubleArrayOf(-2.0, -10.0),
+            realUpper = doubleArrayOf(3.0, 10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, -1.0))
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample ->
+                val x = BigFraction.ofDouble(sample.approximateRealValue(0)) ?: return@FiniteSourceAcceptance false
+                val y = BigFraction.ofDouble(sample.approximateRealValue(1)) ?: return@FiniteSourceAcceptance false
+                x <= upperX && (y - BigFraction.ofLong(2) * x).abs() <= tol
+            },
+            permitsToleranceOptimum = true,
+        )
+        val context = LpSolveContext.finite(true)
+        val leaf = Sample(booleanArrayOf(), longArrayOf())
+
+        LeafRealSolver(problem, objective, context = context).use { owner ->
+            val solved = owner.solve(leaf, toleranceCheck = accept)
+            val opened = owner.openSolve(leaf, toleranceCheck = accept).use { cursor ->
+                var step = cursor.advance(workLimit = 1L)
+                while (step is LpSolveStep.Paused) step = cursor.advance(workLimit = 1L)
+                assertIs<LpSolveStep.Completed<LeafRealResult>>(step).value
+            }
+
+            for (result in listOf(solved, opened)) {
+                assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+                assertEquals(1.0, result.reals[0], 1e-6)
+                assertEquals(2.0, result.reals[1], 1e-6)
+            }
+        }
+    }
+
+    @Test
+    fun `inward leaf recovery should scale objective loss against the full source objective`() {
+        val tol = BigFraction.of(bigIntOf(1), bigIntOf(10_000_000))
+        val upperX = BigFraction.ONE + tol
+        val problem = realProblem(
+            Linear.exact(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE), LinearOp.LE, upperX),
+            intDomains = arrayOf(IntDomain(1L, 1L)),
+            realLower = doubleArrayOf(0.0, 1e16),
+            realUpper = doubleArrayOf(10.0, 1e16),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(500L),
+            constant = -9_999_999_999_999_500L,
+            realCoefficients = doubleArrayOf(-1000.0, 1.0),
+        )
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1.0 + 9.9e-8 },
+            permitsToleranceOptimum = true,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(1L))
+
+        LeafRealSolver(problem, objective, context = LpSolveContext.finite(true)).use { owner ->
+            val result = owner.solve(leaf, toleranceCheck = accept)
+
+            assertEquals(LpVerdict.FEASIBLE, result.verdict)
+            assertTrue(result.toleranceCompletion)
+            assertEquals(1.0, result.reals[0], 1e-6)
+        }
     }
 }

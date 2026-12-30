@@ -108,6 +108,7 @@ class FactorExecutionCapabilitiesTest {
             Inverse(intArrayOf(0, 1), intArrayOf(2, 3)) to domain,
             SymmetricAllDifferent(intArrayOf(0, 1)) to domainLp,
             ValuePrecede(0, 1, intArrayOf(0, 1)) to domain,
+            ValuePrecedeChain(longArrayOf(0, 1, 2), intArrayOf(0, 1, 2)) to domain,
             ArrayMinMax(0, intArrayOf(1, 2), true) to boundsLp,
             ArrayMinMax(0, intArrayOf(1, 2), false) to boundsLp,
             Product(0, 1, 2) to boundsLp,

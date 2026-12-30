@@ -313,6 +313,106 @@ class CoverColumnDominanceTest {
     }
 
     @Test
+    fun `direct non uniform WCNF should apply cover column dominance through priced unit channels`() {
+        val document = Dimacs.parseWcnf(
+            """
+            p wcnf 2 3 10
+            10 1 2 0
+            2 -1 0
+            1 -2 0
+            """.trimIndent(),
+        )
+        val shape = com.eignex.klause.solver.source.SourceSetup.prepare(
+            com.eignex.klause.solver.source.SourceSetupRequest(
+                com.eignex.klause.solver.source.SourceAttachment(document),
+                com.eignex.klause.solver.plan.ExecutionOperation.OPTIMIZE,
+                com.eignex.klause.solver.plan.FiniteEngine.BACKTRACK,
+            ),
+        ).finiteShape()
+        val objective = assertNotNull(shape.linearObjective)
+
+        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.parse("off,+dual-fix"), false)
+        val result = BacktrackSolver(prepared.problem.bake()).minimize(
+            prepared.objective ?: objective,
+            BacktrackParams(randomSeed = 0L),
+        )
+        val witness = prepared.reconstruct(assertNotNull(result.assignment))
+
+        assertTrue(prepared.changed)
+        assertFalse(witness.boolValue(0))
+        assertTrue(witness.boolValue(1))
+        assertEquals(1L, objective.evaluateLong(witness))
+    }
+
+    @Test
+    fun `multiple positive equivalence channels should sum into the covered column cost`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(0, true))),
+        )
+
+        val pins = pins(problem, mapOf(1 to 4L, 2 to 2L, 3 to 3L))
+
+        assertEquals(
+            setOf(Lit.make(0, false), Lit.make(2, false), Lit.make(3, false)),
+            pins.map { it.literals.single() }.toSet(),
+        )
+    }
+
+    @Test
+    fun `an opposite polarity equivalence channel should not admit cover dominance`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, false))),
+        )
+
+        assertTrue(pins(problem, mapOf(0 to 2L, 1 to 1L, 2 to 5L)).isEmpty())
+    }
+
+    @Test
+    fun `a shared guard channel should not admit cover dominance`() {
+        val problem = boolProblem(
+            4,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
+        )
+
+        assertTrue(pins(problem, mapOf(1 to 1L, 2 to 5L)).isEmpty())
+    }
+
+    @Test
+    fun `a negative cost equivalence channel should not admit cover dominance`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+        )
+
+        assertTrue(pins(problem, mapOf(0 to 10L, 1 to 6L, 2 to -5L)).isEmpty())
+    }
+
+    @Test
+    fun `an overflowing equivalence channel cost should not admit cover dominance`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+        )
+
+        assertTrue(pins(problem, mapOf(0 to Long.MAX_VALUE, 1 to 1L, 2 to 1L)).isEmpty())
+    }
+
+    @Test
     fun `complete solution queries should retain every assignment despite an explicit dual fix override`() {
         val clause = Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         val problem = Problem(2, 0, emptyArray(), listOf(clause))
