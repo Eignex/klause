@@ -14,10 +14,14 @@ class SearchAtomRegistry(
 ) {
     private val names = HashMap<SearchTheoryDecision, RegisteredTheoryDecision>()
     private val assertions = ArrayList<RegisteredTheoryDecision?>()
+    private var dynamicBooleanCount = 0
     private var attached = false
 
+    internal var hasRegisteredTheoryAssertions: Boolean = false
+        private set
+
     /** Total Boolean variable count in this session's namespace, including dynamic allocations. */
-    val booleanCount: Int get() = sourceBooleanCount + assertions.size / 2
+    val booleanCount: Int get() = sourceBooleanCount + dynamicBooleanCount
 
     init {
         require(sourceBooleanCount in 0..MAX_BOOLEAN_COUNT)
@@ -46,9 +50,11 @@ class SearchAtomRegistry(
                 SearchTheoryAtom(previous, complement)
             } else null
         }
-        if (negative in names || assertions.size / 2 >= maxAtoms) return null
-        val variable = sourceBooleanCount.toLong() + assertions.size / 2
+        if (negative in names || dynamicBooleanCount >= maxAtoms) return null
+        val variable = sourceBooleanCount.toLong() + dynamicBooleanCount
         if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
+        val targetSlotCount = dynamicBooleanCount * 2
+        while (assertions.size < targetSlotCount) assertions.add(null)
         val literal = variable.toInt() shl 1
         val first = RegisteredTheoryDecision(positive, literal, this)
         val second = RegisteredTheoryDecision(negative, literal xor 1, this)
@@ -56,22 +62,24 @@ class SearchAtomRegistry(
         names[negative] = second
         assertions.add(first)
         assertions.add(second)
+        dynamicBooleanCount++
+        hasRegisteredTheoryAssertions = true
         return SearchTheoryAtom(first, second)
     }
 
     internal fun allocateBoolean(admitAllocation: () -> Boolean = { true }): Int? {
-        if (assertions.size / 2 >= maxAtoms) return null
-        val variable = sourceBooleanCount.toLong() + assertions.size / 2
+        if (dynamicBooleanCount >= maxAtoms) return null
+        val variable = sourceBooleanCount.toLong() + dynamicBooleanCount
         if (variable >= MAX_BOOLEAN_COUNT || !admitAllocation()) return null
-        assertions.add(null)
-        assertions.add(null)
+        dynamicBooleanCount++
         return variable.toInt()
     }
 
     internal fun accepts(literal: Int): Boolean = literal >= 0 &&
-        (literal ushr 1).toLong() < sourceBooleanCount.toLong() + assertions.size / 2
+        (literal ushr 1).toLong() < sourceBooleanCount.toLong() + dynamicBooleanCount
 
     internal fun assertion(literal: Int): RegisteredTheoryDecision? {
+        if (!hasRegisteredTheoryAssertions) return null
         val index = literal.toLong() - sourceBooleanCount.toLong() * 2
         return if (index in 0 until assertions.size.toLong()) assertions[index.toInt()] else null
     }

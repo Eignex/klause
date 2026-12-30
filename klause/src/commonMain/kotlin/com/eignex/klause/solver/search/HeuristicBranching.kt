@@ -17,6 +17,12 @@ internal fun interface TrailUnassignListener {
 internal interface BooleanVariableBranching : VariableBranching<BranchingState>, SearchUnassignListener {
     override val tracksUnassign: Boolean get() = true
     override fun onUnassign(varRef: VarRef) = onUnassign(varRef.varId)
+
+    fun pickBool(state: BranchingState, rng: Random): Int = when (val picked = pick(state, rng)) {
+        null -> -1
+        is VarRef.Bool -> picked.varId
+        is VarRef.IntVar -> error("Boolean branching was offered integer variable ${picked.varId}")
+    }
 }
 
 /**
@@ -68,34 +74,65 @@ class HeuristicBooleanBranching internal constructor(
     // asserting clause is bumped from that clause instead, so each conflict decays the activity
     // increment exactly once however it was resolved.
     private var pendingConflict: SearchDecision? = null
+    private var pendingConflictBool: Int = -1
     private var conflictPending = false
+    private var pendingTheoryAlternatives: List<SearchDecision>? = null
 
-    override fun alternatives(context: SearchContext): List<SearchDecision>? {
-        state.context = context
-        val variable = when (val picked = heuristic.pick(state, rng)) {
-            null -> return null
-            is VarRef.Bool -> picked.varId
-            is VarRef.IntVar -> error("Boolean branching was offered integer variable ${picked.varId}")
+    internal fun nextBooleanLiteral(context: SearchContext): Int {
+        state.bind(context)
+        val variable = when (heuristic) {
+            is Vsids -> heuristic.pickBool(state, rng)
+            is BooleanVariableBranching -> heuristic.pickBool(state, rng)
+            else -> when (val picked = heuristic.pick(state, rng)) {
+                null -> -1
+                is VarRef.Bool -> picked.varId
+                is VarRef.IntVar -> error("Boolean branching was offered integer variable ${picked.varId}")
+            }
         }
+        if (variable < 0) return NO_BOOLEAN_LITERAL
         val first = if (variable in savedPhase.indices && savedPhase[variable] == PHASE_TRUE) {
             variable shl 1
         } else {
             (variable shl 1) or 1
         }
         val registry = atoms
-        if (registry != null) {
+        if (registry != null && registry.hasRegisteredTheoryAssertions) {
             val primary = registry.assertion(first)
             val secondary = registry.assertion(first xor 1)
             if (primary != null && secondary != null) {
-                return listOf(SearchDecision.Theory(primary), SearchDecision.Theory(secondary))
+                pendingTheoryAlternatives = listOf(SearchDecision.Theory(primary), SearchDecision.Theory(secondary))
+                return FALLBACK_BOOLEAN_SPLIT
             }
         }
-        return BooleanAlternatives(first)
+        return first
     }
+
+    override fun alternatives(context: SearchContext): List<SearchDecision>? {
+        pendingTheoryAlternatives?.let {
+            pendingTheoryAlternatives = null
+            return it
+        }
+        val literal = nextBooleanLiteral(context)
+        if (literal == NO_BOOLEAN_LITERAL) return null
+        if (literal == FALLBACK_BOOLEAN_SPLIT) {
+            return pendingTheoryAlternatives.also { pendingTheoryAlternatives = null }
+        }
+        return BooleanAlternatives(literal)
+    }
+
+    override fun onCommitBoolean(literal: Int, decisionLevel: Int) = Unit
 
     override fun onConflict(decision: SearchDecision?) {
         flushPendingConflict()
         pendingConflict = decision
+        pendingConflictBool = -1
+        conflictPending = true
+    }
+
+    override fun onConflictBoolean(literal: Int) {
+        flushPendingConflict()
+        pendingConflict = null
+        pendingConflictBool = literal ushr 1
         conflictPending = true
     }
 
@@ -104,11 +141,13 @@ class HeuristicBooleanBranching internal constructor(
         val bools = IntArray(literals.size) { literals[it] ushr 1 }
         heuristic.onConflict(failedVariable(), BranchingConflict(bools))
         pendingConflict = null
+        pendingConflictBool = -1
         conflictPending = false
     }
 
     override fun onRestart(decisions: Long) {
         flushPendingConflict()
+        pendingTheoryAlternatives = null
         heuristic.onRestart()
     }
 
@@ -141,14 +180,19 @@ class HeuristicBooleanBranching internal constructor(
         conflictPending = false
         val failed = failedVariable()
         pendingConflict = null
+        pendingConflictBool = -1
         if (failed != null) heuristic.onConflict(failed, BranchingConflict.Empty)
     }
 
-    private fun failedVariable(): VarRef.Bool? = when (val decision = pendingConflict) {
-        is SearchDecision.Bool -> VarRef.Bool(decision.literal ushr 1)
-        is SearchDecision.Theory -> (decision.decision as? RegisteredTheoryDecision)
-            ?.let { VarRef.Bool(it.literal ushr 1) }
-        else -> null
+    private fun failedVariable(): VarRef.Bool? {
+        val boolVar = pendingConflictBool
+        if (boolVar >= 0) return VarRef.Bool(boolVar)
+        return when (val decision = pendingConflict) {
+            is SearchDecision.Bool -> VarRef.Bool(decision.literal ushr 1)
+            is SearchDecision.Theory -> (decision.decision as? RegisteredTheoryDecision)
+                ?.let { VarRef.Bool(it.literal ushr 1) }
+            else -> null
+        }
     }
 
     internal companion object {
@@ -268,13 +312,27 @@ private class SessionBranchingState(
     private val fixedBoolCount: Int,
     private val atoms: SearchAtomRegistry?,
 ) : BranchingState {
-    var context: SearchContext? = null
+    private var context: SearchContext? = null
+    private var trail: SearchTrail? = null
+
+    fun bind(context: SearchContext) {
+        if (this.context === context) return
+        this.context = context
+        this.trail = (context as? SearchSession)?.trail
+    }
 
     override val numBoolVars: Int get() = atoms?.booleanCount ?: fixedBoolCount
 
     override val numIntVars: Int get() = 0
 
-    override fun needsBoolDecision(variable: Int): Boolean = checkNotNull(context).boolValue(variable) == null
+    override fun needsBoolDecision(variable: Int): Boolean {
+        val boundTrail = trail
+        return if (boundTrail != null) {
+            boundTrail.rawBoolValue(variable) < 0
+        } else {
+            checkNotNull(context).boolValue(variable) == null
+        }
+    }
 
     override fun needsIntDecision(variable: Int): Boolean = false
 }

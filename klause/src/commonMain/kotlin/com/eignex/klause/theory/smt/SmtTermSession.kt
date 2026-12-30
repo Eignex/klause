@@ -1823,9 +1823,18 @@ class SmtTermSession internal constructor(
                 lastCheckDecisions++
             }
 
+            override fun onCommitBoolean(literal: Int, decisionLevel: Int) {
+                lastCheckDecisions++
+            }
+
             override fun onConflict(decision: SearchDecision?) {
                 lastCheckConflicts++
                 branching.onConflict(decision)
+            }
+
+            override fun onConflictBoolean(literal: Int) {
+                lastCheckConflicts++
+                branching.onConflictBoolean(literal)
             }
 
             override fun onLearnedConflict(conflict: SearchLearnedConflict) {

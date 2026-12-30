@@ -253,20 +253,27 @@ class SearchSession(
         if (inLeafCheck) leafStateChanged = true
     }
 
-    internal fun unassignedLemmaBranch(): List<SearchDecision>? {
+    internal fun unassignedLemmaLiteral(): Int {
         val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
             requestCancellationPoll()
-            return null
+            return -1
         }
+        return literal
+    }
+
+    internal fun theoryAlternativesForLiteral(literal: Int): List<SearchDecision>? {
+        val registry = atoms ?: return null
+        if (!registry.hasRegisteredTheoryAssertions) return null
+        val positive = registry.assertion(literal) ?: return null
+        val negative = registry.assertion(literal xor 1) ?: return null
+        return listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
+    }
+
+    internal fun unassignedLemmaBranch(): List<SearchDecision>? {
+        val literal = unassignedLemmaLiteral()
         if (literal < 0) return null
-        val positive = atoms?.assertion(literal)
-        val negative = atoms?.assertion(literal xor 1)
-        return if (positive != null && negative != null) {
-            listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
-        } else {
-            BooleanAlternatives(literal)
-        }
+        return theoryAlternativesForLiteral(literal) ?: BooleanAlternatives(literal)
     }
 
     override fun atomLiteral(decision: SearchDecision): Int? = if (atoms == null) {
@@ -546,6 +553,19 @@ class SearchSession(
         return result
     }
 
+    internal fun pushBoolean(literal: Int): ComponentResult {
+        checkBindingCurrent()
+        lastPushCreatedLevel = false
+        rootConflict?.let { return it }
+        if (!owesPropagation) return recordAndDispatchLiteral(literal, recorded = null)
+        val settled = settleRetraction()
+        if (settled !is ComponentResult.Consistent) return settled
+        val result = recordAndDispatchLiteral(literal, recorded = null)
+        // Settling may already have made the decision true, and the caller still has its subtree to search.
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterBooleanDecision(literal)
+        return result
+    }
+
     // A conflict here refutes the current level, so every decision below it answers the same.
     private fun settleRetraction(): ComponentResult {
         settledConflict?.let { return it }
@@ -561,6 +581,12 @@ class SearchSession(
         return result
     }
 
+    internal fun pushBooleanAlternative(literal: Int): ComponentResult {
+        val result = pushBoolean(literal)
+        if (result is ComponentResult.Consistent && !lastPushCreatedLevel) enterBooleanDecision(literal)
+        return result
+    }
+
     internal val hasPendingPropagation: Boolean
         get() = trail.pendingAssertions.isNotEmpty() || selfPublicationsPending || owesPropagation ||
             learning.hasPendingWork(trail)
@@ -569,17 +595,23 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         if (decision !is SearchDecision.Bool) return recordNonBoolean(decision, recorded)
-        if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
-        val variable = decision.literal ushr 1
-        val value = if (decision.literal and 1 == 0) TRUE else FALSE
+        return recordAndDispatchLiteral(decision.literal, if (recorded === decision) null else recorded)
+    }
+
+    private fun recordAndDispatchLiteral(literal: Int, recorded: SearchDecision?): ComponentResult {
+        conflictResolver = null
+        conflictOwner = null
+        if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
+        val variable = literal ushr 1
+        val value = if (literal and 1 == 0) TRUE else FALSE
         when (trail.rawBoolValue(variable)) {
             value -> return ComponentResult.Consistent
             UNASSIGNED -> Unit
             else -> return ComponentResult.Conflict()
         }
-        enterDecision(recorded)
+        if (recorded == null) enterBooleanDecision(literal) else enterDecision(recorded)
         assignBool(variable, value, source = null)
-        return dispatchBoolean(decision)
+        return dispatchBooleanLiteral(literal)
     }
 
     private fun recordNonBoolean(decision: SearchDecision, recorded: SearchDecision): ComponentResult {
@@ -594,7 +626,7 @@ class SearchSession(
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
             val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
-            return recordAndDispatch(SearchDecision.Bool(literal), recorded)
+            return recordAndDispatchLiteral(literal, recorded)
         }
         var equalLower: RegisteredTheoryDecision? = null
         var equalUpper: RegisteredTheoryDecision? = null
@@ -629,18 +661,27 @@ class SearchSession(
         lastPushCreatedLevel = true
     }
 
+    private fun enterBooleanDecision(literal: Int) {
+        trail.enterBool(literal)
+        lastPushCreatedLevel = true
+    }
+
     private fun dispatch(decision: SearchDecision): ComponentResult {
         val result = runComponents(assertionRecipients) { it.assert(decision, this) }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
-    private fun dispatchBoolean(decision: SearchDecision.Bool): ComponentResult {
-        val watches = booleanWatches ?: return dispatch(decision)
-        val result = when {
-            watches.usesByteMasks -> dispatchWatchedByte(decision.literal, watches)
-            watches.usesLongMasks -> dispatchWatchedLong(decision.literal, watches)
-            else -> dispatchWatchedWide(decision.literal, watches)
+    private fun dispatchBooleanLiteral(literal: Int): ComponentResult {
+        val watches = booleanWatches
+        val result = if (watches != null) {
+            when {
+                watches.usesByteMasks -> dispatchWatchedByte(literal, watches)
+                watches.usesLongMasks -> dispatchWatchedLong(literal, watches)
+                else -> dispatchWatchedWide(literal, watches)
+            }
+        } else {
+            runComponents(assertionRecipients) { it.assertBoolean(literal, this) }
         }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
@@ -750,7 +791,7 @@ class SearchSession(
                         else -> deliverIndexedWideRange(queue, watches)
                     }
                 } else {
-                    deliverToRecipients(SearchDecision.Bool(trail.boolTrail[pos]), queue.headSource)
+                    deliverBooleanToRecipients(trail.boolTrail[pos], queue.headSource)
                 }
             } else {
                 deliverExplicitDecision(queue.headDecision, queue.headSource)
@@ -1007,6 +1048,25 @@ class SearchSession(
             if (component !== source) {
                 activeComponent = component
                 val result = component.assert(asserted, this)
+                activeComponent = null
+                if (result !is ComponentResult.Consistent) {
+                    if (result is ComponentResult.Conflict) queue.removeFirst()
+                    return noteRootConflict(recordConflict(component, result))
+                }
+            }
+            queue.headNextComponent++
+        }
+        return ComponentResult.Consistent
+    }
+
+    private fun deliverBooleanToRecipients(literal: Int, source: SearchComponent?): ComponentResult {
+        val queue = trail.pendingAssertions
+        val recipients = assertionRecipients
+        while (queue.headNextComponent < recipients.size) {
+            val component = recipients[queue.headNextComponent]
+            if (component !== source) {
+                activeComponent = component
+                val result = component.assertBoolean(literal, this)
                 activeComponent = null
                 if (result !is ComponentResult.Consistent) {
                     if (result is ComponentResult.Conflict) queue.removeFirst()

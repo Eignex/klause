@@ -68,11 +68,19 @@ internal class SmtBranching : BooleanVariableBranching, BranchingState {
     override fun fresh(): SmtBranching = SmtBranching()
 
     override fun pick(state: BranchingState, rng: Random): VarRef.Bool? {
-        if (drained) return null
+        val variable = pickBool(state, rng)
+        return if (variable >= 0) VarRef.Bool(variable) else null
+    }
+
+    override fun pickBool(state: BranchingState, rng: Random): Int {
+        if (drained) return -1
         trail = state
-        val picked = activity.pick(this, rng) as VarRef.Bool?
-        drained = picked == null
-        return picked?.let { VarRef.Bool(variables[it.varId]) }
+        val slot = activity.pickBool(this, rng)
+        if (slot < 0) {
+            drained = true
+            return -1
+        }
+        return variables[slot]
     }
 
     override fun onUnassign(variable: Int) {

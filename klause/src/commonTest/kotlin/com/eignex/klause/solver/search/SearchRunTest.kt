@@ -531,7 +531,133 @@ class SearchRunTest {
         assertIs<SearchRunEvent.Satisfied>(run.next())
         assertEquals(SearchRunEvent.Exhausted, run.next())
     }
+
+    @Test
+    fun `primitive Boolean splits should dispatch without boxing on observer accounting or component callbacks`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 0)
+        var boxedCalls = 0
+        var unboxedAsserts = 0
+        var unboxedCommits = 0
+        var unboxedConflicts = 0
+        var unboxedRecorded = 0
+        val component = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                boxedCalls++
+                return ComponentResult.Consistent
+            }
+
+            override fun assertBoolean(literal: Int, context: SearchContext): ComponentResult {
+                unboxedAsserts++
+                // Reject literal 0 (x0 = true) immediately so both conflict and commit paths are exercised.
+                return if (literal == 0) ComponentResult.Conflict() else ComponentResult.Consistent
+            }
+        }
+        val controls = SearchExecutionControlAdapter(
+            accounting = object : SearchExecutionAccounting {
+                override fun recordDecision(decision: SearchDecision): Boolean {
+                    boxedCalls++
+                    return true
+                }
+
+                override fun recordBooleanDecision(literal: Int): Boolean {
+                    unboxedRecorded++
+                    return true
+                }
+            },
+        )
+        val session = SearchSession(listOf(component), atoms = atoms, executionControls = controls)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val x0 = checkNotNull(session.allocateBoolean())
+        val x1 = checkNotNull(session.allocateBoolean())
+        val x2 = checkNotNull(session.allocateBoolean())
+        // Permanent lemma forces branching on x0 = true first (immediate conflict), then x0 = false, then x1, x2.
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(Lit.make(x0, true), Lit.make(x1, true)))),
+        )
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(Lit.make(x1, false), Lit.make(x2, true)))),
+        )
+        val observer = object : SearchRunObserver {
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                boxedCalls++
+            }
+
+            override fun onCommitBoolean(literal: Int, decisionLevel: Int) {
+                unboxedCommits++
+            }
+
+            override fun onConflict(decision: SearchDecision?) {
+                if (decision != null) boxedCalls++
+            }
+
+            override fun onConflictBoolean(literal: Int) {
+                unboxedConflicts++
+            }
+        }
+
+        val run = session.openRun(0, booleanBranching = BooleanBranching.None, observer = observer)
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertEquals(0, boxedCalls)
+        assertTrue(unboxedAsserts > 0)
+        assertTrue(unboxedCommits > 0)
+        assertTrue(unboxedConflicts > 0)
+        assertTrue(unboxedRecorded > 0)
+        assertEquals(false, satisfied.model.valueOf(SearchBoolValue(x0)))
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue(x1)))
+    }
+
+    @Test
+    fun `retainBooleanRoot should retain a primitive Boolean split frame`() {
+        val session = initializedSession(freeBooleans(2))
+        var pausedOnce = false
+        val run = session.openRun(2)
+        run.pauseBeforeDecision = {
+            val shouldPause = !pausedOnce && session.decisionLevel == 1
+            if (shouldPause) pausedOnce = true
+            shouldPause
+        }
+
+        assertEquals(SearchRunEvent.Paused, run.next())
+        assertTrue(run.retainBooleanRoot(Lit.make(0, false)))
+
+        val first = assertIs<SearchRunEvent.Satisfied>(run.next()).model
+        val second = assertIs<SearchRunEvent.Satisfied>(run.next()).model
+        assertEquals(SearchRunEvent.Exhausted, run.next())
+        assertEquals(false, first.valueOf(SearchBoolValue(0)))
+        assertEquals(false, second.valueOf(SearchBoolValue(0)))
+    }
+
+    @Test
+    fun `permanent lemma over registered theory atom should still branch through theory decisions`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 0)
+        val seenTheory = ArrayList<SearchTheoryDecision>()
+        val component = object : SearchComponent {
+            override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+                if (decision is SearchDecision.Theory) {
+                    val registered = decision.decision as? RegisteredTheoryDecision
+                    if (registered != null) seenTheory += registered.payload
+                }
+                return ComponentResult.Consistent
+            }
+        }
+        val session = SearchSession(listOf(component), atoms = atoms)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        val plain = checkNotNull(session.allocateBoolean())
+        val atom = checkNotNull(session.registerAtom(TestTheoryTag("pos"), TestTheoryTag("neg")))
+        assertIs<ComponentResult.Consistent>(
+            session.addLemma(SearchExplanation(intArrayOf(atom.positive.literal, Lit.make(plain, true)))),
+        )
+
+        val run = session.openRun(0, booleanBranching = BooleanBranching.None)
+        val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+
+        assertTrue(TestTheoryTag("pos") in seenTheory)
+        assertEquals(true, satisfied.model.valueOf(SearchBoolValue(atom.positive.literal ushr 1)))
+    }
 }
+
+private data class TestTheoryTag(val name: String) : SearchTheoryDecision
 
 // Applying this step refutes its level; the next step, if any, is the consequence that refutation yields.
 private class CascadeStep(
