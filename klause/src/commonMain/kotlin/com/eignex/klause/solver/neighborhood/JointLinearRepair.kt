@@ -114,7 +114,7 @@ internal class JointLinearRepair(
     val work: Long get() = state.work.spent + funding.spent / LP_WORK_PER_NODE + preparationWork +
         (selection?.visitedEntries ?: 0)
     val stats: SolveStats get() = SolveStats(openTheory = state.work.snapshot(), smt = state.smt.snapshot().copy(
-        completeSearchStages = (observations() + mapOf(
+        completeSearchStages = stages + mapOf(
             "jointRepairSelectedIntegers" to (selection?.selectedIntegers ?: 0),
             "jointRepairConnectivityVisits" to (selection?.visitedEntries ?: 0),
             // No refutation seeds a proposal; the zeros keep the recorded key set.

@@ -180,9 +180,7 @@ internal data class BacktrackWorkerConfig(
                 params = searchParams,
                 lpConfig = cfg,
                 solveContext = context,
-                readExternalBound = {
-                    readBound().also { observedCutoff = it }
-                },
+                readExternalBound = readBound,
                 bnbConfig = BnbConfig(
                     branchingMode = if (searchParams.lpPlan.branching) {
                         BnbBranchingMode.RELIABILITY_PSEUDOCOST
