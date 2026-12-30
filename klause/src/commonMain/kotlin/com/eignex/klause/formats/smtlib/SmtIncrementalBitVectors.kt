@@ -38,6 +38,17 @@ internal class SmtIncrementalBitVectors(
     private data class WordIteKey(val condition: Int, val whenTrue: List<Int>, val whenFalse: List<Int>)
     private data class IntToBvKey(val integerKey: Any, val width: Int)
 
+    // Word cache keys can also contain ordinary circuit lists, so equality and hashing follow List.
+    private class LiteralWord(val literals: IntArray) : AbstractList<Int>(), RandomAccess {
+        override val size: Int get() = literals.size
+        override fun get(index: Int): Int = literals[index]
+        override fun hashCode(): Int = literals.contentHashCode()
+        override fun equals(other: Any?): Boolean =
+            if (other is LiteralWord) literals.contentEquals(other.literals) else super.equals(other)
+    }
+
+    private fun List<Int>.wordLiterals(): IntArray = if (this is LiteralWord) literals else toIntArray()
+
     private val iteCache = GenerationalCache<IteKey, Int>(gateCacheLimit)
     private val wordOpCache = GenerationalCache<WordOpKey, SmtTerm>(gateCacheLimit)
     private val wordIteCache = GenerationalCache<WordIteKey, SmtTerm>(gateCacheLimit)
@@ -53,7 +64,7 @@ internal class SmtIncrementalBitVectors(
 
     private fun resolvedBits(term: SmtTerm): List<Int> {
         val raw = termSession.bvLiterals(term)
-        return List(raw.size) { resolve(raw[it]) }
+        return LiteralWord(IntArray(raw.size) { resolve(raw[it]) })
     }
 
     private fun canEagerlyBlast(estimatedClauses: Long): Boolean {
@@ -641,7 +652,8 @@ internal class SmtIncrementalBitVectors(
         condition: Int = -1,
     ): List<Int> {
         if (termSession.isRootUnsat()) return List(if (kind.predicate) 1 else left.size) { gates.zero }
-        return termSession.registerLazyBvOp(kind, left.toIntArray(), right.toIntArray(), condition).toList()
+        val result = termSession.registerLazyBvOp(kind, left.wordLiterals(), right.wordLiterals(), condition)
+        return LiteralWord(result)
     }
 
     private fun countNonTrivialPairBits(left: List<Int>, right: List<Int>): Int {
@@ -745,7 +757,7 @@ internal class SmtIncrementalBitVectors(
         return count
     }
 
-    private fun bvTerm(bits: List<Int>): SmtTerm = termSession.bvFromLiterals(IntArray(bits.size) { bits[it] })
+    private fun bvTerm(bits: List<Int>): SmtTerm = termSession.bvFromLiterals(bits.wordLiterals())
 
     private fun parsePositiveWidth(text: String): Int {
         if (text.isEmpty() || text.any { it !in '0'..'9' } || text.all { it == '0' }) bail()
