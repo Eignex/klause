@@ -6,10 +6,13 @@ internal fun smtArrayEntries(entries: ArrayList<Pair<SmtValue, SmtValue>>): List
     SharedArrayEntries.adopt(entries)
 
 internal fun smtArrayStore(base: SmtValue.Array, index: SmtValue, value: SmtValue): SmtValue.Array =
-    base.copy(entries = SharedArrayEntries.wrap(base.entries).append(index to value))
+    base.copy(entries = base.updates.append(index to value))
+
+// The entries by the segments they share with other versions of the array. A plain list is one segment.
+private val SmtValue.Array.updates: SharedArrayEntries get() = SharedArrayEntries.wrap(entries)
 
 internal fun smtArraySelect(array: SmtValue.Array, index: SmtValue, values: SmtModelValues): SmtValue? {
-    forEachEntryReversed(array.entries) { key, value ->
+    array.updates.forEachReversed { key, value ->
         values.checkpoint()
         if (index === key) return value
         when (values.equal(index, key)) {
@@ -26,7 +29,7 @@ internal fun smtArraysEqual(left: SmtValue.Array, right: SmtValue.Array, values:
     if (left === right) return true
     if (left.sort != right.sort) return false
     if (left.default === right.default) {
-        val common = SharedArrayEntries.commonPrefixLength(left.entries, right.entries, values)
+        val common = left.updates.commonPrefixLength(right.updates, values)
         return smtSharedPrefixArraysEqual(left, right, common, values)
     }
     val leftKeys = KeyedArray.of(left, values)
@@ -65,10 +68,10 @@ internal fun smtArraysEqual(left: SmtValue.Array, right: SmtValue.Array, values:
         if (!present) indexes += index
         return true
     }
-    forEachEntryForward(left.entries) { index, _ ->
+    left.updates.forEachForwardAfter(0) { index, _ ->
         if (!checkIndex(index)) return false
     }
-    forEachEntryForward(right.entries) { index, _ ->
+    right.updates.forEachForwardAfter(0) { index, _ ->
         if (!checkIndex(index)) return false
     }
     return smtDefaultsEqual(left, right, indexes.size, unavailable, values)
@@ -85,8 +88,8 @@ private fun smtSharedPrefixArraysEqual(
     val rightSuffix = right.entries.size - common
     if (leftSuffix == 0 && rightSuffix == 0) return true
     if (leftSuffix == 1 && rightSuffix == 1) {
-        val (lk, lv) = lastEntryOf(left.entries)
-        val (rk, rv) = lastEntryOf(right.entries)
+        val (lk, lv) = left.updates.lastEntry()
+        val (rk, rv) = right.updates.lastEntry()
         val sameKey = if (lk === rk) true else values.equal(lk, rk)
         if (sameKey == true) return if (lv === rv) true else values.equal(lv, rv)
     }
@@ -105,10 +108,10 @@ private fun smtSharedPrefixArraysEqual(
         }
         return true
     }
-    forEachEntryAfter(left.entries, common) { index, _ ->
+    left.updates.forEachForwardAfter(common) { index, _ ->
         if (!checkIndex(index)) return false
     }
-    forEachEntryAfter(right.entries, common) { index, _ ->
+    right.updates.forEachForwardAfter(common) { index, _ ->
         if (!checkIndex(index)) return false
     }
     return if (unavailable) null else true
@@ -122,14 +125,14 @@ private fun smtKeyedSharedPrefixEqual(
     values: SmtModelValues,
 ): Boolean? {
     val leftSuffix = HashMap<Any, Any>()
-    forEachEntryAfter(left.entries, common) { index, element ->
+    left.updates.forEachForwardAfter(common) { index, element ->
         values.checkpoint()
         val k = values.equalityKey(index) ?: return null
         val v = values.equalityKey(element) ?: return null
         leftSuffix[k] = v
     }
     val rightSuffix = HashMap<Any, Any>()
-    forEachEntryAfter(right.entries, common) { index, element ->
+    right.updates.forEachForwardAfter(common) { index, element ->
         values.checkpoint()
         val k = values.equalityKey(index) ?: return null
         val v = values.equalityKey(element) ?: return null
@@ -150,10 +153,10 @@ private fun smtKeyedSharedPrefixEqual(
         if (k !in leftSuffix) needPrefix[k] = rv
     }
     if (needPrefix.isEmpty()) return true
-    forEachEntryReversedPrefix(left.entries, common) { index, element ->
+    left.updates.forEachReversedPrefix(common) { index, element ->
         values.checkpoint()
         val pk = values.equalityKey(index) ?: return null
-        val expected = needPrefix.remove(pk) ?: return@forEachEntryReversedPrefix
+        val expected = needPrefix.remove(pk) ?: return@forEachReversedPrefix
         val pv = values.equalityKey(element) ?: return null
         if (pv != expected) return false
         if (needPrefix.isEmpty()) return true
@@ -193,7 +196,7 @@ private class KeyedArray(val elements: Map<Any, Any>, private val default: Any) 
         fun of(array: SmtValue.Array, values: SmtModelValues): KeyedArray? {
             val default = values.equalityKey(array.default) ?: return null
             val elements = HashMap<Any, Any>()
-            forEachEntryForward(array.entries) { index, element ->
+            array.updates.forEachForwardAfter(0) { index, element ->
                 values.checkpoint()
                 elements[values.equalityKey(index) ?: return null] = values.equalityKey(element) ?: return null
             }
@@ -295,6 +298,29 @@ internal class SharedArrayEntries private constructor(
         }
     }
 
+    // How many first updates both lists read from the same segments.
+    fun commonPrefixLength(other: SharedArrayEntries, values: SmtModelValues): Int {
+        var a = this
+        var b = other
+        if (a.storage === b.storage) return a.prefixSize + minOf(a.localSize, b.localSize)
+        while (a.segmentDepth > b.segmentDepth) {
+            values.checkpoint()
+            val next = a.jump
+            a = (if (next != null && next.segmentDepth >= b.segmentDepth) next else a.prefix) ?: return 0
+        }
+        while (b.segmentDepth > a.segmentDepth) {
+            values.checkpoint()
+            val next = b.jump
+            b = (if (next != null && next.segmentDepth >= a.segmentDepth) next else b.prefix) ?: return 0
+        }
+        while (true) {
+            values.checkpoint()
+            if (a.storage === b.storage) return a.prefixSize + minOf(a.localSize, b.localSize)
+            a = a.prefix ?: return 0
+            b = b.prefix ?: return 0
+        }
+    }
+
     companion object {
         fun adopt(entries: ArrayList<Pair<SmtValue, SmtValue>>): SharedArrayEntries =
             SharedArrayEntries(null, null, entries, entries.size, entries)
@@ -310,122 +336,6 @@ internal class SharedArrayEntries private constructor(
             } else {
                 parent
             }
-        }
-
-        fun commonPrefixLength(
-            left: List<Pair<SmtValue, SmtValue>>,
-            right: List<Pair<SmtValue, SmtValue>>,
-            values: SmtModelValues,
-        ): Int {
-            if (left === right) return left.size
-            val leftShared = left as? SharedArrayEntries
-            val rightShared = right as? SharedArrayEntries
-            if (leftShared != null && rightShared != null) {
-                return sharedCommonPrefixLength(leftShared, rightShared, values)
-            }
-            if (leftShared != null) return rootPrefixLength(leftShared, right, values)
-            if (rightShared != null) return rootPrefixLength(rightShared, left, values)
-            return 0
-        }
-
-        private fun rootPrefixLength(
-            shared: SharedArrayEntries,
-            plain: List<Pair<SmtValue, SmtValue>>,
-            values: SmtModelValues,
-        ): Int {
-            var node: SharedArrayEntries? = shared
-            while (node != null) {
-                values.checkpoint()
-                if (node.prefix == null) {
-                    return if (node.storage === plain) minOf(node.size, plain.size) else 0
-                }
-                node = node.jump ?: node.prefix
-            }
-            return 0
-        }
-
-        private fun sharedCommonPrefixLength(
-            left: SharedArrayEntries,
-            right: SharedArrayEntries,
-            values: SmtModelValues,
-        ): Int {
-            var a = left
-            var b = right
-            if (a.storage === b.storage) return a.prefixSize + minOf(a.localSize, b.localSize)
-            while (a.segmentDepth > b.segmentDepth) {
-                values.checkpoint()
-                val next = a.jump
-                a = (if (next != null && next.segmentDepth >= b.segmentDepth) next else a.prefix) ?: return 0
-            }
-            while (b.segmentDepth > a.segmentDepth) {
-                values.checkpoint()
-                val next = b.jump
-                b = (if (next != null && next.segmentDepth >= a.segmentDepth) next else b.prefix) ?: return 0
-            }
-            while (true) {
-                values.checkpoint()
-                if (a.storage === b.storage) return a.prefixSize + minOf(a.localSize, b.localSize)
-                a = a.prefix ?: return 0
-                b = b.prefix ?: return 0
-            }
-        }
-    }
-}
-
-private fun lastEntryOf(entries: List<Pair<SmtValue, SmtValue>>): Pair<SmtValue, SmtValue> =
-    if (entries is SharedArrayEntries) entries.lastEntry() else entries[entries.lastIndex]
-
-private inline fun forEachEntryReversed(
-    entries: List<Pair<SmtValue, SmtValue>>,
-    action: (SmtValue, SmtValue) -> Unit,
-) {
-    if (entries is SharedArrayEntries) {
-        entries.forEachReversed(action)
-    } else {
-        for (i in entries.lastIndex downTo 0) {
-            val entry = entries[i]
-            action(entry.first, entry.second)
-        }
-    }
-}
-
-private inline fun forEachEntryForward(
-    entries: List<Pair<SmtValue, SmtValue>>,
-    action: (SmtValue, SmtValue) -> Unit,
-) {
-    if (entries is SharedArrayEntries) {
-        entries.forEachForwardAfter(0, action)
-    } else {
-        for (entry in entries) action(entry.first, entry.second)
-    }
-}
-
-private inline fun forEachEntryAfter(
-    entries: List<Pair<SmtValue, SmtValue>>,
-    startIndex: Int,
-    action: (SmtValue, SmtValue) -> Unit,
-) {
-    if (entries is SharedArrayEntries) {
-        entries.forEachForwardAfter(startIndex, action)
-    } else {
-        for (i in startIndex until entries.size) {
-            val entry = entries[i]
-            action(entry.first, entry.second)
-        }
-    }
-}
-
-private inline fun forEachEntryReversedPrefix(
-    entries: List<Pair<SmtValue, SmtValue>>,
-    endExclusive: Int,
-    action: (SmtValue, SmtValue) -> Unit,
-) {
-    if (entries is SharedArrayEntries) {
-        entries.forEachReversedPrefix(endExclusive, action)
-    } else {
-        for (i in endExclusive - 1 downTo 0) {
-            val entry = entries[i]
-            action(entry.first, entry.second)
         }
     }
 }
