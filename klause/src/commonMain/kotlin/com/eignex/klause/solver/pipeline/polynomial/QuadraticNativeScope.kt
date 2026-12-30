@@ -76,7 +76,9 @@ internal class QuadraticNativeScope private constructor(
 
     private inner class Token(private val quadratic: Boolean) : ExecutionControl() {
         override fun isCancelled(): Boolean = stopped
-        override fun deadline() = stop.deadline()
+        override fun deadline() = if (stop.workScheduled) null else stop.deadline()
+        override val workScheduled: Boolean get() = stop.workScheduled
+        override val stopPolling get() = stop.stopPolling
         override val accounting: WorkMeter = WorkMeter(::recordWork)
         private fun recordWork(units: Long) {
             require(units >= 0)

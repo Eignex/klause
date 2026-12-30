@@ -23,6 +23,7 @@ internal class LocalSearchProgress(
     fun charge(moves: Long) {
         params.nodeBudget?.allowance?.spendMoves(moves - charged)
         charged = moves
+        checkpoint?.settleMoves(moves)
         checkpoint?.settleWork()
     }
 

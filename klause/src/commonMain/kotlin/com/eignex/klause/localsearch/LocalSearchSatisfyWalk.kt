@@ -92,6 +92,7 @@ internal fun LocalSearchEngine.streamImpl(
                         if (checkpoint == null) return@sequence
                         pause()
                     }
+                    if (params.nodeBudget?.allowance?.movesLeft() == 0L) return@sequence
                     window.open()
                 }
                 val continuousCandidate = if (checkContinuousStart) {

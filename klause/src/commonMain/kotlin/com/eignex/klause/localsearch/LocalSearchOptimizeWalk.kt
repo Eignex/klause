@@ -161,7 +161,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     suspend fun SequenceScope<MinimizeResult?>.pauseWeights(): Boolean {
         partialWeights = true
         awaitResumption()
-        if (cancelled) return false
+        if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) return false
         partialWeights = false
         return true
     }
@@ -212,7 +212,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         if (params.nodeBudget?.allowance?.movesLeft() == 0L) break
         if (window.isDue()) {
             if (params.cancellation()) awaitResumption()
-            if (cancelled) break
+            if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
             window.open()
         }
         if (checkInitialCompletion && totalFlips >= nextMoveCompletion) {
@@ -271,7 +271,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
             // descent step is negligible against the step's own cost.
             if (params.cancellation()) awaitResumption()
-            if (cancelled) break
+            if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
             // Score the live assignment without copying it; the snapshot is taken only on a strict
             // improvement, so the steady state allocates nothing per iteration.
             if (completer != null && liveCompletion == null) {
@@ -393,7 +393,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 // misses spend the resample allowance.
                 FeasibleDescent.SelfOwned -> {
                     val m = if (completionsSpent) null else pickMove(feasibleStrategy)
-                    if (cancelled) break
+                    if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
                     totalFlips += state.proposalWork
                     state.proposalWork = 0L
                     if (m != null) {
@@ -434,7 +434,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         }
         val activeStrategy = if (unified) descentStrategy else strategy
         val move = pickMove(activeStrategy)
-        if (cancelled) break
+        if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
         if (move == null) {
             if (params.cancellation()) {
                 window.expire()

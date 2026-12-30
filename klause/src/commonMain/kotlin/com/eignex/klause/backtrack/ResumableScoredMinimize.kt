@@ -55,6 +55,7 @@ internal class ResumableScoredMinimize(
         { sink.search.searchWork },
         { traversal.lpWork() },
         { traversal.propagationWork() },
+        theoryWork = { traversal.componentWork() },
     )
     private val params = if (!pausable) params0 else params0.copy(
         cancellation = cancelledWhen(
