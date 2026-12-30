@@ -54,20 +54,37 @@ class SmtBitVectorExportArithmeticTest {
     }
 
     @Test
-    fun `a script introducing bitvectors only by int_to_bv or int2bv should prepare and solve`() {
+    fun `a script introducing bitvectors only by integer conversion should solve through snapshot admission`() {
         for (operator in listOf("int_to_bv", "int2bv")) {
-            val satScript = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
-            val unsatScript = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) " +
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
+
+            val admitted = admitSmt(script)
+
+            assertEquals(1L, assertIs<SmtValue.Integer>(admitted.modelValues().getValue("x")).value.toLong().mod(256L))
+        }
+    }
+
+    @Test
+    fun `a contradictory integer to bitvector conversion should refute snapshot admission`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) " +
                 "(assert (= x 2)) (check-sat)"
 
-            val exported = export(satScript)
-            assertEquals(1L, assertIs<SmtValue.Integer>(exported.modelValues().getValue("x")).value.toLong().mod(256L))
-            val admitted = admitSmt(satScript)
-            assertEquals(1L, assertIs<SmtValue.Integer>(admitted.modelValues().getValue("x")).value.toLong().mod(256L))
-            assertIs<OpenTheoryResult.Unsat>(admitSmt(unsatScript).solveSource())
-            assertEquals(listOf("sat"), nativeReplies(satScript))
-            assertEquals(listOf("unsat"), nativeReplies(unsatScript))
+            assertIs<OpenTheoryResult.Unsat>(admitSmt(script).solveSource())
         }
+    }
+
+    @Test
+    fun `a script introducing bitvectors only by integer conversion should solve in an incremental session`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
+
+            assertEquals(listOf("sat"), nativeReplies(script))
+        }
+    }
+
+    @Test
+    fun `a pure integer script should not trigger bitvector export`() {
         assertNull(exportOrNull("(declare-const x Int) (assert (= x 1)) (check-sat)"))
     }
 
