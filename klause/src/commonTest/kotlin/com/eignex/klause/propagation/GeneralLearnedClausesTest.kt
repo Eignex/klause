@@ -301,7 +301,7 @@ class GeneralLearnedClausesTest {
     }
 
     @Test
-    fun `backtrack solver solves pigeonhole and feasible all different integer models soundly`() {
+    fun `backtrack solver proves pigeonhole integer model unsatisfiable`() {
         val unsatModel = Problem(
             numBoolVars = 0,
             numIntVars = 5,
@@ -315,7 +315,10 @@ class GeneralLearnedClausesTest {
             BacktrackParams(maxLearnedClauses = 16, tieredLearnedDb = true, randomSeed = 0L),
         )
         assertIs<SolveResult.Unsat>(unsatResult)
+    }
 
+    @Test
+    fun `backtrack solver finds valid witness for feasible all different integer model`() {
         val satModel = Problem(
             numBoolVars = 0,
             numIntVars = 6,
