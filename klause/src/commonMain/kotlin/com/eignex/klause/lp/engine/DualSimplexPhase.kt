@@ -755,6 +755,8 @@ internal class DualSimplexPhase(
         feasibilityOnly: Boolean,
         fixedColumns: BooleanArray?,
     ): Boolean {
+        val a = pivotRowEntries[j]
+        if (a == 0.0) return true
         val side = status[j]
         if (side == VarStatus.BASIC || side == VarStatus.FIXED || (fixedColumns?.get(j) ?: model.fixed(j))) {
             return true
@@ -762,8 +764,6 @@ internal class DualSimplexPhase(
         // An unenforced row's slack never enters — it is conceptually basic forever (and the
         // reconciliation above seats it, so a nonbasic one cannot appear mid-loop).
         if (enforced != null && j >= model.n && !enforced[j - model.n]) return true
-        val a = pivotRowEntries[j]
-        if (a == 0.0) return true
         if (!a.isFinite()) return false
         val atLower = side == VarStatus.AT_LOWER
         val free = side == VarStatus.FREE
