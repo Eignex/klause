@@ -93,6 +93,12 @@ internal class SearchTrail {
         return if (packed < 0L) 0 else packed.toInt() ushr 1
     }
 
+    fun falseLevel(literal: Int): Int {
+        val packed = packedAssignment(literal ushr 1)
+        if (packed < 0L || (packed.toInt() xor literal) and 1 != 0) return -1
+        return packed.toInt() ushr 1
+    }
+
     fun reasonFor(variable: Int): SearchExplanation? = boolReasons[variable]
 
     internal fun releaseLearning() {

@@ -11,6 +11,9 @@ internal interface ClauseWatchHost {
     // 0 when the literal's variable is unassigned.
     fun levelOf(literal: Int): Int
 
+    // A falsified root literal has level zero. Other truth values have no falsification level.
+    fun falseLevel(literal: Int): Int = if (truth(literal) == false) levelOf(literal) else -1
+
     fun implied(clause: Int, literal: Int): ComponentResult
 
     fun conflicted(clause: Int): ComponentResult

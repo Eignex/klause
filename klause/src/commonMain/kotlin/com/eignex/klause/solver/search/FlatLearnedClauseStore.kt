@@ -890,12 +890,9 @@ internal class FlatLearnedClauseStore(
         val len = page.length[slot]
         if (len < 2) return 0
         val start = page.start[slot]
-        val l1 = literalPool[physical(start + 1)]
-        if (host.truth(l1) != false) return 0
-        val l0 = literalPool[physical(start)]
-        if (host.truth(l0) == null) return 0
-        val level0 = host.levelOf(l0)
-        val level1 = host.levelOf(l1)
+        val level1 = host.falseLevel(literalPool[physical(start + 1)])
+        if (level1 < 0) return 0
+        val level0 = host.levelOf(literalPool[physical(start)])
         return if (level0 > level1) level0 else 0
     }
 
