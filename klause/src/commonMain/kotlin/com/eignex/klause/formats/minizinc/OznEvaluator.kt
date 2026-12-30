@@ -312,7 +312,7 @@ internal class OznEvaluator(items: List<OznItem>) {
             "string_length" -> {
                 val s = singleArg(c.name, args) as? OznValue.StringV
                     ?: failOzn("string_length: expected string")
-                OznValue.IntV(s.value.length.toLong())
+                OznValue.IntV(unicodeCodePointCount(s.value).toLong())
             }
 
             "card" -> evalCard(args)
@@ -398,13 +398,18 @@ internal class OznEvaluator(items: List<OznItem>) {
         val overloads = functions[name] ?: failOzn("unknown function `$name` in .ozn output")
         var chosen: OznItem.FunDecl? = null
         var bestScore = -1
+        var ambiguous = false
         for (decl in overloads) {
             val score = matchOverloadScore(decl.params, args) ?: continue
             if (score > bestScore) {
                 bestScore = score
                 chosen = decl
+                ambiguous = false
+            } else if (score == bestScore) {
+                ambiguous = true
             }
         }
+        if (ambiguous) failOzn("ambiguous overload for `$name` with ${args.size} argument(s)")
         val target = chosen ?: failOzn("no matching overload for `$name` with ${args.size} argument(s)")
         ctx.work.charge(1L)
         val locals = HashMap<String, OznValue>(target.params.size)
@@ -749,6 +754,20 @@ private fun matchOverloadScore(params: List<OznParam>, args: List<OznValue>): In
     return score
 }
 
+private fun unicodeCodePointCount(text: String): Int {
+    var count = 0
+    var i = 0
+    while (i < text.length) {
+        if (text[i].isHighSurrogate() && i + 1 < text.length && text[i + 1].isLowSurrogate()) {
+            i += 2
+        } else {
+            i++
+        }
+        count++
+    }
+    return count
+}
+
 private fun matchParamScore(param: OznParam, arg: OznValue): Int? = when {
     arg is OznValue.AbsentV -> when {
         param.isOpt -> SCORE_OPT_MATCH
@@ -760,8 +779,15 @@ private fun matchParamScore(param: OznParam, arg: OznValue): Int? = when {
         SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
     param.kind == OznParamKind.SET && (arg is OznValue.SetV || arg is OznValue.RangeV) ->
         SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.SCALAR &&
-        (arg is OznValue.IntV || arg is OznValue.FloatV || arg is OznValue.BoolV || arg is OznValue.StringV) ->
+    param.kind == OznParamKind.INT && arg is OznValue.IntV ->
+        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
+    param.kind == OznParamKind.FLOAT && arg is OznValue.FloatV ->
+        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
+    param.kind == OznParamKind.FLOAT && arg is OznValue.IntV ->
+        SCORE_COERCED_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
+    param.kind == OznParamKind.BOOL && arg is OznValue.BoolV ->
+        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
+    param.kind == OznParamKind.STRING && arg is OznValue.StringV ->
         SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
     else -> null
 }
@@ -769,7 +795,8 @@ private fun matchParamScore(param: OznParam, arg: OznValue): Int? = when {
 private const val SCORE_ANY_MATCH = 1
 private const val SCORE_OPT_MATCH = 2
 private const val SCORE_NON_OPT_BONUS = 2
-private const val SCORE_EXACT_KIND = 4
+private const val SCORE_COERCED_KIND = 3
+private const val SCORE_EXACT_KIND = 5
 
 private fun reduceNumeric(args: List<OznValue>, takeMin: Boolean): OznValue {
     val singleSet = if (args.size == 1) reduceSingleSet(args[0], takeMin) else null
@@ -873,5 +900,5 @@ private fun letReferencesAny(expr: OznExpr.Let, names: Set<String>): Boolean {
         if (decl.initializer != null && exprReferencesAny(decl.initializer, active)) return true
         active = active - decl.name
     }
-    return exprReferencesAny(expr.body, active) || expr.indices.any { exprReferencesAny(it, active) }
+    return exprReferencesAny(expr.body, active)
 }

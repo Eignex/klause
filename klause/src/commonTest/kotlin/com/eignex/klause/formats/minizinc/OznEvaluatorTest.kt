@@ -516,4 +516,30 @@ class OznEvaluatorTest {
         )
         assertEquals("e = C(2);\n", ctorOut)
     }
+
+    @Test
+    fun `scalar function overloads should dispatch by scalar type and reject ambiguous matches`() {
+        val overloaded = """
+            output [f(1), " ", f(true), " ", f(1.5), " ", f("ok")];
+            function string : f(int: x) = "int";
+            function string : f(bool: x) = "bool";
+            function string : f(float: x) = "float";
+            function string : f(string: x) = "string";
+        """.trimIndent()
+        assertEquals("int bool float string\n", render(overloaded))
+
+        val ambiguous = """
+            output [g(1)];
+            function string : g(int: x) = "first";
+            function string : g(int: x) = "second";
+        """.trimIndent()
+        assertFailsWith<OznParseException> { render(ambiguous) }
+    }
+
+    @Test
+    fun `string_length should count Unicode code points rather than UTF-16 code units`() {
+        val surrogatePair = "\uD83D\uDE00"
+        assertEquals("1\n", render("output [show(string_length(\"$surrogatePair\"))];"))
+        assertEquals("3\n", render("output [show(string_length(\"a${surrogatePair}b\"))];"))
+    }
 }

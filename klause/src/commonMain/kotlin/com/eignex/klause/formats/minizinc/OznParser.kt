@@ -128,14 +128,16 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 parseType()
                 OznParamKind.SET
             }
-            acceptKeyword("int") || acceptKeyword("bool") || acceptKeyword("float") || acceptKeyword("string") ->
-                OznParamKind.SCALAR
+            acceptKeyword("int") -> OznParamKind.INT
+            acceptKeyword("float") -> OznParamKind.FLOAT
+            acceptKeyword("bool") -> OznParamKind.BOOL
+            acceptKeyword("string") -> OznParamKind.STRING
             else -> {
                 val expr = parseExpr()
                 if (isAny || (expr is OznExpr.Ident && expr.name.startsWith("$"))) {
                     OznParamKind.ANY
                 } else {
-                    OznParamKind.SCALAR
+                    OznParamKind.INT
                 }
             }
         }

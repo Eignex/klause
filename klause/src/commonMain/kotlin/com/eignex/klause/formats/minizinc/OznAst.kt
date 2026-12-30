@@ -2,7 +2,10 @@ package com.eignex.klause.formats.minizinc
 
 internal enum class OznParamKind {
     ANY,
-    SCALAR,
+    INT,
+    FLOAT,
+    BOOL,
+    STRING,
     SET,
     ARRAY,
 }

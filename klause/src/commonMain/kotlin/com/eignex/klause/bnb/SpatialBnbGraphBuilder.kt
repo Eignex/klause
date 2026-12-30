@@ -27,6 +27,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.STRICT_MARGIN_SLACK_FRACTION
 import com.eignex.klause.solver.validation.capturedSourceSlack
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.statesStrictMargin
@@ -443,9 +444,23 @@ internal object SpatialBnbGraphBuilder {
                             BoundFoldOutcome.RETAIN -> Unit
                         }
                     }
+                    val cappedStrictAbs = if (isStrictMargin && !rowStrictMargin.isZero) {
+                        val cap = rowStrictMargin * STRICT_MARGIN_SLACK_FRACTION
+                        if (policyRel.isZero && !policyAbs.isZero) {
+                            val rowScale = if (origIdx >= 0) toleranceRowScale else problemRowScale()
+                            val scaleIdx = if (origIdx >= 0) origIdx else factorIdx
+                            val uncapped = absoluteRowSlack(policyAbs, rowScale?.exponent(scaleIdx, 0) ?: 0)
+                            if (uncapped < cap) uncapped else cap
+                        } else {
+                            cap
+                        }
+                    } else null
+                    val emitSlack = readsRowSlack || cappedStrictAbs != null
+                    val emitAbs = cappedStrictAbs ?: rowAbs
+                    val emitRel = if (cappedStrictAbs != null || !readsRowSlack) BigFraction.ZERO else policyRel
                     if (!emitLinearFactor(
                             effective, boolOffset, intOffset, realOffset,
-                            readsRowSlack, rowAbs, if (readsRowSlack) policyRel else BigFraction.ZERO,
+                            emitSlack, emitAbs, emitRel,
                             if (isStrictMargin) BigFraction.ZERO else rowStrictMargin,
                             ::addAuxBool, linearRows, guardedRows,
                         )
@@ -879,9 +894,13 @@ internal object SpatialBnbGraphBuilder {
             lStrict: Boolean = false,
             uStrict: Boolean = false,
             withSlack: Boolean = false,
+            absTolOverride: BigFraction? = null,
+            relTolOverride: BigFraction? = null,
         ): SpatialLinearRow {
             val loD = lo?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY
             val hiD = hi?.toOutwardUpperDouble() ?: Double.POSITIVE_INFINITY
+            val rowAbs = if (withSlack) absTolOverride ?: effectiveAbsTol else BigFraction.ZERO
+            val rowRel = if (withSlack) relTolOverride ?: rowRelTol else BigFraction.ZERO
             return SpatialLinearRow(
                 columns = cols,
                 coefficients = dblCoeffs,
@@ -893,8 +912,8 @@ internal object SpatialBnbGraphBuilder {
                 strictLower = lStrict,
                 strictUpper = uStrict,
                 readsSlack = withSlack,
-                exactRowAbsTol = if (withSlack) effectiveAbsTol else BigFraction.ZERO,
-                exactRowRelTol = if (withSlack) rowRelTol else BigFraction.ZERO,
+                exactRowAbsTol = rowAbs,
+                exactRowRelTol = rowRel,
             )
         }
 
@@ -905,14 +924,37 @@ internal object SpatialBnbGraphBuilder {
             else -> BigFraction.ZERO
         }
 
+        val strictCappedAbs: BigFraction by lazy(LazyThreadSafetyMode.NONE) {
+            val cap = rowStrictMargin * STRICT_MARGIN_SLACK_FRACTION
+            if (readsSlack && rowRelTol.isZero && !effectiveAbsTol.isZero && effectiveAbsTol < cap) {
+                effectiveAbsTol
+            } else {
+                cap
+            }
+        }
+
+        fun shiftedRow(
+            lo: BigFraction?,
+            hi: BigFraction?,
+            lStrict: Boolean,
+            uStrict: Boolean,
+            usesRealMargin: Boolean,
+        ): SpatialLinearRow = if (usesRealMargin) {
+            makeRow(lo, hi, lStrict, uStrict, withSlack = true, strictCappedAbs, BigFraction.ZERO)
+        } else {
+            makeRow(lo, hi, lStrict, uStrict, withSlack = readsSlack && !lStrict && !uStrict)
+        }
+
         fun below(bound: BigFraction, strict: Boolean): SpatialLinearRow {
             val margin = strictShift(bound, strict)
-            return makeRow(null, bound - margin, uStrict = strict && margin.isZero)
+            val usesRealMargin = !margin.isZero && !rowStrictMargin.isZero && !(integerActivity && bound.isInteger)
+            return shiftedRow(null, bound - margin, lStrict = false, uStrict = strict && margin.isZero, usesRealMargin)
         }
 
         fun above(bound: BigFraction, strict: Boolean): SpatialLinearRow {
             val margin = strictShift(bound, strict)
-            return makeRow(bound + margin, null, lStrict = strict && margin.isZero)
+            val usesRealMargin = !margin.isZero && !rowStrictMargin.isZero && !(integerActivity && bound.isInteger)
+            return shiftedRow(bound + margin, null, lStrict = strict && margin.isZero, uStrict = false, usesRealMargin)
         }
 
         fun guard(lit: Int, row: SpatialLinearRow) {
@@ -961,12 +1003,13 @@ internal object SpatialBnbGraphBuilder {
                 val hiShift = accepted.upper?.let { strictShift(it, accepted.upperStrict) } ?: BigFraction.ZERO
                 val lo = accepted.lower?.let { it + loShift }
                 val hi = accepted.upper?.let { it - hiShift }
-                val row = makeRow(
+                val usesRealMargin = !rowStrictMargin.isZero && (!loShift.isZero || !hiShift.isZero) && !integerActivity
+                val row = shiftedRow(
                     lo,
                     hi,
                     accepted.lowerStrict && loShift.isZero,
                     accepted.upperStrict && hiShift.isZero,
-                    withSlack = readsSlack && loShift.isZero && hiShift.isZero,
+                    usesRealMargin,
                 )
                 if (factor.reification == Linear.Reification.NONE) linearRows.add(row) else guard(activator, row)
                 if (factor.reification == Linear.Reification.EQUIVALENT) {
