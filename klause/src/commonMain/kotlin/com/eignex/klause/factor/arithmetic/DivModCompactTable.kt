@@ -341,6 +341,17 @@ internal class DivModCompactTable(
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -2
         clearKilledBits()
+        // Re-link any watches unlinked during level-0 pruning if a caller manually widened a root domain.
+        for (vid in valValue.indices) {
+            val w = valWordIdx[residuePair[vid]]
+            if (watchPrev[vid] < 0 && watchHead[w] != vid) {
+                val head = watchHead[w]
+                watchNext[vid] = head
+                if (head >= 0) watchPrev[head] = vid
+                watchHead[w] = vid
+                watchSize[w]++
+            }
+        }
     }
 
     private fun clearKilledBits() {
@@ -806,9 +817,11 @@ internal class DivModCompactTable(
             val c = colOfVid[vid]
             if (!pruneColActive[c]) continue
             val v = valValue[vid]
-            if (v in state.intDomains[variables[c]] && !hasSupport(vid)) {
-                colBuf[c].add(v)
+            if (v !in state.intDomains[variables[c]]) {
+                if (state.currentLevel == 0 && !state.undoLogging) unlinkWatch(vid, tupleWord)
+                continue
             }
+            if (!hasSupport(vid)) colBuf[c].add(v)
         }
     }
 
@@ -1159,18 +1172,24 @@ internal class DivModCompactTable(
         return false
     }
 
+    private fun unlinkWatch(vid: Int, w: Int) {
+        val prev = watchPrev[vid]
+        if (prev < 0 && watchHead[w] != vid) return
+        val next = watchNext[vid]
+        if (prev >= 0) watchNext[prev] = next else watchHead[w] = next
+        if (next >= 0) watchPrev[next] = prev
+        watchPrev[vid] = -1
+        watchNext[vid] = -1
+        watchSize[w]--
+    }
+
     private fun moveWatch(vid: Int, newPair: Int) {
         val oldW = valWordIdx[residuePair[vid]]
         val newW = valWordIdx[newPair]
         residuePair[vid] = newPair
         if (oldW == newW) return
-        val prev = watchPrev[vid]
-        val next = watchNext[vid]
-        if (prev >= 0) watchNext[prev] = next else watchHead[oldW] = next
-        if (next >= 0) watchPrev[next] = prev
-        watchSize[oldW]--
+        unlinkWatch(vid, oldW)
         val head = watchHead[newW]
-        watchPrev[vid] = -1
         watchNext[vid] = head
         if (head >= 0) watchPrev[head] = vid
         watchHead[newW] = vid

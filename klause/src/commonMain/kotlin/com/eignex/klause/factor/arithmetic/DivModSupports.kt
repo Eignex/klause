@@ -2,12 +2,13 @@ package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
@@ -59,16 +60,16 @@ internal class DivModSupports(
     val retained: Boolean = storageCells <= availableCells
     private val compactTable = if (retained) DivModCompactTable(roles, variables, maxPairs) else null
     private val supports = if (retained) emptyArray() else Array(variables.size) { LongHashSet() }
+    private val supportLists = if (retained) emptyArray() else Array(variables.size) { LongArrayList() }
     private val minima = if (retained) LongArray(0) else LongArray(variables.size)
     private val maxima = if (retained) LongArray(0) else LongArray(variables.size)
-    private val tuples = if (retained) LongArray(0) else LongArray(maxPairs * roles.size)
+    private val roleScratch = if (retained) LongArray(0) else LongArray(roles.size)
 
     private var built = false
     private var buildStarted = false
     private var buildDividend = 0L
     private var buildDivisorStarted = false
     private var buildDivisor = 0L
-    private var tupleEnd = 0
 
     private var verifiedDividend: IntDomain = sourceDividend
     private var verifiedDivisor: IntDomain? = sourceDivisor
@@ -86,11 +87,8 @@ internal class DivModSupports(
     private val filterDomains = if (retained) emptyArray() else arrayOfNulls<IntDomain>(variables.size)
     private var filterReasonReady = false
     private var filterReason: IntArray? = null
-    private var scanRow = 0
     private var pruneColumn = 0
     private var pruneBoundsDone = false
-    private var pruneExcludeStarted = false
-    private var pruneExcludeNext = 0L
 
     private val filterTrail = object : Trailed {
         override fun restore() {
@@ -184,12 +182,12 @@ internal class DivModSupports(
     }
 
     fun propagate(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
-        ensureBuilt(state)
         val incremental = compactTable
         return if (incremental != null) {
+            ensureBuilt(state)
             incremental.propagate(state, factorId, priorReason, limit)
         } else {
-            filter(state, factorId, priorReason, limit)
+            filterTransient(state, factorId, priorReason, limit)
         }
     }
 
@@ -204,7 +202,7 @@ internal class DivModSupports(
             val av = buildDividend
             if (divisors == null) {
                 state.checkFiniteWork()
-                addTuple(av, null)
+                addTuple(state, av, null)
             } else {
                 buildDivisorBucket(state, av, divisors)
             }
@@ -222,60 +220,65 @@ internal class DivModSupports(
         while (true) {
             val bv = buildDivisor
             state.checkFiniteWork()
-            addTuple(av, bv)
+            addTuple(state, av, bv)
             if (bv == divisors.max) break
             buildDivisor = divisors.higher(bv)
         }
         buildDivisorStarted = false
     }
 
-    // Each operand pair contributes at most one row. An inconsistent alias leaves its slot free.
-    private fun append(av: Long, bv: Long?, quotient: Long, remainder: Long) {
+    private fun append(state: PropagationState, av: Long, bv: Long?, quotient: Long, remainder: Long) {
         val incremental = compactTable
         if (incremental != null) {
             incremental.recordTuple(av, bv, quotient, remainder)
             return
         }
-        tuples[tupleEnd] = av
-        if (bv != null) tuples[tupleEnd + 1] = bv
-        tuples[tupleEnd + roles.size - 2] = quotient
-        tuples[tupleEnd + roles.size - 1] = remainder
+        roleScratch[0] = av
+        if (bv != null) roleScratch[1] = bv
+        roleScratch[roles.size - 2] = quotient
+        roleScratch[roles.size - 1] = remainder
         if (variables.size != roles.size) {
             for (role in roles.indices) {
                 for (previous in 0 until role) {
-                    if (roles[previous] == roles[role] &&
-                        tuples[tupleEnd + previous] != tuples[tupleEnd + role]
-                    ) {
-                        return
-                    }
+                    if (roles[previous] == roles[role] && roleScratch[previous] != roleScratch[role]) return
                 }
             }
         }
-        tupleEnd += roles.size
+        for (role in roles.indices) {
+            if (roleScratch[role] !in state.intDomains[roles[role]]) return
+        }
+        for (role in roles.indices) {
+            val value = roleScratch[role]
+            val column = columns[role]
+            if (supports[column].add(value)) {
+                supportLists[column].add(value)
+                if (value < minima[column]) minima[column] = value
+                if (value > maxima[column]) maxima[column] = value
+            }
+        }
     }
 
-    private fun addTuple(av: Long, bv: Long?) {
+    private fun addTuple(state: PropagationState, av: Long, bv: Long?) {
         val wordDivisor = bv ?: constantWord
         if (wordDivisor != null) {
             relation.withWordOutputs(av, wordDivisor) { q, r ->
-                append(av, if (divisor != null) wordDivisor else null, q, r)
+                append(state, av, if (divisor != null) wordDivisor else null, q, r)
             }
         } else {
             val exact = relation.outputs(bigIntOf(av), checkNotNull(constant)) ?: return
             if (!exact.first.fitsLong() || !exact.second.fitsLong()) return
-            append(av, null, exact.first.toLongExact(), exact.second.toLongExact())
+            append(state, av, null, exact.first.toLongExact(), exact.second.toLongExact())
         }
     }
 
-    private fun filter(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
+    private fun filterTransient(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
         if (!canResumeFilter(state)) resetFilter(priorReason)
         return try {
             if (filterPhase == FILTER_SCAN) {
-                scanSupports(state)
+                ensureBuilt(state)
                 filterPhase = FILTER_PRUNE
                 pruneColumn = 0
                 pruneBoundsDone = false
-                pruneExcludeStarted = false
             }
             val ok = pruneDomains(state, factorId, limit)
             clearFilter()
@@ -295,12 +298,15 @@ internal class DivModSupports(
 
     private fun resetFilter(priorReason: IntArray?) {
         for (values in supports) values.clear()
+        for (list in supportLists) list.clear()
         minima.fill(Long.MAX_VALUE)
         maxima.fill(Long.MIN_VALUE)
+        built = false
+        buildStarted = false
+        buildDivisorStarted = false
         filterPhase = FILTER_SCAN
         filterReason = priorReason
         filterReasonReady = priorReason != null
-        scanRow = 0
     }
 
     private fun parkFilter(state: PropagationState) {
@@ -319,33 +325,11 @@ internal class DivModSupports(
         filterReasonReady = false
     }
 
-    private fun scanSupports(state: PropagationState) {
-        while (scanRow < tupleEnd) {
-            state.checkFiniteWork()
-            inspectRow(state, scanRow)
-            scanRow += roles.size
-        }
-    }
-
-    private fun inspectRow(state: PropagationState, row: Int) {
-        for (role in roles.indices) {
-            if (tuples[row + role] !in state.intDomains[roles[role]]) return
-        }
-        for (role in roles.indices) {
-            val value = tuples[row + role]
-            val column = columns[role]
-            supports[column].add(value)
-            if (value < minima[column]) minima[column] = value
-            if (value > maxima[column]) maxima[column] = value
-        }
-    }
-
     private fun pruneDomains(state: PropagationState, factorId: Int, limit: Int): Boolean {
         while (pruneColumn < variables.size) {
             if (!pruneColumnValues(state, factorId, pruneColumn, limit)) return false
             pruneColumn++
             pruneBoundsDone = false
-            pruneExcludeStarted = false
         }
         return true
     }
@@ -356,7 +340,7 @@ internal class DivModSupports(
         val variable = variables[column]
         if (!pruneBoundsDone) {
             // Supports are a subset of the live domain, so equal counts prove there is no edit.
-            if (state.intDomains[variable].spanOrNull(limit.toLong())?.size == values.size) return true
+            if (state.intDomains[variable].valueCount == values.size.toLong()) return true
             if (!filterReasonReady) {
                 filterReason = when {
                     state.currentLevel == 0 -> null
@@ -372,29 +356,13 @@ internal class DivModSupports(
                 return false
             }
             pruneBoundsDone = true
-            pruneExcludeStarted = false
         }
-        return excludeUnsupported(state, variable, values, limit)
-    }
-
-    private fun excludeUnsupported(
-        state: PropagationState,
-        variable: Int,
-        values: LongHashSet,
-        limit: Int,
-    ): Boolean {
-        val domain = state.intDomains[variable]
-        val span = domain.spanOrNull(limit.toLong()) ?: return true
+        val afterBounds = state.intDomains[variable]
+        if (afterBounds.valueCount == values.size.toLong()) return true
+        val span = afterBounds.spanOrNull(limit.toLong()) ?: return true
         if (span.size == values.size) return true
-        var value = if (pruneExcludeStarted) domain.ceilingOrNull(pruneExcludeNext) else domain.min
-        pruneExcludeStarted = true
-        while (value != null) {
-            pruneExcludeNext = value
-            state.checkFiniteWork()
-            val next = if (value == domain.max) null else domain.higher(value)
-            if (value !in values && !state.excludeIntValue(variable, value, filterReason)) return false
-            value = next
-        }
-        return true
+        val survivors = supportLists[column].toLongArray()
+        if (survivors.size > 1) survivors.sort()
+        return state.restrictIntToSurvivors(variable, survivors, filterReason)
     }
 }
