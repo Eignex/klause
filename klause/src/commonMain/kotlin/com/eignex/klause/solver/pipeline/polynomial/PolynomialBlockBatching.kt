@@ -11,24 +11,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 
-// Above POLYNOMIAL_BLOCK_COMPACTION_MIN_GROUPS remaining components, tiny finite blocks merge into one batch per
-// discrete kind (pure-Boolean and bounded-integer), matching the finite and open-linear compaction threshold so
-// thousands of small disconnected clause or discrete blocks do not each open a native SAT session.
-internal const val POLYNOMIAL_BLOCK_COMPACTION_MIN_GROUPS: Int = 8
-
-// Maximum factor count for a remaining pure-Boolean component to merge into the finite Boolean batch once
-// compaction activates. Small disconnected clause blocks solve together in one CDCL session while larger finite
-// Boolean subproblems remain separate so an easy refutation is not blocked by a hard component.
-internal const val POLYNOMIAL_TINY_BOOL_MAX_FACTORS: Int = 32
-
-// Maximum factor count for a remaining bounded-integer component to merge into the finite integer batch once
-// compaction activates, matching the finite and open-linear tiny-block cap so harder CP blocks stay apart.
-internal const val POLYNOMIAL_TINY_INT_MAX_FACTORS: Int = 4
-
-// Maximum total component count for which direct-resolved blocks emit individual outcome entries in telemetry;
-// above this cap, direct-resolved blocks emit one batch outcome string to avoid bloating stats on large models.
-internal const val POLYNOMIAL_MAX_INDIVIDUAL_OUTCOMES: Int = 64
-
 internal class PreparedPolynomialGroups(
     val groups: List<GroupCoordinates>,
     val batchedCount: Int,

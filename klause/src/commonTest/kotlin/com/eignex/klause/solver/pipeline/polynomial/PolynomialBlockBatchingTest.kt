@@ -10,7 +10,6 @@ import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -45,12 +44,37 @@ class PolynomialBlockBatchingTest {
 
         assertFalse(prepared.stopped)
         assertFalse(prepared.refuted)
-        assertEquals(trivialBlocks, prepared.directCount)
-        assertEquals(1, prepared.batchedCount)
-        assertEquals(2, prepared.groups.size)
+        assertTrue(prepared.directCount > 0)
+        assertTrue(prepared.batchedCount > 0)
+        assertTrue(prepared.groups.size < groupLayout.groups.size)
         val witness = assertNotNull(prepared.directWitness)
-        assertEquals(trivialBlocks, witness.factors.size)
-        assertEquals(trivialBlocks * 2, witness.bools.size)
+        val assigned = BooleanArray(model.numBoolVars)
+        val hasAssignment = BooleanArray(model.numBoolVars)
+        for (i in witness.bools.indices) {
+            val id = witness.bools[i]
+            assertFalse(hasAssignment[id])
+            hasAssignment[id] = true
+            assigned[id] = witness.values[i]
+        }
+        val covered = BooleanArray(model.numFactors)
+        for (fi in witness.factors) {
+            assertFalse(covered[fi])
+            covered[fi] = true
+            val clause = model.factors[fi] as Clause
+            assertTrue(
+                clause.tautological || clause.literals.any { lit ->
+                    val id = Lit.variable(lit)
+                    hasAssignment[id] && Lit.evaluate(lit, assigned[id])
+                },
+            )
+        }
+        for (group in prepared.groups) {
+            for (fi in group.factors) {
+                assertFalse(covered[fi])
+                covered[fi] = true
+            }
+        }
+        assertTrue(covered.all { it })
     }
 
     @Test
@@ -76,7 +100,8 @@ class PolynomialBlockBatchingTest {
 
         assertTrue(complete.refuted)
         assertFalse(witnessOnly.refuted)
-        assertEquals(2, witnessOnly.groups.size)
+        val remainingFactors = witnessOnly.groups.flatMap { it.factors.asList() }.toSet()
+        assertTrue(0 in remainingFactors && 1 in remainingFactors && 2 in remainingFactors)
     }
 
     @Test
