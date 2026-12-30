@@ -10,6 +10,7 @@ import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.presolve.ObjectiveAdjustment
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
+import com.eignex.klause.presolve.withPresolveLanes
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
@@ -111,7 +112,9 @@ internal fun FinitePipeline.solve(
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = prepare(request.preparationRequest(stop))
+    var preparation = request.presolveBudget.withPresolveLanes(request.cores) {
+        prepare(request.preparationRequest(stop))
+    }
     var preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {

@@ -30,7 +30,7 @@ import com.eignex.util.numbers.saturatedMul
  * [ExecutionControl.accounting], so work charged through them lands here without the budget being threaded
  * beside the token.
  *
- * Presolve runs on one thread, and so does every charge.
+ * Every meter is confined to its owner. The coordinator absorbs private lane meters after each join.
  */
 class PresolveBudget(
     /** Work units the phase may spend in all. */
@@ -38,6 +38,7 @@ class PresolveBudget(
 ) : WorkMeter {
     private var spent = 0L
     private var reserved = 0L
+    internal var parallelism: PresolveParallelism? = null
     internal var tuning: PresolveTuning = PresolveTuning.DEFAULT
     internal var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()

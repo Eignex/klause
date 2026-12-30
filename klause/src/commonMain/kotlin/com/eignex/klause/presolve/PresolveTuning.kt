@@ -10,6 +10,10 @@ internal const val SIGNATURE_MAX_DOMAIN_ENTRIES: Long = 4096L
 internal const val ROW_SWEEP_POLL_STRIDE: Int = 64
 internal const val CLAUSE_SCAN_POLL_MASK: Int = 0xFF
 
+// Give each lane one clause scan polling interval of candidates to amortize a fork. Short tails run
+// serially and longer sweeps join between batches so the next scan sees the preceding deletions.
+internal const val BCE_CLAUSES_PER_LANE: Int = CLAUSE_SCAN_POLL_MASK + 1
+
 // Matches ROW_SWEEP_POLL_STRIDE (64 iterations) as a power-of-two mask for symmetry incidence and dirty-cell scans.
 internal const val SYMMETRY_SCAN_POLL_MASK: Int = 0x3F
 

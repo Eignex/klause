@@ -6,6 +6,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 
 // Blocked-clause elimination over the pure-SAT part of the model. A clause `C` is blocked on its literal `ℓ`
 // when every resolvent of `C` on `var(ℓ)` is a tautology. A blocked clause is satisfiability-redundant;
@@ -39,43 +40,119 @@ internal object BlockedClauseElimination {
         val removed = ArrayList<Blocked>()
         val marks = GenerationMarks(2 * matrix.numBoolVars)
         val work = ClauseWork(control, pollEveryMeteredVisit = true)
-        val completed = sweep.visitAll { slot ->
-            if (control()) return@visitAll false
-            val clause = matrix.factorOrNull(slot) as? Clause ?: return@visitAll true
-            val blocking = blockingLiteralOnMatrix(
-                matrix, slot, clause.literals, scope.eligible, marks, work, control,
-            )
-            if (work.stopped) return@visitAll false
-            if (blocking != null) {
-                matrix.tombstone(slot, control)
-                if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
-                removed.add(Blocked(clause.literals, blocking))
-                sweep.markChanged()
+        fun visit(team: PresolveTeam?): Boolean {
+            val checks = team?.let { BatchChecks(matrix, scope.eligible, sweep, it, control) }
+            var position = sweep.resumeAt
+            // Give an interrupted candidate the full slice on retry, even if it exceeds a worker's share.
+            var retry = resume.hasPending
+            return sweep.visitAll { slot ->
+                if (control()) return@visitAll false
+                val index = position++
+                if (position == sweep.order.size) position = 0
+                val clause = matrix.factorOrNull(slot) as? Clause ?: return@visitAll true
+                val candidate = if (retry) null else checks?.lookup(index, clause.literals)
+                retry = false
+                if (checks != null && control()) return@visitAll false
+                val blocking = candidate ?: blockingLiteralOnMatrix(matrix, clause.literals, scope.eligible, work) {
+                    blockedOnMatrix(matrix, slot, clause.literals, it, marks, work, control)
+                }
+                if (work.stopped) return@visitAll false
+                if (blocking != Lit.NONE) {
+                    matrix.tombstone(slot, control)
+                    if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
+                    removed.add(Blocked(clause.literals, blocking))
+                    checks?.deleted(clause.literals)
+                    sweep.markChanged()
+                }
+                true
             }
-            true
         }
-        if (removed.isNotEmpty()) matrix.pushRebuild(removed.asRebuilds())
+        val parallelism = control.presolveBudget()?.parallelism
+        val completed = try {
+            if (parallelism != null && parallelism.width > 1 && sweep.order.size >= 2 * BCE_CLAUSES_PER_LANE) {
+                parallelism.run(sweep.order.size / BCE_CLAUSES_PER_LANE) { visit(it) }
+            } else {
+                visit(null)
+            }
+        } finally {
+            if (removed.isNotEmpty()) matrix.pushRebuild(removed.asRebuilds())
+        }
         val result = resume.end(matrix, cursor, sweep, completed && !control())
         if (result.interrupted) resume.columns.acknowledgeOwnEdits(matrix)
         return result
     }
 
-    private fun blockingLiteralOnMatrix(
+    private class BatchChecks(
+        private val matrix: PresolveMatrix,
+        private val eligible: BooleanArray,
+        private val sweep: CandidateSweep,
+        private val team: PresolveTeam,
+        private val control: ExecutionControl,
+    ) {
+        private val deletedLiterals = IntHashSet()
+        private var start = 0
+        private var end = 0
+        private var answers = emptyList<IntArrayList>()
+
+        // A missing answer requests a serial check, including when a worker ran out of its private share.
+        fun lookup(index: Int, literals: IntArray): Int? {
+            if (index < start || index >= end) {
+                val limit = if (index < sweep.resumeAt) sweep.resumeAt else sweep.order.size
+                val lanes = minOf(team.width, (limit - index) / BCE_CLAUSES_PER_LANE)
+                if (lanes < 2) return null
+                start = index
+                end = start + lanes * BCE_CLAUSES_PER_LANE
+                deletedLiterals.clear()
+                answers = team.map(lanes, control) { lane, local ->
+                    val first = index + lane * BCE_CLAUSES_PER_LANE
+                    val results = IntArrayList(BCE_CLAUSES_PER_LANE)
+                    val work = ClauseWork(local, pollEveryMeteredVisit = true)
+                    // Private sparse marks grow with clause width, not the model's variable count per lane.
+                    val marks = IntHashSet()
+                    for (i in first until first + BCE_CLAUSES_PER_LANE) {
+                        if (local()) break
+                        val clause = matrix.factorOrNull(sweep.order[i]) as? Clause
+                        val blocking = if (clause == null) Lit.NONE else {
+                            blockingLiteralOnMatrix(matrix, clause.literals, eligible, work) {
+                                blockedOnSnapshot(matrix, clause.literals, it, marks, work, local)
+                            }
+                        }
+                        if (work.stopped) break
+                        results.add(blocking)
+                    }
+                    results
+                }
+            }
+            val offset = index - start
+            val lane = answers[offset / BCE_CLAUSES_PER_LANE]
+            val within = offset % BCE_CLAUSES_PER_LANE
+            if (within >= lane.size) return null
+            val answer = lane[within]
+            // Deletions can only remove resolvents. A positive witness stays valid, but deleting an
+            // opposite literal may remove the last non-tautological resolvent of a previously failed check.
+            if (answer == Lit.NONE && literals.any { Lit.negate(it) in deletedLiterals }) return null
+            return answer
+        }
+
+        fun deleted(literals: IntArray) {
+            for (lit in literals) deletedLiterals.add(lit)
+        }
+    }
+
+    private inline fun blockingLiteralOnMatrix(
         matrix: PresolveMatrix,
-        selfSlot: Int,
         c: IntArray,
         eligible: BooleanArray,
-        marks: GenerationMarks,
         work: ClauseWork,
-        control: ExecutionControl,
-    ): Int? {
-        if (!work.visit()) return null
+        blocked: (Int) -> Boolean,
+    ): Int {
+        if (!work.visit()) return Lit.NONE
         val eligibleLits = IntArrayList()
         for (l in c) {
-            if (!work.visit()) return null
+            if (!work.visit()) return Lit.NONE
             if (eligible[Lit.variable(l)]) eligibleLits.add(l)
         }
-        if (eligibleLits.isEmpty()) return null
+        if (eligibleLits.isEmpty()) return Lit.NONE
         val occ = matrix.occurrences
         // Test lowest-degree eligible literals first so pure and low-occurrence blocking literals fire cheaply.
         val order = if (eligibleLits.size <= 1) {
@@ -88,12 +165,50 @@ internal object BlockedClauseElimination {
             }
         }
         for (idx in order) {
-            if (!work.visit()) return null
+            if (!work.visit()) return Lit.NONE
             val l = eligibleLits[idx]
-            if (blockedOnMatrix(matrix, selfSlot, c, l, marks, work, control)) return l
-            if (work.stopped) return null
+            if (blocked(l)) return l
+            if (work.stopped) return Lit.NONE
         }
-        return null
+        return Lit.NONE
+    }
+
+    private fun blockedOnSnapshot(
+        matrix: PresolveMatrix,
+        c: IntArray,
+        l: Int,
+        marks: IntHashSet,
+        work: ClauseWork,
+        control: ExecutionControl,
+    ): Boolean {
+        val v = Lit.variable(l)
+        val opposite = Lit.negate(l)
+        var marked = false
+        control.charge(1L)
+        // Read without compacting the shared index. Duplicate and stale slots are harmless.
+        val slots = matrix.occurrences.rawBoolSlotList(v) ?: return true
+        candidates@ for (i in 0 until slots.size) {
+            val slot = slots[i]
+            control.charge(1L)
+            if (!work.visit()) return false
+            val d = matrix.factorOrNull(slot) as? Clause ?: continue@candidates
+            if (opposite !in d.literals) continue@candidates
+            if (!marked) {
+                marks.clear()
+                for (k in c) {
+                    if (!work.visit()) return false
+                    if (Lit.variable(k) != v) marks.add(k)
+                }
+                marked = true
+            }
+            if (!work.visit()) return false
+            for (dl in d.literals) {
+                if (!work.visit()) return false
+                if (Lit.negate(dl) in marks) continue@candidates
+            }
+            return false
+        }
+        return true
     }
 
     private fun blockedOnMatrix(
