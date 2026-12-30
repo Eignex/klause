@@ -57,14 +57,12 @@ class CardinalityTest {
             Cardinality.atLeastOne(lits) to listOf(LinearOp.GE to 1L),
             Cardinality(lits, min = 0, max = 3) to listOf(LinearOp.GE to 0L),
             Cardinality(lits, min = 1, max = 2) to listOf(LinearOp.GE to 1L, LinearOp.LE to 2L),
+            Cardinality(intArrayOf(x0, x0, x1), min = 2, max = 2) to listOf(LinearOp.EQ to 2L),
         )
 
         for ((factor, expected) in cases) {
             assertEquals(expected, factor.linearRows.map { it.relation to it.bound })
+            assertEquals(expected, factor.toleranceRows.map { it.relation to it.bound })
         }
-
-        val repeatedEq = Cardinality(intArrayOf(x0, x0, x1), min = 2, max = 2)
-        assertEquals(listOf(LinearOp.EQ to 2L), repeatedEq.linearRows.map { it.relation to it.bound })
-        assertEquals(listOf(LinearOp.EQ to 2L), repeatedEq.toleranceRows.map { it.relation to it.bound })
     }
 }

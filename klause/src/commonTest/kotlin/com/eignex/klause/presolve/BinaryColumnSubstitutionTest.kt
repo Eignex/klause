@@ -396,8 +396,10 @@ class BinaryColumnSubstitutionTest {
         assertTrue(freshOutcome.changed)
         assertTrue((freshOutcome.problem as BakedProblem).rootBakeComplete)
         assertEquals(0L, freshBudget.rootConstructionEntries)
+    }
 
-        // When an existing Boolean channel is consumed, materialization must still rebake to propagate deductions.
+    @Test
+    fun `binary substitution consuming an existing boolean channel should still rebake in finite materialization`() {
         val channeled = intProblem(
             binary(2),
             Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, 1L),
