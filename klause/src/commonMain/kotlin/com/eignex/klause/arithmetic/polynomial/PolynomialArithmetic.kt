@@ -1,8 +1,8 @@
 package com.eignex.klause.arithmetic.polynomial
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
-import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.util.ArithmeticExecution
+import com.eignex.klause.util.ArithmeticInterrupted
+import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseCoefficients

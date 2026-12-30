@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.source
 
-import com.eignex.klause.arithmetic.ArithmeticInterrupted
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
@@ -13,6 +12,7 @@ import com.eignex.klause.factor.arithmetic.ExactRealEquality
 import com.eignex.klause.ir.*
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ExecutionControl
 
 internal fun certifyExactRealEqualities(

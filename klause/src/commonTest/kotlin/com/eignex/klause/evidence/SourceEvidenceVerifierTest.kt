@@ -1,9 +1,13 @@
 package com.eignex.klause.evidence
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalInterval
+import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -526,6 +530,34 @@ class SourceEvidenceVerifierTest {
         assertEquals(
             SourceEvidenceCheck.Checked,
             SourceEvidenceVerifier(source).verify(evidence, workBudget(100_000L)),
+        )
+    }
+
+    @Test
+    fun `an algebraic bound backed by its factory should verify against a linear derivation`() {
+        val root = AlgebraicArithmetic().roots(RationalPolynomial.of(-2, 0, 1)).last()
+        val lowerTwo = inequality(-2L, x to -1L)
+        val source = SourceProofContext(
+            scope,
+            setOf(x),
+            mapOf("lower" to SourcePremise(lowerTwo)),
+            mapOf(x to BigFraction.ONE),
+        )
+
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            source.check(SourceClaim.Bound(SourceValue.Algebraic(root)), SourceDerivation.Premise("lower")),
+        )
+    }
+
+    @Test
+    fun `an unbacked irrational bound should report unavailable`() {
+        val unbacked = AlgebraicReal(
+            RationalPolynomial.of(-2, 0, 1), 2, RationalInterval(BigFraction.ONE, BigFraction.ofLong(2)),
+        )
+
+        assertIs<SourceEvidenceCheck.Unavailable>(
+            context.check(SourceClaim.Bound(SourceValue.Algebraic(unbacked)), SourceDerivation.Premise("lower")),
         )
     }
 }

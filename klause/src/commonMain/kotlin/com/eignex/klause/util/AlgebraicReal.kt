@@ -2,6 +2,19 @@ package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
 
+internal interface AlgebraicArithmeticSession {
+    fun step()
+    fun rational(value: BigFraction): AlgebraicReal
+    fun add(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal
+    fun subtract(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal
+    fun multiply(left: AlgebraicReal, right: AlgebraicReal): AlgebraicReal
+    fun compare(left: AlgebraicReal, right: AlgebraicReal): Int
+}
+
+internal fun interface AlgebraicArithmeticFactory {
+    fun open(cancellation: ExecutionControl): AlgebraicArithmeticSession
+}
+
 /** An owned exact real root of a rational polynomial, independent of arithmetic context lifetime. */
 class AlgebraicReal internal constructor(
     internal val definingPolynomial: RationalPolynomial,
@@ -10,6 +23,7 @@ class AlgebraicReal internal constructor(
     internal val interval: RationalInterval,
     internal val image: AlgebraicImage? = null,
     internal val lift: AlgebraicLift? = null,
+    internal val arithmeticFactory: AlgebraicArithmeticFactory? = null,
 ) {
     /** Exact rational value when the root is represented by a point interval; otherwise null. */
     val rational: BigFraction? get() = if (interval.isPoint) interval.lower else null

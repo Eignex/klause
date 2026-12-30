@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic
+package com.eignex.klause.util
 
 // The caller stopped an exact computation before it had an answer.
 internal abstract class ArithmeticInterrupted : RuntimeException()
