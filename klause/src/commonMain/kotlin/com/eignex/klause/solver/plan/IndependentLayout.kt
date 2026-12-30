@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.plan
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -479,8 +480,19 @@ private fun PreparedFactorProjections.componentSource(
         }
         val domains = if (integerIds.isEmpty() || source.declaredIntDomains.statedOrNull(integerIds[0]) == null) null
         else Array(integerIds.size) { requireNotNull(source.declaredIntDomains.statedOrNull(integerIds[it])) }
+        val symmetryMapping = if (indices.any { source.factors[it] is SymmetryHandling }) {
+            if (!scan.visit(source.numBoolVars.toLong() + source.numIntVars)) return null
+            val bools = IntArray(source.numBoolVars) { -1 }
+            coordinates.bools.forEachIndexed { local, id -> bools[id] = local }
+            val ints = IntArray(source.numIntVars) { -1 }
+            integerIds.forEachIndexed { local, id -> ints[id] = local }
+            VarRemap.takeCoordinates(bools, ints)
+        } else {
+            null
+        }
         val factors = Array(indices.size) {
-            source.factors[indices[it]].remap(mapping)
+            val factor = source.factors[indices[it]]
+            factor.remap(if (factor is SymmetryHandling) checkNotNull(symmetryMapping) else mapping)
         }
         if (!scan.check()) return null
         val model = Problem(

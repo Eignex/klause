@@ -111,6 +111,7 @@ internal fun lowerLinearSource(
     if (stop()) return null
     val indicatorColumns = BooleanArray(source.variableValues.size)
     for (original in source.rowValues) {
+        if (original.lower == null && original.upper == null) continue
         original.indicator?.let { indicatorColumns[it.column] = true }
     }
     val feasibility = source.semantics.effective.feasibilityTolerance
@@ -152,6 +153,7 @@ internal fun lowerLinearSource(
     }
     val nonBinaryGuards = LinkedHashMap<Pair<Int, Boolean>, GuardChannelKind>()
     for (original in source.rowValues) {
+        if (original.lower == null && original.upper == null) continue
         val guard = original.indicator ?: continue
         if (!Term.isBool(columns[guard.column])) {
             nonBinaryGuards.getOrPut(guard.column to guard.whenOne) { guardChannelKind(guard.column, guard.whenOne) }

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.toSortedIntArray
 
@@ -53,51 +54,98 @@ class SymmetryHandling internal constructor(
 
     override fun remap(mapping: VarRemap): Factor {
         // Conjugate each generator by the remap: σ' = m ∘ σ ∘ m⁻¹. A remap that is not injective on a
-        // generator's support (variable elimination / column merge) cannot carry the permutation, so
-        // that generator is dropped — sound, since dropping a symmetry break only forgoes pruning.
+        // generator's support, or merges a fixed coordinate into a moved one, cannot carry the permutation,
+        // so that generator is dropped — sound, since dropping a symmetry break only forgoes pruning.
         val remapped = generators.mapNotNull { conjugate(it, mapping) }
         if (remapped.isEmpty()) {
             val identity = IntArray(mapping.intCount) { it } to IntArray(mapping.boolCount) { it }
             return SymmetryHandling(listOf(identity))
         }
-        val order = lexOrder?.let { original ->
-            val nInt = generators.first().first.size
-            val degree = mapping.intCount + mapping.boolCount
-            val mapped = original.map { v ->
-                when {
-                    v < nInt && v < mapping.intCount -> mapping.int(v).takeIf { it in 0 until mapping.intCount }
-                    v >= nInt && v - nInt < mapping.boolCount ->
-                        mapping.bool(v - nInt).takeIf { it in 0 until mapping.boolCount }?.plus(mapping.intCount)
-                    else -> null
-                }
-            }.filterNotNull().distinct()
-            val present = mapped.toHashSet()
-            (mapped + (0 until degree).filter { it !in present }).toIntArray()
+        val nInt = generators.first().first.size
+        val nBool = generators.first().second.size
+        val original = lexOrder ?: IntArray(nInt + nBool) { it }
+        val degree = mapping.intCount + mapping.boolCount
+        val mapped = IntArrayList(degree)
+        val present = BooleanArray(degree)
+        for (v in original) {
+            val target = when {
+                v < nInt && v < mapping.intCount -> mapping.int(v).takeIf { it in 0 until mapping.intCount }
+                v >= nInt && v - nInt < mapping.boolCount ->
+                    mapping.bool(v - nInt).takeIf { it in 0 until mapping.boolCount }?.plus(mapping.intCount)
+                else -> null
+            } ?: continue
+            if (!present[target]) {
+                present[target] = true
+                mapped.add(target)
+            }
+        }
+        for (v in 0 until degree) {
+            if (!present[v]) mapped.add(v)
+        }
+        val remappedOrder = mapped.toIntArray()
+        val order = if (lexOrder == null && remappedOrder.indices.all { remappedOrder[it] == it }) {
+            null
+        } else {
+            remappedOrder
         }
         return SymmetryHandling(remapped, order)
     }
 
     private fun conjugate(g: Pair<IntArray, IntArray>, mapping: VarRemap): Pair<IntArray, IntArray>? {
-        val newInt = conjugateOne(g.first, mapping::int, IntArray(mapping.intCount) { it }) ?: return null
-        val newBool = conjugateOne(g.second, mapping::bool, IntArray(mapping.boolCount) { it }) ?: return null
+        val newInt = conjugateOne(g.first, mapping::int, mapping.intCount) ?: return null
+        val newBool = conjugateOne(g.second, mapping::bool, mapping.boolCount) ?: return null
         return newInt to newBool
     }
 
-    private fun conjugateOne(perm: IntArray, imageOf: (Int) -> Int, identity: IntArray): IntArray? {
-        val out = identity
+    private fun conjugateOne(perm: IntArray, imageOf: (Int) -> Int, outSize: Int): IntArray? {
+        val out = IntArray(outSize) { it }
+        val moved = BooleanArray(outSize)
+        val ok = mapMovedCoordinates(perm, imageOf, out, moved) &&
+            noFixedMergedIntoMoved(perm, imageOf, outSize, moved) &&
+            isBijection(out)
+        return if (ok) out else null
+    }
+
+    private fun mapMovedCoordinates(
+        perm: IntArray,
+        imageOf: (Int) -> Int,
+        out: IntArray,
+        moved: BooleanArray,
+    ): Boolean {
         for (v in perm.indices) {
-            if (perm[v] == v) continue
+            val img = perm[v]
+            if (img == v) continue
+            if (v >= out.size || img >= out.size) return false
             val nv = imageOf(v)
-            val image = imageOf(perm[v])
-            if (nv !in out.indices || image !in out.indices) return null
-            out[nv] = image
+            val nImg = imageOf(img)
+            if (nv !in out.indices || nImg !in out.indices || moved[nv]) return false
+            moved[nv] = true
+            out[nv] = nImg
         }
+        return true
+    }
+
+    private fun noFixedMergedIntoMoved(
+        perm: IntArray,
+        imageOf: (Int) -> Int,
+        outSize: Int,
+        moved: BooleanArray,
+    ): Boolean {
+        for (v in 0 until outSize) {
+            if (v < perm.size && perm[v] != v) continue
+            val nw = imageOf(v)
+            if (nw in moved.indices && moved[nw]) return false
+        }
+        return true
+    }
+
+    private fun isBijection(out: IntArray): Boolean {
         val seen = BooleanArray(out.size)
         for (x in out) {
-            if (seen[x]) return null // not a bijection
+            if (seen[x]) return false
             seen[x] = true
         }
-        return out
+        return true
     }
 
     // Builder form rather than the allocation-free KeySink: the key encodes generator permutation arrays,

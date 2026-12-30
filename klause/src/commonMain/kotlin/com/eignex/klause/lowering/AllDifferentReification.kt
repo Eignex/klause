@@ -6,8 +6,9 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 
-// A shared presence literal gates the global on the true branch. The false branch witnesses equal values
-// at two ordered positions, preserving `d ↔ all_different(vars)` without a quadratic pairwise encoding.
+// Each assignment to `vars` extends uniquely: when all terms differ, `q = n` and `p = 0`; otherwise `q` is
+// the earliest position duplicating an earlier term and `p < q` is its unique match in the distinct prefix.
+// Preserves `d ↔ all_different(vars)` and exact solution counts without a quadratic pairwise encoding.
 internal fun CnfLowering.reifyAllDifferentWitness(
     vars: IntArray,
     domainMin: Long,
@@ -16,18 +17,26 @@ internal fun CnfLowering.reifyAllDifferentWitness(
 ): Int {
     val n = vars.size
     require(n >= 2) { "reified all_different needs at least two terms" }
-    val d = newBool()
-    val dLit = Lit.make(d, positive = true)
-    val lastPos = (n - 1).toLong()
-    val p = freshInt(0L, lastPos)
-    val q = freshInt(0L, lastPos)
+    val p = freshInt(0L, (n - 1).toLong())
+    val q = freshInt(1L, n.toLong())
     val witness = freshInt(domainMin, domainMin + (domainSize - 1))
-    val cells = LongArray(n) { vars[it].toLong() }
-    factors.add(AllDifferent(vars, presents = IntArray(n) { dLit }))
-    factors.add(Element(p, witness, cells, arrIsVars = true, indexOffset = 0))
-    factors.add(Element(q, witness, cells, arrIsVars = true, indexOffset = 0))
-    factors.add(Linear(intArrayOf(1, -1), intArrayOf(p, q), LinearOp.LE, 0))
-    factors.add(Linear.reified(dLit, intArrayOf(1, -1), intArrayOf(q, p), LinearOp.LE, 0))
+    val presents = IntArray(n)
+    presents[0] = trueLit()
+    for (i in 1 until n - 1) {
+        val lit = Lit.make(newBool(), positive = true)
+        factors.add(Linear.reified(lit, longArrayOf(1L), intArrayOf(q), LinearOp.GE, (i + 1).toLong()))
+        presents[i] = lit
+    }
+    val dLit = Lit.make(newBool(), positive = true)
+    factors.add(Linear.reified(dLit, longArrayOf(1L), intArrayOf(q), LinearOp.GE, n.toLong()))
+    presents[n - 1] = dLit
+    val pCells = LongArray(n) { vars[it].toLong() }
+    val qCells = LongArray(n) { vars[(it + 1) % n].toLong() }
+    factors.add(AllDifferent(vars, presents = presents))
+    factors.add(Element(p, witness, pCells, arrIsVars = true, indexOffset = 0))
+    factors.add(Element(q, witness, qCells, arrIsVars = true, indexOffset = 1))
+    factors.add(Linear(intArrayOf(1, -1), intArrayOf(p, q), LinearOp.LE, -1))
+    factors.add(Linear.implied(dLit, longArrayOf(1L), intArrayOf(p), LinearOp.LE, 0L))
     return dLit
 }
 
