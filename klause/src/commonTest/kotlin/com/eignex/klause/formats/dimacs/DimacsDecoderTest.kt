@@ -4,6 +4,7 @@ import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.FloatSemantics
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
@@ -185,5 +186,115 @@ class DimacsDecoderTest {
         assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
         val exactCost = assertNotNull(retried.exactObjectiveValue)
         assertEquals(BigFraction.of(3L, 1L), exactCost(assertNotNull(completed.bestSample)))
+    }
+
+    @Test
+    fun `programmatic wcnf preparation should reject out of range soft literals`() {
+        val settings = KlauseConfig.current.problemSettings()
+        val parsed = Dimacs.parseWcnf("1 2 0\n")
+        val invalid = listOf(
+            parsed.copy(numOriginalBoolVars = 1),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(WeightedCnfClause(0L, intArrayOf(Lit.make(1, true)))),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(
+                    WeightedCnfClause(1L, intArrayOf(Lit.make(0, true), Lit.make(0, false), Lit.make(1, true))),
+                ),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(WeightedCnfClause(1L, intArrayOf(Lit.NONE))),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ),
+            Dimacs.parseWcnf("h 0\n1 2 0\n").copy(numOriginalBoolVars = 1),
+        )
+
+        for (doc in invalid) {
+            assertFailsWith<IllegalArgumentException> { doc.prepare(settings) }
+        }
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(parsed.prepare(settings))
+        val weighted = assertNotNull(ready.attachment.weightedClauses)
+        assertEquals(BigFraction.ONE, weighted.evaluateCost(Sample(booleanArrayOf(false, false), longArrayOf())))
+        val dropped = assertIs<DeferredSourceOutcome.Ready>(
+            WcnfDocument(
+                numOriginalBoolVars = 2,
+                hardClauses = emptyList(),
+                softClauses = listOf(
+                    WeightedCnfClause(0L, intArrayOf(Lit.make(0, true))),
+                    WeightedCnfClause(2L, intArrayOf(Lit.make(1, true), Lit.make(1, false))),
+                ),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ).prepare(settings),
+        )
+        assertEquals(0, assertNotNull(dropped.attachment.weightedClauses).problem.numBoolVars)
+    }
+
+    @Test
+    fun `programmatic wcnf preparation should reject negative soft clause penalties`() {
+        val settings = KlauseConfig.current.problemSettings()
+        val parsed = Dimacs.parseWcnf("1 2 0\n")
+        val unitLiterals = parsed.softClauses.single().literals
+        val invalid = listOf(
+            parsed.copy(softClauses = listOf(WeightedCnfClause(-1L, unitLiterals))),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(WeightedCnfClause(-1L, intArrayOf())),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(WeightedCnfClause(-1L, intArrayOf(Lit.make(0, true), Lit.make(0, false)))),
+                triviallyUnsat = false,
+                fixedCost = 0L,
+            ),
+            WcnfDocument(
+                numOriginalBoolVars = 1,
+                hardClauses = emptyList(),
+                softClauses = listOf(WeightedCnfClause(-1L, intArrayOf(Lit.make(0, true)))),
+                triviallyUnsat = true,
+                fixedCost = 0L,
+            ),
+        )
+
+        for (doc in invalid) {
+            assertFailsWith<IllegalArgumentException> { doc.prepare(settings) }
+        }
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(parsed.prepare(settings))
+        val weighted = assertNotNull(ready.attachment.weightedClauses)
+        assertEquals(BigFraction.ONE, weighted.evaluateCost(Sample(booleanArrayOf(false, false), longArrayOf())))
+    }
+
+    @Test
+    fun `programmatic wcnf preparation should reject a negative fixed cost`() {
+        val settings = KlauseConfig.current.problemSettings()
+        val valid = Dimacs.parseWcnf("1 1 0\n")
+        val unsat = Dimacs.parseWcnf("h 0\n1 1 0\n")
+
+        assertFailsWith<IllegalArgumentException> { valid.copy(fixedCost = -1L).prepare(settings) }
+        assertFailsWith<IllegalArgumentException> { unsat.copy(fixedCost = -1L).prepare(settings) }
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(valid.copy(fixedCost = 0L).prepare(settings))
+        assertEquals(
+            BigFraction.ONE,
+            assertNotNull(ready.attachment.weightedClauses).evaluateCost(Sample(booleanArrayOf(false), longArrayOf())),
+        )
+        assertIs<DeferredSourceOutcome.Refuted>(unsat.copy(fixedCost = 0L).prepare(settings))
     }
 }

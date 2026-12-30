@@ -15,7 +15,18 @@ fun WeightedClauseSource.evaluateCost(sample: Sample): BigFraction {
     val objective = WeightedClauseObjective(this)
     return if (layout != null && sample.numBoolVars == layout.declared) {
         objective.sourceCost { sample.boolValue(layout.sourceId(it)) }
-    } else objective.evaluateExact(sample)
+    } else {
+        if (layout != null) {
+            require(sample.numBoolVars == problem.numBoolVars) {
+                "sample has ${sample.numBoolVars} Boolean variables, expected ${layout.declared}"
+            }
+        } else {
+            require(sample.numBoolVars >= problem.numBoolVars) {
+                "sample has ${sample.numBoolVars} Boolean variables, expected at least ${problem.numBoolVars}"
+            }
+        }
+        objective.evaluateExact(sample)
+    }
 }
 
 internal fun WeightedClauseSource.hasUniformWeights(cancellation: ExecutionControl): Boolean? {
@@ -39,24 +50,59 @@ internal class WeightedClauseObjective(val source: WeightedClauseSource) : Objec
     fun evaluateExact(sample: Sample): BigFraction =
         requireNotNull(evaluateExact(sample, ExecutionControl.Never))
 
-    fun evaluateExact(sample: Sample, cancellation: ExecutionControl): BigFraction? =
-        cost(cancellation, sample::boolValue)
+    fun evaluateExact(sample: Sample, cancellation: ExecutionControl): BigFraction? {
+        require(sample.numBoolVars >= source.problem.numBoolVars) {
+            "sample has ${sample.numBoolVars} Boolean variables, expected at least ${source.problem.numBoolVars}"
+        }
+        return cost(cancellation, sample::boolValue)
+    }
 
     private inline fun cost(cancellation: ExecutionControl, value: (Int) -> Boolean): BigFraction? {
         if (cancellation()) return null
+        require(source.fixedCost >= 0L) {
+            "weighted clause fixed cost must be non-negative: ${source.fixedCost}"
+        }
+        val numVars = source.problem.numBoolVars
         val sum = ExactIntSum()
         sum.addDelta(source.fixedCost, 0, 1)
         for (index in source.softWeights.indices) {
-            val violated = violated(index, cancellation, value) ?: return null
-            if (violated) sum.addDelta(source.softWeights[index], 0, 1)
+            val weight = source.softWeights[index]
+            require(weight >= 0L) {
+                "soft clause $index penalty must be non-negative: $weight"
+            }
+            val violated = evaluatedClauseViolated(index, numVars, cancellation, value) ?: return null
+            if (violated) sum.addDelta(weight, 0, 1)
         }
         return if (cancellation()) null else sum.toFraction()
     }
 
-    internal inline fun violated(index: Int, cancellation: ExecutionControl, value: (Int) -> Boolean): Boolean? {
+    private inline fun evaluatedClauseViolated(
+        index: Int,
+        numVars: Int,
+        cancellation: ExecutionControl,
+        value: (Int) -> Boolean,
+    ): Boolean? {
+        var satisfied = false
         for (literal in source.softLiterals[index]) {
             if (cancellation.stoppedAfter()) return null
-            if (Lit.evaluate(literal, value(Lit.variable(literal)))) return false
+            val variable = Lit.variable(literal)
+            require(variable in 0 until numVars) {
+                "soft clause $index references Boolean variable $variable outside [0, $numVars)"
+            }
+            if (!satisfied && Lit.evaluate(literal, value(variable))) satisfied = true
+        }
+        return !satisfied
+    }
+
+    internal inline fun violated(index: Int, cancellation: ExecutionControl, value: (Int) -> Boolean): Boolean? {
+        val numVars = source.problem.numBoolVars
+        for (literal in source.softLiterals[index]) {
+            if (cancellation.stoppedAfter()) return null
+            val variable = Lit.variable(literal)
+            require(variable in 0 until numVars) {
+                "soft clause $index references Boolean variable $variable outside [0, $numVars)"
+            }
+            if (Lit.evaluate(literal, value(variable))) return false
         }
         return true
     }
