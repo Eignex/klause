@@ -112,8 +112,8 @@ class LabSelectionsTest {
                     assertEquals(listOf(mapOf("set" to "sweep-v9")), LabSettings(parameters).selections)
                     assertEquals("1", parameters["compiler-seed"])
                     assertEquals("1", parameters["cpus"])
-                } else if (name == "klause-regression-full") {
-                    assertEquals(null, recipe["tags"], "full regression fans out to cloud auto placement")
+                } else if (name == "klause-reference") {
+                    assertEquals(null, recipe["tags"], "full reference fans out to cloud auto placement")
                     assertTrue(bench.getValue("sourceValidation").jsonPrimitive.content.toBooleanStrict())
                 } else if (name.startsWith("klause-regression")) {
                     assertEquals("[\"local\"]", recipe.getValue("tags").toString())
@@ -140,9 +140,9 @@ class LabSelectionsTest {
     }
 
     @Test
-    fun `full regression recipe covers every indexed corpus suite with complete disjoint shards`() {
+    fun `full reference recipe covers every indexed corpus suite with complete disjoint shards`() {
         val recipe = BenchProtocol.json.parseToJsonElement(
-            Files.readString(Path.of("lab/recipes/klause-regression-full.json")),
+            Files.readString(Path.of("lab/recipes/klause-reference.json")),
         ).jsonObject
         val shards = recipe.getValue("shards").jsonArray
         val knownSuites = Catalog.dynamicSuites.map { it.id }.toSet()

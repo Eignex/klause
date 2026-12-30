@@ -1,6 +1,6 @@
 {
-  "name": "klause-regression-full",
-  "description": "Manual full-corpus regression run: default sequential portfolio at 60 s on one core with independent source validation across all 63 indexed external corpus suites (~213k problems), fanned out across 54 balanced shards and aggregated as one run in the regression view.",
+  "name": "klause-reference",
+  "description": "Manual full-corpus reference run: default sequential portfolio at 60 s on one core with independent source validation across all 63 indexed external corpus suites (~213k problems), fanned out across 54 balanced shards and aggregated as one run in the regression view.",
   "base": {},
   "priority": -2,
   "repository": "Eignex/klause",
