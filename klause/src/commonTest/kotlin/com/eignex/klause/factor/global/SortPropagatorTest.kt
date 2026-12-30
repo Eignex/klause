@@ -161,4 +161,71 @@ class SortPropagatorTest {
         val cited = state.citedAtoms(state.intMaxAntecedents[4])
         assertEquals(setOf(Triple(0, AtomKind.LE, 2L), Triple(1, AtomKind.LE, 3L)), cited.toSet())
     }
+
+    @Test
+    fun `sort preserves feasible values when a sorted upper bound snaps across a domain gap`() {
+        val gapped = checkNotNull(IntDomain(0, 10).excludeValues(longArrayOf(3, 4, 5, 6, 7, 8, 9)))
+        val problem = sortProblem(arrayOf(
+            IntDomain(7, 7), IntDomain(0, 8), IntDomain(0, 9), IntDomain(6, 10),
+            IntDomain(0, 10), gapped, IntDomain(0, 10), IntDomain(0, 10),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(6, 10), state.intDomains[3])
+        assertEquals(IntDomain(0, 2), state.intDomains[1])
+        assertEquals(IntDomain(0, 2), state.intDomains[2])
+        assertEquals(IntDomain(0, 2), state.intDomains[4])
+        assertEquals(IntDomain(6, 7), state.intDomains[6])
+    }
+
+    @Test
+    fun `sort preserves feasible values when a sorted lower bound snaps across a domain gap`() {
+        val gapped = checkNotNull(IntDomain(0, 10).excludeValues(longArrayOf(1, 2, 3, 4, 5, 6, 7)))
+        val problem = sortProblem(arrayOf(
+            IntDomain(3, 3), IntDomain(2, 10), IntDomain(1, 10), IntDomain(0, 4),
+            IntDomain(0, 10), IntDomain(0, 10), gapped, IntDomain(0, 10),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(0, 4), state.intDomains[3])
+        assertEquals(IntDomain(8, 10), state.intDomains[1])
+        assertEquals(IntDomain(8, 10), state.intDomains[2])
+        assertEquals(IntDomain(3, 4), state.intDomains[5])
+        assertEquals(IntDomain(8, 10), state.intDomains[7])
+    }
+
+    @Test
+    fun `sort rematches when a domain gap snap invalidates the matching without breaking monotonicity`() {
+        val y1 = checkNotNull(IntDomain(0, 10).excludeValues(longArrayOf(3, 4, 5, 6, 7, 8, 9)))
+        val y2 = checkNotNull(IntDomain(0, 10).excludeValues(longArrayOf(6, 7, 8, 9)))
+        val problem = sortProblem(arrayOf(
+            IntDomain(0, 1), IntDomain(6, 8), IntDomain(2, 9), IntDomain(3, 10),
+            IntDomain(0, 1), y1, y2, IntDomain(0, 10),
+        ))
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(2, 2), state.intDomains[2])
+        assertEquals(IntDomain(3, 5), state.intDomains[3])
+        assertEquals(IntDomain(6, 8), state.intDomains[7])
+    }
+
+    @Test
+    fun `sort deductions after a domain gap snap should be implied by their reasons`() {
+        val problem = sortProblem(arrayOf(
+            IntDomain(2, 2), IntDomain(0, 3), IntDomain(0, 4), IntDomain(1, 4),
+            IntDomain(0, 3), IntDomain(0, 4), IntDomain(0, 4), IntDomain(2, 4),
+        ))
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "sort-gap-snap") { state ->
+                (1L..3L).all { state.excludeIntValue(5, it) }
+            },
+        )
+    }
 }
