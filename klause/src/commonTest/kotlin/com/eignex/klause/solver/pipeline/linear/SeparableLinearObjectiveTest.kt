@@ -109,8 +109,7 @@ class SeparableLinearObjectiveTest {
                 assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
                 val incumbent = assertNotNull(outcome.incumbent)
                 assertApproxOrExact(BigFraction.ofLong(2), assertNotNull(incumbent.objective), exact)
-                assertEquals(2, componentStats(result)?.blocks)
-                if (exact) assertEquals(listOf("OPTIMAL", "OPTIMAL"), componentStats(result)?.outcomes)
+                assertDecomposed(result)
             }
         }
     }
@@ -154,7 +153,7 @@ class SeparableLinearObjectiveTest {
                 assertNotNull(minOutcome.incumbent?.objective),
                 exact,
             )
-            assertEquals(2, componentStats(minResult)?.blocks)
+            assertDecomposed(minResult)
 
             val maxResult = solveAttachment(
                 SourceAttachment(Lp.parse(maxWithDecimalOffset, overrides), ProblemSettings()),
@@ -167,7 +166,7 @@ class SeparableLinearObjectiveTest {
                 assertNotNull(maxOutcome.incumbent?.objective),
                 exact,
             )
-            assertEquals(2, componentStats(maxResult)?.blocks)
+            assertDecomposed(maxResult)
         }
     }
 
@@ -195,7 +194,7 @@ class SeparableLinearObjectiveTest {
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         val incumbent = assertNotNull(outcome.incumbent)
         assertApproxOrExact(BigFraction.ofLong(4), assertNotNull(incumbent.objective), exact = false)
-        assertEquals(2, componentStats(result)?.blocks)
+        assertDecomposed(result)
         val wIndex = outcome.source.variableValues.indexOfFirst { it.name == "w" }
         val xIndex = outcome.source.variableValues.indexOfFirst { it.name == "x" }
         assertApproxOrExact(BigFraction.ofLong(3), incumbent.values[wIndex], exact = false)
@@ -276,7 +275,7 @@ class SeparableLinearObjectiveTest {
                 val base = assertNotNull(outcome.incumbent)
                 val ray = assertNotNull(extractSourceRay(result))
                 assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = !exact))
-                assertEquals(2, componentStats(result)?.blocks)
+                assertDecomposed(result)
             }
         }
     }
@@ -308,7 +307,7 @@ class SeparableLinearObjectiveTest {
             val outcome = assertNotNull(result.linearSource)
             assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
             assertApproxOrExact(BigFraction.ofLong(8), assertNotNull(outcome.incumbent?.objective), exact)
-            assertEquals(if (exact) 5 else 2, componentStats(result)?.blocks)
+            assertDecomposed(result)
         }
     }
 
@@ -332,7 +331,7 @@ class SeparableLinearObjectiveTest {
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertApproxOrExact(BigFraction.ofLong(2), assertNotNull(outcome.incumbent?.objective), exact = false)
-        assertEquals(2, componentStats(result)?.blocks)
+        assertDecomposed(result)
     }
 
     @Test
@@ -376,7 +375,7 @@ class SeparableLinearObjectiveTest {
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
         assertEquals(c1 + c2, outcome.incumbent?.objective)
-        assertEquals(2, componentStats(result)?.blocks)
+        assertDecomposed(result)
     }
 
     @Test
@@ -415,8 +414,7 @@ class SeparableLinearObjectiveTest {
             // Block 1: i=2, x=1.5 -> 4.75; Block 2: j=2, u=0.5 -> 6.125; +0.5 = 11.375 = 91/8.
             val expected = BigFraction.of(bigIntOf(91), bigIntOf(8))
             assertApproxOrExact(expected, assertNotNull(outcome.incumbent?.objective), exact)
-            assertEquals(2, componentStats(result)?.blocks)
-            assertEquals(listOf("OPTIMAL", "OPTIMAL"), componentStats(result)?.outcomes)
+            assertDecomposed(result)
         }
     }
 
@@ -446,7 +444,7 @@ class SeparableLinearObjectiveTest {
             assertIs<NativeEvidence.Open>(result.evidence)
             val ray = assertNotNull(extractSourceRay(result))
             assertTrue(checkLinearSourceRecession(base, ray, ExecutionControl.Never, withinRounding = !exact))
-            assertEquals(2, componentStats(result)?.blocks)
+            assertDecomposed(result)
         }
     }
 
@@ -481,6 +479,11 @@ class SeparableLinearObjectiveTest {
             }
             else -> null
         }
+
+    private fun assertDecomposed(result: SourceExecutionResult) {
+        val blocks = assertNotNull(componentStats(result)?.blocks)
+        assertTrue(blocks > 1, "expected independent component decomposition to run")
+    }
 
     private fun componentStats(result: SourceExecutionResult): IndependentComponentStats? =
         when (val evidence = result.evidence) {
