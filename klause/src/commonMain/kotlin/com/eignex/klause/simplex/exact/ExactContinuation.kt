@@ -133,14 +133,31 @@ internal class ExactContinuationInput private constructor(
     fun lowerIsStrict(column: Int): Boolean = lowerStrict.getOrElse(column) { false }
     fun upperIsStrict(column: Int): Boolean = upperStrict.getOrElse(column) { false }
 
-    // Shares the already-validated immutable matrix, RHS and basis headings across bound-only rebinds.
+    // Shares the already-validated immutable matrix, RHS and basis headings across bound-only rebinds,
+    // canonicalizing nonbasic statuses against the replacement bounds so `validate` stays consistent.
     fun withBounds(update: ExactContinuationBoundUpdate): ExactContinuationInput = ExactContinuationInput(
         columns = columns,
         rhs = rhs,
         lower = update.lower,
         upper = update.upper,
         headings = headings,
-        statuses = statuses,
+        statuses = List(total) { j ->
+            val current = statuses[j]
+            if (current == ContinuationStatus.BASIC) {
+                ContinuationStatus.BASIC
+            } else {
+                val lo = update.lower[j]
+                val hi = update.upper[j]
+                when {
+                    lo != null && hi != null && lo == hi -> ContinuationStatus.FIXED
+                    current == ContinuationStatus.LOWER && lo != null -> ContinuationStatus.LOWER
+                    current == ContinuationStatus.UPPER && hi != null -> ContinuationStatus.UPPER
+                    lo != null -> ContinuationStatus.LOWER
+                    hi != null -> ContinuationStatus.UPPER
+                    else -> ContinuationStatus.FREE
+                }
+            }
+        },
         lowerStrict = update.lowerStrict,
         upperStrict = update.upperStrict,
         copyLists = false,
@@ -335,9 +352,10 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     }
 
     // Rebinds only the variable bounds on an already-ready tableau without re-copying or re-validating the matrix.
+    // A null update continues the already-rebound tableau under a larger limit slice without re-checking bounds.
     @Suppress("ThrowsCount")
     fun resumeBounds(
-        update: ExactContinuationBoundUpdate,
+        update: ExactContinuationBoundUpdate?,
         limits: ExactContinuationLimits = ExactContinuationLimits(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): ExactContinuationResult {
@@ -357,13 +375,15 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         try {
             val current = lane
             if (current == null || !current.ready) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
-            validateBounds(update, budget)
-            val boundsChanged = update.lower != input.lower || update.upper != input.upper ||
-                update.lowerStrict != input.lowerStrict || update.upperStrict != input.upperStrict
-            if (boundsChanged) {
-                val next = input.withBounds(update)
-                current.rebind(next, budget)
-                input = next
+            if (update != null) {
+                validateBounds(update, budget)
+                if (boundsChanged(update)) {
+                    val next = input.withBounds(update)
+                    current.rebind(next, budget)
+                    input = next
+                }
+            } else {
+                admitBoundResume(budget)
             }
             eligible = true
             result = current.advance(
@@ -400,13 +420,21 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
     }
 
-    @Suppress("ThrowsCount")
-    private fun validateBounds(update: ExactContinuationBoundUpdate, budget: ContinuationBudget) {
+    private fun boundsChanged(update: ExactContinuationBoundUpdate): Boolean =
+        update.lower != input.lower || update.upper != input.upper ||
+            update.lowerStrict != input.lowerStrict || update.upperStrict != input.upperStrict
+
+    private fun admitBoundResume(budget: ContinuationBudget) {
         if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         budget.step()
         if (!budget.limits.admitsDimensions(input.m, input.total)) {
             throw ContinuationStop(ContinuationDecline.DIMENSION)
         }
+    }
+
+    @Suppress("ThrowsCount")
+    private fun validateBounds(update: ExactContinuationBoundUpdate, budget: ContinuationBudget) {
+        admitBoundResume(budget)
         if (update.lower.size != input.total || update.upper.size != input.total ||
             (update.lowerStrict.isNotEmpty() && update.lowerStrict.size != input.total) ||
             (update.upperStrict.isNotEmpty() && update.upperStrict.size != input.total)

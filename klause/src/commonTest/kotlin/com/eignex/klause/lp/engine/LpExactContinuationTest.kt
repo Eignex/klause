@@ -571,6 +571,38 @@ class LpExactContinuationTest {
         assertTrue((refuted.metrics.allocationByPhase[ContinuationPhase.INPUT] ?: 0L) < initialInputAlloc)
     }
 
+    @Test
+    fun `retained bound resume full effort retry should survive bounding a previously free column`() {
+        val source = exactModel(
+            listOf(exactColumn(), exactColumn(0L, 10L), exactColumn(0L, 10L)),
+            matrix = listOf(exactEntries(1L), exactEntries(-1L)),
+            rhs = longArrayOf(0L),
+        )
+        val trail = LpBoundTrail(source)
+        val cache = LpExactContinuationCache()
+        val basis = Basis(intArrayOf(2), arrayOf(VarStatus.FREE, VarStatus.AT_LOWER, VarStatus.BASIC))
+        assertNotNull(continueExactLp(assertNotNull(trail.state.toWorkingModel()), basis, cache).witness)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(5L)), 1L))
+        val resumed = assertNotNull(
+            continueRetainedExactLp(
+                trail.state,
+                cache,
+                ExecutionControl.Never,
+                ExactContinuationLimits(maxPivots = 10),
+                fullEffort = true,
+                shortPivots = 0,
+            ),
+        )
+
+        val point = assertNotNull(resumed.witness).primal
+        assertEquals(BigFraction.ofLong(5L), point[0])
+        assertTrue(point[1] >= BigFraction.ofLong(5L))
+        assertNull(resumed.metrics.decline)
+        assertEquals(0, resumed.metrics.builds)
+    }
+
     private class ExportingLp(private val basis: () -> Basis) : UnsolvedLp() {
         var exports = 0
             private set

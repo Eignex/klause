@@ -482,8 +482,11 @@ class LpScopedSolverCertificationTest {
         val one = ExactLpNumber.of(1L)
         val source = exactModel(
             listOf(
-                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
-                exactColumn(1L, integral = false),
+                ExactLpColumn(
+                    ExactLpBounds(ExactLpSide(ExactLpNumber.of(0L)), ExactLpSide(one, strict = true)),
+                    integral = false,
+                ),
+                exactColumn(0L, integral = false),
                 exactColumn(0L, 1L, integral = false),
                 exactColumn(0L, 10L, integral = false),
                 exactColumn(0L, integral = false),
@@ -496,7 +499,7 @@ class LpScopedSolverCertificationTest {
                 emptyList(),
             ),
             rhs = longArrayOf(1L, 0L),
-            costs = longArrayOf(0L, 0L, -1L, 0L, 0L, 0L),
+            costs = longArrayOf(-1L, 0L, 0L, 0L, 0L, 0L),
         )
         var exactPointCalls = 0
         val observer = object : SilentCertificationObserver() {
@@ -513,12 +516,13 @@ class LpScopedSolverCertificationTest {
                     observer = observer,
                 ),
             )
-            assertEquals(LpVerdict.INFEASIBLE, first.verdict)
+            assertEquals(LpVerdict.FEASIBLE, first.verdict)
+            assertTrue(assertNotNull(first.exactPrimal)[0] < BigFraction.ONE)
             assertEquals(0, exactPointCalls)
             assertNotNull(first.continuation)
 
             assertTrue(owner.push())
-            assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(5L)), 10L))
+            assertTrue(owner.assertBound(1, false, ExactLpSide(one), 10L))
             val second = assertNotNull(
                 owner.solve(
                     claim = LpClaim.FEASIBLE_COMPLETION,

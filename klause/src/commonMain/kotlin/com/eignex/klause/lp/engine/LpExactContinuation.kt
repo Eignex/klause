@@ -220,7 +220,7 @@ private fun continueRetainedBounds(
         }
         metrics = result.metrics
         if (fullEffort && result.metrics.decline == ContinuationDecline.PIVOTS && limits.maxPivots > shortPivots) {
-            val next = session.resume(limits, cancellation)
+            val next = session.resumeBounds(null, limits, cancellation)
             metrics = combineContinuationMetrics(metrics, next.metrics)
             result = next
         }
@@ -372,7 +372,7 @@ internal fun continueExactLp(
         )
         metrics = result.metrics
         if (fullEffort && result.metrics.decline == ContinuationDecline.PIVOTS && limits.maxPivots > shortPivots) {
-            val next = session.resume(limits, cancellation)
+            val next = session.resumeBounds(null, limits, cancellation)
             metrics = combineContinuationMetrics(metrics, next.metrics)
             result = next
         }
