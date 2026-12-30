@@ -12,7 +12,6 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.klause.theory.smt.bitsOf
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -287,44 +286,11 @@ internal class SmtIncrementalBitVectors(
         return bv
     }
 
-    // Exact two's-complement modulo 2^[width] without allocating a 2^[width] modulus or full upfront array.
+    // Exact two's-complement modulo 2^[width] without allocating a 2^[width] modulus.
     private fun constantIntToBv(value: BigInt, width: Int): SmtTerm {
-        val z = gates.zero
-        val o = gates.one
-        val bits = IntArrayList()
-        when {
-            value == BIG_ZERO -> {
-                for (i in 0 until width) {
-                    poll()
-                    bits.add(z)
-                }
-            }
-            value > BIG_ZERO -> {
-                val words = unpackBigIntMagnitudeWords(value, poll)
-                for (i in 0 until width) {
-                    poll()
-                    bits.add(if (smtBitVectorWordBit(words, i)) o else z)
-                }
-            }
-            else -> {
-                val words = unpackBigIntMagnitudeWords(-value, poll)
-                var seenOne = false
-                for (i in 0 until width) {
-                    poll()
-                    val bit = smtBitVectorWordBit(words, i)
-                    bits.add(
-                        when {
-                            !seenOne && !bit -> z
-                            !seenOne -> {
-                                seenOne = true
-                                o
-                            }
-                            else -> if (bit) z else o
-                        },
-                    )
-                }
-            }
-        }
+        val magnitude = bigIntToConstBits(if (value < BIG_ZERO) -value else value, width)
+        val lowest = magnitude.indexOf(gates.one)
+        val bits = if (value < BIG_ZERO && lowest >= 0) negatedConstBits(magnitude, lowest) else magnitude
         return termSession.bvFromLiterals(bits.toIntArray())
     }
 
