@@ -49,7 +49,13 @@ internal class DifferenceEngine private constructor(
     val numNodes: Int = system.numNodes
     private var hasStrictEdge: Boolean = hasStrictEdge
     private var tightGraph: DifferenceTightGraph? =
-        if (lane is LongDifferenceLane) DifferenceTightGraph(numNodes, source.size) else null
+        if (lane is LongDifferenceLane && system.disequalities.isNotEmpty()) {
+            DifferenceTightGraph(numNodes, source.size)
+        } else {
+            null
+        }
+    private var tightSeed: DifferenceTightGraph? = null
+    private var tightSeedPos = 0
     private var active = BooleanArray(source.size)
     private val activeHead = IntArray(numNodes) { -1 }
     private var activeNext = IntArray(source.size) { -1 }
@@ -105,6 +111,8 @@ internal class DifferenceEngine private constructor(
             val prevPrev = activePrev
             activePrev = IntArray(nextSize) { if (it < prevPrev.size) prevPrev[it] else -1 }
             tightGraph?.grow(nextSize)
+            tightSeed = null
+            tightSeedPos = 0
         }
         source[index] = sourceNode
         target[index] = targetNode
@@ -126,6 +134,10 @@ internal class DifferenceEngine private constructor(
             disableTightTracking()
             potentialRevision++
             invalidateBfs()
+        } else if (tightGraph == null && activeTrail.isEmpty() && lane is LongDifferenceLane) {
+            tightGraph = DifferenceTightGraph(numNodes, source.size)
+            tightSeed = null
+            tightSeedPos = 0
         }
     }
 
@@ -364,7 +376,9 @@ internal class DifferenceEngine private constructor(
             sccNodes = IntArray(numNodes)
             sccEnd = IntArray(numNodes)
         }
-        val tight = tightGraph
+        val tight = tightGraph ?: (lane as? LongDifferenceLane)?.let { longLane ->
+            seedTightGraph(longLane, stop) ?: return false
+        }
         val completed = if (tight != null) {
             tight.resumeCoreStrongComponents(
                 tarjan, target, sccId, sccOrder, sccStart, sccEnd, sccNodes,
@@ -489,7 +503,24 @@ internal class DifferenceEngine private constructor(
         }
     }
 
+    private fun seedTightGraph(longLane: LongDifferenceLane, stop: ExecutionControl): DifferenceTightGraph? {
+        val seed = tightSeed ?: DifferenceTightGraph(numNodes, source.size).also {
+            tightSeed = it
+            tightSeedPos = 0
+        }
+        tightSeedPos = seed.seedFromActive(
+            activeTrail, tightSeedPos, source, target, strict, hasStrictEdge, longLane, stop,
+        )
+        if (tightSeedPos < activeTrail.size) return null
+        tightGraph = seed
+        tightSeed = null
+        tightSeedPos = 0
+        return seed
+    }
+
     private fun disableTightTracking() {
+        tightSeed = null
+        tightSeedPos = 0
         if (tightGraph == null) return
         tightGraph = null
         dirtySccNodes.clear()
@@ -500,6 +531,8 @@ internal class DifferenceEngine private constructor(
     private fun invalidateScc() {
         sccValid = false
         components?.clear()
+        tightSeed = null
+        tightSeedPos = 0
     }
 
     fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
@@ -833,6 +866,10 @@ internal class DifferenceEngine private constructor(
         activeHead[u] = edge
         activeTrail.add(edge)
         activeLevels.add(level)
+        if (tightSeed != null) {
+            tightSeed = null
+            tightSeedPos = 0
+        }
         invalidateBfs()
     }
 

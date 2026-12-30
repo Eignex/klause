@@ -24,6 +24,52 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
 
     fun contains(edge: Int): Boolean = member[edge]
 
+    // Seeds this tight graph from `activeTrail[startPos until activeTrail.size]`, returning the next
+    // unread trail position on interruption or `activeTrail.size` on completion.
+    @Suppress("LongParameterList", "ReturnCount")
+    fun seedFromActive(
+        activeTrail: IntArrayList,
+        startPos: Int,
+        source: IntArray,
+        target: IntArray,
+        strict: BooleanArray,
+        hasStrict: Boolean,
+        lane: LongDifferenceLane,
+        stop: ExecutionControl,
+    ): Int {
+        val potential = lane.potential
+        val weights = lane.weights
+        val eps = lane.potentialEps
+        val accounting = stop.accounting
+        val total = activeTrail.size
+        var pos = startPos
+        var budget = stop.unmeteredSteps()
+        var budgetStart = budget
+        while (pos < total) {
+            if (budget > 0) {
+                budget--
+            } else {
+                if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                if (stop()) return pos
+                budget = stop.unmeteredSteps()
+                budgetStart = budget
+            }
+            accounting?.charge(1)
+            val edge = activeTrail[pos++]
+            val u = source[edge]
+            val v = target[edge]
+            if (u == v) continue
+            val pu = potential[u]
+            val w = weights[edge]
+            val sum = pu + w
+            val tight = sum == potential[v] && !addOverflows(pu, w) &&
+                (!hasStrict || isEpsTight(strict[edge], eps[u], eps[v]))
+            if (tight) link(edge, u, v)
+        }
+        if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+        return pos
+    }
+
     fun grow(nextSize: Int) {
         val prevSize = member.size
         member = member.copyOf(nextSize)

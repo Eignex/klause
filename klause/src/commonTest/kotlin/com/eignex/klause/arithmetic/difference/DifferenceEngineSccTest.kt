@@ -45,7 +45,10 @@ class DifferenceEngineSccTest {
                     add(RealDifferenceEdge(10 + i, 0, BigFraction.ZERO))
                 }
             }
-            val (fragment, engine) = engineOf(edges)
+            val (fragment, engine) = engineOf(
+                edges,
+                listOf(RealDifferenceDisequality(0, 1, BigFraction.ofLong(100L))),
+            )
             for (i in edges.indices) {
                 assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
             }
@@ -297,5 +300,40 @@ class DifferenceEngineSccTest {
         assertTrue(calls > 1)
         assertTrue(engine.sameZeroReducedScc(n0, nLast))
         assertEquals(length + 1, sccMembers(engine, n0).size)
+    }
+
+    @Test
+    fun `lazy tight graph seeding resumes across short grants and invalidates on retract`() {
+        val length = 64
+        val edges = buildList {
+            for (i in 0 until length) {
+                add(RealDifferenceEdge(i, i + 1, BigFraction.ZERO))
+            }
+            add(RealDifferenceEdge(length, 0, BigFraction.ZERO))
+        }
+        val (fragment, engine) = engineOf(edges)
+        for (i in 0 until length) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(length, 1, ExecutionControl.Never))
+
+        // Pause inside lazy seeding before any SCC walk starts, then retract the cycle-closing edge.
+        var work = 0L
+        val pause = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
+        assertFalse(engine.ensureZeroReducedScc(pause))
+        engine.retractTo(0)
+
+        var calls = 0
+        var done = false
+        while (!done && calls < 16) {
+            work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 24L }, WorkMeter { work += it })
+            calls++
+            done = engine.ensureZeroReducedScc(grant)
+        }
+
+        assertTrue(done)
+        assertTrue(calls > 1)
+        assertFalse(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
     }
 }
