@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.formats.mps.Mps
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
@@ -316,7 +317,7 @@ class ExactQuadraticLeafCompletionTest {
     @Test
     fun `convex quadratic over reals with pinned boolean proves exact optimum without CAD`() {
         val semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance()).resolve()
-        val factors = arrayOf(
+        val factors: Array<Factor> = arrayOf(
             Linear.exact(
                 intArrayOf(Term.ofRealVar(0), Term.ofRealVar(1)),
                 listOf(BigFraction.ONE, BigFraction.ofLong(3)),
