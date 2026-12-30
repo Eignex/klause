@@ -249,15 +249,6 @@ class PortfolioLanesTest {
     }
 
     @Test
-    fun `the selector-switch arm should wire a fresh restart-switching portfolio per worker`() {
-        val arm = BacktrackWorkerConfig.byLabel("selector-switch")
-        val a = arm.recipe.build(1L, null)
-        val b = arm.recipe.build(2L, null)
-        assertEquals(100L, a.lubyRestartBase)
-        assertTrue(a.variableSelector !== b.variableSelector)
-    }
-
-    @Test
     fun `lp ceiling should cap and toggle the portfolio arms`() {
         fun lpConfigs(ceiling: LpConfig): List<LpConfig?> =
             BacktrackWorkerConfig.diverse(Kind.COP, count = 6, lpCeiling = ceiling)

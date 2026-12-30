@@ -40,7 +40,7 @@ class PortfolioScoredObjectiveTest {
     )).bake()
 
     private val linearOnly = setOf(
-        "bt/core-guided", "bt/lp-lbtree", "bt/objective-guided",
+        "bt/core-guided", "bt/objective-guided",
         "ls/probsat/plain", "ls/probsat-bandit/fixed", "ls/fjump/fixed",
     )
 
