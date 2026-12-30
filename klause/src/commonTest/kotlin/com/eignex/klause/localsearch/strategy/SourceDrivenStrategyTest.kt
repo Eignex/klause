@@ -478,7 +478,7 @@ class SourceDrivenStrategyTest {
                 result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
             }
             val sat = assertIs<SolveResult.Sat>(result)
-            assertEquals(1L, sat.sample.intValue(0))
+            assertEquals(1L, sat.assignment.intValue(0))
         }
     }
 }
