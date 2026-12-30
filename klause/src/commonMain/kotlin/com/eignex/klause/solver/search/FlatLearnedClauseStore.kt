@@ -898,22 +898,21 @@ internal class FlatLearnedClauseStore(
                 dropPermanentAt(scan)
                 continue
             }
-            val start = page.start[slot]
-            val fastWitness = fastPermanentWitness(scan, start, host)
-            if (fastWitness >= 0) {
-                scan = settlePermanent(scan, fastWitness, host)
+            val cached = permanentWitness[scan]
+            if (cached >= 0 && host.truth(cached) == true) {
+                scan = settlePermanent(scan, cached, host)
                 continue
             }
+            val start = page.start[slot]
             val end = start + page.length[slot]
             var witness = -1
-            var unassigned = when {
-                host.truth(literalPool[physical(start)]) == null -> literalPool[physical(start)]
-                host.truth(literalPool[physical(start + 1)]) == null -> literalPool[physical(start + 1)]
-                else -> -1
-            }
-            for (pos in start + 2 until end) {
-                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
-                meter?.charge(1L)
+            var unassigned = -1
+            for (pos in start until end) {
+                // The clause visit pays for both watches.
+                if (pos >= start + 2) {
+                    if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
+                    meter?.charge(1L)
+                }
                 val lit = literalPool[physical(pos)]
                 when (host.truth(lit)) {
                     true -> {
@@ -932,15 +931,6 @@ internal class FlatLearnedClauseStore(
             scan++
         }
         return PERMANENT_SCAN_NONE
-    }
-
-    private fun fastPermanentWitness(scan: Int, start: Int, host: ClauseWatchHost): Int {
-        val cached = permanentWitness[scan]
-        if (cached >= 0 && host.truth(cached) == true) return cached
-        val l0 = literalPool[physical(start)]
-        if (host.truth(l0) == true) return l0
-        val l1 = literalPool[physical(start + 1)]
-        return if (host.truth(l1) == true) l1 else -1
     }
 
     // Records the literal that satisfies the clause at [scan], or drops a clause satisfied at the root. Returns the
