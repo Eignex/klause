@@ -13,6 +13,8 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.equalityIsIndivisible
+import com.eignex.klause.util.exactProductEquals
+import com.eignex.klause.util.isExactDouble
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap
@@ -905,12 +907,20 @@ internal class MatrixParallelRows {
         }
 
         if (hasExcluded) {
+            val hasDroppableInterval = entries.any { it.droppable && !it.excluded }
+            // Only a surviving droppable interval row can store endpoint tightening; without one, only the
+            // non-droppable offers remain enforced.
+            val enforcedLo = if (hasDroppableInterval) lower else offerLo
+            val enforcedHi = if (hasDroppableInterval) upper else offerHi
             val seen = HashSet<BigInt>()
+            for (e in entries) {
+                if (e.excluded && !e.droppable) seen.add(checkNotNull(e.lowerAsBig()))
+            }
             dropRows(matrix, entries) { e ->
-                if (!e.excluded) return@dropRows false
+                if (!e.excluded || !e.droppable) return@dropRows false
                 val pt = checkNotNull(e.lowerAsBig())
-                val implied = (lower != null && pt < lower) || (upper != null && pt > upper)
-                (!seen.add(pt) || implied) && e.droppable
+                val implied = (enforcedLo != null && pt < enforcedLo) || (enforcedHi != null && pt > enforcedHi)
+                !seen.add(pt) || implied
             }
         }
 
@@ -1045,6 +1055,7 @@ internal class MatrixParallelRows {
         droppable: Boolean,
         val absScale: Double,
         val orientedCoeffs: DoubleArray,
+        val exactCoeffs: Boolean,
         val hasLower: Boolean,
         val lower: Double,
         val lowerStrict: Boolean,
@@ -1121,12 +1132,21 @@ internal class MatrixParallelRows {
             0.0
         }
 
+        val exactCoeffs = when (row) {
+            is MatrixRow.DoubleRow -> true
+            is MatrixRow.LongRow -> row.coeffs.all { it == Long.MIN_VALUE || abs(it).isExactDouble() }
+            is MatrixRow.WideRow -> row.coeffs.all { c ->
+                c.fitsLong() && c.toLongExact().let { it == Long.MIN_VALUE || abs(it).isExactDouble() }
+            }
+        }
+
         val key = DoubleKey(row.refs, normCoeffs)
         val entry = DoubleEntry(
             slot = slot,
             droppable = droppable,
             absScale = maxAbs,
             orientedCoeffs = orientedCoeffs,
+            exactCoeffs = exactCoeffs,
             hasLower = effHasLo,
             lower = effLo,
             lowerStrict = effLoStrict,
@@ -1154,13 +1174,54 @@ internal class MatrixParallelRows {
         }
     }
 
-    // Pure binary64 numerical parallel-row reconciliation: zero BigInt/BigFraction, preserves unscaled
-    // MPS feasibility tolerance envelopes, and never falsely refutes bounds overlapping within slack.
+    // Pure binary64 numerical parallel-row reconciliation: zero BigInt/BigFraction, verifies exact binary64
+    // proportionality before comparing rows whose rounded quotients collide, preserves unscaled MPS feasibility
+    // tolerance envelopes, and never falsely refutes bounds overlapping within slack.
     private fun reconcileDoubleBucketNumerical(
         matrix: PresolveMatrix,
         key: DoubleKey,
         entries: MutableList<DoubleEntry>,
     ): Boolean {
+        val groups = ArrayList<MutableList<DoubleEntry>>(2)
+        for (e in entries) {
+            if (!e.exactCoeffs) continue
+            var placed = false
+            for (group in groups) {
+                if (areExactlyProportional(e, group[0])) {
+                    group.add(e)
+                    placed = true
+                    break
+                }
+            }
+            if (!placed) groups.add(ArrayList<DoubleEntry>(2).apply { add(e) })
+        }
+        for (group in groups) {
+            if (group.size < 2) continue
+            reconcileProportionalGroupNumerical(matrix, key, entries, group)
+            if (matrix.infeasible) return true
+        }
+        return true
+    }
+
+    private fun areExactlyProportional(a: DoubleEntry, b: DoubleEntry): Boolean {
+        if (!a.exactCoeffs || !b.exactCoeffs || a.orientedCoeffs.size != b.orientedCoeffs.size) return false
+        val ca = a.orientedCoeffs
+        val cb = b.orientedCoeffs
+        val sA = a.absScale
+        val sB = b.absScale
+        return if (sA == sB) {
+            ca.indices.all { ca[it].toRawBits() == cb[it].toRawBits() }
+        } else {
+            ca.indices.all { exactProductEquals(ca[it], sB, cb[it], sA) }
+        }
+    }
+
+    private fun reconcileProportionalGroupNumerical(
+        matrix: PresolveMatrix,
+        key: DoubleKey,
+        entries: MutableList<DoubleEntry>,
+        group: MutableList<DoubleEntry>,
+    ) {
         val columns = matrix.columns
         val relTolZero = columns.relTolerance == 0.0
 
@@ -1170,7 +1231,7 @@ internal class MatrixParallelRows {
         var maxFeasLoStrict = false
         var minFeasHi = Double.POSITIVE_INFINITY
         var minFeasHiStrict = false
-        for (e in entries) {
+        for (e in group) {
             val eqSlack = columns.absTolerance * maxOf(1.0, 2.0 * e.absScale)
             if (e.hasLower) {
                 val slack = if (e.lowerStrict) 0.0 else maxOf(e.lowerSlack, eqSlack)
@@ -1192,22 +1253,22 @@ internal class MatrixParallelRows {
         if (maxFeasLo.isFinite() && minFeasHi.isFinite()) {
             if (maxFeasLo > minFeasHi || (maxFeasLo == minFeasHi && (maxFeasLoStrict || minFeasHiStrict))) {
                 matrix.markInfeasible()
-                return true
+                return
             }
         }
 
         // Step 2: Same-direction dominance across scales. A row reads its slack on its own scale, so the survivor must
         // be tighter with its slack too, or it would admit points the source check of the dropped row refuses. A
         // relative slack grows with the activity, which leaves no fixed band to compare across scales.
-        val dropFlags = BooleanArray(entries.size)
-        for (i in entries.indices) {
-            val cand = entries[i]
+        val dropFlags = BooleanArray(group.size)
+        for (i in group.indices) {
+            val cand = group[i]
             if (!cand.droppable) continue
             var lowerDominated = !cand.hasLower
             var upperDominated = !cand.hasUpper
-            for (j in entries.indices) {
+            for (j in group.indices) {
                 if (i == j || dropFlags[j]) continue
-                val other = entries[j]
+                val other = group[j]
                 if (!lowerDominated && other.hasLower && dominatesNumerical(other, cand, upper = false, relTolZero)) {
                     lowerDominated = true
                 }
@@ -1221,31 +1282,34 @@ internal class MatrixParallelRows {
             }
         }
 
-        for (idx in entries.indices.reversed()) {
-            if (dropFlags[idx]) dropRow(matrix, entries, entries[idx])
+        for (idx in group.indices.reversed()) {
+            if (dropFlags[idx]) {
+                val dropped = group.removeAt(idx)
+                dropRow(matrix, entries, dropped)
+            }
         }
-        if (entries.size < 2) return true
+        if (group.size < 2) return
 
         // Step 3: Fuse surviving droppable rows that share the exact same absScale. Rescaling a side into another row
         // would change the slack it is read with.
         val scaleGroups = HashMap<Long, MutableList<DoubleEntry>>()
-        for (e in entries) {
+        for (e in group) {
             if (!e.droppable) continue
             if (e.originalRow.lowerDivisor != BIG_ONE || e.originalRow.upperDivisor != BIG_ONE) continue
             val bits = e.absScale.toRawBits()
             scaleGroups.getOrPut(bits) { ArrayList(2) }.add(e)
         }
-        for (group in scaleGroups.values) {
-            if (group.size < 2) continue
+        for (sameScale in scaleGroups.values) {
+            if (sameScale.size < 2) continue
             var hasLo = false
             var bestLo = Double.NEGATIVE_INFINITY
             var bestLoStrict = false
             var hasHi = false
             var bestHi = Double.POSITIVE_INFINITY
             var bestHiStrict = false
-            var survivor = group[0]
+            var survivor = sameScale[0]
             var allSameLongRow = true
-            for (e in group) {
+            for (e in sameScale) {
                 if (e.slot < survivor.slot) survivor = e
                 if (e.originalRow !is MatrixRow.LongRow) allSameLongRow = false
                 if (e.hasLower) {
@@ -1270,7 +1334,7 @@ internal class MatrixParallelRows {
             // Verify oriented coefficients match bitwise within this same-scale group.
             val refOriented = survivor.orientedCoeffs
             var coeffsExactMatch = true
-            for (e in group) {
+            for (e in sameScale) {
                 for (k in refOriented.indices) {
                     if (e.orientedCoeffs[k].toRawBits() != refOriented[k].toRawBits()) {
                         coeffsExactMatch = false
@@ -1283,7 +1347,7 @@ internal class MatrixParallelRows {
 
             val longRow = if (allSameLongRow) {
                 tryMergeSameScaleLongRow(
-                    key, survivor, group, hasLo, bestLo, bestLoStrict, hasHi, bestHi, bestHiStrict,
+                    key, survivor, sameScale, hasLo, bestLo, bestLoStrict, hasHi, bestHi, bestHiStrict,
                 )
             } else {
                 null
@@ -1296,10 +1360,9 @@ internal class MatrixParallelRows {
                 activator = LinearRow.ALWAYS,
             )
 
-            for (e in group) if (e !== survivor) dropRow(matrix, entries, e)
+            for (e in sameScale) if (e !== survivor) dropRow(matrix, entries, e)
             replaceRow(entries, survivor, mergedRow)
         }
-        return true
     }
 
     @Suppress("LongParameterList")

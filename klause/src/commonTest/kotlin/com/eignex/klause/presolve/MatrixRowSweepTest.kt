@@ -11,10 +11,15 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
@@ -23,6 +28,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -429,5 +435,52 @@ class MatrixRowSweepTest {
 
         assertFalse(res.infeasible)
         assertEquals(1000L, matrix.columns.intUpper(0))
+    }
+
+    @Test
+    fun `row sweep should keep a fixed row violated beyond its MPS source tolerance`() {
+        val semantics = mpsSemantics.resolve()
+        val policy = assertNotNull(semantics.effective.feasibilityTolerance)
+        val problem = intProblem(
+            arrayOf(IntDomain(1L, 1L)),
+            Linear(longArrayOf(6_000_000L), intArrayOf(0), LinearOp.LE, 5_999_999L),
+        ).withSourceSemantics(semantics)
+        val sample = Sample(booleanArrayOf(), longArrayOf(1L))
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(problem, sample, policy, ExecutionControl.Never),
+        )
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        MatrixRowSweep.sweep(matrix, matrix.newCursor())
+        val reduced = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(reduced, sample, policy, ExecutionControl.Never),
+        )
+    }
+
+    @Test
+    fun `congruence sweep should carve odd interior values when hole counts saturate`() {
+        val xDomain = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, 1L, Long.MAX_VALUE - 1L))
+        val yBound = 1L shl 62
+        val yDomain = IntDomain(-yBound, yBound)
+        val bounds = IntBounds.fromModelBounds(
+            longArrayOf(Long.MIN_VALUE, -yBound), longArrayOf(Long.MAX_VALUE - 1L, yBound), null, null,
+        )
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = SourceIntDomains.ofDomains(arrayOf(xDomain, yDomain), modelBounds = bounds),
+            factors = arrayOf(Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val res = MatrixRowSweep.sweep(
+            matrix, matrix.newCursor(),
+            RowSweepOptions(reduceDiophantine = true, carveSmallDomains = true),
+        )
+
+        assertFalse(res.infeasible)
+        assertTrue(matrix.columns.isIntValueExcluded(0, 1L))
     }
 }

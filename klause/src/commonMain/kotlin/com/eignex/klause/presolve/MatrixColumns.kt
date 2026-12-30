@@ -101,6 +101,13 @@ internal class MatrixColumns private constructor(
         return absTolerance * maxOf(1.0, 2.0 * maxMagnitude(coeffs)) >= 0.5
     }
 
+    // Whether a single integer coefficient magnitude can raise row equilibration slack to at least 0.5.
+    internal fun coeffAdmitsIntegerSlack(coeff: Long): Boolean {
+        if (!semantics.relaxesRows(0)) return false
+        if (absTolerance >= 0.5 || relTolerance > 0.0) return true
+        return absTolerance * maxOf(1.0, 2.0 * abs(coeff.toDouble())) >= 0.5
+    }
+
     // Whether power-of-two row equilibration on a large-coefficient integral row (max |c_k| > NO_SCALING_MAX_MAGNITUDE)
     // scales the source tolerance to at least 0.5, admitting non-exact integer solutions.
     internal fun rowEquilibrationAdmitsIntegerSlack(coeffs: LongArray): Boolean {
@@ -338,11 +345,7 @@ internal class MatrixColumns private constructor(
             refuteInt(v, journal)
             return IntExcludeResult.INFEASIBLE
         }
-        if (narrowed === domain || (narrowed.min == domain.min && narrowed.max == domain.max &&
-                narrowed.holeCount == domain.holeCount)
-        ) {
-            return IntExcludeResult.ALREADY_EXCLUDED
-        }
+        if (narrowed === domain) return IntExcludeResult.ALREADY_EXCLUDED
         recordInt(v, journal)
         storeInt(v, narrowed)
         return IntExcludeResult.EXCLUDED

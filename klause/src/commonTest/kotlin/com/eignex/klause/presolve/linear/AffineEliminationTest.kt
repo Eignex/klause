@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -23,12 +24,16 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class AffineEliminationTest {
@@ -459,5 +464,31 @@ class AffineEliminationTest {
         val lifted = res.reconstruct(Sample(booleanArrayOf(), longArrayOf(0L, 0L, 2L, 0L)))
         assertEquals(6L, 2L * lifted.intValue(0) + 3L * lifted.intValue(1))
         assertEquals(6L, 2L * lifted.intValue(1) + 3L * lifted.intValue(2))
+    }
+
+    @Test
+    fun `affine elimination should skip a fold that widens row tolerance scale to admit an invalid integer point`() {
+        val semantics = mpsSemantics.resolve()
+        val policy = assertNotNull(semantics.effective.feasibilityTolerance)
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 5000), IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(longArrayOf(1L, -5000L), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            Linear(longArrayOf(5000L, 1L), intArrayOf(0, 2), LinearOp.LE, 24_999_999L),
+        ).withSourceSemantics(semantics)
+        val invalid = Sample(booleanArrayOf(), longArrayOf(5000L, 1L, 0L))
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(problem, invalid, policy, ExecutionControl.Never),
+        )
+
+        val sourceRes = Presolver.runSource(problem, affineOnce)
+        assertTrue(sourceRes.passesFired.isEmpty())
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(sourceRes.problem, invalid, policy, ExecutionControl.Never),
+        )
+
+        val finiteRes = Presolver.run(problem.bake(), affineOnce)
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(finiteRes.problem, invalid, policy, ExecutionControl.Never),
+        )
     }
 }

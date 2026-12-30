@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -15,9 +16,13 @@ import com.eignex.klause.presolve.PresolveContext
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.Presolver
+import com.eignex.klause.presolve.tolerantSemantics
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ZERO
@@ -28,6 +33,7 @@ import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -675,6 +681,30 @@ class LinearSubSumAggregationTest {
 
             assertTrue(aggregate(problem).isEmpty)
         }
+    }
+
+    @Test
+    fun `row sparsification should skip subtraction that widens tolerance scale to admit an invalid integer point`() {
+        val semantics = tolerantSemantics(SourceFormat.MPS, absolute = 1L shl 22)
+        val policy = assertNotNull(semantics.effective.feasibilityTolerance)
+        val problem = intProblem(
+            arrayOf(IntDomain(0L, 1_000_000L), IntDomain(0L, 1L)),
+            Linear(longArrayOf(1L, -1_000_000L), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            Linear(longArrayOf(4L, -1L), intArrayOf(0, 1), LinearOp.LE, 3_999_998L),
+        ).withSourceSemantics(semantics)
+        val invalid = Sample(booleanArrayOf(), longArrayOf(1_000_000L, 1L))
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(problem, invalid, policy, ExecutionControl.Never),
+        )
+
+        val run = sparsify(problem)
+        assertTrue(run.isEmpty)
+
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+sparsify").withEffort(maxRounds = 1))
+        assertTrue(presolved.passesFired.isEmpty())
+        assertIs<Verification.Rejected>(
+            verifyCapturedRealTolerance(presolved.problem, invalid, policy, ExecutionControl.Never),
+        )
     }
 
     private fun feasible(factors: Array<Factor>, mins: LongArray, maxs: LongArray): Set<List<Long>> {
