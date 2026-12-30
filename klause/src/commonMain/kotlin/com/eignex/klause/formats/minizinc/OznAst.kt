@@ -10,7 +10,7 @@ internal sealed interface OznType {
     data class Set(val element: OznType) : OznType
     data class Array(val element: OznType) : OznType
     data class Opt(val inner: OznType) : OznType
-    data class TypeVar(val name: String, val allowOpt: Boolean = false) : OznType
+    data class TypeVar(val name: kotlin.String, val allowOpt: Boolean = false) : OznType
     data class Domain(val expr: OznExpr) : OznType
 }
 
