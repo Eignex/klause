@@ -1,11 +1,10 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.CountedInvariant
-import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.ValueIds
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
-import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
@@ -193,12 +192,7 @@ internal class AllDifferentInvariant(
             }
             allowed.toIntArray()
         }
-        val matchVar = IntArray(m) { -1 }
-        val matchVal = IntArray(ids.valueOfId.size) { -1 }
-        val scratch = ReginAugmentScratch(m, ids.valueOfId.size)
-        for (k in 0 until m) {
-            reginTryAugment(k, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())
-        }
+        val matchVar = reginMaximumMatching(valuesPerVar, ids.valueOfId.size)
         for (k in 0 until m) {
             val v = freeVars[k]
             val id = matchVar[k]
