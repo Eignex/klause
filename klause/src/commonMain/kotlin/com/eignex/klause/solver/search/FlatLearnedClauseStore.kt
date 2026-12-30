@@ -879,19 +879,20 @@ internal class FlatLearnedClauseStore(
             if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
             meter?.charge(1L)
             val id = permanentClauses[scan]
-            if (isRetired(id) || lengthOf(id) < 2) {
+            val clause = if (isRetired(id)) null else clauses.pageOrNull(id)
+            val slot = id and ClausePages.PAGE_MASK
+            val length = clause?.lengths?.getOrNull(slot) ?: 0
+            if (clause == null || length < 2) {
                 dropPermanentAt(scan)
                 continue
             }
-            val clause = clauses.pageFor(id)
             val literals = clause.slab
-            val start = clause.offsets[id and ClausePages.PAGE_MASK]
+            val start = clause.offsets[slot]
             val fastWitness = fastPermanentWitness(scan, literals[start], literals[start + 1], host)
             if (fastWitness >= 0) {
                 scan = settlePermanent(scan, fastWitness, host)
                 continue
             }
-            val length = clause.lengths[id and ClausePages.PAGE_MASK]
             val end = start + length
             var witness = -1
             var resuming = scan == permanentCursor && permanentLitOffset > 2
