@@ -174,9 +174,11 @@ internal class NumericalSpatialNeighborhood(
             }
         }
         val sliceCap = minOf(budgetNodes, pricedInstructions(remainingInstructions))
+        val budgetWorkLimit = budget?.let { pricedInstructions((it.movesLeft() - 1L).coerceAtLeast(0L)) }
+            ?: Long.MAX_VALUE
         val search = activeSearch ?: openSubproblem()
         val subproblemNodesLeft = if (activeBootstrap) Long.MAX_VALUE else activeRemainingNodes
-        val hardNodes = minOf(subproblemNodesLeft, budgetNodes, remainingMaxInstructionNodes())
+        val hardNodes = minOf(subproblemNodesLeft, budgetWorkLimit, remainingMaxInstructionNodes())
         val stepNodes = minOf(hardNodes, sliceCap)
         if (stepNodes <= 0L) {
             return finishOrPause(search, cancellation, spent = 0L, hardLimitHit = hardNodes <= 0L)
@@ -195,7 +197,7 @@ internal class NumericalSpatialNeighborhood(
             pendingObjective = pair.second
             return NeighborhoodResult.Witness(pair.first)
         }
-        return finishOrPause(search, cancellation, spent, activeHardLimitHit)
+        return finishOrPause(search, cancellation, spent, activeHardLimitHit || spent >= hardNodes)
     }
 
     private fun remainingMaxInstructionNodes(): Long {
@@ -214,18 +216,20 @@ internal class NumericalSpatialNeighborhood(
         val startWork = search.work
         val startOps = activeMeteredOps
         activeHardLimitHit = false
+        val sliceLimited = stepNodes < hardNodes
         // Bound every LP solve, OBBT probe, cut round and polish step inside the subproblem by the hard work
         // allowance so a single expensive spatial node cannot overrun the shared budget, while pausing cleanly
         // mid-LP when only the current slice allowance is narrower than the hard allowance.
         activeSliceHardStop = {
-            val liveBudget = budget?.decisionsLeft() ?: Long.MAX_VALUE
+            val liveBudget = budget?.let { pricedInstructions((it.movesLeft() - 1L).coerceAtLeast(0L)) }
+                ?: Long.MAX_VALUE
             val effectiveHard = minOf(hardNodes, liveBudget)
             (effectiveHard <= 0L || sliceUnitsReached(startNodes, startWork, startOps, effectiveHard)).also { hit ->
                 if (hit) activeHardLimitHit = true
             }
         }
         val pause = Cancellation {
-            cancellation() || sliceUnitsReached(startNodes, startWork, startOps, stepNodes)
+            cancellation() || (sliceLimited && sliceUnitsReached(startNodes, startWork, startOps, stepNodes))
         }
         try {
             search.runSlice(SliceAllowance(activeSearchStop, Long.MAX_VALUE, stepNodes, pause = pause)) {}

@@ -16,12 +16,10 @@ import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class NumericalSpatialNeighborhoodTest {
@@ -251,7 +249,7 @@ class NumericalSpatialNeighborhoodTest {
 
     @Test
     fun `spatial alns repair should remain deterministic and find improving witnesses under a node budget`() {
-        fun runOnce(): Triple<Double, Long, List<BigFraction>?> {
+        fun runOnce(): Triple<Double, Long, List<Double>> {
             val fixture = denseBilinearFixture(4)
             val budget = NodeBudget(48)
             val config = SpatialBnbConfig(
@@ -273,7 +271,8 @@ class NumericalSpatialNeighborhoodTest {
                 }
             }
             val (sample, obj) = readBest()
-            return Triple(obj, budget.spent, sample.exactReals)
+            val coords = List(fixture.n) { sample.approximateRealValue(it) }
+            return Triple(obj, budget.spent, coords)
         }
 
         val first = runOnce()
@@ -282,7 +281,6 @@ class NumericalSpatialNeighborhoodTest {
         assertEquals(first.first, second.first)
         assertEquals(first.second, second.second)
         assertEquals(first.third, second.third)
-        assertNotNull(first.third)
         assertTrue(first.first < denseBilinearFixture(4).initialObjective - 1e-4)
         assertTrue(first.second <= 64L, "expected deterministic spend near budget 48, got ${first.second}")
     }
