@@ -19,16 +19,16 @@ class SearchSessionTest {
             if (received.size == 1) ComponentResult.Indeterminate else ComponentResult.Consistent
         }
         val session = SearchSession(listOf(peer))
-        val watches = session.indexBooleanWatches(peer)
+        val peerWatches = session.indexBooleanWatches(peer).forRecipient(peer)
         assertIs<ComponentResult.Consistent>(session.initialize())
         session.publish(0)
         session.publish(131)
         session.publish(132)
         session.publish(135)
 
-        watches.set(65)
+        peerWatches.watch(65)
         assertIs<ComponentResult.Indeterminate>(session.propagate())
-        watches.set(67)
+        peerWatches.watch(67)
         assertIs<ComponentResult.Consistent>(session.propagate())
 
         val expected = listOf<SearchDecision>(

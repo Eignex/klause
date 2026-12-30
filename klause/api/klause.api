@@ -10292,6 +10292,7 @@ public final class com/eignex/klause/propagation/CpSearchComponent : com/eignex/
 	public fun <init> (Lcom/eignex/klause/propagation/PropagationSession;[ILcom/eignex/klause/propagation/CpBranching;)V
 	public synthetic fun <init> (Lcom/eignex/klause/propagation/PropagationSession;[ILcom/eignex/klause/propagation/CpBranching;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun blockModel (Lcom/eignex/klause/solver/search/AssembledSearchModel;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
@@ -13171,6 +13172,7 @@ public abstract interface class com/eignex/klause/solver/search/BranchingState {
 public final class com/eignex/klause/solver/search/CardinalitySearchComponent : com/eignex/klause/solver/search/SearchComponent {
 	public fun <init> (Ljava/lang/Iterable;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun getRetainsOwnExplanations ()Z
@@ -13184,6 +13186,7 @@ public final class com/eignex/klause/solver/search/CardinalitySearchComponent : 
 public final class com/eignex/klause/solver/search/ClauseSearchComponent : com/eignex/klause/solver/search/ClauseWatchHost, com/eignex/klause/solver/search/SearchComponent {
 	public fun <init> (Ljava/lang/Iterable;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun conflicted (I)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
@@ -13300,6 +13303,7 @@ public final class com/eignex/klause/solver/search/HintedBooleanBranching : com/
 
 public abstract class com/eignex/klause/solver/search/LiteralSplitComponent : com/eignex/klause/solver/search/NonAssertingComponent, com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher {
 	public final fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public final fun getBranchKind ()Lcom/eignex/klause/solver/search/SearchBranchKind;
@@ -13428,6 +13432,7 @@ public abstract interface class com/eignex/klause/solver/search/SearchBrancher :
 
 public final class com/eignex/klause/solver/search/SearchBrancher$DefaultImpls {
 	public static fun assert (Lcom/eignex/klause/solver/search/SearchBrancher;Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public static fun assertBoolean (Lcom/eignex/klause/solver/search/SearchBrancher;ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public static fun check (Lcom/eignex/klause/solver/search/SearchBrancher;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public static fun contributeModel (Lcom/eignex/klause/solver/search/SearchBrancher;Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public static fun getRetainsOwnExplanations (Lcom/eignex/klause/solver/search/SearchBrancher;)Z
@@ -13477,6 +13482,7 @@ public final class com/eignex/klause/solver/search/SearchClauseExchange$DefaultI
 
 public abstract interface class com/eignex/klause/solver/search/SearchComponent {
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun getRetainsOwnExplanations ()Z
@@ -13489,6 +13495,7 @@ public abstract interface class com/eignex/klause/solver/search/SearchComponent 
 
 public final class com/eignex/klause/solver/search/SearchComponent$DefaultImpls {
 	public static fun assert (Lcom/eignex/klause/solver/search/SearchComponent;Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public static fun assertBoolean (Lcom/eignex/klause/solver/search/SearchComponent;ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public static fun check (Lcom/eignex/klause/solver/search/SearchComponent;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public static fun contributeModel (Lcom/eignex/klause/solver/search/SearchComponent;Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public static fun getRetainsOwnExplanations (Lcom/eignex/klause/solver/search/SearchComponent;)Z
@@ -13582,6 +13589,7 @@ public abstract interface class com/eignex/klause/solver/search/SearchConflictRe
 
 public final class com/eignex/klause/solver/search/SearchConflictResolver$DefaultImpls {
 	public static fun assert (Lcom/eignex/klause/solver/search/SearchConflictResolver;Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public static fun assertBoolean (Lcom/eignex/klause/solver/search/SearchConflictResolver;ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public static fun check (Lcom/eignex/klause/solver/search/SearchConflictResolver;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public static fun contributeModel (Lcom/eignex/klause/solver/search/SearchConflictResolver;Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public static fun getPrefersNativeConflictAnalysis (Lcom/eignex/klause/solver/search/SearchConflictResolver;)Z
@@ -13923,6 +13931,7 @@ public abstract interface class com/eignex/klause/solver/search/SearchModelBlock
 
 public final class com/eignex/klause/solver/search/SearchModelBlocker$DefaultImpls {
 	public static fun assert (Lcom/eignex/klause/solver/search/SearchModelBlocker;Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public static fun assertBoolean (Lcom/eignex/klause/solver/search/SearchModelBlocker;ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public static fun check (Lcom/eignex/klause/solver/search/SearchModelBlocker;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public static fun contributeModel (Lcom/eignex/klause/solver/search/SearchModelBlocker;Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public static fun getRetainsOwnExplanations (Lcom/eignex/klause/solver/search/SearchModelBlocker;)Z
@@ -14469,6 +14478,7 @@ public final class com/eignex/klause/solver/search/SourceCoordinateAgreementComp
 	public fun <init> (Ljava/util/List;Lkotlin/jvm/functions/Function0;Z)V
 	public synthetic fun <init> (Ljava/util/List;Lkotlin/jvm/functions/Function0;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun getRetainsOwnExplanations ()Z
@@ -16366,6 +16376,7 @@ public final class com/eignex/klause/theory/euf/ArrayTheoryComponent : com/eigne
 	public final fun addSelect (II)I
 	public final fun addStore (III)I
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public fun getRetainsOwnExplanations ()Z
@@ -16390,6 +16401,7 @@ public final class com/eignex/klause/theory/euf/CongruenceClosureComponent : com
 	public final fun areDisequal (II)Z
 	public final fun areEqual (II)Z
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public final fun classMembers (I)[I
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
@@ -16435,6 +16447,7 @@ public final class com/eignex/klause/theory/euf/DatatypeTheoryComponent : com/ei
 	public final fun addSelector (IIIIZ)I
 	public static synthetic fun addSelector$default (Lcom/eignex/klause/theory/euf/DatatypeTheoryComponent;IIIIZILjava/lang/Object;)I
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
 	public final fun getOrRegisterTesterLiteral (IIILkotlin/jvm/functions/Function0;)I
@@ -16492,6 +16505,7 @@ public final class com/eignex/klause/theory/qflra/ExactLiraSearchComponent : com
 	public fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lcom/eignex/klause/ir/Problem;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun checkSourceCoordinates (Lcom/eignex/klause/solver/search/AssembledSearchModel;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun close ()V
@@ -16519,6 +16533,7 @@ public final class com/eignex/klause/theory/qflra/IncrementalLiraComponent : com
 	public final fun addRow (Ljava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;Z)Z
 	public static synthetic fun addRow$default (Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;Ljava/util/List;Lcom/eignex/klause/ir/LinearOp;Lcom/eignex/util/numbers/BigFraction;ZILjava/lang/Object;)Z
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
+	public fun assertBoolean (ILcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
 	public fun close ()V
 	public fun contributeModel (Lcom/eignex/klause/solver/search/SearchModel;Lcom/eignex/klause/solver/search/SearchContext;)V
