@@ -251,8 +251,13 @@ internal class PortfolioScheduler(
         }
         val retirement = trial.trialExit?.let { ArmRetirement(arm, it) }
             ?: declinedLpRetirement(claim, stats, work, failed, initializationCancelled, turnInterrupted)
-        fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
-            turnInterrupted, retiredNow = retirement != null)
+        if (fastStart.settle(claim, progress, work, charge, wasProbed, probed[arm], failed, initializationCancelled,
+                turnInterrupted, retiredNow = retirement != null)
+        ) {
+            probed[arm] = true
+            probeWorkLeft[arm] = 0L
+            probeMillisLeft[arm] = 0L
+        }
         return SegmentSettlement(reward, retirement)
     }
 
@@ -371,6 +376,8 @@ private class SingleCoreFastStart(
     private var searchLimitNanos = 0L
     private var searchLimitWork = 0L
     private var coldWakeupCooldown = 0
+    private var staggerWorkSpent = 0L
+    private var staggerNanosSpent = 0L
     private var warmedArms = 0
 
     fun activeArm(eligible: List<Int>): Int? {
@@ -411,14 +418,14 @@ private class SingleCoreFastStart(
     }
 
     fun probeWorkCharged(claim: PortfolioClaim, charge: Long): Long {
-        if (!enabled || claim.arm != leader) return charge
+        if (!active || claim.arm != leader) return charge
         if (claim.preparing) return 0L
         return (charge - claim.initializationWork.coerceAtLeast(0L)).coerceAtLeast(0L)
     }
 
     fun probeMillisCharged(claim: PortfolioClaim): Long {
         val totalNanos = claim.started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0L)
-        if (!enabled || claim.arm != leader) return totalNanos / NANOS_PER_MILLI
+        if (!active || claim.arm != leader) return totalNanos / NANOS_PER_MILLI
         if (claim.preparing) return 0L
         val openingPrepNanos = saturatedAdd(claim.materializationNanos, claim.initializationNanos).coerceAtLeast(0L)
         return (totalNanos - openingPrepNanos).coerceAtLeast(0L) / NANOS_PER_MILLI
@@ -451,8 +458,8 @@ private class SingleCoreFastStart(
         initializationCancelled: Boolean,
         turnInterrupted: Boolean,
         retiredNow: Boolean,
-    ) {
-        if (!enabled) return
+    ): Boolean {
+        if (!enabled) return false
         val arm = claim.arm
         if (!wasProbed && isProbed) {
             warmedArms++
@@ -461,9 +468,15 @@ private class SingleCoreFastStart(
         val stopped = failed || initializationCancelled || claim.fault != null || retiredNow
         if (active && arm == leader) {
             settleLeader(claim, progress, work, charge, stopped || roster.retired(arm))
-        } else if (done) {
-            settleStagger(arm, wasProbed, isProbed, turnInterrupted, stopped)
+            val leaderFinished = !active && !isProbed
+            if (leaderFinished) warmedArms++
+            return leaderFinished
         }
+        if (done) {
+            val totalNanos = claim.started.elapsedNow().inWholeNanoseconds.coerceAtLeast(0L)
+            settleStagger(arm, wasProbed, isProbed, turnInterrupted, stopped, charge, totalNanos)
+        }
+        return false
     }
 
     private fun settleLeader(
@@ -499,19 +512,41 @@ private class SingleCoreFastStart(
         if (searchWork >= searchLimitWork || (!settings.workScheduled && searchNanos >= searchLimitNanos)) finish()
     }
 
+    @Suppress("LongParameterList")
     private fun settleStagger(
         arm: Int,
         wasProbed: Boolean,
         isProbed: Boolean,
         turnInterrupted: Boolean,
         stopped: Boolean,
+        charge: Long,
+        totalNanos: Long,
     ) {
         if (workers[arm].auxiliaryProof) return
         if (!wasProbed && isProbed) {
-            if (warmedArms > 1) coldWakeupCooldown = if (stopped) 0 else COLD_ARM_WAKEUP_STRIDE
-        } else if (wasProbed && !turnInterrupted && coldWakeupCooldown > 0) {
-            coldWakeupCooldown--
+            if (warmedArms > 1) {
+                coldWakeupCooldown = if (stopped) 0 else COLD_ARM_WAKEUP_STRIDE
+                staggerWorkSpent = 0L
+                staggerNanosSpent = 0L
+            }
+        } else if (wasProbed && coldWakeupCooldown > 0) {
+            if (!turnInterrupted) {
+                consumeStaggerTurn()
+            } else {
+                staggerWorkSpent = saturatedAdd(staggerWorkSpent, charge.coerceAtLeast(0L))
+                if (!settings.workScheduled) staggerNanosSpent = saturatedAdd(staggerNanosSpent, totalNanos)
+                val workSatisfied = staggerWorkSpent >= settings.slices.baseWork
+                val timeSatisfied = !settings.workScheduled &&
+                    staggerNanosSpent >= millisToNanos(settings.slices.baseMillis)
+                if (workSatisfied || timeSatisfied) consumeStaggerTurn()
+            }
         }
+    }
+
+    private fun consumeStaggerTurn() {
+        coldWakeupCooldown = (coldWakeupCooldown - 1).coerceAtLeast(0)
+        staggerWorkSpent = 0L
+        staggerNanosSpent = 0L
     }
 
     private fun preparingBeforeSearch(): Boolean =
@@ -521,6 +556,8 @@ private class SingleCoreFastStart(
         active = false
         done = true
         coldWakeupCooldown = 0
+        staggerWorkSpent = 0L
+        staggerNanosSpent = 0L
     }
 
     private fun hasProgress(claim: PortfolioClaim, progress: PortfolioProgress): Boolean {
