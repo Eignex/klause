@@ -4,12 +4,14 @@ import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.jvm.JvmField
 
-// The store owns the watch invariant; the host owns what an implication or a conflict means.
-internal interface ClauseWatchHost {
-    fun truth(literal: Int): Boolean?
-
+internal fun interface LiteralLevelLookup {
     // 0 when the literal's variable is unassigned.
     fun levelOf(literal: Int): Int
+}
+
+// The store owns the watch invariant; the host owns what an implication or a conflict means.
+internal interface ClauseWatchHost : LiteralLevelLookup {
+    fun truth(literal: Int): Boolean?
 
     fun implied(clause: Int, literal: Int): ComponentResult
 

@@ -6,7 +6,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.TimeSource
 
@@ -69,6 +68,7 @@ internal class SearchLearning(
 
     // Level-indexed deferred watch rechecks triggered on backtracking below a clause's watch level.
     private val deferredRechecks = DeferredWatchRecheckQueue()
+    private val levelCounter = DistinctLevelCounter()
 
     // Clause ids learned under an active repair binding scope.
     private var inBindingScope = false
@@ -189,6 +189,7 @@ internal class SearchLearning(
         }
         clearQueues()
         deferredRechecks.release()
+        levelCounter.release()
         bindingScopedClauses.clear()
         inBindingScope = false
         propagatedTrail = 0
@@ -302,8 +303,11 @@ internal class SearchLearning(
 
     private fun computeClauseLbd(literals: IntArray, host: ClauseWatchHost): Int {
         chargeOrdinary(literals.size.toLong())
-        return literalBlockDistance(literals) { host.levelOf(it) }
+        return levelCounter.count(literals, host)
     }
+
+    internal fun literalBlockDistance(literals: IntArray, lookup: LiteralLevelLookup): Int =
+        levelCounter.count(literals, lookup)
 
     fun unassignedPermanentLiteral(
         host: ClauseWatchHost,
@@ -462,23 +466,205 @@ internal class SearchLearning(
     }
 }
 
-// Reads the level of each literal once and in order, except that a unit clause needs none.
-internal inline fun literalBlockDistance(literals: IntArray, levelOf: (Int) -> Int): Int = when (literals.size) {
-    1 -> 1
-    2 -> if (levelOf(literals[0]) == levelOf(literals[1])) 1 else 2
-    3 -> {
-        val l0 = levelOf(literals[0])
-        val l1 = levelOf(literals[1])
-        val l2 = levelOf(literals[2])
+// Counts distinct decision levels in a clause without per-clause allocation. Reads the level of each literal once
+// and in order, except that a unit clause needs none. Clauses up to four literals stay in registers; wider clauses
+// track levels 0..63 and the first out-of-range 64-level band in Long bitmasks before spilling remaining bands into
+// a compact reusable IntArray scratchpad.
+internal class DistinctLevelCounter {
+    private var scratch = EMPTY_INT_ARRAY
+
+    fun release() {
+        scratch = EMPTY_INT_ARRAY
+    }
+
+    fun count(literals: IntArray, lookup: LiteralLevelLookup): Int = when (literals.size) {
+        0 -> 0
+        1 -> 1
+        2 -> if (lookup.levelOf(literals[0]) == lookup.levelOf(literals[1])) 1 else 2
+        3 -> countThree(lookup.levelOf(literals[0]), lookup.levelOf(literals[1]), lookup.levelOf(literals[2]))
+        4 -> countFour(
+            lookup.levelOf(literals[0]),
+            lookup.levelOf(literals[1]),
+            lookup.levelOf(literals[2]),
+            lookup.levelOf(literals[3]),
+        )
+        else -> countWide(literals, lookup)
+    }
+
+    private fun countThree(l0: Int, l1: Int, l2: Int): Int {
         var distinct = 1
         if (l1 != l0) distinct++
         if (l2 != l0 && l2 != l1) distinct++
-        distinct
+        return distinct
     }
-    else -> {
-        val levels = IntHashSet(literals.size)
-        for (literal in literals) levels.add(levelOf(literal))
-        levels.size
+
+    private fun countFour(l0: Int, l1: Int, l2: Int, l3: Int): Int {
+        var distinct = 1
+        if (l1 != l0) distinct++
+        if (l2 != l0 && l2 != l1) distinct++
+        if (l3 != l0 && l3 != l1 && l3 != l2) distinct++
+        return distinct
+    }
+
+    private fun countWide(literals: IntArray, lookup: LiteralLevelLookup): Int {
+        var lowMask = 0L
+        var i = 0
+        val n = literals.size
+        while (i < n) {
+            val level = lookup.levelOf(literals[i])
+            if ((level and LEVEL_BAND_MASK) != 0) {
+                return countDeep(literals, i, level, lowMask, lookup)
+            }
+            lowMask = lowMask or (1L shl level)
+            i++
+        }
+        return lowMask.countOneBits()
+    }
+
+    private fun countDeep(
+        literals: IntArray,
+        firstDeepIndex: Int,
+        firstDeepLevel: Int,
+        initialLowMask: Long,
+        lookup: LiteralLevelLookup,
+    ): Int {
+        var lowMask = initialLowMask
+        val hiBase = firstDeepLevel and LEVEL_BAND_MASK
+        var hiMask = 1L shl (firstDeepLevel and LEVEL_BIT_MASK)
+        var i = firstDeepIndex + 1
+        val n = literals.size
+        while (i < n) {
+            val level = lookup.levelOf(literals[i])
+            val band = level and LEVEL_BAND_MASK
+            if (band == 0) {
+                lowMask = lowMask or (1L shl level)
+            } else if (band == hiBase) {
+                hiMask = hiMask or (1L shl (level and LEVEL_BIT_MASK))
+            } else {
+                return countMultiBand(literals, i, level, lowMask, hiBase, hiMask, lookup)
+            }
+            i++
+        }
+        return lowMask.countOneBits() + hiMask.countOneBits()
+    }
+
+    private fun countMultiBand(
+        literals: IntArray,
+        firstOtherIndex: Int,
+        firstOtherLevel: Int,
+        initialLowMask: Long,
+        hiBase: Int,
+        initialHiMask: Long,
+        lookup: LiteralLevelLookup,
+    ): Int {
+        var lowMask = initialLowMask
+        var hiMask = initialHiMask
+        val buf = acquireLinearScratch()
+        buf[0] = firstOtherLevel
+        var otherCount = 1
+        var lastOther = firstOtherLevel
+        var i = firstOtherIndex + 1
+        val n = literals.size
+        while (i < n) {
+            val level = lookup.levelOf(literals[i])
+            val band = level and LEVEL_BAND_MASK
+            if (band == 0) {
+                lowMask = lowMask or (1L shl level)
+            } else if (band == hiBase) {
+                hiMask = hiMask or (1L shl (level and LEVEL_BIT_MASK))
+            } else if (level != lastOther) {
+                if (!containsLevel(buf, otherCount, level)) {
+                    if (otherCount == LEARNED_LBD_LINEAR_SCAN_LIMIT) {
+                        if (i + 1 == n) {
+                            return lowMask.countOneBits() + hiMask.countOneBits() + otherCount + 1
+                        }
+                        return countSortedOverflow(
+                            literals, i, level, lowMask, hiBase, hiMask, otherCount, lookup,
+                        )
+                    }
+                    buf[otherCount++] = level
+                }
+                lastOther = level
+            }
+            i++
+        }
+        return lowMask.countOneBits() + hiMask.countOneBits() + otherCount
+    }
+
+    private fun countSortedOverflow(
+        literals: IntArray,
+        overflowIndex: Int,
+        overflowLevel: Int,
+        initialLowMask: Long,
+        hiBase: Int,
+        initialHiMask: Long,
+        initialOtherCount: Int,
+        lookup: LiteralLevelLookup,
+    ): Int {
+        val n = literals.size
+        val buf = ensureScratch(initialOtherCount + (n - overflowIndex))
+        var lowMask = initialLowMask
+        var hiMask = initialHiMask
+        var otherCount = initialOtherCount
+        buf[otherCount++] = overflowLevel
+        var lastOther = overflowLevel
+        var i = overflowIndex + 1
+        while (i < n) {
+            val level = lookup.levelOf(literals[i])
+            val band = level and LEVEL_BAND_MASK
+            if (band == 0) {
+                lowMask = lowMask or (1L shl level)
+            } else if (band == hiBase) {
+                hiMask = hiMask or (1L shl (level and LEVEL_BIT_MASK))
+            } else if (level != lastOther) {
+                buf[otherCount++] = level
+                lastOther = level
+            }
+            i++
+        }
+        return lowMask.countOneBits() + hiMask.countOneBits() + sortAndCountDistinct(buf, otherCount)
+    }
+
+    private fun containsLevel(buf: IntArray, count: Int, level: Int): Boolean {
+        for (k in 0 until count) {
+            if (buf[k] == level) return true
+        }
+        return false
+    }
+
+    private fun sortAndCountDistinct(buf: IntArray, count: Int): Int {
+        buf.sort(0, count)
+        var distinct = 1
+        var prev = buf[0]
+        for (k in 1 until count) {
+            val current = buf[k]
+            if (current != prev) {
+                distinct++
+                prev = current
+            }
+        }
+        return distinct
+    }
+
+    private fun acquireLinearScratch(): IntArray {
+        if (scratch.size < LEARNED_LBD_LINEAR_SCAN_LIMIT) {
+            scratch = IntArray(LEARNED_LBD_LINEAR_SCAN_LIMIT)
+        }
+        return scratch
+    }
+
+    private fun ensureScratch(required: Int): IntArray {
+        if (scratch.size < required) {
+            val doubled = if (scratch.size > Int.MAX_VALUE / 2) required else maxOf(required, scratch.size * 2)
+            scratch = scratch.copyOf(doubled)
+        }
+        return scratch
+    }
+
+    private companion object {
+        const val LEVEL_BAND_MASK = -64
+        const val LEVEL_BIT_MASK = 63
+        val EMPTY_INT_ARRAY = IntArray(0)
     }
 }
 
