@@ -207,6 +207,32 @@ class CumulativePropagatorProfileTest {
     }
 
     @Test
+    fun `alternating edge finding should advance under one work unit grants`() {
+        val unitBase = 8
+        val unitTail = 4
+        val unitN = unitBase + unitTail
+        val unitDomains = Array(unitN) { i ->
+            if (i < unitBase) IntDomain(0, 3) else IntDomain(0, (12 + (i - unitBase)).toLong())
+        }
+        val unitFactor = Cumulative(
+            starts = IntArray(unitN) { it },
+            durations = LongArray(unitN) { 1L },
+            resources = LongArray(unitN) { i -> if (i < unitBase || (i - unitBase) % 2 == 0) 1L else 2L },
+            capacity = 2L,
+        )
+        val unitState = recordingState(intProblem(unitDomains, unitFactor))
+        unitState.beginRootFixpoint().forEach { }
+        var unitGrants = 0
+        while (unitState.rootFixpointPending && unitGrants < 2_000) {
+            unitState.workLimit = unitState.work + 1
+            assertNull(unitState.advanceRootFixpoint(ExecutionControl.Never))
+            unitGrants++
+        }
+        assertFalse(unitState.rootFixpointPending)
+        for (i in unitBase until unitN) assertEquals(4L, unitState.intDomains[i].min)
+    }
+
+    @Test
     fun `alternating edge finding deductions should be implied by their reasons`() {
         val factor = Cumulative(
             starts = intArrayOf(0, 1, 2, 3, 4, 5),
@@ -272,6 +298,36 @@ class CumulativePropagatorProfileTest {
         val slackWork = slackState.work - before
         assertTrue(slackWork < m * m, "expected sub-quadratic work on slack profile, got $slackWork")
         for (i in 0 until n) assertEquals(2L, slackState.intDomains[n + i].max)
+    }
+
+    @Test
+    fun `profile height pruning should advance under one work unit grants`() {
+        val smallM = 8
+        val smallN = 2 * smallM
+        val smallFactor = Cumulative(
+            starts = IntArray(smallN) { it },
+            durations = LongArray(smallN) { if (it < smallM) 1L else smallM.toLong() },
+            resources = LongArray(smallN) { 2L },
+            capacity = (smallM + 1).toLong(),
+            resourceVars = IntArray(smallN) { smallN + it },
+        )
+        val smallDomains = Array(2 * smallN) { idx ->
+            when {
+                idx < smallM -> IntDomain(idx.toLong(), idx.toLong())
+                idx < smallN -> IntDomain(0, 0)
+                else -> IntDomain(1, 2)
+            }
+        }
+        val smallState = recordingState(intProblem(smallDomains, smallFactor))
+        smallState.beginRootFixpoint().forEach { }
+        var smallGrants = 0
+        while (smallState.rootFixpointPending && smallGrants < 2_000) {
+            smallState.workLimit = smallState.work + 1
+            assertNull(smallState.advanceRootFixpoint(ExecutionControl.Never))
+            smallGrants++
+        }
+        assertFalse(smallState.rootFixpointPending)
+        for (i in 0 until smallN) assertEquals(1L, smallState.intDomains[smallN + i].max)
     }
 
     @Test

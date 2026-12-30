@@ -85,6 +85,8 @@ internal class CumulativePropagator(
         val dur = if (durationVars.isEmpty()) durations else LongArray(n)
         val res = if (resourceVars.isEmpty()) resources else LongArray(n)
         var edges: EdgeBuffers? = null
+        var heightNext = 0
+        var heightChecked = -1
 
         private val startDomains = arrayOfNulls<IntDomain>(n)
         private val durationDomains = arrayOfNulls<IntDomain>(durationVars.size)
@@ -215,7 +217,7 @@ internal class CumulativePropagator(
         if (!changed) return true
         val slack = progress.fitsCommonWindow()
         if (!slack && !energeticNaivePass(state, progress)) return false
-        if (!timeTableAndHeightPass(state, progress.profile, capMax(state))) return false
+        if (!timeTableAndHeightPass(state, progress, capMax(state))) return false
         if (!slack) {
             if (!fixedParameters(state, progress)) return true
             val cap = capMax(state)
@@ -433,9 +435,10 @@ internal class CumulativePropagator(
     @Suppress("ReturnCount")
     private suspend fun SequenceScope<Boolean?>.timeTableAndHeightPass(
         state: PropagationState,
-        profile: MandatoryProfile,
+        progress: Progress,
         cap: Long,
     ): Boolean {
+        val profile = progress.profile
         profile.clear()
         var maxDemand = 0L
         var hasUnfixedStart = false
@@ -462,7 +465,11 @@ internal class CumulativePropagator(
         }
         if (!profile.build(cap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
         if (profile.segCount == 0) return true
-        if (resourceVars.isNotEmpty() && !pruneProfileHeights(state, profile, cap)) return false
+        if (resourceVars.isNotEmpty()) {
+            progress.heightNext = 0
+            progress.heightChecked = -1
+            if (!funded { pruneProfileHeights(state, progress, profile, cap) }) return false
+        }
         if (!hasUnfixedStart || profile.maxLevel <= cap - maxDemand) return true
         for (i in 0 until n) {
             funded { state.checkFiniteWork() }
@@ -478,26 +485,51 @@ internal class CumulativePropagator(
         return true
     }
 
-    private suspend fun SequenceScope<Boolean?>.pruneProfileHeights(
+    private fun pruneProfileHeights(
         state: PropagationState,
+        progress: Progress,
         profile: MandatoryProfile,
         cap: Long,
     ): Boolean {
-        for (i in 0 until n) {
-            funded { state.checkFiniteWork() }
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val start = state.intDomains[starts[i]]
-            val lst = start.max
-            val ect = saturatedAdd(start.min, minDuration(state, i))
-            if (lst >= ect) continue
-            val resDom = state.intDomains[resourceVars[i]]
-            val minH = resDom.min
-            if (minH >= 0L && cap - (profile.maxLevel - minH) >= resDom.max) continue
-            val peak = profile.maxLevelOver(lst, ect) { funded { state.checkFiniteWork() } }
-            val newUb = cap - (peak - minH)
-            if (!funded { tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) } }) return false
+        var i = progress.heightNext
+        var checked = progress.heightChecked
+        try {
+            while (i < n) {
+                if (checked != i) {
+                    state.checkFiniteWork()
+                    checked = i
+                }
+                if (!pruneTaskHeight(state, profile, cap, i)) return false
+                i++
+            }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            progress.heightNext = i
+            progress.heightChecked = checked
+            throw interrupted
         }
+        progress.heightNext = i
+        progress.heightChecked = checked
         return true
+    }
+
+    @Suppress("ReturnCount")
+    private fun pruneTaskHeight(
+        state: PropagationState,
+        profile: MandatoryProfile,
+        cap: Long,
+        i: Int,
+    ): Boolean {
+        if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) return true
+        val start = state.intDomains[starts[i]]
+        val lst = start.max
+        val ect = saturatedAdd(start.min, minDuration(state, i))
+        if (lst >= ect) return true
+        val resDom = state.intDomains[resourceVars[i]]
+        val minH = resDom.min
+        if (minH >= 0L && cap - (profile.maxLevel - minH) >= resDom.max) return true
+        val peak = profile.maxLevelOver(lst, ect) { state.checkFiniteWork() }
+        val newUb = cap - (peak - minH)
+        return tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }
     }
 
     private class EdgeBuffers(m: Int, cap: Long) {
@@ -508,6 +540,8 @@ internal class CumulativePropagator(
         val sorting = SchedulingSortScratch(m)
         val omega by lazy(LazyThreadSafetyMode.NONE) { OmegaScratch(m) }
         var windows: EdgeFindingOmegas? = null
+        var next = 0
+        var candidateChecked = -1
     }
 
     private suspend fun SequenceScope<Boolean?>.edgeFindingPass(
@@ -607,15 +641,20 @@ internal class CumulativePropagator(
             }
             val envTheta = tree.envOfTheta()
             if (envTheta > effCap * tau) return fail(state) { thetaOverload(reverse, tau) }
-            if (!scanCandidates(state, progress, buffers, lctOrder, reverse, k, tau, effCap, envTheta, thetaEnergy)) {
-                return false
+            buffers.next = k
+            buffers.candidateChecked = -1
+            val ok = funded {
+                scanCandidates(state, progress, buffers, lctOrder, reverse, k, tau, effCap, envTheta, thetaEnergy)
             }
+            if (!ok) return false
         }
         return true
     }
 
+    // Keep the quadratic candidate loop and suffix scans off the coroutine state machine. Cursors resume
+    // across finite-work grants, and repeating a tightening interrupted during atom maintenance is safe.
     @Suppress("LongParameterList")
-    private suspend inline fun SequenceScope<Boolean?>.scanCandidates(
+    private fun scanCandidates(
         state: PropagationState,
         progress: Progress,
         buffers: EdgeBuffers,
@@ -630,33 +669,47 @@ internal class CumulativePropagator(
         val ests = buffers.ests
         val energies = buffers.energies
         val limit = cap * tau
-        for (next in k until ests.size) {
-            funded { state.checkFiniteWork() }
-            val i = order[next]
-            val est = ests[i]
-            val energy = energies[i]
-            // Each omega passed its own completion check, so its bound is at most tau.
-            // A suffix including i either starts at i or adds its energy to a theta suffix.
-            if (est < tau && (envTheta + energy > limit || cap * est + energy + thetaEnergy > limit) &&
-                buffers.tree.envIfActivated(i, est, energy) > limit
-            ) {
-                val windows = buffers.windows ?: EdgeFindingOmegas(
-                    order, buffers.sorting.descendingStartRanks(order, ests), ests, buffers.lcts, energies,
-                    buffers.omega,
-                ).also { buffers.windows = it }
-                val task = progress.ids[i]
-                val demand = progress.res[task]
-                val bound = windows.earliestStartAfter(k, demand, cap) { funded { state.checkFiniteWork() } }
-                if (bound != null && bound > est) {
-                    val windowStart = windows.windowStart
-                    val windowEnd = windows.windowEnd
-                    val ok = funded {
-                        tightenEdge(state, task, reverse, tau, bound, progress.dur[task], windowStart, windowEnd)
-                    }
-                    if (!ok) return false
+        var next = buffers.next
+        var checked = buffers.candidateChecked
+        try {
+            while (next < ests.size) {
+                if (checked != next) {
+                    state.checkFiniteWork()
+                    checked = next
                 }
+                val i = order[next]
+                val est = ests[i]
+                val energy = energies[i]
+                // Each omega passed its own completion check, so its bound is at most tau.
+                // A suffix including i either starts at i or adds its energy to a theta suffix.
+                if (est < tau && (envTheta + energy > limit || cap * est + energy + thetaEnergy > limit) &&
+                    buffers.tree.envIfActivated(i, est, energy) > limit
+                ) {
+                    val windows = buffers.windows ?: EdgeFindingOmegas(
+                        order, buffers.sorting.descendingStartRanks(order, ests), ests, buffers.lcts, energies,
+                        buffers.omega,
+                    ).also { buffers.windows = it }
+                    val task = progress.ids[i]
+                    val demand = progress.res[task]
+                    val bound = windows.earliestStartAfter(k, demand, cap) { state.checkFiniteWork() }
+                    if (bound != null && bound > est &&
+                        !tightenEdge(
+                            state, task, reverse, tau, bound, progress.dur[task],
+                            windows.windowStart, windows.windowEnd,
+                        )
+                    ) {
+                        return false
+                    }
+                }
+                next++
             }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            buffers.next = next
+            buffers.candidateChecked = checked
+            throw interrupted
         }
+        buffers.next = next
+        buffers.candidateChecked = checked
         return true
     }
 

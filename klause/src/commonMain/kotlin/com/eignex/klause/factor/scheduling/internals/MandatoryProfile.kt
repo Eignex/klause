@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling.internals
 
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.LongArrayList
@@ -18,6 +19,13 @@ internal class MandatoryProfile {
     internal var segLevelA = emptyLongArray()
     internal var segMaxTreeA = emptyLongArray()
     internal var maxTreeBuilt = false
+    internal var treeBuildStep = 0
+    internal var queryActive = false
+    internal var queryFirst = 0
+    internal var queryLast = 0
+    internal var queryLeft = 0
+    internal var queryRight = 0
+    internal var queryBest = 0L
 
     // Demand of the parts that run over Long.MAX_VALUE itself, which no segment reaches. Negative once it leaves the
     // long range.
@@ -44,6 +52,8 @@ internal class MandatoryProfile {
         segCount = 0
         maxLevel = 0L
         maxTreeBuilt = false
+        treeBuildStep = 0
+        queryActive = false
         lastTimeLoad = 0L
         overloadTime = 0L
         shavedBound = 0L
@@ -67,6 +77,8 @@ internal class MandatoryProfile {
         segCount = 0
         maxLevel = 0L
         maxTreeBuilt = false
+        treeBuildStep = 0
+        queryActive = false
         val count = times.size
         if (count == 0) return lastTimeFits(cap)
         if (sort.capacity < count) {
@@ -129,36 +141,68 @@ internal class MandatoryProfile {
         if (segMaxTreeA.size < needed) {
             segMaxTreeA = LongArray(maxOf(needed, segMaxTreeA.size * 2))
         }
-        for (i in 0 until m) {
-            onStep()
-            segMaxTreeA[m + i] = segLevelA[i]
+        var step = treeBuildStep
+        val total = needed - 1
+        try {
+            while (step < m) {
+                onStep()
+                segMaxTreeA[m + step] = segLevelA[step]
+                step++
+            }
+            while (step < total) {
+                onStep()
+                val node = total - step
+                val left = segMaxTreeA[node shl 1]
+                val right = segMaxTreeA[(node shl 1) or 1]
+                segMaxTreeA[node] = if (left >= right) left else right
+                step++
+            }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            treeBuildStep = step
+            throw interrupted
         }
-        for (i in m - 1 downTo 1) {
-            onStep()
-            val left = segMaxTreeA[i shl 1]
-            val right = segMaxTreeA[(i shl 1) or 1]
-            segMaxTreeA[i] = if (left >= right) left else right
-        }
+        treeBuildStep = 0
         maxTreeBuilt = true
     }
 
     internal inline fun queryMaxTree(first: Int, last: Int, onStep: () -> Unit): Long {
-        var left = first + segCount
-        var right = last + 1 + segCount
-        var best = 0L
-        while (left < right) {
-            onStep()
-            if ((left and 1) != 0) {
-                val level = segMaxTreeA[left++]
-                if (level > best) best = level
-            }
-            if ((right and 1) != 0) {
-                val level = segMaxTreeA[--right]
-                if (level > best) best = level
-            }
-            left = left ushr 1
-            right = right ushr 1
+        var left: Int
+        var right: Int
+        var best: Long
+        if (queryActive && queryFirst == first && queryLast == last) {
+            left = queryLeft
+            right = queryRight
+            best = queryBest
+        } else {
+            queryActive = false
+            left = first + segCount
+            right = last + 1 + segCount
+            best = 0L
         }
+        try {
+            while (left < right) {
+                onStep()
+                if ((left and 1) != 0) {
+                    val level = segMaxTreeA[left++]
+                    if (level > best) best = level
+                }
+                if ((right and 1) != 0) {
+                    val level = segMaxTreeA[--right]
+                    if (level > best) best = level
+                }
+                left = left ushr 1
+                right = right ushr 1
+            }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            queryActive = true
+            queryFirst = first
+            queryLast = last
+            queryLeft = left
+            queryRight = right
+            queryBest = best
+            throw interrupted
+        }
+        queryActive = false
         return best
     }
 
