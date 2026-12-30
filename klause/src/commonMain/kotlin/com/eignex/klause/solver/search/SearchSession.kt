@@ -158,11 +158,15 @@ class SearchSession(
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
 
-    internal fun booleansWithFalseDefault(count: Int): BooleanArray {
+    internal fun booleansWithFalseDefault(count: Int, scratch: BooleanArray? = null): BooleanArray {
         val literals = trail.boolTrail
+        val values = if (scratch != null && scratch.size == count) scratch else BooleanArray(count)
         // Other theories can assign auxiliary Booleans outside the prefix paid for by the caller.
-        if (literals.size > count) return BooleanArray(count) { trail.rawBoolValue(it) == 1 }
-        val values = BooleanArray(count)
+        if (literals.size > count) {
+            for (variable in values.indices) values[variable] = trail.rawBoolValue(variable) == 1
+            return values
+        }
+        if (values === scratch) values.fill(false)
         for (i in 0 until literals.size) {
             val literal = literals[i]
             val variable = Lit.variable(literal)

@@ -168,6 +168,7 @@ class SmtTermSession internal constructor(
     private var ccFalse = -1
     private var trueLit = -1
     private var allocatedBoolCount = 0
+    private var completionScratch: BooleanArray? = null
     private var emittedPermanentClauses = 0L
     private var rootUnsat = false
 
@@ -327,6 +328,7 @@ class SmtTermSession internal constructor(
         }
 
         allocatedBoolCount = 0
+        completionScratch = null
         emittedPermanentClauses = 0L
         pendingBoolCcNodes.clear()
         pendingBvCcNodes.clear()
@@ -1837,6 +1839,8 @@ class SmtTermSession internal constructor(
             override fun onModel(model: AssembledSearchModel) {
                 // An accepted leaf keeps its model even when the query is stopped now.
                 val boolVals = lazyBv.completedValues ?: checkNotNull(completeBooleans { false })
+                // The model owns this assignment across subsequent checks.
+                completionScratch = null
                 // The snapshot may add arithmetic columns, which the point does not cover.
                 capturedCell = cost?.let { captureCell(it, boolVals) }
                 capturedModel = captureModelSnapshot(boolVals)
@@ -2554,7 +2558,9 @@ class SmtTermSession internal constructor(
     private inline fun completeBooleans(stopped: () -> Boolean): BooleanArray? {
         combinedControl.charge(allocatedBoolCount.toLong())
         if (stopped()) return null
-        if (arithmeticVariables.isEmpty()) return search.booleansWithFalseDefault(allocatedBoolCount)
+        if (arithmeticVariables.isEmpty()) {
+            return search.booleansWithFalseDefault(allocatedBoolCount, completionScratch).also { completionScratch = it }
+        }
         val values = BooleanArray(allocatedBoolCount)
         for (variable in values.indices) {
             val assigned = search.boolValue(variable)
