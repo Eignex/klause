@@ -1,0 +1,346 @@
+{
+  "name": "klause-regression-full",
+  "description": "Manual full-corpus regression run: default sequential portfolio at 60 s on one core with independent source validation across all 63 indexed external corpus suites (~213k problems), fanned out across 54 balanced shards and aggregated as one run in the regression view.",
+  "base": {},
+  "priority": -2,
+  "repository": "Eignex/klause",
+  "bench": {
+    "manifest": "klause-bench/lab/bench.json",
+    "sourceValidation": true,
+    "request": {
+      "parameters": {
+        "timeout-ms": "60000",
+        "cpus": "1",
+        "solver-seeds": "1",
+        "repeats": "1"
+      }
+    },
+    "referenceFilters": {}
+  },
+  "shards": [
+    {
+      "label": "cp-mzn-challenge",
+      "parameters": {
+        "selections": "[{\"suite\":\"mzn-bench\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "cp-hakank",
+      "parameters": {
+        "selections": "[{\"suite\":\"hakank\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "cp-libminizinc",
+      "parameters": {
+        "selections": "[{\"suite\":\"libminizinc-tests\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "cp-xcsp3",
+      "parameters": {
+        "selections": "[{\"suite\":\"xcsp3-cop\",\"per-family\":\"1000000\"},{\"suite\":\"xcsp3-csp\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "mp-miplib",
+      "parameters": {
+        "selections": "[{\"suite\":\"miplib2017\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2010\",\"per-family\":\"1000000\"},{\"suite\":\"miplib2003\",\"per-family\":\"1000000\"},{\"suite\":\"miplib3\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "mp-lp-orlib",
+      "parameters": {
+        "selections": "[{\"suite\":\"orlib\",\"per-family\":\"1000000\"},{\"suite\":\"orlib-bqp\",\"per-family\":\"1000000\"},{\"suite\":\"orlib-pmedcap\",\"per-family\":\"1000000\"},{\"suite\":\"orlib-stein\",\"per-family\":\"1000000\"},{\"suite\":\"netlib-lp\",\"per-family\":\"1000000\"},{\"suite\":\"netlib-infeas\",\"per-family\":\"1000000\"},{\"suite\":\"kennington-lp\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-problematic\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-misc\",\"per-family\":\"1000000\"},{\"suite\":\"meszaros-stochlp\",\"per-family\":\"1000000\"},{\"suite\":\"maros-meszaros\",\"per-family\":\"1000000\"},{\"suite\":\"qplib\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "mp-minlplib",
+      "parameters": {
+        "selections": "[{\"suite\":\"minlplib\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "pb-2025",
+      "parameters": {
+        "selections": "[{\"suite\":\"pb-comp-2025\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "pb-2024-07",
+      "parameters": {
+        "selections": "[{\"suite\":\"pb-comp\",\"per-family\":\"1000000\"},{\"suite\":\"pb-comp-wbo\",\"per-family\":\"1000000\"},{\"suite\":\"pb07-opb\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "maxsat",
+      "parameters": {
+        "selections": "[{\"suite\":\"maxsat-unweighted\",\"per-family\":\"1000000\"},{\"suite\":\"maxsat-weighted\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "sat-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"satlib\",\"per-family\":\"1000000\",\"shard\":\"1/3\"},{\"suite\":\"satcomp-compact-v1\",\"per-family\":\"1000000\"},{\"suite\":\"satcomp-medium-v1\",\"per-family\":\"1000000\"},{\"suite\":\"satcomp-xor-v1\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "sat-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"satlib\",\"per-family\":\"1000000\",\"shard\":\"2/3\"}]"
+      }
+    },
+    {
+      "label": "sat-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"satlib\",\"per-family\":\"1000000\",\"shard\":\"3/3\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"1/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"2/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"3/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-4",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"4/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-5",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"5/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-6",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"6/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-7",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"7/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-8",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"8/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-9",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"9/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qfbv-10",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfbv\",\"per-family\":\"1000000\",\"shard\":\"10/10\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"1/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"2/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"3/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-4",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"4/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-5",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"5/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qflia-6",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflia\",\"per-family\":\"1000000\",\"shard\":\"6/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"1/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"2/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"3/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-4",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"4/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-5",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"5/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnia-6",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnia\",\"per-family\":\"1000000\",\"shard\":\"6/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"1/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"2/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"3/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-4",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"4/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-5",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"5/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfnra-6",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfnra\",\"per-family\":\"1000000\",\"shard\":\"6/6\"}]"
+      }
+    },
+    {
+      "label": "smt-qfabv-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfabv\",\"per-family\":\"1000000\",\"shard\":\"1/4\"}]"
+      }
+    },
+    {
+      "label": "smt-qfabv-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfabv\",\"per-family\":\"1000000\",\"shard\":\"2/4\"}]"
+      }
+    },
+    {
+      "label": "smt-qfabv-3",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfabv\",\"per-family\":\"1000000\",\"shard\":\"3/4\"}]"
+      }
+    },
+    {
+      "label": "smt-qfabv-4",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfabv\",\"per-family\":\"1000000\",\"shard\":\"4/4\"}]"
+      }
+    },
+    {
+      "label": "smt-qfdt-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfdt\",\"per-family\":\"1000000\",\"shard\":\"1/2\"}]"
+      }
+    },
+    {
+      "label": "smt-qfdt-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfdt\",\"per-family\":\"1000000\",\"shard\":\"2/2\"}]"
+      }
+    },
+    {
+      "label": "smt-qfuf-1",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfuf\",\"per-family\":\"1000000\",\"shard\":\"1/2\"}]"
+      }
+    },
+    {
+      "label": "smt-qfuf-2",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfuf\",\"per-family\":\"1000000\",\"shard\":\"2/2\"}]"
+      }
+    },
+    {
+      "label": "smt-qfidl",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfidl\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "smt-qflra-rdl",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qflra\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfrdl\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qflira\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfnira\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "smt-qfufbv",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfufbv\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfaufbv\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufbvdt\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "smt-arrays-uf-arith",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfauflia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfuflra\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufnia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfuflia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufidl\",\"per-family\":\"1000000\"}]"
+      }
+    },
+    {
+      "label": "smt-misc",
+      "parameters": {
+        "selections": "[{\"suite\":\"smtlib-qfax\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufdt\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfalia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfania\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufdtlira\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufdtnia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufdtlia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufnra\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfaufnia\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfufnira\",\"per-family\":\"1000000\"},{\"suite\":\"smtlib-qfuflira\",\"per-family\":\"1000000\"}]"
+      }
+    }
+  ]
+}

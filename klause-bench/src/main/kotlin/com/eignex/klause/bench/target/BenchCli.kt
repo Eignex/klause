@@ -3,6 +3,7 @@ package com.eignex.klause.bench.target
 import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.ProblemSets
+import com.eignex.klause.bench.lab.LabSettings
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.klause.bench.metric.SolveMetric
@@ -222,7 +223,7 @@ object BenchCli {
             "format" -> true
             else -> error("balance must be 'format', got '${f["balance"]}'")
         }
-        return BenchSelection.select(
+        val selected = BenchSelection.select(
             candidates,
             perFamily = f["per-family"]?.toIntOrNull(),
             seed = f["seed"]?.toLongOrNull(),
@@ -233,6 +234,9 @@ object BenchCli {
             },
             accept = { wantCop == null || ProblemKind.isCop(it) == wantCop },
         )
+        val shard = f["shard"]?.let(LabSettings::parseShard) ?: return selected
+        val (shardIndex, shardCount) = shard
+        return selected.filterIndexed { index, _ -> index % shardCount == shardIndex - 1 }
     }
 
     private fun compatible(candidate: SelectedProblem): Boolean =

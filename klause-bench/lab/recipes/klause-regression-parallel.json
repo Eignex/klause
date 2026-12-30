@@ -1,12 +1,11 @@
 {
-  "name": "klause-reference-parallel",
+  "name": "klause-regression-parallel",
   "description": "Daily 4-core portfolio check on the rebalanced 500-case reference-v3 cohort at 60 s, to track parallel scaling.",
   "base": {},
   "tags": [
     "local"
   ],
-  "priority": 0,
-  "confirm": true,
+  "priority": -2,
   "repository": "Eignex/klause",
   "bench": {
     "manifest": "klause-bench/lab/bench.json",
