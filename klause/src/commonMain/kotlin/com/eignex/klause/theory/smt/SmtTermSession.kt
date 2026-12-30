@@ -1811,9 +1811,10 @@ class SmtTermSession internal constructor(
         private var closed = false
 
         // Product refinement depends on the relaxation point. Decide comparisons and check the full relaxation
-        // along the trail before refining spurious points.
-        private val refinesProducts = nonlinear.hasProducts
-        private val branching = if (refinesProducts) comparisonBranching else focusedBranching
+        // along the trail before refining spurious points, including when a nonlinear logic selects a probe
+        // before any product is registered.
+        private val probingNonlinear = nonlinear.hasProducts || probe != SmtProbeLimits.None
+        private val branching = if (probingNonlinear) comparisonBranching else focusedBranching
         private val decisionBudget = controls.nodeBudget?.let { budget ->
             SearchDecisionBudget {
                 val available = !budget.allowance.exhausted()
@@ -1924,7 +1925,7 @@ class SmtTermSession internal constructor(
             }
             if (rootUnsat) return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
             if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) return unknown()
-            if (!lira.beginQuery(search, combinedControl, useDifferences = !refinesProducts)) return unknown()
+            if (!lira.beginQuery(search, combinedControl, useDifferences = !probingNonlinear)) return unknown()
             relevant.beginQuery()
             query = search.openAssumptionQuery(
                 assumptions = activeLiterals(),

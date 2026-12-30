@@ -640,4 +640,30 @@ class SmtLibIncrementalSessionTest {
 
         assertEquals("((independent true))", replies.last())
     }
+
+    @Test
+    fun `nonlinear logic probe checks full relaxation without registered products`() {
+        val script = buildString {
+            appendLine("(set-logic QF_UFNIRA)")
+            appendLine("(declare-const x Int)")
+            appendLine("(declare-const y Int)")
+            appendLine("(assert (<= (- x y) 0))")
+            repeat(6) { index ->
+                appendLine("(declare-const u$index Bool)")
+                appendLine("(assert (or (not u$index) (<= (+ x y) 0)))")
+                appendLine("(assert (or (not u$index) (>= (+ (* 2 x) y) 1)))")
+                appendLine("(assert (or u$index (<= (+ x y) 0)))")
+                appendLine("(assert (or u$index (>= (+ (* 2 x) y) 1)))")
+            }
+            appendLine("(check-sat)")
+        }
+
+        val (fallbackCalls, replies) = runSession(
+            script,
+            handoffLimits = SmtProbeLimits(maxDecisions = 3L),
+        ) { error("snapshot fallback must not run for this probe") }
+
+        assertEquals(0, fallbackCalls)
+        assertEquals(listOf("unsat"), replies)
+    }
 }

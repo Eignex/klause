@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.SolveResult
@@ -221,6 +223,41 @@ class SmtOpeningTurnTest {
         )
 
         assertTrue(live.isClosed)
+    }
+
+    @Test
+    fun `opening turn should count lowering and propagation work against a shared node budget share`() {
+        val budget = NodeBudget(100L)
+        val live = SmtLiveSession(
+            SmtSessionScript { stop ->
+                stop.charge(10L * PROPAGATION_WORK_PER_NODE)
+                SExprReader("(declare-const x Int) (assert (< 2 x 4))").readAll()
+            },
+            nodeBudget = budget,
+        )
+
+        live.use {
+            it.takeOpeningTurn(SmtIncrementalQueryControls(nodeBudget = budget))
+
+            assertTrue(it.isResumable)
+            assertFalse(it.isSettled)
+            assertEquals(0L, budget.spent)
+        }
+    }
+
+    @Test
+    fun `opening turn should pause immediately when the shared node budget is exhausted`() {
+        val budget = NodeBudget(0L)
+        val commands = SExprReader(pigeonScript(pigeons = 4, holes = 3)).readAll()
+
+        SmtLiveSession(smtSessionScript(commands), nodeBudget = budget).use { live ->
+            live.takeOpeningTurn(SmtIncrementalQueryControls(nodeBudget = budget))
+
+            assertTrue(live.isResumable)
+            assertFalse(live.isSettled)
+            assertEquals(0L, live.decisions)
+            assertEquals(0L, budget.spent)
+        }
     }
 
     private fun repliesTo(

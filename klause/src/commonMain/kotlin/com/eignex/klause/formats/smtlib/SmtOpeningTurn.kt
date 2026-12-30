@@ -8,7 +8,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.time.TimeSource
 
 // Runs the session on its script before anything else reads it. The turn ends with an answer, at the first of [limits]
-// or once the session had LEADING_SEARCH_SHARE of what [controls] leave the whole solve, in time, work or decisions.
+// or once the session had LEADING_SEARCH_SHARE of what [controls] leave the whole solve, in time, work or node work.
 // Moving the script into the session counts for all but [limits], which are about the search. A turn that reaches a
 // limit leaves the session paused, so a portfolio can go on with it. One that runs out of time or work does not
 // finish the step it is in, since the relaxation of a large script alone can take many times the share.
@@ -18,11 +18,14 @@ internal fun SmtLiveSession.takeOpeningTurn(
 ) {
     val began = TimeSource.Monotonic.markNow()
     val end = controls.cancellation.shorten(LEADING_SEARCH_SHARE)
-    val nodesLeft = controls.nodeBudget?.let { it.limit - it.spent } ?: Long.MAX_VALUE
-    val maxDecisions = minOf(limits.maxDecisions, shareOf(minOf(nodesLeft, controls.maxDecisions)))
+    val nodesLeft = controls.nodeBudget?.let { (it.limit - it.spent).coerceAtLeast(0L) } ?: Long.MAX_VALUE
+    val maxBudgetNodes = if (nodesLeft == 0L) 0L else shareOf(nodesLeft)
+    val maxDecisions = minOf(limits.maxDecisions, maxBudgetNodes, shareOf(controls.maxDecisions))
     val maxWork = if (controls.workLimit > 0L) shareOf(controls.workLimit) else Long.MAX_VALUE
     val maxSearchWork = if (limits.workLimit > 0L) limits.workLimit else Long.MAX_VALUE
-    val spent = ExecutionControl { end() || work >= maxWork || searchWork >= maxSearchWork }
+    val spent = ExecutionControl {
+        end() || work >= maxWork || searchWork >= maxSearchWork || nodeWork >= maxBudgetNodes
+    }
     val pause = { spent() || decisions >= maxDecisions || refinements >= limits.maxRefinements }
     // A descent pauses at each model as well.
     do {
