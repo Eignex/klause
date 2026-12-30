@@ -362,42 +362,43 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
 
     fun resolve(name: String, arguments: List<SmtSort>, qualification: SmtSort? = null,
         tester: Boolean = false): SmtDatatypeOperator? {
-        val candidates = ArrayList<SmtDatatypeOperator>()
+        // Declarations reserve constructor and selector names across all active datatypes.
+        var candidate: SmtDatatypeOperator? = null
         for (definition in definitions.values) {
             for ((constructorIndex, constructor) in definition.constructors.withIndex()) {
                 step()
-                val isConstructor = smtSymbol(constructor.name) == name
-                val selectors = if (tester) emptyList() else constructor.fields.indices.filter {
-                    smtSymbol(constructor.fields[it].name) == name
+                val selector = when {
+                    smtSymbol(constructor.name) == name -> null
+                    tester -> continue
+                    else -> constructor.fields.indexOfFirst { smtSymbol(it.name) == name }
+                        .takeIf { it >= 0 } ?: continue
                 }
-                if (!isConstructor && selectors.isEmpty()) continue
-                val choices: List<Int?> = if (isConstructor) listOf(null) else selectors
-                for (selector in choices) {
-                    val substitutions = HashMap<String, SmtSort>()
-                    val resultTemplate = SmtSort.Uninterpreted(definition.name,
-                        definition.parameters.map { SmtSort.Uninterpreted(it) })
-                    val parameterTemplates = if (tester || selector != null) listOf(resultTemplate)
-                    else constructor.fields.map { it.sort }
-                    if (parameterTemplates.size != arguments.size) continue
-                    val outputTemplate = when {
-                        tester -> SmtSort.Bool
-                        selector != null -> constructor.fields[selector].sort
-                        else -> resultTemplate
-                    }
-                    if (qualification != null && !unify(outputTemplate, qualification,
-                            definition.parameters.toSet(), substitutions, false)) continue
-                    if (!parameterTemplates.indices.all {
-                            unify(parameterTemplates[it], arguments[it], definition.parameters.toSet(), substitutions)
-                        }) continue
-                    if (definition.parameters.any { it !in substitutions }) continue
-                    val sort = substituteSmtSort(resultTemplate, substitutions, ::step)
-                    val instance = instance(sort) ?: continue
-                    val operator = SmtDatatypeOperator(instance, constructorIndex, selector, tester)
-                    if (qualification == null || operator.result == qualification) candidates += operator
+                val substitutions = HashMap<String, SmtSort>()
+                val resultTemplate = SmtSort.Uninterpreted(definition.name,
+                    definition.parameters.map { SmtSort.Uninterpreted(it) })
+                val parameterTemplates = if (tester || selector != null) listOf(resultTemplate)
+                else constructor.fields.map { it.sort }
+                if (parameterTemplates.size != arguments.size) continue
+                val outputTemplate = when {
+                    tester -> SmtSort.Bool
+                    selector != null -> constructor.fields[selector].sort
+                    else -> resultTemplate
                 }
+                val parameters = definition.parameters.toSet()
+                if (qualification != null &&
+                    !unify(outputTemplate, qualification, parameters, substitutions, false)
+                ) continue
+                if (!parameterTemplates.indices.all {
+                        unify(parameterTemplates[it], arguments[it], parameters, substitutions)
+                    }) continue
+                if (definition.parameters.any { it !in substitutions }) continue
+                val sort = substituteSmtSort(resultTemplate, substitutions, ::step)
+                val instance = instance(sort) ?: continue
+                val operator = SmtDatatypeOperator(instance, constructorIndex, selector, tester)
+                if (qualification == null || operator.result == qualification) candidate = operator
             }
         }
-        return candidates.distinct().singleOrNull()
+        return candidate
     }
 
     private fun unify(template: SmtSort, actual: SmtSort, parameters: Set<String>,
