@@ -1,11 +1,11 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.LpExactState

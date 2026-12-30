@@ -1,10 +1,10 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.ExactMixedTriangularBounds
-import com.eignex.klause.lp.ExactRowForm
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLp
 import com.eignex.klause.lp.SourceLpBudget
@@ -17,6 +17,7 @@ import com.eignex.klause.lp.exactColumnUpper
 import com.eignex.klause.lp.exactMixedEchelonHermite
 import com.eignex.klause.lp.exactMixedTriangularBounds
 import com.eignex.klause.lp.exactRow
+import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.lp.satisfiesSourceRows
 import com.eignex.klause.lp.sourceDoubleBoundedSplit
 import com.eignex.klause.lp.sourceEqualityRows

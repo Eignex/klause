@@ -1,6 +1,6 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.ExactOrderedTerms
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.util.numbers.BigFraction
 

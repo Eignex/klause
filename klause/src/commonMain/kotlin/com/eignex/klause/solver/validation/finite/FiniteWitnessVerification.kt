@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.validation
+package com.eignex.klause.solver.validation.finite
 
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.propagation.BakedProblem
@@ -12,6 +12,8 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.validation.objectiveClaimTolerance
+import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 

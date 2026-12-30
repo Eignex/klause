@@ -1,14 +1,14 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactColumnValues
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactRowForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.ExactColumnValues
-import com.eignex.klause.lp.ExactComparison
-import com.eignex.klause.lp.ExactRowForm
-import com.eignex.klause.lp.exactForm
+import com.eignex.klause.ir.exactForm
 import com.eignex.klause.solution.Sample
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

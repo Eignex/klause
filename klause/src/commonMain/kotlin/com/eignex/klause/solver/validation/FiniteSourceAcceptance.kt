@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -88,3 +90,48 @@ internal fun ((Sample) -> Boolean)?.floatingOptimumAcceptance(): ((Sample) -> Bo
 
 internal fun ((Sample) -> Boolean)?.unscaledOptimumAcceptance(): ((Sample) -> Boolean)? =
     (this as? FiniteSourceAcceptance)?.takeIf { it.permitsToleranceOptimum }?.unscaledAccept
+
+internal fun checkPointRestrictions(
+    sample: Sample,
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    onCheck: () -> Unit = {},
+): Verification<Nothing, Nothing>? {
+    val refuted = Verification.Rejected("the assumptions refute the assignment")
+    val cancelled = Verification.Indeterminate("restriction check cancelled")
+    fun int(id: Int) = id in 0 until sample.numIntVars
+    for (i in assumptions.boolKeys.indices) {
+        if (cancellation()) return cancelled
+        onCheck()
+        val id = assumptions.boolKeys[i]
+        if (id !in 0 until sample.numBoolVars || sample.boolValue(id) != assumptions.boolValues[i]) return refuted
+    }
+    for (i in assumptions.intKeys.indices) {
+        if (cancellation()) return cancelled
+        onCheck()
+        val id = assumptions.intKeys[i]
+        if (!int(id) || sample.intValue(id) != assumptions.intValues[i]) return refuted
+    }
+    val restrictions = assumptions.deductions
+    restrictions.forEachIntMin { id, lower ->
+        if (cancellation()) return cancelled
+        onCheck()
+        if (!int(id) || sample.intValue(id) < lower) return refuted
+    }
+    restrictions.forEachIntMax { id, upper ->
+        if (cancellation()) return cancelled
+        onCheck()
+        if (!int(id) || sample.intValue(id) > upper) return refuted
+    }
+    restrictions.forEachIntHole { id, excluded ->
+        if (cancellation()) return cancelled
+        onCheck()
+        if (!int(id) || sample.intValue(id) == excluded) return refuted
+    }
+    restrictions.forEachIntSet { id, survivors ->
+        if (cancellation()) return cancelled
+        onCheck()
+        if (!int(id) || sample.intValue(id) !in survivors) return refuted
+    }
+    return null
+}

@@ -1,5 +1,7 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.ExactComparison
+import com.eignex.klause.ir.ExactOrderedTerms
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.util.numbers.BIG_ONE

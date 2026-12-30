@@ -1,4 +1,4 @@
-package com.eignex.klause.solver.validation
+package com.eignex.klause.solver.validation.finite
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power

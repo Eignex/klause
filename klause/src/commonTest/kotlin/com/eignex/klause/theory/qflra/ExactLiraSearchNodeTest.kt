@@ -6,7 +6,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.exactForm
+import com.eignex.klause.ir.exactForm
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

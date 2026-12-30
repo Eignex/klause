@@ -47,9 +47,9 @@ import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
 import com.eignex.klause.solver.source.partitionBlockHints
 import com.eignex.klause.solver.source.partitionForBlocks
-import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
