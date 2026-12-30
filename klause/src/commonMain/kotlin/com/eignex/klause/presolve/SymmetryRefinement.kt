@@ -2,9 +2,14 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.intdomain.AbstractIntDomain
+import com.eignex.klause.ir.intdomain.BitsetDomain
+import com.eignex.klause.ir.intdomain.RunsDomain
+import com.eignex.klause.ir.intdomain.SurvivorsDomain
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.collections.IntArrayList
@@ -26,7 +31,6 @@ private const val SEED_DOMAIN = 0L
 private const val SEED_OBJECTIVE = 1L
 private const val SEED_BOOL = 2L
 private const val SIG_PORT = 4L
-private const val SEED_DOMAIN_SURVIVORS = 5L
 private const val SEED_OPEN_RANGE = 6L
 private const val SEED_BOOL_FIXED = 7L
 private const val SEED_REAL_RANGE = 9L
@@ -59,41 +63,74 @@ internal class SymmetryColumns(private val matrix: PresolveMatrix) {
     )
 
     // One seed per vertex of [SymmetryIncidence]. Two of them are equal exactly when their columns admit the same
-    // values at the same cost, and a held column shares its seed with no other.
-    fun seeds(held: HeldColumns, objective: LinearObjectiveCoefficients? = null): Array<RefineKey> {
+    // values at the same cost, and a held column shares its seed with no other. Returns null when stopped.
+    fun seeds(
+        held: HeldColumns,
+        cancellation: PresolveScan,
+        objective: LinearObjectiveCoefficients? = null,
+    ): Array<RefineKey>? {
         val discreteCount = matrix.numIntVars + matrix.numBoolVars
-        return Array(discreteCount + matrix.numRealVars) { g ->
-            when {
-                g < matrix.numIntVars -> if (g in held.ints) objectiveSeed(SPACE_INT, g) else intSeed(g)
-                    .withCoefficient(objective?.intCoefficientValues?.getOrElse(g) { 0L })
-                g < discreteCount -> {
-                    val v = g - matrix.numIntVars
-                    if (v in held.bools) objectiveSeed(SPACE_BOOL, v) else boolSeed(v)
-                        .withCoefficient(objective?.boolWeightValues?.getOrElse(v) { 0L })
-                }
-                else -> {
-                    val r = g - discreteCount
-                    val coefficient = objective?.realCoefficientValues?.getOrElse(r) { 0.0 }
-                    if (r in held.reals || coefficient?.isFinite() == false) {
-                        objectiveSeed(SPACE_REAL, r)
-                    } else {
-                        realSeed(r).withRealCoefficient(coefficient)
-                    }
-                }
+        val total = discreteCount + matrix.numRealVars
+        val out = arrayOfNulls<RefineKey>(total)
+        for (g in 0 until total) {
+            val key = if ((g and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) {
+                null
+            } else {
+                vertexSeed(g, discreteCount, held, objective, cancellation)
+            } ?: return null
+            out[g] = key
+        }
+        return if (cancellation.poll()) null else out.requireNoNulls()
+    }
+
+    private fun vertexSeed(
+        g: Int,
+        discreteCount: Int,
+        held: HeldColumns,
+        objective: LinearObjectiveCoefficients?,
+        cancellation: PresolveScan,
+    ): RefineKey? = when {
+        g < matrix.numIntVars -> if (g in held.ints) {
+            cancellation.charge(1L)
+            objectiveSeed(SPACE_INT, g)
+        } else {
+            intSeed(g, cancellation)?.withCoefficient(objective?.intCoefficientValues?.getOrElse(g) { 0L })
+        }
+        g < discreteCount -> {
+            cancellation.charge(1L)
+            val v = g - matrix.numIntVars
+            if (v in held.bools) {
+                objectiveSeed(SPACE_BOOL, v)
+            } else {
+                boolSeed(v).withCoefficient(objective?.boolWeightValues?.getOrElse(v) { 0L })
+            }
+        }
+        else -> {
+            cancellation.charge(1L)
+            val r = g - discreteCount
+            val coefficient = objective?.realCoefficientValues?.getOrElse(r) { 0.0 }
+            if (r in held.reals || coefficient?.isFinite() == false) {
+                objectiveSeed(SPACE_REAL, r)
+            } else {
+                realSeed(r).withRealCoefficient(coefficient)
             }
         }
     }
 
-    private fun intSeed(v: Int): RefineKey = columns.closedIntDomainOrNull(v)?.let(::domainSeed) ?: RefineKey(
-        longArrayOf(
-            SPACE_INT,
-            SEED_OPEN_RANGE,
-            if (columns.hasIntLower(v)) 1L else 0L,
-            if (columns.hasIntLower(v)) columns.intLower(v) else 0L,
-            if (columns.hasIntUpper(v)) 1L else 0L,
-            if (columns.hasIntUpper(v)) columns.intUpper(v) else 0L,
-        ),
-    )
+    private fun intSeed(v: Int, cancellation: PresolveScan): RefineKey? {
+        columns.closedIntDomainOrNull(v)?.let { return domainSeed(it, cancellation) }
+        cancellation.charge(1L)
+        return RefineKey(
+            longArrayOf(
+                SPACE_INT,
+                SEED_OPEN_RANGE,
+                if (columns.hasIntLower(v)) 1L else 0L,
+                if (columns.hasIntLower(v)) columns.intLower(v) else 0L,
+                if (columns.hasIntUpper(v)) 1L else 0L,
+                if (columns.hasIntUpper(v)) columns.intUpper(v) else 0L,
+            ),
+        )
+    }
 
     // No factor may read a fixed Boolean any more, so only its seed keeps it from being swapped with a free or
     // oppositely fixed one.
@@ -114,30 +151,136 @@ private val FREE_BOOL_SEED = RefineKey(longArrayOf(SPACE_BOOL, SEED_BOOL))
 
 private fun normalizeZeroBits(value: Double): Long = (if (value == 0.0) 0.0 else value).toRawBits()
 
-// Only variables with the same domain (bounds and holes) can group.
-private fun domainSeed(d: IntDomain): RefineKey {
-    // Fingerprint by the smaller of holes and survivors, so a wide sparse domain costs
-    // O(min(holes, survivors)) rather than O(span). Distinct marker words keep the two forms apart.
-    val survivors = d.spanOrNull()
-    if (survivors != null && survivors.size <= d.holeCount) {
-        val words = LongArray(4 + survivors.size)
-        words[0] = SPACE_INT
-        words[1] = SEED_DOMAIN_SURVIVORS
-        words[2] = d.min
-        words[3] = d.max
-        var i = 4
-        survivors.forEach { words[i++] = it }
-        return RefineKey(words)
+// Only variables with the same domain (bounds and holes) can group. Encodes the canonical maximal
+// value runs `(start, end)` so cost and memory follow the run count rather than the gap width.
+private fun domainSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? = when {
+    d.holeCount == 0L -> {
+        cancellation.charge(1L)
+        RefineKey(longArrayOf(SPACE_INT, SEED_DOMAIN, 1L, d.min, d.max))
     }
-    val holes = LongArrayList()
-    d.forEachHole { holes.add(it) }
-    val words = LongArray(5 + holes.size)
+    d is RunsDomain -> runsDomainSeed(d, cancellation)
+    d is AbstractIntDomain -> abstractDomainSeed(d, cancellation)
+    else -> fallbackDomainSeed(d, cancellation)
+}
+
+private fun runsDomainSeed(d: RunsDomain, cancellation: PresolveScan): RefineKey? {
+    val endpoints = d.storedEndpointCount
+    if (!cancellation.fitsOrStop(endpoints.toLong())) return null
+    val words = LongArray(3 + endpoints)
     words[0] = SPACE_INT
     words[1] = SEED_DOMAIN
-    words[2] = d.min
-    words[3] = d.max
-    words[4] = holes.size.toLong()
-    for (i in 0 until holes.size) words[5 + i] = holes[i]
+    words[2] = (endpoints ushr 1).toLong()
+    var i = 3
+    var runIndex = 0
+    val completed = d.forEachRunWhile { lo, hi ->
+        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) return@forEachRunWhile false
+        words[i++] = lo
+        words[i++] = hi
+        runIndex++
+        true
+    }
+    cancellation.charge(if (completed) endpoints.toLong() else (runIndex shl 1).toLong())
+    return if (completed) RefineKey(words) else null
+}
+
+private fun abstractDomainSeed(d: AbstractIntDomain, cancellation: PresolveScan): RefineKey? {
+    val work = when (d) {
+        is BitsetDomain -> d.storedWordCount.toLong()
+        is SurvivorsDomain -> d.size.toLong()
+        else -> 1L
+    }
+    if (!cancellation.fitsOrStop(work)) return null
+    val runs = LongArrayList()
+    var runIndex = 0
+    val completed = d.forEachRunWhile { lo, hi ->
+        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) return@forEachRunWhile false
+        runs.add(lo)
+        runs.add(hi)
+        runIndex++
+        true
+    }
+    cancellation.charge(if (completed) work else minOf(work, (runIndex shl 1).toLong()))
+    return if (completed) runsRefineKey(runs) else null
+}
+
+private fun fallbackDomainSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? {
+    val survivors = d.spanOrNull()
+    return if (survivors != null && survivors.size.toLong() <= d.holeCount) {
+        survivorFallbackSeed(survivors, cancellation)
+    } else {
+        holeFallbackSeed(d, cancellation)
+    }
+}
+
+private fun survivorFallbackSeed(survivors: IntSpan, cancellation: PresolveScan): RefineKey? {
+    val work = survivors.size.toLong()
+    if (!cancellation.fitsOrStop(work)) return null
+    val runs = LongArrayList()
+    var runLo = survivors.valueAt(0)
+    var runHi = runLo
+    var stoppedAt = -1
+    for (i in 1 until survivors.size) {
+        if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) {
+            stoppedAt = i
+            break
+        }
+        val value = survivors.valueAt(i)
+        if (value == runHi + 1L) {
+            runHi = value
+        } else {
+            runs.add(runLo)
+            runs.add(runHi)
+            runLo = value
+            runHi = value
+        }
+    }
+    return if (stoppedAt >= 0) {
+        cancellation.charge(stoppedAt.toLong())
+        null
+    } else {
+        runs.add(runLo)
+        runs.add(runHi)
+        cancellation.charge(work)
+        runsRefineKey(runs)
+    }
+}
+
+private fun holeFallbackSeed(d: IntDomain, cancellation: PresolveScan): RefineKey? {
+    val holeWork = d.holeCount
+    if (!cancellation.fitsOrStop(holeWork)) return null
+    val runs = LongArrayList()
+    var runLo = d.min
+    var visited = 0L
+    var stopped = false
+    d.forEachHole { hole ->
+        if (stopped) return@forEachHole
+        if ((visited and SYMMETRY_SCAN_POLL_MASK.toLong()) == 0L && cancellation.poll()) {
+            stopped = true
+            return@forEachHole
+        }
+        if (hole > runLo) {
+            runs.add(runLo)
+            runs.add(hole - 1L)
+        }
+        runLo = hole + 1L
+        visited++
+    }
+    cancellation.charge(visited)
+    return if (stopped) {
+        null
+    } else {
+        runs.add(runLo)
+        runs.add(d.max)
+        runsRefineKey(runs)
+    }
+}
+
+private fun runsRefineKey(runs: LongArrayList): RefineKey {
+    val words = LongArray(3 + runs.size)
+    words[0] = SPACE_INT
+    words[1] = SEED_DOMAIN
+    words[2] = (runs.size ushr 1).toLong()
+    for (i in 0 until runs.size) words[3 + i] = runs[i]
     return RefineKey(words)
 }
 

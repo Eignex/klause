@@ -577,7 +577,7 @@ internal object SymmetryBreaking {
         cancellation: PresolveScan,
     ): List<Factor> {
         val nInt = problem.numIntVars
-        val seeds = columns.seeds(held)
+        val seeds = columns.seeds(held, cancellation) ?: return emptyList()
         val freeBools = (0 until problem.numBoolVars).count { it !in held.bools }
         val seen = HashSet<RefineKey>()
         val sharedSeed = (0 until nInt).any { v -> v !in held.ints && !seen.add(seeds[v]) }
@@ -944,7 +944,7 @@ internal object SymmetryBreaking {
         }
 
         // Singleton discrete seeds cannot share a discrete orbit; avoid keying and refining asymmetric costs.
-        val seeds = columns.seeds(held, objective)
+        val seeds = columns.seeds(held, cancellation, objective) ?: return DiscoveredSymmetries.EMPTY
         if ((0 until nInt + nBool).mapTo(HashSet()) { seeds[it] }.size == nInt + nBool) {
             return DiscoveredSymmetries.EMPTY
         }

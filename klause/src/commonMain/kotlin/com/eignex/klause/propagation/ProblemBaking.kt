@@ -173,12 +173,33 @@ fun Problem.propagate(
     val layout = sourceLayout
     val pins = layout?.let { NumberedBooleanScope(it, assumptions).compact } ?: assumptions
     val result = runRootPropagation(this, pins, cancellation, skipExpensiveBake) ?: PropagationResult.Implied.EMPTY
-    if (layout == null || result !is PropagationResult.Implied) return result
-    val active = result.boolKeys.indexOfFirst { it >= layout.active }.let { if (it < 0) result.numBools else it }
-    return PropagationResult.Implied(
-        IntArray(active) { layout.sourceId(result.boolKeys[it]) }, result.boolValues.copyOf(active),
-        result.intKeys, result.intValues, result.deductions,
-    )
+    if (layout == null) return result
+    return when (result) {
+        is PropagationResult.Implied -> {
+            val active = result.boolKeys.indexOfFirst { it >= layout.active }
+                .let { if (it < 0) result.numBools else it }
+            PropagationResult.Implied(
+                IntArray(active) { layout.sourceId(result.boolKeys[it]) },
+                result.boolValues.copyOf(active),
+                result.intKeys,
+                result.intValues,
+                result.deductions,
+            )
+        }
+        is PropagationResult.Unsat -> {
+            val bools = result.conflictBools
+            if (bools.isEmpty()) {
+                result
+            } else {
+                var active = 0
+                for (col in bools) if (col in 0 until layout.active) active++
+                val mapped = IntArray(active)
+                var next = 0
+                for (col in bools) if (col in 0 until layout.active) mapped[next++] = layout.sourceId(col)
+                result.copy(conflictBools = mapped)
+            }
+        }
+    }
 }
 
 @Suppress("ThrowsCount") // Each preparation stage must finish before the replacement root is published.
