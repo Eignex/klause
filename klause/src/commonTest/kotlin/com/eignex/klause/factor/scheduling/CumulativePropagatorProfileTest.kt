@@ -9,7 +9,6 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
@@ -380,25 +379,22 @@ class CumulativePropagatorProfileTest {
 
     @Test
     fun `start aliased to duration should keep every solution when shaving both bounds`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            intDomains = arrayOf(
+        val problem = intProblem(
+            arrayOf(
                 IntDomain(0, 2),
                 IntDomain(1, 4),
                 IntDomain(2, 6),
                 IntDomain(0, 6),
                 IntDomain(1, 1),
             ),
-            factors = listOf(
-                Cumulative(
-                    starts = intArrayOf(0, 1, 3),
-                    durations = longArrayOf(2, 1, 6),
-                    resources = longArrayOf(3, 3, 1),
-                    capacity = 3,
-                    durationVars = intArrayOf(0, 4, 3),
-                ),
-                Linear(intArrayOf(-1, 1), intArrayOf(1, 2), LinearOp.LE, -2),
+            Cumulative(
+                starts = intArrayOf(0, 1, 3),
+                durations = longArrayOf(2, 1, 6),
+                resources = longArrayOf(3, 3, 1),
+                capacity = 3,
+                durationVars = intArrayOf(0, 4, 3),
             ),
+            Linear(intArrayOf(-1, 1), intArrayOf(1, 2), LinearOp.LE, -2),
         )
 
         val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))

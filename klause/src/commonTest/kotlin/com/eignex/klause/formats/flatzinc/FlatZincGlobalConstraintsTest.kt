@@ -568,15 +568,21 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `fzn cumulative should enforce nonnegative capacity only when tasks exist`() {
-        val nonEmpty = parseFlatZinc("var -2..1: b; constraint fzn_cumulative([0],[0],[1],b); solve satisfy;")
-        val bVar = nonEmpty.intVarsByName.getValue("b")
-        val caps = BacktrackSolver(nonEmpty.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+    fun `fzn cumulative with a task should require nonnegative capacity`() {
+        val program = parseFlatZinc("var -2..1: b; constraint fzn_cumulative([0],[0],[1],b); solve satisfy;")
+        val bVar = program.intVarsByName.getValue("b")
+
+        val caps = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.ints[bVar] }
             .toSet()
-        assertEquals(setOf(0L, 1L), caps)
 
-        val empty = solveFlatZinc("var -2..-1: b; constraint fzn_cumulative([],[],[],b); solve satisfy;")
-        assertIs<SolveResult.Sat>(empty)
+        assertEquals(setOf(0L, 1L), caps)
+    }
+
+    @Test
+    fun `fzn cumulative with no tasks should accept a negative capacity`() {
+        val result = solveFlatZinc("var -2..-1: b; constraint fzn_cumulative([],[],[],b); solve satisfy;")
+
+        assertIs<SolveResult.Sat>(result)
     }
 }

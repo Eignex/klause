@@ -610,9 +610,21 @@ class DisjunctivePropagatorTest {
                 s.tightenIntMin(0, 1)
             },
         )
+    }
+
+    @Test
+    fun `enumeration should keep the zero duration solution when start and duration alias`() {
+        val factor = Cumulative.unary(
+            starts = intArrayOf(0, 0, 0),
+            durations = longArrayOf(3, 3, 3),
+            durationVars = intArrayOf(0, 0, 1),
+        )
+        val problem = intProblem(factor, IntDomain(0, 3), IntDomain(3, 3))
+
         val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
             .map { it.ints[0] }
             .toList()
+
         assertEquals(listOf(0L), solutions)
     }
 
