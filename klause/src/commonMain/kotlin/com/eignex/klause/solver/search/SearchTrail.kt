@@ -96,6 +96,16 @@ internal class SearchTrail {
         return if (packed < 0L) 0 else packed.toInt() ushr 1
     }
 
+    // Returns the decision level of [literal] when assigned true, or -1 when false or unassigned.
+    fun trueLiteralLevel(literal: Int): Int {
+        val packed = packedAssignment(literal ushr 1)
+        if (packed < 0L) return -1
+        val low = packed.toInt()
+        return if (((low xor literal) and 1) == 1) low ushr 1 else -1
+    }
+
+    fun levelStamp(level: Int): Long = premiseLevelStamps[level]
+
     fun reasonFor(variable: Int): SearchExplanation? = boolReasons[variable]
 
     internal fun releaseLearning() {
@@ -242,7 +252,7 @@ internal class SearchTrail {
         return ComponentResult.Consistent
     }
 
-    private fun packedAssignment(variable: Int): Long {
+    internal fun packedAssignment(variable: Int): Long {
         if (variable in denseBoolAssignments.indices) return denseBoolAssignments[variable]
         return sparseBoolAssignments?.getOrDefault(variable, -1L) ?: -1L
     }

@@ -306,12 +306,12 @@ internal class SearchLearning(
     }
 
     fun unassignedPermanentLiteral(
-        host: ClauseWatchHost,
+        trail: SearchTrail,
         cancelled: () -> Boolean = { false },
     ): Int = if (!store.hasPermanent) {
         FlatLearnedClauseStore.PERMANENT_SCAN_NONE
     } else {
-        store.unassignedPermanentLiteral(host, cancelled)
+        store.unassignedPermanentLiteral(trail, cancelled)
     }
 
     fun propagate(
