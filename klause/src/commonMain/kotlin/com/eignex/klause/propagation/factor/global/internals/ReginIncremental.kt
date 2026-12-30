@@ -2,6 +2,7 @@ package com.eignex.klause.propagation.factor.global.internals
 
 import com.eignex.klause.factor.global.internals.REGIN_DETOUR_MAX_PROBES
 import com.eignex.klause.factor.global.internals.REGIN_FAST_REPAIR_MAX_EXPOSED
+import com.eignex.klause.factor.global.internals.REGIN_FAST_SCC_DIRECT_PROBE_RATIO
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_DIRTY_NODES
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.forEachRemovedValue
@@ -265,6 +266,7 @@ private fun tryFastFixpoint(
         } else {
             inc.labelsValid.set(0)
         }
+        cache.fastPathHits++
         return true
     }
     val reached = scratch?.visited ?: GenerationMarks(n)
@@ -272,6 +274,7 @@ private fun tryFastFixpoint(
         if (!state.allReachFreeDirect(cache, inc, reached, overlay)) return false
         overlay?.commit(inc)
         inc.labelsValid.set(0)
+        cache.fastPathHits++
         return true
     }
     if (unfixedCount == 1) return false
@@ -279,6 +282,7 @@ private fun tryFastFixpoint(
     if (!state.allInSingleSccDirect(cache, inc, hub, unfixedCount, reached, queue, overlay)) return false
     overlay?.commit(inc)
     writePermutationSccLabels(state, inc, minUnfixed)
+    cache.fastPathHits++
     return true
 }
 
@@ -341,7 +345,7 @@ private fun PropagationState.allInSingleSccDirect(
     // Direct O(1) pass marks every variable with a 1-hop edge into `hub` before any domain iteration.
     for (i in 0 until n) {
         if (i == hub || intDomains[vars[i]].isFixed) continue
-        checkFiniteWork()
+        finiteWork.check()
         val src = cache.sourceValueForRowOrNull(i, hubMatch)
         if (src != null && src in intDomains[vars[i]]) {
             reached.add(i)
@@ -391,7 +395,7 @@ private fun PropagationState.forwardReachesAllUnfixed(
     while (head < tail && head < REGIN_DETOUR_MAX_PROBES) {
         val u = queue[head++]
         intDomains[vars[u]].values.forEachValue { raw ->
-            checkFiniteWork()
+            finiteWork.check()
             val vid = cache.findId(u, raw)
             if (vid !in 0 until inc.valueCap) return false
             val holder = overlay?.holderOf(inc, vid) ?: inc.matchVal[vid]
@@ -413,7 +417,7 @@ private fun PropagationState.forwardReachesAllUnfixed(
             queue[1] = queue[bestIdx]
             queue[bestIdx] = swap
         }
-        if (head >= 2 && (unfixedCount - tail) * 2 <= tail) break
+        if (head >= 2 && (unfixedCount - tail) * REGIN_FAST_SCC_DIRECT_PROBE_RATIO <= tail) break
     }
     if (tail == unfixedCount) return true
     if (head == tail) return false
@@ -425,7 +429,7 @@ private fun PropagationState.forwardReachesAllUnfixed(
         val mu = overlay?.matchOf(inc, u) ?: inc.matchVar[u]
         var found = false
         for (qIdx in head until probeEnd) {
-            checkFiniteWork()
+            finiteWork.check()
             val w = queue[qIdx]
             val src = cache.sourceValueForRowOrNull(w, mu)
             if (src != null && src in intDomains[vars[w]]) {
@@ -580,7 +584,7 @@ private fun PropagationState.reachesSetDirect(
     overlay: FastMatchOverlay?,
 ): Boolean {
     intDomains[inc.vars[i]].values.forEachValue { raw ->
-        checkFiniteWork()
+        finiteWork.check()
         val vid = cache.findId(i, raw)
         if (vid in 0 until inc.valueCap) {
             val holder = overlay?.holderOf(inc, vid) ?: inc.matchVal[vid]

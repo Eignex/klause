@@ -264,6 +264,9 @@ internal class ReginCache(
         return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
     }
 
+    // Counts direct GAC fixpoint proofs in `tryFastFixpoint` (skips row construction and Tarjan SCC).
+    internal var fastPathHits: Long = 0L
+
     // The conflict of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
     var conflict: AllDifferentConflict? = null

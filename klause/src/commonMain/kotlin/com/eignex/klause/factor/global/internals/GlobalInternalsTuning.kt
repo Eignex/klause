@@ -34,3 +34,10 @@ internal const val REGIN_DETOUR_MAX_PROBES: Int = 8
 // holder of its value), so four covers two simultaneous pairs while keeping the overlay scan O(1); exceeding falls
 // through cleanly to reginDelta without losing pruning.
 internal const val REGIN_FAST_REPAIR_MAX_EXPOSED: Int = 4
+
+// Reachability handoff ratio in forwardReachesAllUnfixed for permutation AllDifferent (`valueCap == n`): once at least
+// `ratio / (ratio + 1)` of unfixed variables are reached (2/3 at 2, after at least two BFS expansions), the remaining
+// unreached fraction is at most half the reached frontier, so O(1) peer-domain probes for each unreached variable cost
+// less than scanning full domains of further frontier nodes; exceeding the bounded probe budget falls through cleanly
+// to reginDelta without losing pruning.
+internal const val REGIN_FAST_SCC_DIRECT_PROBE_RATIO: Int = 2

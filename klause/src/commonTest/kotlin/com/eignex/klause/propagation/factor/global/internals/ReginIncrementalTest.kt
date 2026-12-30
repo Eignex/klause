@@ -36,6 +36,7 @@ class ReginIncrementalTest {
         assertEquals(n, inc.valueCap)
         assertEquals(1, inc.labelsValid.value)
 
+        val hitsBefore = cache.fastPathHits
         // Force variable 0 to a value held by another variable, breaking two matched edges.
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
@@ -46,6 +47,7 @@ class ReginIncrementalTest {
 
         assertNull(state.runToFixpoint(allFactors = false))
 
+        assertTrue(cache.fastPathHits > hitsBefore)
         assertEquals(1, inc.labelsValid.value)
         assertEquals(target, inc.matchVar[0])
         assertEquals(0, inc.sccId[0])
@@ -62,6 +64,7 @@ class ReginIncrementalTest {
         val cache = state.refPayload[0] as ReginCache
         val inc = assertNotNull(cache.existingIncremental(vars))
 
+        val hitsBefore = cache.fastPathHits
         // Exclude variable 0's old value from the displaced variable so repair requires a 2-hop relay.
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
@@ -75,6 +78,7 @@ class ReginIncrementalTest {
 
         assertNull(state.runToFixpoint(allFactors = false))
 
+        assertTrue(cache.fastPathHits > hitsBefore)
         assertEquals(1, inc.labelsValid.value)
         assertEquals(val1, inc.matchVar[0])
         assertEquals(0, inc.sccId[0])
