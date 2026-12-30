@@ -33,7 +33,7 @@ class ContinuationPolicyTest {
                 sequence += 2
                 coldVisits++
             }).also {
-                it.family = ArmFamily.Alns
+                it.family = ArmFamily.Lns
                 it.startAfterIncumbent = true
             },
         )
