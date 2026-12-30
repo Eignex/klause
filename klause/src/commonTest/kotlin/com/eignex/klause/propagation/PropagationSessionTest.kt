@@ -87,7 +87,7 @@ class PropagationSessionTest {
         val clauses = listOf(
             intArrayOf(0, session.boundGeLit(0, -9_000_000_000L, true),
                 session.boundLeLit(0, 8_000_000_000L, false)),
-            intArrayOf(session.equalityLit(0, -3L), 3),
+            intArrayOf(session.equalityLit(0, -3L, positive = true), 3),
         )
         for (literals in clauses) session.addLearnedClause(Clause(literals), 2)
         val expected = clauses.map { session.asSharedClause(it, 2) }
