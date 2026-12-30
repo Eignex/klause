@@ -172,4 +172,39 @@ class DualSimplexPhaseEligibilityTest {
             assertEquals(LpFloatTermination.NUMERICAL, solver.lastTermination)
         }
     }
+
+    @Test
+    fun `negative zero pivot row underflow should be ignored as zero in indexed eligibility scan`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(0.0, 10.0, cost = 1.0)
+        val y = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 1.0)
+        val z = builder.addRealVar(0.0, 0.0, cost = 1.0)
+        builder.addRealRow(intArrayOf(x), doubleArrayOf(1.0), Relation.LE, -1.0)
+        builder.addRealRow(intArrayOf(z, y), doubleArrayOf(1.0, 1e-320), Relation.LE, 1.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(
+            model,
+            scalingOptions = LpScalingOptions(enabled = false),
+            tuning = LpEngineTuning.DEFAULT.copy(dualPivotRowDenseRatio = 0.01),
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun btran(x: IndexedVector, expectedDensity: Double) {
+                        val unitRhs = x.count == 1
+                        delegate.btran(x, expectedDensity)
+                        if (unitRhs && x[0] != 0.0) {
+                            val dense = x.toDoubleArray()
+                            dense[1] = -1e-10
+                            x.scatter(dense)
+                        }
+                    }
+                }
+            },
+        ).use { solver ->
+            assertNull(solver.solve())
+            assertEquals(LpFloatTermination.INFEASIBLE_CANDIDATE, solver.lastTermination)
+            assertNotNull(solver.infeasibleRay)
+        }
+    }
 }

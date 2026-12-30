@@ -842,14 +842,18 @@ internal class DualSimplexPhase(
         }
     }
 
-    // Branchless eligibility filters for finite pivot rows with no free nonbasic columns: `states[j]` is
-    // `0` (blocked), `+1` (AT_LOWER) or `-1` (AT_UPPER), so `entries[j] * states[j]` matches the repairing sign
-    // in one comparison while `out` has capacity `numVars + 1` to keep every speculative store in bounds.
+    // Zero-branch integer eligibility filters for finite pivot rows: `states[j]` is a 2-bit mask
+    // (`0b00` blocked, `0b01` AT_LOWER, `0b10` AT_UPPER, `0b11` FREE) matching the positive/negative
+    // repairing-entry bit selected by `shift`, while `nonZero` masks out ±0.0 without FP comparisons.
+    // `out` has capacity `numVars + 1` so every speculative store stays in bounds.
     private fun filterDenseBelowLower(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
         var count = 0
         for (j in 0 until numVars) {
+            val bits = entries[j].toRawBits()
+            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
-            if (entries[j] * states[j].toDouble() < 0.0) count++
+            count += (states[j].toInt() ushr shift) and nonZero
         }
         return count
     }
@@ -857,8 +861,11 @@ internal class DualSimplexPhase(
     private fun filterDenseAboveUpper(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
         var count = 0
         for (j in 0 until numVars) {
+            val bits = entries[j].toRawBits()
+            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
-            if (entries[j] * states[j].toDouble() > 0.0) count++
+            count += (states[j].toInt() ushr shift) and nonZero
         }
         return count
     }
@@ -873,8 +880,11 @@ internal class DualSimplexPhase(
         var count = 0
         for (t in 0 until touchedCount) {
             val j = touched[t]
+            val bits = entries[j].toRawBits()
+            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
-            if (entries[j] * states[j].toDouble() < 0.0) count++
+            count += (states[j].toInt() ushr shift) and nonZero
         }
         return count
     }
@@ -889,8 +899,11 @@ internal class DualSimplexPhase(
         var count = 0
         for (t in 0 until touchedCount) {
             val j = touched[t]
+            val bits = entries[j].toRawBits()
+            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
-            if (entries[j] * states[j].toDouble() > 0.0) count++
+            count += (states[j].toInt() ushr shift) and nonZero
         }
         return count
     }
@@ -913,15 +926,15 @@ internal class DualSimplexPhase(
         for (i in 0 until rawCount) {
             val j = out[i]
             val magnitude = abs(entries[j])
-            val s = states[j].toInt()
+            val atLower = states[j] == COL_AT_LOWER
             if (magnitude < tol) {
-                if (!recordSmallPivot(j, model, numerical, magnitude, s > 0, free = false, feasibilityOnly = false)) {
+                if (!recordSmallPivot(j, model, numerical, magnitude, atLower, free = false, feasibilityOnly = false)) {
                     return -1
                 }
                 continue
             }
             val reduced = reducedPricing.price(numerical, j)
-            val oriented = reduced * s.toDouble()
+            val oriented = if (atLower) reduced else -reduced
             if (!oriented.isFinite() || (carried && oriented < negTol)) return -1
             val ratio = if (oriented > 0.0 || oriented < negHarris) oriented / magnitude else 0.0
             if (!ratio.isFinite()) return -1
@@ -1876,8 +1889,9 @@ internal class DualSimplexPhase(
         const val DENSE_PIVOT_ROW: Int = -1
         const val COL_BLOCKED: Byte = 0
         const val COL_AT_LOWER: Byte = 1
-        const val COL_AT_UPPER: Byte = -1
-        const val COL_FREE: Byte = 2
+        const val COL_AT_UPPER: Byte = 2
+        const val COL_FREE: Byte = 3
+        const val SIGN_BIT_SHIFT: Int = 63
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L
