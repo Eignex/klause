@@ -27,6 +27,7 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.addExactOrNull
 import kotlin.math.abs
@@ -486,6 +487,7 @@ class PropagationState private constructor(
 
     // Retained DivMod cells have a state-wide allowance; replaced payloads reuse their reservation.
     internal var divModSupportCells: Int = 0
+    internal var divModSupportScratch: Array<LongHashSet>? = null
 
     internal var mddPathWeightCells: Int = 0
 

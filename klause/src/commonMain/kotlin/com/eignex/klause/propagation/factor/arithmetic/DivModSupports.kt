@@ -22,6 +22,8 @@ private const val COVER_NONE = 0
 private const val COVER_DIVIDEND = 1
 private const val COVER_DIVISOR = 2
 
+private val NO_SUPPORTS = emptyArray<LongHashSet>()
+
 // Holds a retained support table and, when the cache budget is full, a transient table paused mid-grant.
 internal class DivModSlot : Trailed {
     var cached: DivModSupports? = null
@@ -59,7 +61,7 @@ internal class DivModSupports(
     val storageCells: Int = 64 + maxPairs * roles.size
     val retained: Boolean = storageCells <= availableCells
     private val compactTable = if (retained) DivModCompactTable(roles, variables, maxPairs) else null
-    private val supports = if (retained) emptyArray() else Array(variables.size) { LongHashSet() }
+    private var supports = NO_SUPPORTS
     private val minima = if (retained) LongArray(0) else LongArray(variables.size)
     private val maxima = if (retained) LongArray(0) else LongArray(variables.size)
     private val roleScratch = if (retained) LongArray(0) else LongArray(roles.size)
@@ -270,6 +272,12 @@ internal class DivModSupports(
     }
 
     private fun filterTransient(state: PropagationState, factorId: Int, priorReason: IntArray?, limit: Int): Boolean {
+        // A paused filter owns its partial sets until pruning finishes, even across a nested propagation.
+        if (supports.isEmpty()) {
+            supports = state.divModSupportScratch?.takeIf { it.size >= variables.size }
+                ?: Array(variables.size) { LongHashSet() }
+            state.divModSupportScratch = null
+        }
         if (!canResumeFilter(state)) resetFilter(priorReason)
         return try {
             if (filterPhase == FILTER_SCAN) {
@@ -280,6 +288,8 @@ internal class DivModSupports(
             }
             val ok = pruneDomains(state, factorId, limit)
             clearFilter()
+            state.divModSupportScratch = supports
+            supports = NO_SUPPORTS
             ok
         } catch (stop: FinitePropagationInterrupted) {
             parkFilter(state)
