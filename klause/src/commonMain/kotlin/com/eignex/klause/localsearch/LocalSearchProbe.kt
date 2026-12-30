@@ -99,6 +99,9 @@ internal class LocalSearchProbe(
         if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(amount)
     }
 
+    internal fun shouldStopPick(limit: Long): Boolean =
+        pickEvalWork >= limit || state.evalCheckpoint?.inspectionBudgetExhausted == true
+
     fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         scoring(cancellation, state.inspectionWork) {
             pickEvalWork = 0L

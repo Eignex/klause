@@ -36,7 +36,9 @@ import com.eignex.klause.localsearch.schedule.StallSchedule
 import com.eignex.klause.localsearch.schedule.WeightSchedule
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -441,6 +443,40 @@ class SourceDrivenStrategyTest {
                 "expected probe evaluation work charged, got ${handle.auxiliaryWork}",
             )
             assertTrue(handle.stats.ls.moves.sum < 50.0, "expected early slice yield, got ${handle.stats.ls.moves.sum}")
+        }
+    }
+
+    @Test
+    fun `resumable one node slice should still apply a move when first candidate exceeds slice visits`() {
+        // 4,100 factors on variable 0 exceeds 1 node (4,000 visits) on the very first candidate.
+        val rows = Array<Factor>(4_100) {
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1)
+        }
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), rows)
+        val single = source(Pool.NoiseEligible) { addIntSet(0, 1) }
+        val engine = LocalSearchEngine(
+            LocalSearchModel.open(problem),
+            strategy = SourceDrivenStrategy(
+                sources = listOf(ConfiguredSource(single)),
+                acceptance = AcceptanceRule.Greedy,
+                feasibleDescent = FeasibleDescent.SelfOwned,
+            ),
+            greedyRepairOnRestart = false,
+            tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
+        )
+        val params = LocalSearchParams(
+            randomSeed = 0L,
+            maxFlips = 10L,
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(0), DoubleArray(0)),
+        )
+        engine.resumableSolve(params).use { handle ->
+            var result: SolveResult? = null
+            var slices = 0
+            while (result == null && slices++ < 20) {
+                result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            }
+            assertNotNull(result, "expected forward progress across 1-node slices")
+            assertTrue(handle.stats.ls.moves.sum >= 1.0, "expected at least one move applied")
         }
     }
 }

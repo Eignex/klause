@@ -169,9 +169,10 @@ internal class LocalSearchRunControl(
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
         }
         val workScheduled = base.workScheduled
+        val scheduled = workScheduled && millis == Long.MAX_VALUE
         token = (if (available > 0L && (slice.workBounded || (workScheduled && budget != null))) {
             timed or ExecutionControl {
-                ((preparing || slice.workBounded) && inspectionBudgetExhausted) ||
+                ((preparing || scheduled) && inspectionBudgetExhausted) ||
                     (workScheduled && budgetWorkExhausted)
             }
         } else timed).bindStopControl()

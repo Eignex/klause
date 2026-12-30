@@ -139,16 +139,19 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
     when {
         MoveSink.isIntSet(key) -> {
             val occurrences = projection.intOccurrences[v]
-            probe.recordPickWork(occurrences.size)
-            for (fid in occurrences) {
-                checkScoringWork()
-                val f = factors[fid]
-                val d = if (f is RefinedViolationInvariant) {
-                    f.refinedDeltaIfIntSet(this, fid, v, operand)
-                } else {
-                    f.deltaIfIntSet(this, fid, v, operand).toDouble()
+            try {
+                for (fid in occurrences) {
+                    checkScoringWork()
+                    val f = factors[fid]
+                    val d = if (f is RefinedViolationInvariant) {
+                        f.refinedDeltaIfIntSet(this, fid, v, operand)
+                    } else {
+                        f.deltaIfIntSet(this, fid, v, operand).toDouble()
+                    }
+                    if (d != 0.0) sum += if (w != null) w[fid] * d else d
                 }
-                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            } finally {
+                probe.recordPickWork(occurrences.size)
             }
         }
         MoveSink.isRealSet(key) -> forEachRealFactorDelta(v, Double.fromBits(operand)) { fid, delta ->
@@ -157,16 +160,19 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
         }
         else -> {
             val occurrences = projection.boolOccurrences[v]
-            probe.recordPickWork(occurrences.size)
-            for (fid in occurrences) {
-                checkScoringWork()
-                val f = factors[fid]
-                val d = if (f is RefinedViolationInvariant) {
-                    f.refinedDeltaIfBoolFlipped(this, fid, v)
-                } else {
-                    f.deltaIfBoolFlipped(this, fid, v).toDouble()
+            try {
+                for (fid in occurrences) {
+                    checkScoringWork()
+                    val f = factors[fid]
+                    val d = if (f is RefinedViolationInvariant) {
+                        f.refinedDeltaIfBoolFlipped(this, fid, v)
+                    } else {
+                        f.deltaIfBoolFlipped(this, fid, v).toDouble()
+                    }
+                    if (d != 0.0) sum += if (w != null) w[fid] * d else d
                 }
-                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            } finally {
+                probe.recordPickWork(occurrences.size)
             }
         }
     }
@@ -184,7 +190,7 @@ internal fun TabuFilter.filterSink(
         val pickLimit = state.tuning.maxPickProbeWork
         for (i in 0 until n) {
             if (!state.tabu.isTabooAt(sink, i, tenure) ||
-                (state.probe.pickEvalWork < pickLimit && aspiration.admitsTabuAt(state, sink, i))
+                (!state.probe.shouldStopPick(pickLimit) && aspiration.admitsTabuAt(state, sink, i))
             ) output.add(i)
         }
     }

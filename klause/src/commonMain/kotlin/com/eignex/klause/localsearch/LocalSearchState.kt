@@ -658,28 +658,37 @@ class LocalSearchState private constructor(
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
         val occurrences = projection.boolOccurrences[v]
-        probe.recordPickWork(occurrences.size)
-        for (factorId in occurrences) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 
     internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) {
         val occurrences = projection.intOccurrences[v]
-        probe.recordPickWork(occurrences.size)
-        for (factorId in occurrences) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 
     internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) {
         val occurrences = projection.realOccurrences[v]
-        probe.recordPickWork(occurrences.size)
-        for (factorId in occurrences) {
-            checkScoringWork()
-            action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
+        try {
+            for (factorId in occurrences) {
+                checkScoringWork()
+                action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
+            }
+        } finally {
+            probe.recordPickWork(occurrences.size)
         }
     }
 
