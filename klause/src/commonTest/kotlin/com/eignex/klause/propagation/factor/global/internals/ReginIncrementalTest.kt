@@ -9,6 +9,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
@@ -90,6 +91,31 @@ class ReginIncrementalTest {
             assertTrue(m in 0 until n && matched.add(m))
             assertTrue(raw in state.intDomains[i])
         }
+    }
+
+    @Test
+    fun `sparse non-contiguous permutation AllDifferent should certify fixpoint via general fast path`() {
+        val n = 6
+        val vars = IntArray(n) { it }
+        val values = LongArray(n) { it.toLong() * 100L }
+        val problem = Problem(0, n, Array(n) { intDomainFromSurvivors(values) }, listOf(AllDifferent(vars)))
+        val state = rootPropagatedState(problem)
+        val cache = state.refPayload[0] as ReginCache
+        val inc = assertNotNull(cache.existingIncremental(vars))
+        assertNull(cache.identityBaseOrNull(n))
+
+        val hitsBefore = cache.fastPathHits
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        val target = (inc.matchVar[0] + 1) % n
+        val targetVal = assertNotNull(cache.sourceValueForRowOrNull(0, target))
+        check(state.setInt(0, targetVal))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertTrue(cache.fastPathHits > hitsBefore)
+        assertEquals(1, inc.labelsValid.value)
+        assertEquals(target, inc.matchVar[0])
     }
 
     @Test

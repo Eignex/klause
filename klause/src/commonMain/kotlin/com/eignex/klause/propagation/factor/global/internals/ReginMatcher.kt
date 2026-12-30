@@ -264,8 +264,33 @@ internal class ReginCache(
         return state.affineDistinctGraph ?: ReginGraphScratch().also { state.affineDistinctGraph = it }
     }
 
-    // Counts direct GAC fixpoint proofs in `tryFastFixpoint` (skips row construction and Tarjan SCC).
+    // Counts direct GAC fixpoint proofs in `tryFastFixpoint` / `tryFastWordPermutation` (skips row build & Tarjan).
     internal var fastPathHits: Long = 0L
+
+    private var identityCap: Int = -1
+    private var identityValid: Boolean = false
+    private var identityBase: Long = 0L
+
+    // Returns `base` when `index == null`, `n <= 64`, and value ids `0 until n` equal `base + vid`.
+    internal fun identityBaseOrNull(n: Int): Long? {
+        if (index != null || n <= 0 || n > Long.SIZE_BITS || ids.valueOfId.size < n) return null
+        if (identityCap != n) {
+            val base = ids.valueOfId[0]
+            var ok = base <= Long.MAX_VALUE - (n - 1).toLong()
+            if (ok) {
+                for (vid in 1 until n) {
+                    if (ids.valueOfId[vid] != base + vid.toLong()) {
+                        ok = false
+                        break
+                    }
+                }
+            }
+            identityCap = n
+            identityBase = base
+            identityValid = ok
+        }
+        return if (identityValid) identityBase else null
+    }
 
     // The conflict of the latest propagate failure, read right after by the analyzer. It lives in the
     // per-session cache, not the factor, so workers sharing one Problem never read another session's reason.
