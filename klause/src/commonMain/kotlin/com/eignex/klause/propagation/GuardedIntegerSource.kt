@@ -11,7 +11,6 @@ import com.eignex.klause.factor.arithmetic.ReifiedLinearPropagator
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
@@ -42,8 +41,7 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
         is LinearPropagator, is ReifiedLinearPropagator, is ImpliedLinearPropagator,
         is ElementPropagator, is LinearIntervalPropagator, is LearnedIntegerPropagator -> true
         IndexedPseudoBooleanPropagator, is ExactPseudoBooleanPropagator,
-        is ReifiedSumPropagator, is CardinalityPropagator,
-        is PseudoBooleanPropagator -> factorId < baseFactorCount
+        is ReifiedSumPropagator, is PseudoBooleanPropagator -> factorId < baseFactorCount
         is ObjectiveCutoffPropagator -> factor.bound != null
         else -> false
     }

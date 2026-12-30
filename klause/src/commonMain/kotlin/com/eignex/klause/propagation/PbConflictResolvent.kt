@@ -1,12 +1,13 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
-import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.factor.bool.internals.lower
+import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.factor.bool.loadPseudoBooleanReason
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -396,11 +397,11 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 val source = state.problem.factors[fid] as PseudoBoolean
                 val words = checkNotNull(source.integerConstants)
                 admitSource(source.literals) && loadPseudoBooleanReason(
-                    target, forcedLit, state, words.coefficients, source.literals, source.op, words.bound,
+                    target, forcedLit, state, words.coefficients, source.literals,
+                    source.op.lower(words.bound), source.op.upper(words.bound),
                 )
             }
             is PseudoBooleanPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
-            is CardinalityPropagator -> admitSource(f.literals) && f.loadReason(target, forcedLit, state)
             is ObjectiveCutoffPropagator -> when {
                 state.declineCutoffReasons -> {
                     state.cutoffReasonDeclined = true
@@ -1148,7 +1149,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
                 is LearnedExactPbPropagator -> propagator.literals
                 IndexedPseudoBooleanPropagator -> (problem.factors[fid] as PseudoBoolean).literals
                 is PseudoBooleanPropagator -> propagator.literals
-                is CardinalityPropagator -> propagator.literals
                 else -> return false
             }
             return literals.all { Lit.variable(it) < problem.numBoolVars }
