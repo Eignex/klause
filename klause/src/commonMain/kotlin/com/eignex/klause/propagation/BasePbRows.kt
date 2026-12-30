@@ -11,6 +11,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 
 internal inline fun basePbWatchOffsets(counts: IntArray, visit: () -> Unit): LongArray {
@@ -365,12 +366,23 @@ internal class BasePbRows(
     private var initialCheckedAtRoot: Boolean = catalog.initialCheckRows.isEmpty()
     private var postingCursor: Long = -1L
     private var resumeRow: Int = -1
+    private var conflictRow: Int = -1
+    private var conflictExcess: Long = 0L
+    private var conflictCursor: Int = 0
+    private var conflictFromTrail: Boolean = false
+    private var conflictLevelScratch: IntHashSet? = null
     private var lastConflictRow: Int = -1
     private var lastConflictExcess: Long = 0L
     private var stepBudget: Int = Int.MAX_VALUE
+    private var pollVisits: Int = 0
+    private var pollFloor: Int = PROPAGATION_CANCEL_FLOOR
+    private var cancelIsPauseMode: Boolean = false
+    private var paused: Boolean = false
+
+    val hasPendingConflict: Boolean get() = conflictRow >= 0
 
     val hasWork: Boolean
-        get() = resumeRow >= 0 || postingCursor >= 0L || bcpHead < state.boolPinOrder.size ||
+        get() = conflictRow >= 0 || resumeRow >= 0 || postingCursor >= 0L || bcpHead < state.boolPinOrder.size ||
             initialCheckCursor < catalog.initialCheckRows.size
 
     fun propagate(
@@ -380,83 +392,68 @@ internal class BasePbRows(
         maxSteps: Int = Int.MAX_VALUE,
     ): IntArray? {
         stepBudget = maxSteps
-        if (resumeRow >= 0 && !finishResumedRow(cancellation, floor, cancelIsPause)) return null
+        pollVisits = 0
+        pollFloor = floor
+        cancelIsPauseMode = cancelIsPause
+        paused = false
+        if (conflictRow >= 0) return finishConflict(cancellation)
+        if (resumeRow >= 0 && !finishResumedRow(cancellation)) return null
         val trail = state.boolPinOrder
         val initialRows = catalog.initialCheckRows
         while (hasWork) {
-            val trailConflict = sweepTrail(trail, cancellation, floor, cancelIsPause)
+            val trailConflict = sweepTrail(trail, cancellation)
             if (trailConflict != null) return trailConflict
-            if (postingCursor >= 0L || resumeRow >= 0 || state.runCancelled || budgetExhausted()) return null
+            if (paused || state.runCancelled) return null
             if (initialCheckCursor < initialRows.size) {
-                val initialConflict = checkInitial(cancellation, floor, cancelIsPause)
-                if (initialConflict != null || state.runCancelled) return initialConflict
-                if (initialCheckCursor < initialRows.size) return null
+                val initialConflict = checkInitial(cancellation)
+                if (initialConflict != null || paused || state.runCancelled) return initialConflict
             }
         }
         return null
     }
 
-    private fun finishResumedRow(cancellation: ExecutionControl, floor: Int, cancelIsPause: Boolean): Boolean {
+    private fun finishResumedRow(cancellation: ExecutionControl): Boolean {
         val rowId = resumeRow
-        undoFrame { if (!pinHeavierThan(rowId, slack[rowId], cancellation, floor, cancelIsPause)) return false }
+        undoFrame { if (!pinHeavierThan(rowId, slack[rowId], cancellation)) return false }
         resumeRow = -1
         return true
     }
 
-    private fun sweepTrail(
-        trail: IntArrayList,
-        cancellation: ExecutionControl,
-        floor: Int,
-        cancelIsPause: Boolean,
-    ): IntArray? {
+    private fun sweepTrail(trail: IntArrayList, cancellation: ExecutionControl): IntArray? {
         val assignments = state.assignments
         val numBools = state.problem.numBoolVars
         while (postingCursor >= 0L || bcpHead < trail.size) {
-            if (budgetExhausted()) return null
             if (bcpHead >= trail.size) {
                 postingCursor = -1L
-                return null
+                break
             }
             val v = trail[bcpHead]
             if (v >= numBools || !assignments.assignedAt(v)) {
+                if (pauseBeforeStep(cancellation)) break
+                recordStep()
                 postingCursor = -1L
                 bcpHead++
                 continue
             }
             val falseLit = Lit.make(v, !assignments.valueAt(v))
-            val conflict = sweepFalseLit(falseLit, cancellation, floor, cancelIsPause)
-            if (conflict != null) {
-                postingCursor = -1L
-                resumeRow = -1
-                bcpHead++
-                return conflict
-            }
-            if (postingCursor >= 0L || resumeRow >= 0 || state.runCancelled) return null
+            val conflict = sweepFalseLit(falseLit, cancellation)
+            if (conflict != null) return conflict
+            if (paused || state.runCancelled) break
             bcpHead++
         }
         return null
     }
 
-    private fun checkInitial(
-        cancellation: ExecutionControl,
-        floor: Int,
-        cancelIsPause: Boolean,
-    ): IntArray? {
+    private fun checkInitial(cancellation: ExecutionControl): IntArray? {
         val initialRows = catalog.initialCheckRows
-        var visited = 0
         while (initialCheckCursor < initialRows.size) {
-            if (budgetExhausted()) return null
-            if (visited > 0 && stopRequested(cancellation, visited, floor)) {
-                if (!cancelIsPause) state.runCancelled = true
-                return null
-            }
-            visited++
-            consumeStep()
+            if (pauseBeforeStep(cancellation)) return null
+            recordStep()
             val rowId = initialRows[initialCheckCursor]
             val rowSlack = slack[rowId]
-            if (rowSlack < 0L) return recordConflict(rowId, -rowSlack - 1L)
+            if (rowSlack < 0L) return beginConflict(rowId, -rowSlack - 1L, fromTrail = false, cancellation)
             if (nextWeight[rowId] > rowSlack) {
-                undoFrame { if (!pinHeavierThan(rowId, rowSlack, cancellation, floor, cancelIsPause)) return null }
+                undoFrame { if (!pinHeavierThan(rowId, rowSlack, cancellation)) return null }
             }
             initialCheckCursor++
         }
@@ -464,37 +461,32 @@ internal class BasePbRows(
         return null
     }
 
-    private fun sweepFalseLit(
-        falseLit: Int,
-        cancellation: ExecutionControl,
-        floor: Int,
-        cancelIsPause: Boolean,
-    ): IntArray? {
+    private fun sweepFalseLit(falseLit: Int, cancellation: ExecutionControl): IntArray? {
         val offsets = catalog.watchOffsets
         val start = offsets[falseLit]
         val end = offsets[falseLit + 1]
-        val first = if (postingCursor >= 0L) postingCursor else start
+        val resumed = postingCursor >= 0L
+        val first = if (resumed) postingCursor else start
         postingCursor = -1L
-        if (first >= end) return null
+        if (first >= end) {
+            if (!resumed) {
+                if (pauseBeforeStep(cancellation)) return null
+                recordStep()
+            }
+            return null
+        }
         val postings = catalog.watchPostings
         val allWeights = catalog.weights
         var work = 0L
-        var visited = 0
         undoFrame {
             postings.forEachPosting(first, end) { i, posting ->
-                if (budgetExhausted()) {
+                if (pauseBeforeStep(cancellation)) {
                     postingCursor = i
                     state.work += work
                     return null
                 }
-                if (visited > 0 && stopRequested(cancellation, visited, floor)) {
-                    postingCursor = i
-                    state.work += work
-                    if (!cancelIsPause) state.runCancelled = true
-                    return null
-                }
-                visited++
-                consumeStep()
+                pollVisits++
+                if (stepBudget != Int.MAX_VALUE) stepBudget--
                 val rowId = posting.toInt()
                 val payload = (posting ushr 32).toInt()
                 val weight = if (payload >= 0) payload.toLong() else allWeights[rowId][payload.inv()]
@@ -505,12 +497,12 @@ internal class BasePbRows(
                 slack[rowId] = newSlack
                 if (newSlack < 0L) {
                     state.work += work
-                    return recordConflict(rowId, -newSlack - 1L)
+                    return beginConflict(rowId, -newSlack - 1L, fromTrail = true, cancellation)
                 }
                 if (nextWeight[rowId] > newSlack) {
                     state.work += work
                     work = 0L
-                    if (!pinHeavierThan(rowId, newSlack, cancellation, floor, cancelIsPause)) {
+                    if (!pinHeavierThan(rowId, newSlack, cancellation)) {
                         resumeRow = rowId
                         postingCursor = i + 1
                         return null
@@ -522,13 +514,7 @@ internal class BasePbRows(
         return null
     }
 
-    private fun pinHeavierThan(
-        rowId: Int,
-        rowSlack: Long,
-        cancellation: ExecutionControl,
-        floor: Int,
-        cancelIsPause: Boolean,
-    ): Boolean {
+    private fun pinHeavierThan(rowId: Int, rowSlack: Long, cancellation: ExecutionControl): Boolean {
         val weights = catalog.weights[rowId]
         val lits = catalog.literals[rowId]
         val fid = catalog.factorIds[rowId]
@@ -537,23 +523,15 @@ internal class BasePbRows(
         val assignments = state.assignments
         val oldPrefix = prefix[rowId]
         var next = oldPrefix
-        var visited = 0
         var completed = true
         while (next < weights.size) {
             val weight = weights[next]
             if (weight <= rowSlack) break
-            if (budgetExhausted()) {
+            if (pauseBeforeStep(cancellation)) {
                 completed = false
                 break
             }
-            if (visited > 0 && stopRequested(cancellation, visited, floor)) {
-                if (!cancelIsPause) state.runCancelled = true
-                completed = false
-                break
-            }
-            visited++
-            consumeStep()
-            state.work++
+            recordStep()
             val lit = lits[next]
             val v = Lit.variable(lit)
             if (!assignments.assignedAt(v)) {
@@ -584,20 +562,69 @@ internal class BasePbRows(
         nextWeight[rowId] = if (position < weights.size) weights[position] else 0L
     }
 
-    private fun recordConflict(rowId: Int, excess: Long): IntArray {
+    private fun beginConflict(
+        rowId: Int,
+        excess: Long,
+        fromTrail: Boolean,
+        cancellation: ExecutionControl,
+    ): IntArray? {
+        conflictRow = rowId
+        conflictExcess = excess
+        conflictFromTrail = fromTrail
+        conflictCursor = 0
+        conflictLevelScratch?.clear()
+        return finishConflict(cancellation)
+    }
+
+    private fun finishConflict(cancellation: ExecutionControl): IntArray? {
+        val rowId = conflictRow
+        val literals = catalog.literals[rowId]
+        val assignments = state.assignments
+        val reasons = state.booleanReasons
+        var cursor = conflictCursor
+        var work = 0L
+        while (cursor < literals.size) {
+            if (pauseBeforeStep(cancellation)) {
+                conflictCursor = cursor
+                state.work += work
+                return null
+            }
+            pollVisits++
+            if (stepBudget != Int.MAX_VALUE) stepBudget--
+            work++
+            val lit = literals[cursor++]
+            val v = Lit.variable(lit)
+            if (assignments.assignedAt(v) && assignments.valueAt(v) != Lit.isPositive(lit)) {
+                val level = reasons.levelAt(v)
+                if (level > 0) {
+                    val levels = conflictLevelScratch ?: IntHashSet().also { conflictLevelScratch = it }
+                    levels.add(level)
+                }
+            }
+        }
+        state.work += work
+        val levels = conflictLevelScratch
+        val out = if (levels == null || levels.isEmpty()) emptyIntArray() else levels.toIntArray()
         val fid = catalog.factorIds[rowId]
         lastConflictRow = rowId
-        lastConflictExcess = excess
+        lastConflictExcess = conflictExcess
+        val fromTrail = conflictFromTrail
+        clearPendingConflict()
+        postingCursor = -1L
+        resumeRow = -1
+        if (fromTrail) bcpHead++
         state.currentFactor = fid
         state.seedConflictFactor(fid)
-        val literals = catalog.literals[rowId]
-        val out = state.distinctLevels(literals.size) { term ->
-            state.work++
-            val lit = literals[term]
-            if (state.litFalse(lit)) state.booleanReasons.levelAt(Lit.variable(lit)) else -1
-        }
         state.conflictLevels = out
         return out
+    }
+
+    private fun clearPendingConflict() {
+        conflictRow = -1
+        conflictExcess = 0L
+        conflictCursor = 0
+        conflictFromTrail = false
+        conflictLevelScratch?.clear()
     }
 
     fun explain(payload: IntArray, atTrail: Int, atLevel: Int): IntArray {
@@ -622,14 +649,29 @@ internal class BasePbRows(
         if (bcpHead > newTrailSize) bcpHead = newTrailSize
         resumeRow = -1
         postingCursor = -1L
+        clearPendingConflict()
         lastConflictRow = -1
         if (!initialCheckedAtRoot) initialCheckCursor = 0
     }
 
-    private fun budgetExhausted(): Boolean = stepBudget != Int.MAX_VALUE && stepBudget <= 0
+    // Guarantees one step of progress before polling so a slice that pauses on its second check still advances.
+    private fun pauseBeforeStep(cancellation: ExecutionControl): Boolean {
+        if (stepBudget != Int.MAX_VALUE && stepBudget <= 0) {
+            paused = true
+            return true
+        }
+        if (pollVisits > 0 && stopRequested(cancellation, pollVisits - 1, pollFloor)) {
+            paused = true
+            if (!cancelIsPauseMode) state.runCancelled = true
+            return true
+        }
+        return false
+    }
 
-    private fun consumeStep() {
+    private fun recordStep() {
+        pollVisits++
         if (stepBudget != Int.MAX_VALUE) stepBudget--
+        state.work++
     }
 
     override fun restore() = restoreFrame(
