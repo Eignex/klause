@@ -153,10 +153,11 @@ class CongruenceClosureComponentWatchTest {
         val shared = Lit.make(0, true)
         for ((lhs, rhs) in pairs) assertTrue(cc.addEqualityLiteral(shared, lhs, rhs))
         var delivered = 0
+        var interruptOnFirst = true
         var stopRequested = false
         cc.addDisequalityListener { _, _, _ ->
             delivered++
-            if (delivered == 1) stopRequested = true
+            if (interruptOnFirst && delivered == 1) stopRequested = true
         }
         val control = ExecutionControl(cancellationPredicate = { stopRequested })
         val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
@@ -168,6 +169,7 @@ class CongruenceClosureComponentWatchTest {
         session.popTo(0)
         assertFalse(cc.areDisequal(pairs.first().first, pairs.first().second))
 
+        interruptOnFirst = false
         stopRequested = false
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(shared)))
         assertTrue(cc.areEqual(pairs.first().first, pairs.first().second))
