@@ -77,8 +77,8 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
             semantics(),
         )
         val cost = if (exact) tenth else assertNotNull(BigFraction.ofDouble(0.1))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0, 0.1),
-            exactReals = listOf(BigFraction.ONE, cost))
+        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0),
+            exactReals = listOf(BigFraction.ONE))
 
         val outcome = nativeOptimumOutcome(source, point, cost)
 
@@ -262,8 +262,9 @@ class LinearSourceOutcomeTest(private val exact: Boolean) {
     ): LinearSourceOutcome {
         val maximize = source.objective?.sense == ObjectiveSense.MAXIMIZE
         val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED, maximize = maximize)
-        // An open optimum states its value in minimization direction.
-        val minimized = if (maximize) optimum.negated() else optimum
+        val scale = assertNotNull(invocation.linearSource).view.objectiveScale
+        // An open optimum states its value in minimization direction and native objective units.
+        val minimized = (if (maximize) optimum.negated() else optimum) * scale
         return assertNotNull(invocation.conclude(nativeOptimum(point, minimized), published).linearSource)
     }
 

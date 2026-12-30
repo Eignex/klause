@@ -34,7 +34,6 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.stats.IndependentComponentStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
@@ -340,8 +339,8 @@ class SeparableLinearObjectiveTest {
     fun `exact rational coefficients whose lcm overflows Long stay decoupled per block`() {
         val p1 = bigIntOf(3_037_000_507L)
         val p2 = bigIntOf(3_037_000_513L)
-        val c1 = BigFraction.of(p1 + BIG_ONE, p1)
-        val c2 = BigFraction.of(p2 + BIG_ONE, p2)
+        val c1 = BigFraction.of(bigIntOf(3_037_000_508L), p1)
+        val c2 = BigFraction.of(bigIntOf(3_037_000_514L), p2)
         val source = LinearSourceProblem(
             variables = listOf(
                 sourceVariable("x", false, 0L),
