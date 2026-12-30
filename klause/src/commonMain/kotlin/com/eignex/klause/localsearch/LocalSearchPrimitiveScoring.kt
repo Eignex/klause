@@ -181,29 +181,15 @@ internal fun TabuFilter.filterSink(
     output: IntArrayList,
 ) {
     output.clear()
-    if (tenure <= 0 || input.size == 0) {
-        for (i in 0 until input.size) output.add(input[i])
-        return
-    }
-    var anyTabu = false
-    for (i in 0 until input.size) {
-        if (state.tabu.isTabooAt(sink, input[i], tenure)) {
-            anyTabu = true
-            break
+    if (tenure > 0) {
+        for (i in 0 until input.size) {
+            val idx = input[i]
+            if (!state.tabu.isTabooAt(sink, idx, tenure) || aspiration.admitsTabuAt(state, sink, idx)) {
+                output.add(idx)
+            }
         }
     }
-    if (!anyTabu) {
-        for (i in 0 until input.size) output.add(input[i])
-        return
-    }
-    for (i in 0 until input.size) {
-        val idx = input[i]
-        val isTabu = state.tabu.isTabooAt(sink, idx, tenure)
-        if (!isTabu || aspiration.admitsTabuAt(state, sink, idx)) output.add(idx)
-    }
-    if (output.size == 0) {
-        for (i in 0 until input.size) output.add(input[i])
-    }
+    if (output.size == 0) output.addAll(input)
 }
 
 private fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: MoveSink, index: Int): Boolean =

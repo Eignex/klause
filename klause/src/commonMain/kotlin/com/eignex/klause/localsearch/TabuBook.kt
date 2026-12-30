@@ -45,14 +45,21 @@ class TabuBook private constructor(
     /** True iff [move]'s var moved within the last [tenure] accepted moves; a compound is tabu when any part is. */
     fun isTaboo(move: Move, tenure: Int): Boolean {
         if (tenure <= 0) return false
-        if (move is Move.Compound) return move.parts.any { isTaboo(it, tenure) }
+        if (move is Move.Compound) return anyTaboo(move.parts, tenure)
         return isTabooSlot(slotOf(MoveSink.keyOf(move)), tenure)
     }
 
     internal fun isTabooAt(sink: MoveSink, index: Int, tenure: Int): Boolean {
-        if (tenure <= 0) return false
         val compound = sink.compoundOrNullAt(index)
-        return if (compound != null) isTaboo(compound, tenure) else isTabooSlot(slotOf(sink.keyAt(index)), tenure)
+        return if (compound != null) anyTaboo(compound.parts, tenure) else isTabooSlot(slotOf(sink.keyAt(index)), tenure)
+    }
+
+    private fun anyTaboo(parts: List<Move>, tenure: Int): Boolean {
+        if (parts !is RandomAccess) return parts.any { isTabooSlot(slotOf(MoveSink.keyOf(it)), tenure) }
+        for (i in parts.indices) {
+            if (isTabooSlot(slotOf(MoveSink.keyOf(parts[i])), tenure)) return true
+        }
+        return false
     }
 
     // The lastTouched index of the variable a packed primitive move sets.
