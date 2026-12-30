@@ -17,6 +17,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.IntegerRowRounding
@@ -252,6 +253,7 @@ internal class NumericalLinearModel private constructor(
             rangedIndicators: Boolean,
             columnModel: BooleanColumnModel? = null,
             objectiveOffset: BigFraction = BigFraction.ZERO,
+            rowScaleOverride: ToleranceRowScale? = null,
         ): NumericalLinearModel? {
             val groups = ArrayList<RowGroup>()
             val clauses = ArrayList<Clause>()
@@ -262,7 +264,7 @@ internal class NumericalLinearModel private constructor(
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
             val hasPositiveTolerance = problem.semantics.effective.feasibilityTolerance?.isExact == false
-            val rowScale by lazy(LazyThreadSafetyMode.NONE) { problem.toleranceRowScale(stop) }
+            val rowScale by lazy(LazyThreadSafetyMode.NONE) { rowScaleOverride ?: problem.toleranceRowScale(stop) }
             fun selector(choices: Int): Selector? {
                 if (choices < 2) return null
                 val bits = Int.SIZE_BITS - (choices - 1).countLeadingZeroBits()

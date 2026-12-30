@@ -7,6 +7,7 @@ import com.eignex.klause.solver.execution.SourceRouteExecutor
 import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.boundTo
 import com.eignex.klause.solver.execution.declined
+import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.linearWorkingPlan
@@ -40,7 +41,7 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
                 requireNotNull(invocation.linearSource).workingGapTolerance())
         val mixed = invocation.request.engine == FiniteEngine.MIXED
         val sourceArms = if (request.sourceArm && mixed) invocation.solveArms else emptyList()
-        val result = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
+        val executed = if (invocation.executionKind == SourceExecutionKind.HEURISTIC) {
             executeSourceHeuristic(
                 invocation, native.preparedPlan, params, request.cores, callbacks, request.tuning,
             )
@@ -49,6 +50,20 @@ internal object OpenLinearRoute : SourceRouteExecutor<SourceProblemRoute.OpenThe
                 native.presolvedFor(run), params, invocation.request.engine, request.cores, callbacks.onLinearIncumbent,
                 request.tuning, sourceArms,
             )
+        }
+        val linear = invocation.linearSource
+        val result = if (linear != null && executed is OpenTheoryExecution.Optimize &&
+            executed.evidence.recessionDirection != null
+        ) {
+            val rawDir = checkNotNull(executed.evidence.recessionDirection)
+            val mapped = linear.view.sourceDirection(rawDir, linear.view.model.numRealVars)
+            OpenTheoryExecution.Optimize(
+                executed.result,
+                executed.evidence.copy(recessionDirection = mapped),
+                executed.semantics,
+            )
+        } else {
+            executed
         }
         return SourceExecutionResult(invocation, result.sourceAnswer(invocation), NativeEvidence.Open(result))
     }

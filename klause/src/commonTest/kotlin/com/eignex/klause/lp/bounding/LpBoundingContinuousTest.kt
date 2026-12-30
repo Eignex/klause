@@ -173,6 +173,8 @@ class LpBoundingContinuousTest {
             ).toProblem()
             val sourceObjective = assertNotNull(compiled.objective).toLinearObjective()
             val objective = if (compiled.maximize) sourceObjective.negated() else sourceObjective
+            val scaledMinimum = minimum * compiled.objectiveScale
+            val scaledStep = 0.125 * compiled.objectiveScale
             val sink = SolveStatsSink(backend = "continuous-original-source")
             val context = LpSolveContext(
                 certificationPolicy = LpCertificationPolicy { certifier, successful ->
@@ -183,15 +185,16 @@ class LpBoundingContinuousTest {
             LpEngine(compiled.model, objective, params, sink, context).use { engine ->
                 val relaxer = assertNotNull(engine.lpRelaxer)
 
-                assertEquals(minimum, engine.rootLpRelaxationBound(relaxer, emptyList()))
+                assertEquals(8L, compiled.objectiveScale)
+                assertEquals(scaledMinimum, engine.rootLpRelaxationBound(relaxer, emptyList()))
                 assertTrue(
-                    engine.safePrune(PropagationSession(compiled.model), minimum - 0.125, sink).prune,
+                    engine.safePrune(PropagationSession(compiled.model), scaledMinimum - scaledStep, sink).prune,
                 )
                 assertFalse(
                     engine.sparseCertifiedPrune(
                         relaxer,
                         PropagationSession(compiled.model),
-                        minimum,
+                        scaledMinimum,
                         sink,
                         ExecutionControl.Never,
                     ).prune,

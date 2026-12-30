@@ -22,6 +22,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.engine.ExactDoubleArithmetic
 import com.eignex.klause.solution.Sample
@@ -81,6 +82,7 @@ internal fun Problem.provesUnboundedWithinTolerance(
     policy: SourceTolerance,
     cancellation: ExecutionControl = ExecutionControl.Never,
     integers: List<BigFraction> = emptyList(),
+    rowScaleOverride: ToleranceRowScale? = null,
 ): Boolean {
     if (policy.isExact) return false
     if (integers.isNotEmpty() && (integers.size != numIntVars || integers.any { !it.isInteger })) return false
@@ -91,7 +93,10 @@ internal fun Problem.provesUnboundedWithinTolerance(
     val ray = SourceRay(direction, integers)
     if (!descends(objective, ray)) return false
     val scope = RealToleranceScope.of(this)
-    val base = scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
+    val base = scope.verify(
+        this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true,
+        rowScaleOverride = rowScaleOverride,
+    )
     if (base !is Verification.Accepted) return false
     val slack = policy.absolute.fraction()
     return factors.all { factor ->
