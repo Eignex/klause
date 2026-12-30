@@ -22,13 +22,15 @@ import kotlin.math.pow
 
 // Lowers polynomial expressions to affine forms over the columns of a local search guide. Sums stay affine until a
 // product or power needs them as operands. Every introduced coordinate follows its inputs in the seed and stays
-// private to the guide.
+// private to the guide. A [relaxed] guide defines them by float equations, which the search grades under the solve
+// tolerance and can solve for the coordinate; otherwise a definition holds up to the rounding of its own evaluation.
 internal class PolynomialGuideTerms(
     private val columns: SourceColumns,
     private val factors: MutableList<Factor>,
     private val realSteps: MutableList<(Sample, DoubleArray) -> Unit>,
     private val variables: MutableMap<Int, GuideForm>,
     private val step: () -> Unit,
+    private val relaxed: Boolean = false,
 ) {
     private val expressions = HashMap<PolynomialExpression, GuideForm>()
     private val magnitudes = HashMap<PolynomialExpression, Double>()
@@ -111,7 +113,9 @@ internal class PolynomialGuideTerms(
             value.value()
         }
         val residual = form - column(ref)
-        if (form.offset.isZero && form.terms.values.singleOrNull() == BigFraction.ONE) {
+        if (relaxed) {
+            factors += residual.floatRow(LinearOp.EQ)
+        } else if (form.offset.isZero && form.terms.values.singleOrNull() == BigFraction.ONE) {
             factors += residual.row(LinearOp.EQ)
         } else {
             val error = roundingAllowance(form, ref)
@@ -213,6 +217,30 @@ internal class GuideForm(val offset: BigFraction, val terms: Map<Int, BigFractio
     ): Linear = Linear.exact(
         terms.keys.toIntArray(), terms.values.toList(), op, slack - offset, strict, reification, activatorLit,
     )
+
+    // [row] over binary64 coefficients, unless one of them leaves its range.
+    fun floatRow(
+        op: LinearOp,
+        reification: Linear.Reification = Linear.Reification.NONE,
+        activatorLit: Int = Lit.NONE,
+    ): Linear {
+        val weights = terms.mapValues { it.value.toDouble() }
+        val bound = -offset.toDouble()
+        if (!bound.isFinite() || weights.values.any { !it.isFinite() || it == 0.0 }) {
+            return row(op, reification = reification, activatorLit = activatorLit)
+        }
+        val (ints, reals) = weights.entries.partition { Term.isInt(it.key) }
+        return Linear.real(
+            intVars = IntArray(ints.size) { Term.intVar(ints[it].key) },
+            intCoeffs = DoubleArray(ints.size) { ints[it].value },
+            realVars = IntArray(reals.size) { Term.realVar(reals[it].key) },
+            realCoeffs = DoubleArray(reals.size) { reals[it].value },
+            op = op,
+            bound = bound,
+            reification = reification,
+            activatorLit = activatorLit,
+        )
+    }
 }
 
 internal fun column(ref: Int) = GuideForm(BigFraction.ZERO, mapOf(ref to BigFraction.ONE)).also { it.reference = ref }
