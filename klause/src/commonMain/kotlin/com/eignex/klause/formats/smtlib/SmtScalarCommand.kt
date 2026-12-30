@@ -1,6 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
-// Composite reductions introduce private declarations. Decode the resulting scalar signature once,
+// The expansion and the arithmetic reduction add private declarations. The scalar signature is decoded once after them,
 // keeping declaration spelling separate from the symbol identity used in expressions.
 internal sealed class SmtScalarCommand {
     class Declaration(val spelling: String, val sort: Sort) : SmtScalarCommand()

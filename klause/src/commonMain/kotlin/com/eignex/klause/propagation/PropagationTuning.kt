@@ -14,6 +14,11 @@ internal const val PROPAGATION_CANCEL_FLOOR: Int = 1 shl 20
 // Poll the deadline every 4096 propagated literals.
 internal const val NATIVE_CANCEL_POLL_MASK: Int = 0xFFF
 
+// Postings and scanned clause literals handled in one unpolled native BCP chunk before consulting StopPolling
+// or the unbounded watch-visit gate. Divides StopPolling's 1024 quantum and NATIVE_CANCEL_POLL_MASK + 1 (4096),
+// keeping short watch lists and clauses free of heap counter writes while bounding long-scan stop latency.
+internal const val NATIVE_WATCH_POLL_STRIDE: Int = 256
+
 // The same gate over the terms of the native lane's objective cutoff.
 internal const val NATIVE_CUTOFF_CANCEL_POLL_MASK: Int = 0xFFF
 

@@ -180,6 +180,7 @@ internal fun LinearSourceView.retainOriginalSource(
         if (hasPrivateColumns) sourceRealCoordinates.take(count - integerCount) else sourceRealCoordinates,
         false, false, objectiveScale, constraintFactorCount, exponentialCoordinates, circularCoordinates,
         atan2Coordinates, elementaryCoordinates, sourceRowByFactor, sourceRowScaleByFactor,
+        fixedConstantAuxIndex, fixedConstantAuxValue,
     )
 }
 

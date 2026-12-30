@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
 @RunWith(Parameterized::class)
-class SmtGroundDatatypesNamespaceTest(private val source: String) {
+class SmtDatatypesNamespaceTest(private val source: String) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")

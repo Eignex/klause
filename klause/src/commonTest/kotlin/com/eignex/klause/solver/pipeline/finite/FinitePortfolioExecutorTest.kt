@@ -1,15 +1,18 @@
 package com.eignex.klause.solver.pipeline.finite
 
+import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.SearchEvent
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
 import com.eignex.klause.portfolio.BacktrackCatalog
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
-import com.eignex.klause.portfolio.exactlyOneOver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -52,9 +55,12 @@ class FinitePortfolioExecutorTest {
 
     @Test
     fun `diagnostic finite invocations should reproduce the source schedule and rewards`() {
+        val weights = longArrayOf(7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
+        val values = longArrayOf(10, 11, 13, 14, 16, 17, 19, 20, 22, 23)
+        val lits = IntArray(weights.size) { Lit.make(it, true) }
         val traces = List(2) {
-            val source = exactlyOneOver(8)
-            val objective = LinearObjective(LongArray(8) { (8 - it).toLong() })
+            val source = boolProblem(weights.size, PseudoBoolean(weights, lits, PbOp.LE, 45L))
+            val objective = LinearObjective(boolWeights = LongArray(values.size) { -values[it] })
             val prepared = source.prepareExecutionPlan(objective, preferFinite = true)
             val scenario = PortfolioScenario(cores = 1, arms = 6, kind = Kind.COP, engine = EngineMix.MIXED,
                 seed = 17, sliceWork = 1, maxSliceWork = 4, diagnosticWorkLimit = 256)

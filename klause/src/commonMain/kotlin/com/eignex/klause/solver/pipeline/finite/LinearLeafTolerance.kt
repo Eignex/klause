@@ -11,12 +11,10 @@ import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.PreparedLinearSource
-import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.hasLinearTextTolerance
 import com.eignex.klause.solver.source.isAffineMipSource
 import com.eignex.klause.solver.source.withinBinaryDomain
 import com.eignex.klause.solver.validation.LeafToleranceModel
-import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilingDouble
 import com.eignex.klause.util.stoppedAfter
@@ -46,29 +44,26 @@ internal fun PreparedLinearSource.leafToleranceModel(
             allowIntegralRealBounds = false, signDeclarations = source) ?: return@prepare null
         val residual = Term.realVar(widened.columns.last())
         val workingReals = preparation.problem.numRealVars
-        val objectiveCoordinate = widened.model.numRealVars - 1
-        val hasObjectiveCoordinate = workingReals == objectiveCoordinate + 1
+        val baseReals = widened.model.numRealVars - 1
+        val hasFixedConstantAux = workingReals == baseReals + 1 && view.fixedConstantAuxIndex == baseReals
         if (!view.columns.indices.all { view.columns[it] == widened.columns[it] } ||
-            workingReals != view.model.numRealVars || workingReals < objectiveCoordinate ||
-            workingReals > objectiveCoordinate + 1 || view.model.numIntVars != widened.model.numIntVars ||
+            workingReals != view.model.numRealVars || workingReals < baseReals ||
+            (workingReals > baseReals && !hasFixedConstantAux) || view.model.numIntVars != widened.model.numIntVars ||
             // The bands state an indicator's declared bounds as rows, so its channel can take Booleans the pose lacks.
             view.model.numBoolVars != widened.model.numBoolVars || stop()
         ) return@prepare null
+        val hasVariableRealObjective = objective?.realCoefficientValues?.withIndex()?.any { (index, coeff) ->
+            coeff != 0.0 && index != view.fixedConstantAuxIndex
+        } == true
         val costs = DoubleArray(widened.model.numRealVars)
         costs[residual] = 1.0
         val candidate = LeafToleranceModel(widened.model, LinearObjective(realCoefficients = costs),
-            preparation.reconstruct, witnessOnly = optimize && hasObjectiveCoordinate) { pins, reals, active ->
+            preparation.reconstruct, witnessOnly = optimize && hasVariableRealObjective) { _, reals, _ ->
             val restored = DoubleArray(workingReals)
             reals.copyInto(restored, endIndex = residual)
             // Extension reals follow the source columns in both models, with only the band residual inserted.
             reals.copyInto(restored, destinationOffset = residual, startIndex = residual + 1)
-            if (hasObjectiveCoordinate) {
-                val point = pins.copy(reals = restored, exactReals = null)
-                val checked = check(point, active) as? LinearSourceCheck.Accepted
-                val value = checked?.witness?.objective?.toDouble()?.takeIf { it.isFinite() }
-                    ?: return@LeafToleranceModel null
-                restored[objectiveCoordinate] = value
-            }
+            if (hasFixedConstantAux) restored[baseReals] = view.fixedConstantAuxValue
             restored
         }
         if (model.compareAndSet(null, candidate)) candidate else model.load()

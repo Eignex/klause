@@ -496,4 +496,30 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
         val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
         assertTrue(rationalValue(answer.value) <= BigFraction.ZERO)
     }
+
+    @Test
+    fun `alns on discrete numerical quadratic objective should stay deterministic and within node budget`() {
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 3)), emptyArray()).numerical()
+        val x0 = QuadraticVariable.Int(SourceIntId(0))
+        val x1 = QuadraticVariable.Int(SourceIntId(1))
+        val objective = QuadraticObjectiveSpec(
+            listOf(
+                QuadraticObjectiveTerm(SemanticRational.ONE, x0, x0),
+                QuadraticObjectiveTerm(SemanticRational.ONE, x1, x1),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), x0, x1),
+                QuadraticObjectiveTerm(SemanticRational.ofLong(-2), x0),
+            ),
+        )
+        val firstBudget = NodeBudget(40)
+        val secondBudget = NodeBudget(40)
+
+        val first = runQuadratic(problem, objective, engine = FiniteEngine.ALNS, nodeBudget = firstBudget)
+        val second = runQuadratic(problem, objective, engine = FiniteEngine.ALNS, nodeBudget = secondBudget)
+
+        val firstAnswer = assertIs<SourceAnswer.Incumbent>(first.answer)
+        val secondAnswer = assertIs<SourceAnswer.Incumbent>(second.answer)
+        assertEquals(rationalValue(firstAnswer.value), rationalValue(secondAnswer.value))
+        assertEquals(firstBudget.spent, secondBudget.spent)
+        assertTrue(firstBudget.spent <= 56L, "expected ALNS spend near budget 40, got ${firstBudget.spent}")
+    }
 }

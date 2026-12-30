@@ -275,12 +275,12 @@ internal class SearchLearning(
         return result
     }
 
-    private fun assertClause(id: Int, host: ClauseWatchHost): ComponentResult {
+    private fun assertClause(id: Int, host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
         if (store.markAsserted(id)) {
             chargeOrdinary(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        return store.recheck(id, host, preserveReason)
+        return store.recheck(id, host, preserveReason, cancelled)
     }
 
     private fun deferRecheck(id: Int, host: ClauseWatchHost) {
@@ -313,14 +313,14 @@ internal class SearchLearning(
         val attached = pendingAttach.drain(
             host, meter, cancelled,
             pending = { store.isPendingAttach(it) },
-            admit = { assertClause(it, host) },
+            admit = { assertClause(it, host, cancelled) },
             settle = { store.clearPendingAttach(it) },
         )
         if (attached !is ComponentResult.Consistent) return attached
         val rechecked = pendingRecheck.drain(
             host, meter, cancelled,
             pending = { store.isPendingRecheck(it) },
-            admit = { store.recheck(it, host, preserveReason) },
+            admit = { store.recheck(it, host, preserveReason, cancelled) },
             settle = { store.clearPendingRecheck(it) },
         )
         if (rechecked !is ComponentResult.Consistent) return rechecked

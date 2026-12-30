@@ -46,6 +46,7 @@ internal class NumericalSpatialBnbSearch(
     private val externalExactCutoff: () -> BigFraction? = { null },
     private val readExternalIncumbent: () -> ExternalBnbIncumbent? = { null },
     private val scope: ExecutionScope? = null,
+    private val preemptOnSliceWork: Boolean = false,
 ) : BnbSearchHandle<SpatialBnbAdapter>(
     sink = sink,
     lifetimeStop = if (scope == null) lifetimeStop else lifetimeStop.includingStop(
@@ -113,8 +114,9 @@ internal class NumericalSpatialBnbSearch(
             preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
             preserveInitialPlunge = discrete,
             dfsTieBreak = true,
-            // Finish a spatial node before pausing so OBBT, cuts and polish are retained.
-            preemptOnSliceDeadline = false,
+            // Finish a spatial node before pausing so OBBT, cuts and polish are retained, unless the caller
+            // requests cooperative mid-LP slice preemption (e.g. work-capped ALNS repair subproblems).
+            preemptOnSliceDeadline = preemptOnSliceWork,
             tuning = config.tuning,
         )
         if (scope == null) {
@@ -211,6 +213,19 @@ internal class NumericalSpatialBnbSearch(
             }
         } finally {
             syncingExternal = false
+        }
+    }
+
+    override fun lpPause(sliceNodes: Long, pause: Cancellation): (() -> Boolean)? {
+        if (!preemptOnSliceWork) return null
+        val lpStart = adapter?.let(::lpWork) ?: 0L
+        val lpPerNode = config.tuning.bnbLpWorkPerNode
+        val lpAllowance = if (sliceNodes > 0L) {
+            sliceNodes.coerceAtMost(Long.MAX_VALUE / lpPerNode) * lpPerNode
+        } else 0L
+        return {
+            pause.isCancelled() ||
+                (lpAllowance > 0L && ((adapter?.let(::lpWork) ?: 0L) - lpStart) >= lpAllowance)
         }
     }
 

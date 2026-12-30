@@ -130,9 +130,10 @@ class PortfolioSchedulerTest {
     @Test
     fun `pending preparation should resume after the last sibling probe`() {
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 0))
-        repeat(2) {
+        repeat(3) {
             val claim = checkNotNull(scheduler.claim(0))
-            scheduler.settle(claim, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
+            scheduler.settle(claim, null, newSearch = claim.initialProbe, work = 10L, failed = false,
+                initializationCancelled = false)
             if (claim.arm == 1) scheduler.paused(claim, openingConsumedSlice = false, noMoves = false)
             scheduler.finish(claim, 0)
         }
@@ -172,7 +173,7 @@ class PortfolioSchedulerTest {
         val peer = checkNotNull(scheduler.claim(0) { it == 1 })
         scheduler.settle(peer, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
         scheduler.finish(peer, 0)
-        val failed = checkNotNull(scheduler.claim(0))
+        val failed = checkNotNull(scheduler.claim(0) { it == 0 })
         scheduler.settle(failed, null, newSearch = true, work = 0L, failed = true, initializationCancelled = false)
         retired[failed.arm] = true
         scheduler.finish(failed, 0)
@@ -248,6 +249,13 @@ class PortfolioSchedulerTest {
             initializationCancelled = false, turnInterrupted = true)
         scheduler.finish(resumed, 0)
 
+        val fastStart = checkNotNull(scheduler.claim(0, cap))
+        assertEquals(0, fastStart.arm)
+        assertEquals(100L, fastStart.sliceWork)
+        scheduler.settle(fastStart, null, newSearch = false, work = 100L, failed = false,
+            initializationCancelled = false)
+        scheduler.finish(fastStart, 0)
+
         val sibling = checkNotNull(scheduler.claim(0, cap))
         assertEquals(1, sibling.arm)
     }
@@ -270,9 +278,10 @@ class PortfolioSchedulerTest {
             preIncumbentShares = doubleArrayOf(0.0, 0.4, 0.0),
         )
         val scheduler = PortfolioScheduler(localRoster, sharedSettings, fixedBandit(3, 2))
-        repeat(3) {
+        repeat(5) {
             val probe = checkNotNull(scheduler.claim(0))
-            scheduler.settle(probe, null, newSearch = true, work = 10L, failed = false, initializationCancelled = false)
+            scheduler.settle(probe, null, newSearch = probe.initialProbe, work = 10L, failed = false,
+                initializationCancelled = false)
             scheduler.finish(probe, 0)
         }
 
@@ -375,8 +384,8 @@ class PortfolioSchedulerTest {
         }
         val single = createScheduler(lanes = 1)
         val parallel = createScheduler(lanes = 4)
-        // Complete initial probes on all 6 arms in both schedulers.
-        runSegments(single, 6)
+        // Complete initial probes on parallel (6 arms) and fast start + first cold wakeup on single (3 probes).
+        runSegments(single, 3)
         runSegments(parallel, 6)
 
         val initialParallel = checkNotNull(parallel.claim(0))
@@ -389,9 +398,10 @@ class PortfolioSchedulerTest {
         parallel.settle(midRound, null, newSearch = false, work = midRound.sliceWork, failed = false,
             initializationCancelled = false)
         parallel.finish(midRound, 0)
-        // Finish the remaining two segments of the first 4-lane round, and one single-lane round.
+        // Finish the remaining two segments of the first 4-lane round, and one single-lane ordinary round plus
+        // the next staggered cold probe.
         runSegments(parallel, 2)
-        runSegments(single, 1)
+        runSegments(single, 2)
 
         val parallelNextRound = checkNotNull(parallel.claim(0))
         val singleNextRound = checkNotNull(single.claim(0))
@@ -413,11 +423,11 @@ class PortfolioSchedulerTest {
         val compactSettings = SchedulerSettings(compact, TestTimeSource(), lanes = 1, workScheduled = false)
         val scheduler = PortfolioScheduler(roster, compactSettings, fixedBandit(2, 0))
 
-        val probes = List(2) { seat ->
+        val probes = listOf(0, 0, 1).map { seat ->
             val probe = checkNotNull(scheduler.claim(0))
             assertEquals(seat, probe.arm)
             assertTrue(probe.probing)
-            scheduler.settle(probe, null, newSearch = true, work = probe.sliceWork, failed = false,
+            scheduler.settle(probe, null, newSearch = probe.initialProbe, work = probe.sliceWork, failed = false,
                 initializationCancelled = false)
             scheduler.finish(probe, 1L)
             probe

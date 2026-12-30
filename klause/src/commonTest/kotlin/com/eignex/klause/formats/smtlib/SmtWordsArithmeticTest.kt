@@ -14,7 +14,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 // Scripts whose words stand beside a term that no factor of a problem states.
-class SmtWordEliminationArithmeticTest {
+class SmtWordsArithmeticTest {
     @Test
     fun `a word selected by a real function should be read back`() {
         val parsed = admitSmt("(declare-const w (_ BitVec 2)) (assert (= w (ite (> (log 2.0) 0.0) #b10 #b01)))")

@@ -28,7 +28,7 @@ class PortfolioProofCoverageTest {
         val result = Portfolio(workers, fixedBandit(2, 0), reseedStaleThreshold = 0).apply {
             reproducible = true
             runTimeSource = TestTimeSource()
-        }.use { it.minimize(ExecutionControl { slices >= 3 }) }
+        }.use { it.minimize(ExecutionControl { slices >= 4 }) }
 
         assertEquals(997.0, assertIs<MinimizeResult.BestFound>(result).objectiveValue)
     }

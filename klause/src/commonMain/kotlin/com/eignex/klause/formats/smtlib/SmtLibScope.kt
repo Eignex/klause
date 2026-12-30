@@ -22,10 +22,8 @@ internal class SmtLibScope(
         val exited: Boolean,
         val symbolIdentity: Int,
         val sortParameterIdentity: Int,
-        val hasArraySortTerm: Boolean,
         val hasPartialLog: Boolean,
         val hasRealFunction: Boolean,
-        val hasConstantArray: Boolean,
         val logicTheories: SmtLogicTheories,
     )
     private sealed interface UndoEntry {
@@ -74,13 +72,9 @@ internal class SmtLibScope(
     private val assertionNodes = ArrayList<Int>()
     private var symbolIdentity = 0
     private var logicTheories = SmtLogicTheories.ALL
-    var hasArraySortTerm: Boolean = false
-        private set
     var hasPartialLog: Boolean = false
         private set
     var hasRealFunction: Boolean = false
-        private set
-    var hasConstantArray: Boolean = false
         private set
     val terms: List<SmtTypedTerm> get() = nodes.toList()
     val assertions: List<Int> get() = assertionNodes.toList()
@@ -111,10 +105,8 @@ internal class SmtLibScope(
             exited,
             symbolIdentity,
             sortParameterIdentity,
-            hasArraySortTerm,
             hasPartialLog,
             hasRealFunction,
-            hasConstantArray,
             logicTheories,
         )
     }
@@ -140,10 +132,8 @@ internal class SmtLibScope(
         exited = mark.exited
         symbolIdentity = mark.symbolIdentity
         sortParameterIdentity = mark.sortParameterIdentity
-        hasArraySortTerm = mark.hasArraySortTerm
         hasPartialLog = mark.hasPartialLog
         hasRealFunction = mark.hasRealFunction
-        hasConstantArray = mark.hasConstantArray
         logicTheories = mark.logicTheories
     }
 
@@ -154,9 +144,6 @@ internal class SmtLibScope(
         datatype: SmtTypedDatatypeOperator? = null,
     ): Int {
         sort.checkpointStructure(cancellation)
-        if (!hasArraySortTerm && smtSortContainsArray(sort) { cancellation.polynomialSourceCheckpoint(1) }) {
-            hasArraySortTerm = true
-        }
         if (datatype == null && operator == "log") hasPartialLog = true
         if (!hasRealFunction && operator in smtRealFunctionOperators) hasRealFunction = true
         if (!retainTerms) {
@@ -760,7 +747,6 @@ internal class SmtLibScope(
         val isElement = args.size == 1 && (args[0] == sort.element ||
             (args[0] == SmtSort.Int && sort.element == SmtSort.Real))
         if (smtSymbol(frame.head) != "const" || !isElement) return null
-        hasConstantArray = true
         return sort
     }
 

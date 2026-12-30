@@ -230,12 +230,16 @@ spatial branch-and-bound. A route without numerical machinery for the model answ
 
 A model sometimes consists of parts that share no variables: two plants that happen to be
 in the same file. Solved as one problem, each decision in the first plant multiplies the
-work in the second. Preparation detects such blocks — using both hard constraints and soft
-clauses for weighted clause models — and, for satisfaction, linear optimization and weighted
-clause optimization across both finite and open models, solves them separately under the
-same budget. Blocks that are already settled at the root or satisfied outright are verified
-in batches, and tiny open blocks are grouped together so preparation does not launch a
-separate search for each trivial piece.
+work in the second. Lowering keeps a separable linear objective directly on the variables
+rather than introducing a defining equality row that would tie unrelated plants together.
+Preparation detects independent blocks — including after source presolve reduces rows and
+substitutes dependent columns, and across both hard constraints and soft clauses for
+weighted clause models — and, for satisfaction, linear optimization and weighted clause
+optimization across both finite and open models, solves them separately under the same
+budget while keeping the original row scaling and whole-source checks. Blocks that are
+already settled at the root or satisfied outright are verified in batches, and tiny open
+blocks are grouped together so preparation does not launch a separate search for each
+trivial piece.
 
 One infeasible block makes the whole model infeasible, so the search can stop at once. The
 other direction needs every block. A combined solution exists only when each block has

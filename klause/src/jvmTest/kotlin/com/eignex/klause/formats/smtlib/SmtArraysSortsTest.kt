@@ -8,7 +8,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
-class SmtGroundArraysSortsTest(private val constructor: String, private val arguments: List<SmtSort>) {
+class SmtArraysSortsTest(private val constructor: String, private val arguments: List<SmtSort>) {
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "constructor={0}, arguments={1}")

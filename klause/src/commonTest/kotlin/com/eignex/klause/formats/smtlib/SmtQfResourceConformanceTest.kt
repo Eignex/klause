@@ -17,13 +17,11 @@ class SmtQfResourceConformanceTest {
 
         val first = captureSmtSource(commands, ExecutionControl.Never)
         val second = captureSmtSource(commands, ExecutionControl.Never)
-        val exposed = exposeSmtGroundFunctions(first, ExecutionControl.Never)
 
         assertEquals(sort, first.declarations.single().result.toSmtLib())
         assertEquals(first.declarations.single().result, second.declarations.single().result)
         assertEquals(first.declarations.single().result.hashCode(), second.declarations.single().result.hashCode())
         assertEquals(1, first.original!!.assertions.size)
-        assertEquals(2, exposed.commands.size)
     }
 
     @Test
