@@ -50,8 +50,9 @@ internal const val DOMINANCE_SAFETY_VISIT_WORK: Long = 8L
 // measures 7k to 15k words per millisecond.
 internal const val SYMMETRY_KEY_WORK_WEIGHT: Long = 24L
 
-// Folding one incident factor-key word through `remapStructuralHash` inside `portSignature`, in
-// simplex-operation units; hashing avoids Factor and StructuralKey allocation and runs ~6x faster per word.
+// Folding one incident Clause word through `remapStructuralHash` inside `portSignature`, in
+// simplex-operation units; hashing avoids Factor and StructuralKey allocation on clauses (~6x faster per word
+// than full rekeying). Non-clausal factors that allocate/sort or rebuild keys charge SYMMETRY_KEY_WORK_WEIGHT.
 internal const val SYMMETRY_PORT_HASH_WORK_WEIGHT: Long = 4L
 
 // Reading an equality row or converting one coefficient to exact form, in simplex-operation units.

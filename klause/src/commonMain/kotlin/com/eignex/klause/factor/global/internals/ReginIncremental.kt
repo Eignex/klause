@@ -1,6 +1,8 @@
 package com.eignex.klause.factor.global.internals
 
+import com.eignex.klause.ir.forEachRemovedValue
 import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.singleWordMaskAt
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
@@ -39,6 +41,16 @@ internal fun reginIncremental(
             throw interrupted
         }
     } else {
+        val existing = cache.existingIncremental(vars)
+        if (existing != null && !existing.aliased && tryFastPreservedDelta(state, cache, existing)) {
+            for (i in vars.indices) {
+                val cur = state.intDomains[vars[i]]
+                if (existing.domRef[i].value !== cur) existing.domRef[i].set(cur)
+            }
+            cache.recordFixpoint(state, vars)
+            cache.finish()
+            return null
+        }
         // Assign every live id before sizing the reversible matching, in variable and value order.
         val valuesPerVar = cache.valuesPerVar(state, vars)
         inc = cache.incrementalForKnownValues(state, vars)
@@ -92,8 +104,63 @@ private fun seedMatching(inc: ReginIncrementalState, rows: Array<IntArray>, seed
     return ReginMatching(inc.n, rows, matchVar, matchVal)
 }
 
+// Fast reachability-preservation check run before rebuilding row arrays: if no domain widened, no matched
+// edge broke, and every deleted unmatched edge `(i, v)` retains a surviving detour `i -> w -> j -> v` (or a
+// surviving free value when `v` itself is free), then SCCs, free-reachability, and the GAC fixpoint all hold.
+private fun tryFastPreservedDelta(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+): Boolean {
+    val vars = inc.vars
+    val n = inc.n
+    for (i in 0 until n) {
+        val prev = inc.domRef[i].value ?: return false
+        val cur = state.intDomains[vars[i]]
+        if (cur === prev) continue
+        val matchedId = inc.matchVar[i]
+        if (matchedId < 0) return false
+        state.checkFiniteWork()
+        val preserved = prev.forEachRemovedValue(cur) { v ->
+            val vid = cache.findId(i, v)
+            vid >= 0 && vid != matchedId && hasDetourDirect(inc, state, cache, i, vid)
+        }
+        if (!preserved) return false
+    }
+    return true
+}
+
+// Probes up to REGIN_DETOUR_MAX_PROBES surviving values of variable `i` directly against live domains in O(1) per
+// probe to verify a surviving path `i -> w -> j -> v` (or an alternate free value when `v` is free).
+private fun hasDetourDirect(
+    inc: ReginIncrementalState,
+    state: PropagationState,
+    cache: ReginCache,
+    i: Int,
+    vid: Int,
+): Boolean {
+    val curI = state.intDomains[inc.vars[i]]
+    val isFree = inc.matchVal[vid] < 0
+    var probes = 0
+    curI.values.forEachValue { rawW ->
+        val w = cache.findId(i, rawW)
+        if (w >= 0) {
+            val j = inc.matchVal[w]
+            if (j < 0) {
+                if (isFree) return true
+            } else if (j != i) {
+                val targetVal = cache.sourceValueForRowOrNull(j, vid)
+                if (targetVal != null && targetVal in state.intDomains[inc.vars[j]]) return true
+            }
+        }
+        if (++probes >= REGIN_DETOUR_MAX_PROBES) return false
+    }
+    return false
+}
+
 // Patches SCC components touched by deleted edges, repairing broken matched edges along shortest
 // augmenting paths when possible and rebuilding only when a domain widened or state is uninitialized.
+@Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 private fun reginDelta(
     state: PropagationState,
     cache: ReginCache,
@@ -108,30 +175,39 @@ private fun reginDelta(
     // Only deleting an intra-component edge can split an SCC; cross-component edges carry no cycle.
     val dirtyLabels = scratch?.dirtyLabels?.also { it.clear() } ?: IntHashSet()
     val exposedVars = scratch?.exposedVars?.also { it.clear() } ?: IntArrayList()
-    var preserved = true
+    val trackDirty = inc.labelsValid.value != 0
+    var preserved = inc.aliased
     for (i in 0 until n) {
         val prev = inc.domRef[i].value ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
         val cur = state.intDomains[vars[i]]
         if (cur === prev) continue
-        val removed = prev.values.size - valuesPerVar[i].size
-        var missing = 0
         val matchedId = inc.matchVar[i]
         if (matchedId < 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
-        prev.values.forEachValue { v ->
-            if (v !in cur) {
-                missing++
-                val vid = cache.idFor(i, v)
-                if (preserved) {
-                    preserved = vid != matchedId && removed == 1 && hasDetour(inc, valuesPerVar, i, vid)
+        if (!trackDirty && !preserved) {
+            val matchedSource = cache.sourceValueForRowOrNull(i, matchedId)
+            val prevMask = prev.singleWordMaskAt(prev.min)
+            val curMask = if (prevMask != null) cur.singleWordMaskAt(prev.min) else null
+            if (prevMask != null && curMask != null && matchedSource != null) {
+                if ((curMask and prevMask.inv()) != 0L) {
+                    return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
                 }
-                if (vid == matchedId) exposedVars.add(i)
-                if (inc.sccId[i] == inc.sccId[n + vid]) {
-                    dirtyLabels.add(inc.sccId[i])
-                }
+                if (matchedSource !in cur) exposedVars.add(i)
+                continue
             }
         }
-        // A larger loss than the size difference means at least one edge was added.
-        if (missing != removed) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        val monotone = prev.forEachRemovedValue(cur) { v ->
+            val vid = cache.idFor(i, v)
+            if (preserved) {
+                preserved = vid != matchedId && hasDetour(inc, valuesPerVar, i, vid)
+            }
+            if (vid == matchedId) exposedVars.add(i)
+            if (trackDirty && inc.sccId[i] == inc.sccId[n + vid]) {
+                dirtyLabels.add(inc.sccId[i])
+            }
+            true
+        }
+        // A non-monotone diff means at least one edge was added.
+        if (!monotone) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
     }
     if (preserved) return null
     var crossScc = false
@@ -140,18 +216,18 @@ private fun reginDelta(
         if (repair.hallConflict != null) return repair.hallConflict
         crossScc = repair.crossScc
     }
-    val effectiveDirty = if (crossScc || inc.labelsValid.value == 0) null else dirtyLabels
+    val effectiveDirty = if (crossScc || !trackDirty) null else dirtyLabels
     return reginSccReachPrune(state, cache, inc, valuesPerVar, effectiveDirty, premises, mirror)
 }
 
-// An unmatched i -> v deletion preserves all reachability if i -> w -> j -> v
-// survives. Probe one other holder, falling through to the component pass on a miss.
-// A broken matched edge anywhere in the batch disables this shortcut.
+// An unmatched i -> v deletion preserves all reachability if i -> w -> j -> v survives.
 private fun hasDetour(inc: ReginIncrementalState, rows: Array<IntArray>, i: Int, v: Int): Boolean {
+    var probes = 0
     for (w in rows[i]) {
         val j = inc.matchVal[w]
         if (j < 0 && inc.matchVal[v] < 0) return true
-        if (j >= 0 && j != i) return v in rows[j]
+        if (j >= 0 && j != i && v in rows[j]) return true
+        if (++probes >= REGIN_DETOUR_MAX_PROBES) return false
     }
     return false
 }

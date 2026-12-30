@@ -16,14 +16,21 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.pipeline.finite.FinitePipeline
+import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
+import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.stats.PresolveInvocationOutcome
+import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class ComponentRootBakeTest {
 
@@ -239,5 +246,68 @@ class ComponentRootBakeTest {
         )
         assertFalse(partial.complete)
         assertTrue(tightBudget.spent() <= tightLimit + 256L * CLAUSAL_ROOT_BCP_WORK_WEIGHT)
+    }
+
+    @Test
+    fun `finite materialization should complete dirty component bake after presolve phase ceiling expires`() {
+        val cleanComponents = 12
+        val cleanVars = cleanComponents * 2
+        val factors = buildList {
+            for (c in 0 until cleanComponents) {
+                val v = c * 2
+                add(Linear(longArrayOf(1L, 1L), intArrayOf(v, v + 1), LinearOp.LE, 5L))
+                add(Linear(longArrayOf(1L, -1L), intArrayOf(v, v + 1), LinearOp.LE, 2L))
+            }
+            add(Linear(longArrayOf(1L, -1L), intArrayOf(cleanVars, cleanVars + 1), LinearOp.EQ, 1L))
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(cleanVars, cleanVars + 2), LinearOp.LE, 4L))
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = cleanVars + 3,
+            intDomains = Array(cleanVars + 3) { IntDomain(0L, 5L) },
+            factors = factors,
+        ).bake()
+        val config = PresolveConfig.parse("off,+affine")
+
+        fun prepareWith(expireAfterFirstPass: Boolean): Pair<String?, PresolveInvocationOutcome> {
+            val clock = TestTimeSource()
+            val ceiling = ExecutionControl.phaseUntil(clock.markNow() + 1.seconds)
+            val budget = PresolveBudget(Long.MAX_VALUE)
+            var expired = false
+            val presolveStop = budget.orSpent(
+                ExecutionControl {
+                    if (expireAfterFirstPass && !expired &&
+                        budget.invocations.any { it.lane == PresolveLane.FINITE }
+                    ) {
+                        expired = true
+                        clock += 2.seconds
+                    }
+                    ceiling()
+                },
+            )
+            val prepared = FinitePipeline.prepare(
+                FinitePipelineRequest(
+                    problem,
+                    FiniteEngine.BACKTRACK,
+                    presolveConfig = config,
+                    cancellation = presolveStop,
+                    solveCancellation = ExecutionControl.Never,
+                    presolveBudget = budget,
+                ),
+            )
+            if (expireAfterFirstPass) assertTrue(expired)
+            val matStage = budget.preparationStages.single {
+                it.stage == PresolvePreparationStage.FINITE_MATERIALIZATION
+            }
+            assertTrue(prepared.executableProblem().rootBakeComplete)
+            return assertNotNull(prepared.presolve).modelSignature to matStage.outcome
+        }
+
+        val (unexpiredSig, unexpiredOutcome) = prepareWith(expireAfterFirstPass = false)
+        val (expiredSig, expiredOutcome) = prepareWith(expireAfterFirstPass = true)
+
+        assertEquals(PresolveInvocationOutcome.COMPLETE, unexpiredOutcome)
+        assertEquals(PresolveInvocationOutcome.COMPLETE, expiredOutcome)
+        assertEquals(unexpiredSig, expiredSig)
     }
 }

@@ -191,6 +191,8 @@ internal object FinitePipeline {
             captureSourceSignature = false,
             lpTuning = request.lpTuning,
             optimizationRoot = objective != null || sourcePlan.weightedClauses != null,
+            solveCancellation = request.solveCancellation,
+            optionalMaterialization = optionalEngineBake,
         )
         val sourceToPresolved = sourceMapping?.then(outcome.mapping) ?: outcome.mapping
         var unsupportedModelPlan: PreparedSourcePlan? = null

@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
@@ -10,9 +11,11 @@ import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.SurvivorRestrictionHistory
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.carvedAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.isLazyReason
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
 internal inline fun PropagationState.withHallScratch(build: HallReasonScratch.() -> Unit): IntArray {
@@ -28,16 +31,46 @@ internal inline fun PropagationState.withHallScratch(build: HallReasonScratch.()
     return reason
 }
 
-// A fixed operand occupies one value under any translation. Neither bound can lift.
+// A fixed operand occupies one value under any translation. An interior root value cites its single equality
+// atom so fixed-owner hole explanations collapse across every peer that cites the same owner.
 internal fun PropagationState.fixedHallReason(v: Int, value: Long, trail: Int, level: Int): IntArray {
-    val lo = boundLiteral(v, true, value, trail, level)
-    val hi = boundLiteral(v, false, value, trail, level)
+    if (level == 0 && bindingTop == 0) return emptyIntArray()
+    val root = rootDomains[v]
+    val loNeeded = value > root.min
+    val hiNeeded = value < root.max
     return when {
-        lo == Lit.NONE && hi == Lit.NONE -> emptyIntArray()
-        lo == Lit.NONE -> intArrayOf(hi)
-        hi == Lit.NONE || hi == lo -> intArrayOf(lo)
-        else -> intArrayOf(lo, hi)
+        !loNeeded && !hiNeeded -> emptyIntArray()
+        !loNeeded -> singleLitOrEmpty(boundLiteral(v, false, value, trail, level))
+        !hiNeeded -> singleLitOrEmpty(boundLiteral(v, true, value, trail, level))
+        else -> intArrayOf(Lit.make(atomVarEq(v, value), false))
     }
+}
+
+private fun singleLitOrEmpty(lit: Int): IntArray = if (lit == Lit.NONE) emptyIntArray() else intArrayOf(lit)
+
+// Unwraps an unlifted bound whose live eager explanation is a single literal (or root-empty) so shared
+// fixed-owner causes collapse across variables in the same Hall set.
+@Suppress("LongParameterList")
+internal fun HallReasonScratch.citeHallBound(
+    state: PropagationState,
+    x: Int,
+    lower: Boolean,
+    need: Long,
+    liveBound: Long,
+    atTrail: Int,
+    atLevel: Int,
+) {
+    if (need == liveBound && atTrail == state.undo.size) {
+        val ant = if (lower) state.intMinAntecedents[x] else state.intMaxAntecedents[x]
+        if (ant != null && !isLazyReason(ant)) {
+            if (ant.isEmpty()) return
+            if (ant.size == 1) {
+                add(ant[0])
+                return
+            }
+        }
+    }
+    add(state.boundLiteral(x, lower, need, atTrail, atLevel))
 }
 
 // A scoped set assumption has no literal for whole-set membership; skip matching when citing its exclusions
@@ -69,6 +102,7 @@ internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntAr
                     values.add(it)
                 }
             }
+            val holes = HallHoles(state, now, this)
             for (x in hall) {
                 state.work += 1L
                 state.finiteWork.check()
@@ -81,28 +115,28 @@ internal fun hallReason(state: PropagationState, hall: IntArray, premises: IntAr
                     state.finiteWork.check()
                     lo = root.lower(lo)
                 }
-                if (lo > root.min) add(state.boundLiteral(x, true, lo, now, state.currentLevel))
+                if (lo > root.min) citeHallBound(state, x, true, lo, d.min, now, state.currentLevel)
                 var hi = d.max
                 while (hi < root.max && root.higher(hi) in values) {
                     state.work += 1L
                     state.finiteWork.check()
                     hi = root.higher(hi)
                 }
-                if (hi < root.max) add(state.boundLiteral(x, false, hi, now, state.currentLevel))
+                if (hi < root.max) citeHallBound(state, x, false, hi, d.max, now, state.currentLevel)
                 if (d.holeCount == 0L) continue
-                citeHallHoles(state, x, now)
+                citeHallHoles(state, x, holes)
             }
             premises.forEach { add(it) }
+            holes.finish()
         }
     }
     return if (reason.isEmpty() && state.currentLevel == 0) null else reason
 }
 
-private fun HallReasonScratch.citeHallHoles(state: PropagationState, x: Int, now: Int) {
-    val holes = HallHoles(state, x, now, this)
+private fun HallReasonScratch.citeHallHoles(state: PropagationState, x: Int, holes: HallHoles) {
+    val d = state.intDomains[x]
     val membership = state.boundHistory.latestSurvivorRestriction(x)?.eagerHallMembership()
-    if (membership == null || !citeSurvivorRestrictionHoles(state, x, holes, membership)) {
-        val d = state.intDomains[x]
+    if (membership == null || !citeSurvivorRestrictionHoles(state, x, d, holes, membership)) {
         val root = state.rootDomains[x]
         // A sparse root over a wide span has span-many holes but few root values.
         val members = root.spanOrNull(d.holeCount)
@@ -110,48 +144,71 @@ private fun HallReasonScratch.citeHallHoles(state: PropagationState, x: Int, now
             members.forEachValue { k ->
                 state.work += 1L
                 state.finiteWork.check()
-                if (k > d.min && k < d.max && k !in d && k !in values) holes.cite(k)
+                if (k > d.min && k < d.max && k !in d && k !in values) holes.cite(x, k, d)
             }
         } else {
             d.forEachHole { k ->
                 state.work += 1L
                 state.finiteWork.check()
-                if (k !in values && k in root) holes.cite(k)
+                if (k !in values && k in root) holes.cite(x, k, d)
             }
         }
     }
-    holes.finish()
 }
 
-// One batch can carve many values under the same premises. Resolve those holes together only
-// when their shared reason is shorter. Decisions and deferred explanations keep their point atoms.
-private class HallHoles(
+// One shared cause can carve holes across several variables in a Hall set. Single-literal eager reasons collapse
+// immediately; multi-literal shared reasons replace their holes across the whole Hall set whenever their net new
+// literals do not exceed the holes they cover.
+internal class HallHoles(
     private val state: PropagationState,
-    private val x: Int,
-    private val now: Int,
+    private val atTrail: Int,
     private val out: HallReasonScratch,
 ) {
-    private var batches: LinkedHashMap<IntArray, LongArrayList>? = null
+    private class HoleBatch {
+        val vars = IntArrayList()
+        val values = LongArrayList()
+        val domains = ArrayList<IntDomain>()
 
-    fun cite(k: Long) {
+        fun add(x: Int, k: Long, d: IntDomain) {
+            vars.add(x)
+            values.add(k)
+            domains.add(d)
+        }
+    }
+
+    private var batches: LinkedHashMap<IntArray, HoleBatch>? = null
+    private val liveTrail = atTrail == state.undo.size
+
+    fun cite(x: Int, k: Long, d: IntDomain) {
+        if (!liveTrail) {
+            val carved = state.carvedAt(x, k)
+            if (carved !in 0..atTrail) {
+                out.add(state.absenceLiteral(x, k, atTrail, d))
+                return
+            }
+        }
         val reason = state.holeReasonFor(x, k)
         when {
-            reason == null || isLazyReason(reason) -> out.add(state.absenceLiteral(x, k, now))
+            reason == null || isLazyReason(reason) -> out.add(state.absenceLiteral(x, k, atTrail, d))
             reason.isEmpty() -> Unit
             reason.size == 1 -> out.add(reason[0])
             else -> {
-                val groups = batches ?: LinkedHashMap<IntArray, LongArrayList>().also { batches = it }
-                groups.getOrPut(reason) { LongArrayList() }.add(k)
+                val groups = batches ?: LinkedHashMap<IntArray, HoleBatch>().also { batches = it }
+                groups.getOrPut(reason) { HoleBatch() }.add(x, k, d)
             }
         }
     }
 
     fun finish() {
-        for ((reason, holes) in batches ?: return) {
-            if (reason.size < holes.size) {
+        for ((reason, batch) in batches ?: return) {
+            var added = 0
+            for (lit in reason) if (lit != Lit.NONE && lit !in out) added++
+            if (added <= batch.vars.size) {
                 for (lit in reason) out.add(lit)
             } else {
-                for (i in 0 until holes.size) out.add(state.absenceLiteral(x, holes[i], now))
+                for (i in 0 until batch.vars.size) {
+                    out.add(state.absenceLiteral(batch.vars[i], batch.values[i], atTrail, batch.domains[i]))
+                }
             }
         }
     }
@@ -160,21 +217,21 @@ private class HallHoles(
 private fun HallReasonScratch.citeSurvivorRestrictionHoles(
     state: PropagationState,
     x: Int,
+    d: IntDomain,
     holes: HallHoles,
     membership: SurvivorRestrictionHistory,
 ): Boolean {
-    val d = state.intDomains[x]
     if (membership.level == 0) {
         val afterMembers = membership.after.spanOrNull(d.holeCount) ?: return false
         afterMembers.forEachValue { k ->
-            if (k > d.min && k < d.max && k !in d && k !in values) holes.cite(k)
+            if (k > d.min && k < d.max && k !in d && k !in values) holes.cite(x, k, d)
         }
     } else {
         val root = state.rootDomains[x]
         for (lit in requireNotNull(membership.reason)) add(lit)
         for (k in requireNotNull(membership.allowed)) {
             if (k > d.min && k < d.max && k !in d && k !in values && k in root) {
-                holes.cite(k)
+                holes.cite(x, k, d)
             }
         }
     }

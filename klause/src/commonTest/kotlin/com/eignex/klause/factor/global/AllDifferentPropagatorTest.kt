@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
@@ -510,5 +511,93 @@ class AllDifferentPropagatorTest {
 
         assertFalse(state.factorAt(0).propagate(state, 0))
         assertNull(state.factorAt(0).conflictReason(state, 0))
+    }
+
+    @Test
+    fun `hall explanation on dense hole domain should collapse shared fixed owner holes and stay sound`() {
+        val n = 16
+        val problem = intProblem(AllDifferent(IntArray(n) { it }), *Array(n) { IntDomain(0, n - 1L) })
+        val state = recordingState(problem, level = 1)
+        state.currentFactor = 0
+        val propagator = state.factorAt(0)
+        // Fix 10 interior values so the remaining variables acquire dense holes from shared single-literal reasons.
+        for (i in 0 until 10) check(state.setInt(i, (i + 1).toLong()))
+        check(propagator.propagate(state, 0))
+        state.currentLevel = 2
+        // Confine variables 10, 11, 12 to {0, 11, 12} (a size-3 Hall set with 10 shared interior holes each).
+        for (v in 10..12) {
+            for (excluded in longArrayOf(13L, 14L, 15L)) check(state.excludeIntValue(v, excluded))
+        }
+
+        assertTrue(propagator.propagate(state, 0))
+        for (v in 13 until n) {
+            assertFalse(11L in state.intDomains[v])
+            assertFalse(12L in state.intDomains[v])
+        }
+        val reason = assertNotNull(state.holeReasonFor(13, 11L))
+        // 10 shared fixed-owner literals + at most 9 explicit exclusions on vars 10..12, never 30 separate hole atoms.
+        assertTrue(reason.size <= 20, "expected collapsed Hall reason, got ${reason.size} literals")
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "dense hole Hall") { s ->
+            (0 until 10).all { i -> s.setInt(i, (i + 1).toLong()) } &&
+                s.factorAt(0).propagate(s, 0) &&
+                (10..12).all { v -> longArrayOf(13L, 14L, 15L).all { s.excludeIntValue(v, it) } }
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `preserved unmatched removals across multiple peers should skip row rebuild while keeping GAC`() {
+        val n = 16
+        val problem = intProblem(AllDifferent(IntArray(n) { it }), *Array(n) { IntDomain(0, n - 1L) })
+        val incState = recordingState(problem, level = 1)
+        incState.currentFactor = 0
+        val propagator = incState.factorAt(0)
+        check(propagator.propagate(incState, 0))
+
+        // Remove 2 unmatched values from each of 6 variables while keeping detours intact.
+        for (v in 0 until 6) {
+            val skip1 = (v + 3L) % n
+            val skip2 = (v + 5L) % n
+            check(incState.excludeIntValue(v, skip1) && incState.excludeIntValue(v, skip2))
+        }
+        val workBefore = incState.work
+        assertTrue(propagator.propagate(incState, 0))
+        val preservedWork = incState.work - workBefore
+
+        val rebuildState = recordingState(problem, level = 1)
+        rebuildState.currentFactor = 0
+        for (v in 0 until 6) {
+            val skip1 = (v + 3L) % n
+            val skip2 = (v + 5L) % n
+            check(rebuildState.excludeIntValue(v, skip1) && rebuildState.excludeIntValue(v, skip2))
+        }
+        val rebuildBefore = rebuildState.work
+        assertTrue(rebuildState.factorAt(0).propagate(rebuildState, 0))
+        val rebuildWork = rebuildState.work - rebuildBefore
+
+        assertTrue(
+            preservedWork < rebuildWork / 4L,
+            "expected preserved delta ($preservedWork) << rebuild ($rebuildWork)",
+        )
+        // Follow up with a genuine Hall set on the same state to confirm incremental state stayed valid.
+        check(incState.tightenIntMax(10, 1L) && incState.tightenIntMax(11, 1L))
+        assertTrue(propagator.propagate(incState, 0))
+        assertFalse(0L in incState.intDomains[12])
+        assertFalse(1L in incState.intDomains[12])
+    }
+
+    @Test
+    fun `cascading fixed values should settle forced chains with sound reasons`() {
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2, 3)),
+            IntDomain(0, 1),
+            IntDomain(0, 2),
+            IntDomain(1, 3),
+            IntDomain(2, 3),
+        )
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "fixed cascade") { s ->
+            s.setInt(0, 0L) && s.excludeIntValue(1, 2L) && s.excludeIntValue(2, 3L)
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 }

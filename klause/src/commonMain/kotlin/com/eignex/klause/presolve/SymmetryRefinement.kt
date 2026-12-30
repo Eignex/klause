@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
@@ -16,6 +17,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
 // Marks the focal variable in a port signature; above any dense colour id while fitting inside packed Term and Lit
@@ -38,6 +40,11 @@ private const val PROFILE_ROUND_END = -1
 
 internal fun Factor.symmetryKeyWeight(): Long =
     maxOf(structuralKeyWeight.toLong(), intVars.size.toLong() + boolVars.size + variables.reals.size)
+
+// Clauses hash small literal arrays directly; non-clausal factors (Linear, AllDifferent, tables, etc.) allocate
+// and sort term buffers or materialize structural keys inside remapStructuralHash and charge full key weight.
+internal fun Factor.symmetryPortHashWeight(): Long =
+    if (this is Clause) SYMMETRY_PORT_HASH_WORK_WEIGHT else SYMMETRY_KEY_WORK_WEIGHT
 
 // The columns that no symmetry may move, because an objective or no live factor reads them.
 internal class HeldColumns(val ints: Set<Int>, val bools: Set<Int>, val reals: Set<Int>)
@@ -303,8 +310,8 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
 
     val incident = Array(totalVars) { IntArrayList() }
 
-    // A variable's signature rehashes every incident factor whole, so it costs their summed key weights.
-    val visits = LongArray(totalVars)
+    // A variable's signature rehashes every incident factor whole, weighted by each factor's port-hash cost.
+    val portWork = LongArray(totalVars)
     var arcs = 0
         private set
 
@@ -342,13 +349,13 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
             for (fi in problem.factors.indices) {
                 if ((fi and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return null
                 val factor = problem.factors[fi]
-                val weight = factor.symmetryKeyWeight()
+                val factorPortWork = saturatedMul(factor.symmetryKeyWeight(), factor.symmetryPortHashWeight())
                 var factorArcs = 0
                 incidence.forEachVertex(factor) { g ->
                     val factors = incidence.incident[g]
                     if (factors.isEmpty() || factors.last() != fi) {
                         factors.add(fi)
-                        incidence.visits[g] += weight
+                        incidence.portWork[g] = saturatedAdd(incidence.portWork[g], factorPortWork)
                         factorArcs++
                     }
                 }
@@ -641,7 +648,7 @@ internal class RefinementPartition private constructor(
         val dirtySigs = arrayOfNulls<RefineKey>(d)
         for (i in 0 until d) {
             val w = dirty[i]
-            cancellation.charge(1L + saturatedMul(SYMMETRY_PORT_HASH_WORK_WEIGHT, incidence.visits[w]))
+            cancellation.charge(saturatedAdd(1L, incidence.portWork[w]))
             if (cancellation()) return RefineStatus.CANCELLED
             dirtySigs[i] = portSignature(w, cid)
         }
@@ -650,7 +657,7 @@ internal class RefinementPartition private constructor(
             null
         } else {
             val uClean = findCleanVertex(oldStart, len)
-            cancellation.charge(1L + saturatedMul(SYMMETRY_PORT_HASH_WORK_WEIGHT, incidence.visits[uClean]))
+            cancellation.charge(saturatedAdd(1L, incidence.portWork[uClean]))
             if (cancellation()) return RefineStatus.CANCELLED
             val sig = portSignature(uClean, cid)
             var anyDifferent = false

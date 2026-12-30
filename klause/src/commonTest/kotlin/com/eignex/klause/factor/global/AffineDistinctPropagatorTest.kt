@@ -223,4 +223,36 @@ class AffineDistinctPropagatorTest {
 
         assertEquals(Outcome.DEDUCTION, outcome)
     }
+
+    @Test
+    fun `affine fixed owner exclusions should collapse across Hall sets with dense holes`() {
+        val n = 12
+        val offsets = LongArray(n) { it.toLong() }
+        val factor = translatedDistinct(*offsets)
+        val problem = Problem(0, n, Array(n) { IntDomain(0, n - 1L) }, arrayOf(factor))
+        val state = recordingState(problem, level = 1)
+        state.currentFactor = 0
+        val propagator = state.factorAt(0)
+        // Fix 6 variables at interior values to carve diagonal holes with eager 1-literal reasons.
+        for (i in 0 until 6) check(state.setInt(i, 5L))
+        check(propagator.propagate(state, 0))
+        // Confine variables 6 and 7 to translated values {14, 15} (source {8, 9} and {7, 8}).
+        state.currentLevel = 2
+        check(state.tightenIntMin(6, 8L) && state.tightenIntMax(6, 9L))
+        check(state.tightenIntMin(7, 7L) && state.tightenIntMax(7, 8L))
+
+        assertTrue(propagator.propagate(state, 0))
+        assertFalse(6L in state.intDomains[8])
+        assertFalse(7L in state.intDomains[8])
+        val reason = requireNotNull(state.reasonOf(state.holeReasonFor(8, 6L)))
+        assertTrue(reason.size <= 6, "expected compact affine Hall reason, got ${reason.size} literals")
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "affine dense hole Hall") { s ->
+            (0 until 6).all { i -> s.setInt(i, 5L) } &&
+                s.factorAt(0).propagate(s, 0) &&
+                s.tightenIntMin(6, 8L) && s.tightenIntMax(6, 9L) &&
+                s.tightenIntMin(7, 7L) && s.tightenIntMax(7, 8L)
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
 }

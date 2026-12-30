@@ -240,6 +240,50 @@ internal inline fun IntSpan.forEachValue(visit: (Long) -> Unit) {
     }
 }
 
+internal fun IntDomain.singleWordMaskAt(origin: Long): Long? {
+    if (min < origin) return null
+    val span = max - origin
+    if (span !in 0L..63L) return null
+    return when (this) {
+        is BitsetDomain -> singleWordMaskRelativeTo(origin)
+        is ContiguousDomain -> {
+            val len = (max - min + 1L).toInt()
+            val bits = if (len == 64) -1L else (1L shl len) - 1L
+            bits shl (min - origin).toInt()
+        }
+        else -> null
+    }
+}
+
+// Visits every value present in `this` and absent from `narrower`, returning `true` iff `narrower ⊆ this`
+// and `visit` returned `true` for every removed value. Single-word domains diff in O(1 + |removed|).
+internal inline fun IntDomain.forEachRemovedValue(narrower: IntDomain, visit: (Long) -> Boolean): Boolean {
+    if (narrower.min < min || narrower.max > max) return false
+    val prevMask = singleWordMaskAt(min)
+    if (prevMask != null) {
+        val curMask = narrower.singleWordMaskAt(min)
+        if (curMask != null) {
+            if ((curMask and prevMask.inv()) != 0L) return false
+            var removed = prevMask and curMask.inv()
+            while (removed != 0L) {
+                if (!visit(min + removed.countTrailingZeroBits())) return false
+                removed = removed and (removed - 1L)
+            }
+            return true
+        }
+    }
+    val removedCount = values.size - narrower.values.size
+    if (removedCount < 0) return false
+    var missing = 0
+    values.forEachValue { v ->
+        if (v !in narrower) {
+            missing++
+            if (!visit(v)) return false
+        }
+    }
+    return missing == removedCount
+}
+
 internal fun IntDomain.withStorage(settings: DomainStorageSettings): IntDomain =
     (this as? AbstractIntDomain)?.withStorage(settings) ?: this
 
