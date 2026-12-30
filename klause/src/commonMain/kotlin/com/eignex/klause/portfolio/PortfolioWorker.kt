@@ -28,6 +28,7 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.Mutex
 
 /**
  * One configured engine instance in a [Portfolio]: a [Session] with the base params it runs under, erased behind
@@ -107,6 +108,7 @@ class PortfolioWorker private constructor(
     internal var retainInitialProofCoverage: Boolean = false
 
     internal var startAfterIncumbent: Boolean = false
+    internal var standbyForLp: Boolean = false
     private var mayHaveBooleanProofRecipe: Boolean = false
     private var ensureMaterializedFn: (() -> PortfolioWorker)? = null
     private var materializedWorker: PortfolioWorker? = null
@@ -280,6 +282,7 @@ class PortfolioWorker private constructor(
             worker.sharingMeter = sharingMeter
             worker.sharing = sharing
             worker.optimalityGap = optimalityGap
+            worker.standbyForLp = standbyForLp
             worker.weightedClauseProof = projection
         }
     }
@@ -414,15 +417,17 @@ class PortfolioWorker private constructor(
 
         internal fun lazy(
             descriptor: PortfolioWorkerDescriptor,
+            concurrent: Boolean = false,
             materialize: () -> PortfolioWorker,
         ): PortfolioWorker {
+            val guard = Mutex(concurrent)
             var built: PortfolioWorker? = null
             var factory: (() -> PortfolioWorker)? = materialize
             var closed = false
             lateinit var wrapper: PortfolioWorker
 
-            fun ensure(): PortfolioWorker {
-                built?.let { return it }
+            fun ensure(): PortfolioWorker = guard.withLock {
+                built?.let { return@withLock it }
                 check(!closed) { "portfolio worker '${descriptor.label}' is closed" }
                 val create = checkNotNull(factory)
                 val real = create()
@@ -441,7 +446,7 @@ class PortfolioWorker private constructor(
                 wrapper.sharedPropagationIndexes = real.sharedPropagationIndexes
                 wrapper.constructionNanos = real.constructionNanos
                 wrapper.createdNanos = real.createdNanos
-                return real
+                real
             }
 
             wrapper = PortfolioWorker(
@@ -462,10 +467,13 @@ class PortfolioWorker private constructor(
                 },
                 withInstructions = descriptor.withInstructions,
                 closeFn = {
-                    closed = true
-                    factory = null
-                    wrapper.ensureMaterializedFn = null
-                    built?.close()
+                    val toClose = guard.withLock {
+                        closed = true
+                        factory = null
+                        wrapper.ensureMaterializedFn = null
+                        built
+                    }
+                    toClose?.close()
                 },
             ).also {
                 it.family = descriptor.family
@@ -478,6 +486,7 @@ class PortfolioWorker private constructor(
                 it.firstWitnessOnly = descriptor.firstWitnessOnly
                 it.startAfterIncumbent = descriptor.startAfterIncumbent
                 it.improvementOnly = descriptor.improvementOnly
+                it.standbyForLp = descriptor.standbyForLp
                 it.restartingSearch = descriptor.restartingSearch
                 it.atomicOptimizationOpening = descriptor.atomicOptimizationOpening
                 it.controlsObjectiveCutoff = descriptor.controlsObjectiveCutoff

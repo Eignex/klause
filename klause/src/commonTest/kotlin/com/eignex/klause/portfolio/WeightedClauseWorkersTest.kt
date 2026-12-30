@@ -11,10 +11,15 @@ import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.CandidateVerifier
+import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
+import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
+import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -171,5 +176,63 @@ class WeightedClauseWorkersTest {
         } finally {
             worker.close()
         }
+    }
+
+    @Test
+    fun `parallel weighted invocation should expose sharing metadata and meters on construction`() {
+        val source = prepareSource()
+        val baked = source.problem.bake()
+        val plan = baked.prepareExecutionPlan(objective = null, preferFinite = true)
+        val identity = ModelIdentity.of(source, null)
+        val binding = EngineInvocation(plan, identity, null)
+        val factories = PortfolioBuilder.factories(
+            baked,
+            PortfolioScenario.parallel(2, Kind.COP),
+            objective = null,
+            lsObjective = null,
+            definitionalSweep = null,
+            onEvent = null,
+            profile = problemProfileOf(baked, true),
+            weightedSource = source,
+        ).map { factory ->
+            PortfolioArmFactory(
+                plan,
+                factory.armId,
+                factory.family,
+                binding = { worker ->
+                    SourceWorkerBinding(
+                        EngineInvocation(
+                            plan,
+                            identity,
+                            null,
+                            executionAssumptions = worker.executionAssumptions ?: Assumptions.None,
+                        ),
+                        sharingInvocation = binding,
+                        provesResults = worker.permitsSourceProofs,
+                    )
+                },
+                descriptor = factory.descriptor,
+            ) { slot -> factory.materialize(slot.index, slot.seed, slot.nodeBudget) }
+        }
+        val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).bindInvocation(binding)
+        var hasSharingMeter = false
+        var hasSharing = false
+        var hasWeightedProof = false
+
+        PortfolioInvocation(
+            plan,
+            factories,
+            PortfolioInvocationControls(parallelism = 2),
+            evidence,
+        ) { workers ->
+            hasSharingMeter = workers.any { it.sharingMeter != null }
+            hasSharing = workers.any { it.sharing.isNotEmpty() }
+            hasWeightedProof = workers.any { it.weightedClauseProof != null }
+            PortfolioInvocationPolicy()
+        }.close()
+
+        assertTrue(hasSharingMeter)
+        assertTrue(hasSharing)
+        assertTrue(hasWeightedProof)
     }
 }

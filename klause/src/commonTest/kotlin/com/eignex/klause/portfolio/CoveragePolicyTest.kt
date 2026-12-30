@@ -22,10 +22,10 @@ class CoveragePolicyTest {
     private val limits = SliceLimits(1, 10, 10, 100, 1.5)
 
     @Test
-    fun `an LP arm without completed solves should keep its pre feasibility reservation`() {
-        for (completedSolve in listOf(false, true)) {
+    fun `slow opening LP and unused root cuts should lend pre feasibility reservation past opening probes`() {
+        for (case in listOf("within-probe", "opening-stalled", "unused-cuts", "used-cuts")) {
             val arms = listOf(
-                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, setOf(Signal.CutUses), backtrackArm = BacktrackArm.LpDefault),
                 SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
                 SchedulingArm(ArmFamily.LocalSearch, emptySet()),
                 SchedulingArm(ArmFamily.LocalSearch, emptySet()),
@@ -45,12 +45,17 @@ class CoveragePolicyTest {
             )
             val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
             val lp = LpStatsSink().also {
-                if (completedSolve) it.observeSolve()
+                if (case == "unused-cuts" || case == "used-cuts") {
+                    it.observeSolve()
+                    it.observeCuts(4)
+                }
                 it.observeWork(100_000L)
             }.snapshot()
-            repeat(arms.size + 1) {
+            val lpTurns = if (case == "within-probe") 1 else arms.size + 1
+            repeat(lpTurns) {
                 val claim = checkNotNull(scheduler.claim(0))
                 val stats = if (claim.arm == 0) SolveStats(lp = lp) else null
+                if (case == "used-cuts" && claim.arm == 0) scheduler.credit(0, Signal.CutUses, 1.0)
                 scheduler.settle(
                     claim,
                     stats,
@@ -63,8 +68,8 @@ class CoveragePolicyTest {
             }
 
             val next = checkNotNull(scheduler.claim(0))
-
-            assertEquals(if (completedSolve) 1 else 0, next.arm, "completedSolve=$completedSolve")
+            val expectedArm = if (case == "opening-stalled" || case == "unused-cuts") 1 else 0
+            assertEquals(expectedArm, next.arm, "case=$case")
         }
     }
 
@@ -402,5 +407,152 @@ class CoveragePolicyTest {
         val next = checkNotNull(scheduler.claim(0))
 
         assertEquals(2, next.arm)
+    }
+
+    @Test
+    fun `backtrack incumbent improvements should keep stalled incomplete tapering active`() {
+        val clock = TestTimeSource()
+        val elapsed = LongArray(2)
+        val workers = listOf(
+            trackingWorker("bt", 0, ScriptedSearch({ it % 2 == 0 }, start = 1_000.0) {
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }).also { it.restartingSearch = true },
+            trackingWorker("ls", 1, ScriptedSearch({ false }) {
+                elapsed[1] += 100L
+                clock += 100.milliseconds
+            }).also { it.family = ArmFamily.LocalSearch },
+        )
+
+        val result = Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0).also {
+            it.runTimeSource = clock
+        }.use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+
+        assertIs<MinimizeResult.BestFound>(result)
+        assertTrue(elapsed[0] > 7 * elapsed[1], "complete=${elapsed[0]} incomplete=${elapsed[1]}")
+        assertTrue(elapsed[1] > 0L)
+    }
+
+    @Test
+    fun `stalled zero reward companion arms should yield pre incumbent shares`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(2) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
+        val settings = SchedulerSettings(
+            limits,
+            TestTimeSource(),
+            lanes = 1,
+            workScheduled = true,
+            preIncumbentShares = doubleArrayOf(0.0, 0.3),
+        )
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
+        repeat(FAST_START_COMPLETE_PROBES) { turn ->
+            val bt = checkNotNull(scheduler.claim(0) { it == 0 })
+            scheduler.settle(bt, null, newSearch = turn == 0, work = bt.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(bt, 0L)
+        }
+        repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) { turn ->
+            val companion = checkNotNull(scheduler.claim(0) { it == 1 })
+            scheduler.settle(companion, null, newSearch = turn == 0, work = companion.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(companion, 0L)
+        }
+        scheduler.endFeasibilityCoverage()
+
+        assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `stalled zero reward companion arms should taper post incumbent despite reserved shares`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(2) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
+        val settings = SchedulerSettings(
+            limits,
+            TestTimeSource(),
+            lanes = 1,
+            workScheduled = true,
+            minShares = doubleArrayOf(0.0, 0.3),
+        )
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
+        repeat(FAST_START_COMPLETE_PROBES) { turn ->
+            val bt = checkNotNull(scheduler.claim(0) { it == 0 })
+            scheduler.settle(bt, null, newSearch = turn == 0, work = bt.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(bt, 0L)
+        }
+        scheduler.endFeasibilityCoverage()
+        scheduler.incumbentImproved(0)
+        scheduler.startImprovementPhase()
+        repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) { turn ->
+            val companion = checkNotNull(scheduler.claim(0) { it == 1 })
+            scheduler.settle(companion, null, newSearch = turn == 0, work = companion.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(companion, 0L)
+        }
+
+        assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `strongly reserved zero reward complete peer should not taper neighborhood search until rewarded`() {
+        fun alnsElapsed(btRewarded: Boolean): Long {
+            val clock = TestTimeSource()
+            val elapsed = LongArray(2)
+            var btSlices = 0
+            val btBase = ScriptedSearch({ it == 0 }) {
+                btSlices++
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }
+            val bt = object : ResumableSearch by btBase {
+                override val stats: SolveStats
+                    get() = if (btRewarded && btSlices > 1) {
+                        SolveStats(search = SearchStats(glueClauses = SumResult((btSlices - 1).toDouble())))
+                    } else {
+                        SolveStats.EMPTY
+                    }
+            }
+            val workers = listOf(
+                trackingWorker("bt", 0, bt).also { it.restartingSearch = true },
+                trackingWorker("alns", 1, ScriptedSearch({ false }) {
+                    elapsed[1] += 100L
+                    clock += 100.milliseconds
+                }).also {
+                    it.family = ArmFamily.Lns
+                    it.startAfterIncumbent = true
+                },
+            )
+            Portfolio(
+                workers,
+                fixedBandit(2, 1),
+                reseedStaleThreshold = 0,
+                minShares = doubleArrayOf(ROUTE_COMPLETE_SHARE, 0.0),
+            ).also { it.runTimeSource = clock }
+                .use { it.minimize(ExecutionControl { elapsed.sum() >= 20_000L }) }
+            return elapsed[1]
+        }
+
+        val unrewardedAlns = alnsElapsed(btRewarded = false)
+        val rewardedAlns = alnsElapsed(btRewarded = true)
+
+        assertTrue(unrewardedAlns >= 2_500L, "unrewardedAlns=$unrewardedAlns")
+        assertTrue(rewardedAlns <= 1_800L, "rewardedAlns=$rewardedAlns")
+        assertTrue(unrewardedAlns > 2 * rewardedAlns, "unrewarded=$unrewardedAlns rewarded=$rewardedAlns")
     }
 }
