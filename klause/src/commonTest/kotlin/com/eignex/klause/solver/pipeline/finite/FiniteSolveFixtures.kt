@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
@@ -12,6 +11,7 @@ import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import kotlin.test.assertIs

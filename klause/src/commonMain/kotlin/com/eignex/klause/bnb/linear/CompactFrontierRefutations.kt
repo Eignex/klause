@@ -9,7 +9,7 @@ import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceRefutationImport
 import com.eignex.klause.lp.SourceLpBudget
-import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
 import com.eignex.klause.solver.search.LearnedStage

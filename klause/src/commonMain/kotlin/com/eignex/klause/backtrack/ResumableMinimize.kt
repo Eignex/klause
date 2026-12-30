@@ -6,6 +6,8 @@ import com.eignex.klause.backtrack.lp.lpFeasibilityPump
 import com.eignex.klause.backtrack.lp.lpRoundingProbe
 import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.bound.linearBoundDominates
+import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
@@ -17,7 +19,6 @@ import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
-import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
 import com.eignex.klause.lp.bounding.shaveObjectiveLb
 import com.eignex.klause.lp.bounding.shaveVariableBounds
@@ -1479,7 +1480,7 @@ internal class ResumableMinimize(
     // this is the sole root capture.
     private fun initRootLp(token: ExecutionControl): Boolean {
         if (lpEngine.rootBoundHandoffTracked && rootBoundHandoffBaseline == null) {
-            val domain = lpEngine.linearLowerBound(objective, session)
+            val domain = linearLowerBound(objective, session)
                 .takeUnless { it == Long.MIN_VALUE }?.floorDouble()
             val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
             val baseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
@@ -1565,9 +1566,9 @@ internal class ResumableMinimize(
                     else -> localExact
                 }
                 val dominated = if (exactBound != null)
-                    lpEngine.linearBoundDominates(session, exactBound)
+                    linearBoundDominates(objective, session, exactBound)
                 else
-                    lpEngine.linearBoundDominates(session, effectiveBound)
+                    linearBoundDominates(objective, session, effectiveBound)
                 if (dominated) return SearchNodeDisposition.Prune
             }
             // Persistent LP fixings may use only a cutoff that survives every later repair. Elsewhere a node whose

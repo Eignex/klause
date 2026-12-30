@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -25,6 +24,7 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
+import com.eignex.klause.solver.resources.NodeBudget
 
 // Materialises a `LocalSearchRecipe` into a `LocalSearchSession` worker. The recipe owns the search axes; this
 // adapter owns only the run-time wiring (λ-shaping, warm-start, event sink, node budget).

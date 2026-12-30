@@ -9,7 +9,6 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.exactComparison
-import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -29,9 +28,10 @@ import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.MeteredCertificationObserver
+import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.engine.certifyLpResult
+import com.eignex.klause.lp.engine.inequalityLpModel
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
-import com.eignex.klause.lp.inequalityLpModel
 import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop

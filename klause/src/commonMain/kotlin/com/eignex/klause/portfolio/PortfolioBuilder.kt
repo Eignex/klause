@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.config.pipelineConfigError
@@ -31,6 +30,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile

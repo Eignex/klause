@@ -2,7 +2,6 @@
 
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.IncumbentBootstrapSearch
 import com.eignex.klause.engine.InstructionSliced
@@ -39,6 +38,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats

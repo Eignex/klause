@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.execution
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -9,6 +8,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape

@@ -1,6 +1,5 @@
 package com.eignex.klause.portfolio
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableHandle
 import com.eignex.klause.engine.SliceAllowance
@@ -12,6 +11,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl

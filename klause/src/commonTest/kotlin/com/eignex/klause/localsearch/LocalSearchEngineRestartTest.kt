@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
@@ -21,6 +20,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals

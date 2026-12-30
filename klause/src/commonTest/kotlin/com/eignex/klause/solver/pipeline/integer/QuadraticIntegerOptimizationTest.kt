@@ -2,7 +2,6 @@ package com.eignex.klause.solver.pipeline.integer
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.NonlinearIntegerProblem
@@ -36,6 +35,7 @@ import com.eignex.klause.solver.pipeline.polynomial.realVariable
 import com.eignex.klause.solver.pipeline.polynomial.squares
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE

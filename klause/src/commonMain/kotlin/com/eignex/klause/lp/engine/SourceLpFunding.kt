@@ -1,4 +1,4 @@
-package com.eignex.klause.lp
+package com.eignex.klause.lp.engine
 
 internal class SourceLpFunding(
     private val workLimit: Long,

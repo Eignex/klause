@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.polynomial.executeSmt
+import com.eignex.klause.solver.resources.NodeBudget
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
