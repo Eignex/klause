@@ -101,19 +101,19 @@ internal class MatrixColumns private constructor(
         return absTolerance * maxOf(1.0, 2.0 * maxMagnitude(coeffs)) >= 0.5
     }
 
-    // Whether a single integer coefficient magnitude can raise row equilibration slack to at least 0.5.
-    internal fun coeffAdmitsIntegerSlack(coeff: Long): Boolean {
-        if (!semantics.relaxesRows(0)) return false
-        if (absTolerance >= 0.5 || relTolerance > 0.0) return true
-        return absTolerance * maxOf(1.0, 2.0 * abs(coeff.toDouble())) >= 0.5
-    }
-
     // Whether power-of-two row equilibration on a large-coefficient integral row (max |c_k| > NO_SCALING_MAX_MAGNITUDE)
     // scales the source tolerance to at least 0.5, admitting non-exact integer solutions.
     internal fun rowEquilibrationAdmitsIntegerSlack(coeffs: LongArray): Boolean {
         if (!semantics.relaxesRows(0) || absTolerance <= 0.0) return false
         val maxAbs = maxMagnitude(coeffs)
         return maxAbs > NO_SCALING_MAX_MAGNITUDE && absTolerance * (2.0 * maxAbs) >= 0.5
+    }
+
+    // Whether power-of-two row equilibration on a rewritten integer coefficient scales source tolerance to >= 0.5.
+    internal fun coeffEquilibrationAdmitsIntegerSlack(coeff: Long): Boolean {
+        if (!semantics.relaxesRows(0) || absTolerance <= 0.0) return false
+        val mag = abs(coeff.toDouble())
+        return (mag > NO_SCALING_MAX_MAGNITUDE || absTolerance < 0.5) && absTolerance * (2.0 * mag) >= 0.5
     }
 
     private fun maxMagnitude(coeffs: LongArray): Double {

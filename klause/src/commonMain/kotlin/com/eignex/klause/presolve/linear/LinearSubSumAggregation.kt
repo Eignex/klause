@@ -815,7 +815,7 @@ internal object LinearSubSumAggregation {
     ): MatrixRow? = try {
         val shift = mulExact(k, def.b)
         if (!withinGuard(shift) || !sidesWithinGuard(row, row.lower, row.upper) ||
-            columns.coeffAdmitsIntegerSlack(k)
+            columns.coeffEquilibrationAdmitsIntegerSlack(k)
         ) {
             null
         } else {
@@ -831,7 +831,7 @@ internal object LinearSubSumAggregation {
                 }
                 if (variable == def.y) {
                     val merged = addExact(row.coeffs[j], k)
-                    if (columns.coeffAdmitsIntegerSlack(merged)) return null
+                    if (columns.coeffEquilibrationAdmitsIntegerSlack(merged)) return null
                 }
                 refs.add(row.refs[j])
                 coeffs.add(row.coeffs[j])
@@ -896,7 +896,9 @@ internal object LinearSubSumAggregation {
             }
             if (coeff != 0L) {
                 if (isFillIn) resume.subFillIn++
-                if (coeff !in -growthLimit..growthLimit || columns.coeffAdmitsIntegerSlack(coeff)) return null
+                if (coeff !in -growthLimit..growthLimit || columns.coeffEquilibrationAdmitsIntegerSlack(coeff)) {
+                    return null
+                }
                 outRefs.add(ref)
                 outCoeffs.add(coeff)
             }

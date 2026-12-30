@@ -28,11 +28,11 @@ import com.eignex.util.numbers.subExact
 internal fun isAffineDefinition(row: MatrixRow?, columns: MatrixColumns): Boolean =
     row is MatrixRow.LongRow && row.isIntOnly && row.size >= 2 && row.lower != Long.MIN_VALUE &&
         DependentEqualities.isUnconditionalExactEquality(row) &&
-        !columns.rowAdmitsIntegerSlack(row.coeffs)
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
 internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean =
     row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly && row.hasPlainSides &&
-        !columns.rowAdmitsIntegerSlack(row.coeffs)
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
 private fun aliasFactorOverflowsLong(factor: Factor, x: Int, replacement: Int): Boolean {
     for (row in factor.linearRows) {
@@ -412,11 +412,11 @@ private fun aliasRowPreservesTolerance(row: MatrixRow, xRef: Int, yRef: Int, col
     if (iy < 0) return true
     val exactInt = row is MatrixRow.LongRow && row.isIntOnly &&
         row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-        !columns.rowAdmitsIntegerSlack(row.coeffs)
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
     if (!exactInt) return false
     val ix = row.indexOfRef(xRef)
     val merged = if (ix >= 0) addExactOrNull(row.coeffs[ix], row.coeffs[iy]) else 0L
-    return merged != null && !columns.coeffAdmitsIntegerSlack(merged)
+    return merged != null && !columns.coeffEquilibrationAdmitsIntegerSlack(merged)
 }
 
 private fun foldMatrixRowPreservesTolerance(
@@ -433,7 +433,7 @@ private fun foldMatrixRowPreservesTolerance(
             val prod = mulExact(cX, termCoeffs[k])
             val iy = row.indexOfRef(Term.ofIntVar(termVars[k]))
             val nextCoeff = if (iy >= 0) addExact(row.coeffs[iy], prod) else prod
-            !columns.coeffAdmitsIntegerSlack(nextCoeff)
+            !columns.coeffEquilibrationAdmitsIntegerSlack(nextCoeff)
         }
     } catch (_: CheckedLongOverflowException) {
         false
