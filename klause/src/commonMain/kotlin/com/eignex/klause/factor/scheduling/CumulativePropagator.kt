@@ -241,6 +241,18 @@ internal class CumulativePropagator(
     private fun capMax(state: PropagationState): Long =
         if (capacityVar < 0) capacity else state.intDomains[capacityVar].max
 
+    // Split at one threshold `t` in `[cap, r - 1]` so `res >= t + 1` and `cap <= t`
+    // stay inconsistent; preferring a root bound drops that side from the clause.
+    private fun tallTaskSplit(state: PropagationState, i: Int, r: Long, cap: Long): Long {
+        val resMinRoot = if (resourceVars.isEmpty()) r else state.rootDomains[resourceVars[i]].min
+        val capMaxRoot = if (capacityVar < 0) cap else state.rootDomains[capacityVar].max
+        return when {
+            resMinRoot > cap -> resMinRoot - 1
+            capMaxRoot < r -> capMaxRoot
+            else -> cap
+        }
+    }
+
     // Naive energetic reasoning (after P. Baptiste, C. Le Pape and W. Nuijten, "Constraint-Based
     // Scheduling", Springer 2001, https://doi.org/10.1007/978-1-4615-1479-4). For
     // the running window `[xMin, xMax]` spanned by the tasks seen so far in non-decreasing latest
@@ -428,11 +440,12 @@ internal class CumulativePropagator(
             val d = minDuration(state, i)
             val r = minHeight(state, i)
             if (d > 0L && r > cap) {
+                val split = tallTaskSplit(state, i, r, cap)
                 return fail(state) {
                     runs(i)
                     durGe(i, 1)
-                    resGe(i, cap + 1)
-                    capLe(r - 1)
+                    resGe(i, split + 1)
+                    capLe(split)
                 }
             }
             if (d <= 0L || r <= 0L) continue
