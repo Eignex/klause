@@ -16,7 +16,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
-import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
@@ -28,35 +27,6 @@ internal class ConvexPolynomialOptimum(
     bools: Map<Int, Boolean>,
 ) {
     val bools = bools.toMap()
-}
-
-internal fun tryConvexPolynomialOptimum(
-    formula: PolynomialRealFormula,
-    objective: PolynomialExpression,
-    boolCount: Int,
-    realCount: Int,
-    bools: Map<Int, Boolean>,
-    arithmetic: PolynomialArithmetic,
-    control: QuadraticControl,
-): ConvexPolynomialOptimum? {
-    formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
-    require(bools.keys.all { it in 0 until boolCount })
-    val algebraic = AlgebraicArithmetic(arithmetic)
-    val conditioned = PolynomialBooleanCondition.apply(formula, bools, arithmetic::step)
-    val model = polynomialQuadraticModel(conditioned, objective, realCount, bools, arithmetic, control) ?: return null
-    val candidates = QuadraticCandidates(control)
-    val checker = QuadraticCertification(control)
-    val optimum = candidates.solveConvexExact(model, checker, QUADRATIC_ACTIVE_ROW_GUESSES) ?: return null
-    val assignment = QfNraAssignment(
-        BooleanArray(boolCount) {
-            arithmetic.step()
-            bools[it] ?: false
-        },
-        optimum.point.map(algebraic::rational),
-    )
-    verifyExactAssignment(formula, objective, boolCount, assignment, optimum.bound.value, arithmetic, algebraic)
-    arithmetic.step()
-    return ConvexPolynomialOptimum(formula, objective, assignment, optimum, bools)
 }
 
 internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: List<Double>): List<List<Int>> =
@@ -76,14 +46,13 @@ internal fun tryConvexCompactOptimum(
 }
 
 internal fun compactQuadraticModel(
-    atoms: List<PolynomialAtom>,
+    rows: List<QuadraticRow>,
     objective: Polynomial,
     dimension: Int,
     arithmetic: PolynomialArithmetic,
     control: QuadraticControl,
 ): QuadraticModel? {
     control.matrix(dimension)
-    val rows = compactAffineRows(atoms, dimension, arithmetic) ?: return null
     return buildQuadraticModel(objective, dimension, rows, arithmetic)
 }
 
@@ -95,20 +64,24 @@ internal fun compactAffineRows(
     val rows = ArrayList<QuadraticRow>(atoms.size)
     for (atom in atoms) {
         arithmetic.step()
-        val relation = when (atom.relation) {
-            PolynomialRelation.EQ -> QuadraticRowRelation.EQ
-            PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
-            PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
-            PolynomialRelation.NE -> return null
-        }
-        var polynomial = atom.polynomial
-        if (atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT) {
-            polynomial = arithmetic.negate(polynomial)
-        }
-        val coefficients = affineCoefficients(polynomial, dimension, arithmetic) ?: return null
-        rows += QuadraticRow(coefficients, polynomial.coefficient(Monomial.ONE).negated(), relation)
+        rows += affineRow(atom, dimension, arithmetic) ?: return null
     }
     return rows
+}
+
+// Null for a disequality or a polynomial that is not affine.
+private fun affineRow(atom: PolynomialAtom, dimension: Int, arithmetic: PolynomialArithmetic): QuadraticRow? {
+    val relation = when (atom.relation) {
+        PolynomialRelation.EQ -> QuadraticRowRelation.EQ
+        PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
+        PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
+        PolynomialRelation.NE -> return null
+    }
+    val polynomial = if (atom.relation == PolynomialRelation.GE || atom.relation == PolynomialRelation.GT) {
+        arithmetic.negate(atom.polynomial)
+    } else atom.polynomial
+    val coefficients = affineCoefficients(polynomial, dimension, arithmetic) ?: return null
+    return QuadraticRow(coefficients, polynomial.coefficient(Monomial.ONE).negated(), relation)
 }
 
 internal fun verifyExactAssignment(
@@ -217,18 +190,8 @@ private fun affineRows(
             }
             is PolynomialRealFormula.Or, is PolynomialSelection, is PolynomialDistinct -> return null
             is PolynomialRealFormula.Atom -> {
-                val relation = when (node.relation) {
-                    PolynomialRelation.EQ -> QuadraticRowRelation.EQ
-                    PolynomialRelation.LE, PolynomialRelation.GE -> QuadraticRowRelation.LE
-                    PolynomialRelation.LT, PolynomialRelation.GT -> QuadraticRowRelation.LT
-                    PolynomialRelation.NE -> return null
-                }
-                var polynomial = PolynomialFormula.normalize(node, arithmetic).atoms.single().polynomial
-                if (node.relation == PolynomialRelation.GE || node.relation == PolynomialRelation.GT) {
-                    polynomial = arithmetic.negate(polynomial)
-                }
-                val coefficients = affineCoefficients(polynomial, dimension, arithmetic) ?: return null
-                rows += QuadraticRow(coefficients, polynomial.coefficient(Monomial.ONE).negated(), relation)
+                val atom = PolynomialFormula.normalize(node, arithmetic).atoms.single()
+                rows += affineRow(atom, dimension, arithmetic) ?: return null
             }
         }
     }

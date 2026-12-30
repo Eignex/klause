@@ -58,7 +58,6 @@ import com.eignex.klause.util.awaitNext
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.resumeOwned
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigFraction
 
@@ -177,12 +176,8 @@ internal fun <R : Any> boundQuadraticCondition(
             val condition = PolynomialCondition(proposed.bools, lower, upper)
             fun proof(bound: SourceDerivation) =
                 QuadraticEngineDerivation.Both(QuadraticEngineDerivation.Condition(condition), bound)
-            val conflicting = lower.any { (id, value) ->
-                arithmetic.step()
-                upper[id]?.let { value > it } == true
-            }
             var searched = false
-            val result: QuadraticRelaxationResult = if (conflicting) {
+            val result: QuadraticRelaxationResult = if (boundsCross(lower, upper, arithmetic)) {
                 QuadraticRelaxationResult.Infeasible(condition)
             } else {
                 val conditioned = condition.apply(formula, boolCount, numericCount, arithmetic::step)
@@ -191,26 +186,18 @@ internal fun <R : Any> boundQuadraticCondition(
                     arithmetic.step()
                     if (upper[id] == value) fixed[id] = value
                 }
-                val fast: QuadraticRelaxationResult? = if (numericCount == 0) {
-                    solveZeroRealCondition(conditioned, objective, boolCount, condition, arithmetic, algebraic, ::proof)
-                } else {
-                    solveReducedCondition(
-                        conditioned, objective, boolCount, numericCount, condition, fixed, limits,
-                        polynomial, numerical, tuning.lpEngine, arithmetic, algebraic, ::proof,
-                        onFeasible, feasibilityOnly,
-                    )
-                }
+                val solve = ConditionSolve(
+                    conditioned, objective, boolCount, numericCount, condition, limits, polynomial, numerical,
+                    tuning.lpEngine, arithmetic, algebraic, ::proof, onFeasible, feasibilityOnly,
+                )
+                val fast = if (numericCount == 0) solve.withoutReals() else with(solve) { withReals(fixed) }
+                val theoryParams = QfNraParams(
+                    polynomial, polynomialLimits = limits, bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
+                )
                 when {
                     fast != null -> fast
                     feasibilityOnly -> {
-                        val fibre = QfNraQuery(
-                            conditioned, boolCount, numericCount,
-                            QfNraParams(
-                                polynomial, polynomialLimits = limits,
-                                bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
-                            ),
-                            condition,
-                        )
+                        val fibre = QfNraQuery(conditioned, boolCount, numericCount, theoryParams, condition)
                         own(fibre)
                         val checked = awaitNext { fibre.next() }
                         own(null)
@@ -237,12 +224,7 @@ internal fun <R : Any> boundQuadraticCondition(
                     else -> {
                         searched = true
                         val image = preparePolynomialObjectiveImage(
-                            formula, objective, boolCount, numericCount,
-                            QfNraParams(
-                                polynomial, polynomialLimits = limits,
-                                bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
-                            ),
-                            condition,
+                            formula, objective, boolCount, numericCount, theoryParams, condition,
                         )
                         val outcome = resumeOwned(image, own)
                         native.observe(outcome.stats)
@@ -276,308 +258,263 @@ internal fun <R : Any> boundQuadraticCondition(
     }.iterator()
 }
 
-private fun solveZeroRealCondition(
-    conditioned: PolynomialRealFormula,
-    objective: PolynomialExpression,
-    boolCount: Int,
-    condition: PolynomialCondition,
-    arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-    proof: (SourceDerivation) -> SourceDerivation,
-): QuadraticRelaxationResult {
-    val substituted = PolynomialBooleanCondition.apply(conditioned, condition.bools, arithmetic::step)
-    val normalized = PolynomialFormula.normalize(substituted, arithmetic)
-    val completed = if (normalized.isConstantFalse) null else {
-        val atomTruths = IntArray(normalized.atoms.size) { index ->
-            arithmetic.step()
-            if (normalized.atoms[index].constantTruth()) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-        }
-        normalized.completeBooleans(boolCount, atomTruths, arithmetic)
-    } ?: return QuadraticRelaxationResult.Infeasible(condition)
-    val bools = BooleanArray(boolCount) {
-        arithmetic.step()
-        condition.bools[it] ?: completed[it]
-    }
-    val assignment = QfNraAssignment(bools, emptyList())
-    val value = expandedPolynomial(objective, arithmetic).coefficient(Monomial.ONE)
-    return QuadraticRelaxationResult.Minimum(
-        assignment, algebraic.rational(value), true, proof(QuadraticEngineDerivation.Condition(condition)),
-    )
-}
+// Solves one condition exactly where its rows are affine. An answer of null leaves it to the polynomial theory.
+@Suppress("LongParameterList")
+private class ConditionSolve(
+    private val conditioned: PolynomialRealFormula,
+    private val objective: PolynomialExpression,
+    private val boolCount: Int,
+    private val numericCount: Int,
+    private val condition: PolynomialCondition,
+    private val limits: PolynomialLimits,
+    private val polynomial: ExecutionControl,
+    private val numerical: ExecutionControl,
+    private val lpEngineTuning: LpEngineTuning,
+    private val arithmetic: PolynomialArithmetic,
+    private val algebraic: AlgebraicArithmetic,
+    private val proof: (SourceDerivation) -> SourceDerivation,
+    private val onFeasible: ((QfNraAssignment) -> Unit)?,
+    private val feasibilityOnly: Boolean,
+) {
+    private val infeasible = QuadraticRelaxationResult.Infeasible(condition)
+    private val checker = QuadraticCertification(QuadraticControl(polynomial))
 
-@Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-private suspend fun <R : Any> SequenceScope<R?>.solveReducedCondition(
-    conditioned: PolynomialRealFormula,
-    objective: PolynomialExpression,
-    boolCount: Int,
-    numericCount: Int,
-    condition: PolynomialCondition,
-    fixed: Map<Int, BigFraction>,
-    limits: PolynomialLimits,
-    polynomial: ExecutionControl,
-    numerical: ExecutionControl,
-    lpEngineTuning: LpEngineTuning,
-    arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-    proof: (SourceDerivation) -> SourceDerivation,
-    onFeasible: ((QfNraAssignment) -> Unit)?,
-    feasibilityOnly: Boolean,
-): QuadraticRelaxationResult? {
-    val substituted = PolynomialBooleanCondition.apply(conditioned, condition.bools, arithmetic::step)
-    val normalized = PolynomialFormula.normalize(substituted, arithmetic, fixed)
-    if (normalized.isConstantFalse) return QuadraticRelaxationResult.Infeasible(condition)
-    val directConjuncts = if (normalized.booleanVariables.isEmpty()) {
-        normalized.conjunctiveAtoms(arithmetic, Int.MAX_VALUE)
-    } else null
-    val allAffine = directConjuncts != null && directConjuncts.all { isAffinePolynomial(it.polynomial) }
-    if (allAffine) {
-        val propagated = propagateConstantFixings(directConjuncts, fixed, arithmetic)
-            ?: return QuadraticRelaxationResult.Infeasible(condition)
-        val remainingAtoms = propagated.atoms
-        val allFixed = propagated.fixed
-        val expandedObj = expandedPolynomial(objective, arithmetic, allFixed)
-        val freeVars = collectFreeVariables(remainingAtoms, expandedObj, arithmetic)
-        if (freeVars.isEmpty()) {
-            val bools = BooleanArray(boolCount) {
-                arithmetic.step()
-                condition.bools[it] ?: false
-            }
-            val reals = List(numericCount) { id ->
-                arithmetic.step()
-                algebraic.rational(allFixed[id] ?: BigFraction.ZERO)
-            }
-            val assignment = QfNraAssignment(bools, reals)
-            val value = expandedObj.coefficient(Monomial.ONE)
-            verifyExactAssignment(conditioned, objective, boolCount, assignment, value, arithmetic, algebraic)
-            return QuadraticRelaxationResult.Minimum(
-                assignment, algebraic.rational(value), true, proof(QuadraticEngineDerivation.Condition(condition)),
-            )
-        }
-        val outcome = solveCompactAffine(
-            remainingAtoms, expandedObj, freeVars, limits, polynomial, numerical, lpEngineTuning, arithmetic,
-        )
-        return handleCompactOutcome(
-            outcome, conditioned, objective, boolCount, numericCount, condition, freeVars, allFixed,
-            reduction = null, arithmetic, algebraic, proof, onFeasible, feasibilityOnly,
-        )
+    fun withoutReals(): QuadraticRelaxationResult {
+        val normalized = normalized(emptyMap())
+        val bools = (if (normalized.isConstantFalse) null else completedBools(normalized)) ?: return infeasible
+        val value = expandedPolynomial(objective, arithmetic).coefficient(Monomial.ONE)
+        return minimum(QfNraAssignment(bools, emptyList()), value)
     }
-    val reduction = awaitResult(PolynomialFormulaReduction.prepare(normalized, numericCount, arithmetic))
-    if (reduction.inconsistent) return QuadraticRelaxationResult.Infeasible(condition)
-    val expandedObj = expandedPolynomial(objective, arithmetic, fixed)
-    val reducedObj = try {
-        reduction.substituteForward(expandedObj, arithmetic)
-    } catch (_: PolynomialResourceLimit) {
-        null
-    } ?: return null
-    if (reduction.booleanDefinitions.isNotEmpty()) return null
-    val freeVars = collectFreeVariables(reduction.formula.atoms, reducedObj, arithmetic)
-    if (freeVars.isEmpty()) {
-        val atomTruths = IntArray(reduction.formula.atoms.size) { index ->
-            arithmetic.step()
-            if (reduction.formula.atoms[index].constantTruth()) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+
+    @Suppress("ReturnCount")
+    suspend fun <R : Any> SequenceScope<R?>.withReals(fixed: Map<Int, BigFraction>): QuadraticRelaxationResult? {
+        val normalized = normalized(fixed)
+        if (normalized.isConstantFalse) return infeasible
+        val direct = if (normalized.booleanVariables.isEmpty()) {
+            normalized.conjunctiveAtoms(arithmetic, Int.MAX_VALUE)
+        } else null
+        if (direct != null && direct.all { isAffinePolynomial(it.polynomial) }) {
+            val propagated = propagateConstantFixings(direct, fixed, arithmetic) ?: return infeasible
+            val expanded = expandedPolynomial(objective, arithmetic, propagated.fixed)
+            val freeVars = collectFreeVariables(propagated.atoms, expanded, arithmetic)
+            if (freeVars.isEmpty()) return singlePoint(expanded, assumedBools(), propagated.fixed, null)
+            return solveAffine(propagated.atoms, expanded, freeVars, propagated.fixed, null)
         }
-        val completed = reduction.formula.completeBooleans(boolCount, atomTruths, arithmetic)
-            ?: return QuadraticRelaxationResult.Infeasible(condition)
-        val initial = LinkedHashMap<Int, AlgebraicReal>(numericCount)
+        val reduction = awaitResult(PolynomialFormulaReduction.prepare(normalized, numericCount, arithmetic))
+        if (reduction.inconsistent) return infeasible
+        val expanded = expandedPolynomial(objective, arithmetic, fixed)
+        val reduced = try {
+            reduction.substituteForward(expanded, arithmetic)
+        } catch (_: PolynomialResourceLimit) {
+            null
+        } ?: return null
+        if (reduction.booleanDefinitions.isNotEmpty()) return null
+        val freeVars = collectFreeVariables(reduction.formula.atoms, reduced, arithmetic)
+        if (freeVars.isEmpty()) {
+            val bools = completedBools(reduction.formula) ?: return infeasible
+            return singlePoint(reduced, bools, fixed, reduction)
+        }
+        if (reduction.formula.booleanVariables.isNotEmpty()) return null
+        val conjuncts = reduction.formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE) ?: return null
+        if (!conjuncts.all { isAffinePolynomial(it.polynomial) }) return null
+        val (constant, open) = conjuncts.partition {
+            arithmetic.step()
+            it.polynomial.variables.isEmpty()
+        }
+        if (!constant.all { it.constantTruth() }) return infeasible
+        return solveAffine(open, reduced, freeVars, fixed, reduction)
+    }
+
+    private fun normalized(fixed: Map<Int, BigFraction>): PolynomialFormula = PolynomialFormula.normalize(
+        PolynomialBooleanCondition.apply(conditioned, condition.bools, arithmetic::step), arithmetic, fixed,
+    )
+
+    private fun assumedBools(completed: BooleanArray? = null) = BooleanArray(boolCount) {
+        arithmetic.step()
+        condition.bools[it] ?: completed?.get(it) ?: false
+    }
+
+    // Booleans that satisfy a formula whose atoms are all constant.
+    private fun completedBools(formula: PolynomialFormula): BooleanArray? {
+        val atomTruths = IntArray(formula.atoms.size) { index ->
+            arithmetic.step()
+            if (formula.atoms[index].constantTruth()) PolynomialFormula.TRUE else PolynomialFormula.FALSE
+        }
+        return formula.completeBooleans(boolCount, atomTruths, arithmetic)?.let(::assumedBools)
+    }
+
+    private fun minimum(
+        assignment: QfNraAssignment,
+        value: BigFraction,
+        attained: Boolean = true,
+        bound: SourceDerivation = QuadraticEngineDerivation.Condition(condition),
+    ) = QuadraticRelaxationResult.Minimum(assignment, algebraic.rational(value), attained, proof(bound))
+
+    private fun verify(assignment: QfNraAssignment, value: BigFraction?) =
+        verifyExactAssignment(conditioned, objective, boolCount, assignment, value, arithmetic, algebraic)
+
+    private suspend fun <R : Any> SequenceScope<R?>.singlePoint(
+        objectivePoly: Polynomial,
+        bools: BooleanArray,
+        fixed: Map<Int, BigFraction>,
+        reduction: PolynomialFormulaReduction?,
+    ): QuadraticRelaxationResult {
+        val assignment = assignment(bools, fixed, reduction)
+        val value = objectivePoly.coefficient(Monomial.ONE)
+        verify(assignment, value)
+        return minimum(assignment, value)
+    }
+
+    private suspend fun <R : Any> SequenceScope<R?>.solveAffine(
+        atoms: List<PolynomialAtom>,
+        objectivePoly: Polynomial,
+        freeVars: List<Int>,
+        fixed: Map<Int, BigFraction>,
+        reduction: PolynomialFormulaReduction?,
+    ): QuadraticRelaxationResult? {
+        val outcome = when (val solved = solveCompactAffine(atoms, objectivePoly, freeVars)) {
+            CompactAffineOutcome.Infeasible -> return infeasible
+            CompactAffineOutcome.Undecided -> return null
+            is CompactAffineOutcome.Point -> solved
+        }
+        val coordinates = LinkedHashMap(fixed)
+        for ((index, id) in freeVars.withIndex()) coordinates[id] = outcome.point[index]
+        val assignment = assignment(assumedBools(), coordinates, reduction)
+        verify(assignment, outcome.value)
+        val value = outcome.value ?: return QuadraticRelaxationResult.Unbounded(
+            assignment, proof(QuadraticEngineDerivation.Condition(condition)),
+        )
+        outcome.optimum?.let {
+            val convex = ConvexPolynomialOptimum(conditioned, objective, assignment, it, condition.bools)
+            return minimum(assignment, value, bound = QuadraticEngineDerivation.Convex(convex))
+        }
+        onFeasible?.invoke(assignment)
+        return if (feasibilityOnly) minimum(assignment, value, attained = false) else null
+    }
+
+    // The source assignment at [coordinates], zero where they and [reduction] leave a variable open.
+    private suspend fun <R : Any> SequenceScope<R?>.assignment(
+        bools: BooleanArray,
+        coordinates: Map<Int, BigFraction>,
+        reduction: PolynomialFormulaReduction?,
+    ): QfNraAssignment {
+        val kept = LinkedHashMap<Int, AlgebraicReal>(numericCount)
         for (id in 0 until numericCount) {
             arithmetic.step()
-            if (id !in reduction.eliminatedVariables) {
-                initial[id] = algebraic.rational(fixed[id] ?: BigFraction.ZERO)
+            if (reduction == null || id !in reduction.eliminatedVariables) {
+                kept[id] = algebraic.rational(coordinates[id] ?: BigFraction.ZERO)
             }
         }
-        val reconstructed = awaitResult(reduction.prepareReconstruction(initial, arithmetic, algebraic))
-        val bools = BooleanArray(boolCount) {
+        val full = if (reduction == null) kept
+        else awaitResult(reduction.prepareReconstruction(kept, arithmetic, algebraic))
+        return QfNraAssignment(bools, List(numericCount) { id ->
             arithmetic.step()
-            condition.bools[it] ?: completed[it]
-        }
-        val reals = List(numericCount) { id ->
+            full[id] ?: algebraic.rational(BigFraction.ZERO)
+        })
+    }
+
+    @Suppress("ReturnCount")
+    private fun solveCompactAffine(
+        atoms: List<PolynomialAtom>,
+        objectivePoly: Polynomial,
+        freeVars: List<Int>,
+    ): CompactAffineOutcome {
+        val n = freeVars.size
+        val varToCompact = MutableIntIntMap()
+        for (i in 0 until n) {
             arithmetic.step()
-            reconstructed[id] ?: algebraic.rational(BigFraction.ZERO)
+            varToCompact.put(freeVars[i], i)
         }
-        val assignment = QfNraAssignment(bools, reals)
-        val value = reducedObj.coefficient(Monomial.ONE)
-        verifyExactAssignment(conditioned, objective, boolCount, assignment, value, arithmetic, algebraic)
-        return QuadraticRelaxationResult.Minimum(
-            assignment, algebraic.rational(value), true, proof(QuadraticEngineDerivation.Condition(condition)),
+        val compactAtoms = atoms.map { atom ->
+            PolynomialAtom(remapPolynomial(atom.polynomial, varToCompact, arithmetic), atom.relation)
+        }
+        val rows = compactAffineRows(compactAtoms, n, arithmetic) ?: return CompactAffineOutcome.Undecided
+        val control = QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells)
+        val compactObjective = remapPolynomial(objectivePoly, varToCompact, arithmetic)
+        val model = withinMatrixLimit { compactQuadraticModel(rows, compactObjective, n, arithmetic, control) }
+        val optimum = model?.let { withinMatrixLimit { tryConvexCompactOptimum(it, control) } }
+        if (optimum != null) return CompactAffineOutcome.Point(optimum.point, optimum.bound.value, optimum)
+        val point = when (val feasible = findExactLinearFeasiblePoint(rows, n)) {
+            ExactLinearFeasibility.Infeasible -> return CompactAffineOutcome.Infeasible
+            ExactLinearFeasibility.Undecided -> return CompactAffineOutcome.Undecided
+            is ExactLinearFeasibility.Feasible -> feasible.point
+        }
+        if (model != null && hasUnboundedCoordinateRay(model, point, checker)) {
+            return CompactAffineOutcome.Point(point, value = null)
+        }
+        val coordinates = freeVars.indices.associate { freeVars[it] to algebraic.rational(point[it]) }
+        val value = checkNotNull(algebraic.evaluate(objectivePoly, coordinates).rational)
+        return CompactAffineOutcome.Point(point, value)
+    }
+
+    @Suppress("ReturnCount")
+    private fun findExactLinearFeasiblePoint(rows: List<QuadraticRow>, dimension: Int): ExactLinearFeasibility {
+        val origin = List(dimension) { BigFraction.ZERO }
+        if (checker.feasible(rows, origin)) return ExactLinearFeasibility.Feasible(origin)
+        val lower = HashMap<Int, BigFraction>()
+        val upper = HashMap<Int, BigFraction>()
+        for (row in rows) {
+            arithmetic.step()
+            val coefficients = row.coefficients
+            val column = coefficients.indices.singleOrNull { !coefficients[it].isZero } ?: continue
+            val bound = row.rhs * coefficients[column].reciprocal()
+            val equality = row.relation == QuadraticRowRelation.EQ
+            val rising = coefficients[column].signum() > 0
+            if (equality || rising) upper.tighten(column, bound, upper = true)
+            if (equality || !rising) lower.tighten(column, bound, upper = false)
+        }
+        if (boundsCross(lower, upper, arithmetic)) return ExactLinearFeasibility.Infeasible
+        val half = BigFraction.ofLong(2).reciprocal()
+        val clamped = List(dimension) { j ->
+            val lo = lower[j]
+            val hi = upper[j]
+            when {
+                lo != null && hi != null -> (lo + hi) * half
+                lo != null && lo.signum() > 0 -> lo
+                hi != null && hi.signum() < 0 -> hi
+                else -> BigFraction.ZERO
+            }
+        }
+        if (checker.feasible(rows, clamped)) return ExactLinearFeasibility.Feasible(clamped)
+        val inequalities = ArrayList<ExactRationalInequality>(rows.size * 2)
+        for (row in rows) {
+            arithmetic.step()
+            val dense = row.coefficients
+            val columns = dense.indices.filter { !dense[it].isZero }.toIntArray()
+            if (columns.isEmpty()) {
+                if (!row.relation.holds(row.rhs.negated().signum())) return ExactLinearFeasibility.Infeasible
+                continue
+            }
+            val coefficients = columns.map { dense[it] }
+            val strict = row.relation == QuadraticRowRelation.LT
+            inequalities.add(ExactRationalInequality(columns, coefficients, row.rhs, strict))
+            if (row.relation == QuadraticRowRelation.EQ) {
+                inequalities.add(
+                    ExactRationalInequality(columns, coefficients.map { it.negated() }, row.rhs.negated(), false),
+                )
+            }
+        }
+        val budget = SourceLpBudget(
+            solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
         )
+        val lpResult = SourceLp(inequalities, dimension, budget).use { it.solve(cancellation = polynomial) }
+        if (polynomial()) throw PolynomialInterrupted()
+        if (lpResult?.verdict == LpVerdict.INFEASIBLE) return ExactLinearFeasibility.Infeasible
+        val point = lpResult?.exactPrimal?.take(dimension)
+        return if (point != null && checker.feasible(rows, point)) ExactLinearFeasibility.Feasible(point)
+        else ExactLinearFeasibility.Undecided
     }
-    if (reduction.formula.booleanVariables.isNotEmpty()) return null
-    val reducedConjuncts = reduction.formula.conjunctiveAtoms(arithmetic, Int.MAX_VALUE) ?: return null
-    if (!reducedConjuncts.all { isAffinePolynomial(it.polynomial) }) return null
-    val nonConstant = ArrayList<PolynomialAtom>(reducedConjuncts.size)
-    for (atom in reducedConjuncts) {
-        arithmetic.step()
-        if (atom.polynomial.variables.isEmpty()) {
-            if (!atom.constantTruth()) return QuadraticRelaxationResult.Infeasible(condition)
-        } else {
-            nonConstant.add(atom)
-        }
-    }
-    val outcome = solveCompactAffine(
-        nonConstant, reducedObj, freeVars, limits, polynomial, numerical, lpEngineTuning, arithmetic,
-    )
-    return handleCompactOutcome(
-        outcome, conditioned, objective, boolCount, numericCount, condition, freeVars, fixed,
-        reduction = reduction, arithmetic, algebraic, proof, onFeasible, feasibilityOnly,
-    )
 }
 
 private sealed interface CompactAffineOutcome {
-    class Optimal(val point: List<BigFraction>, val value: BigFraction, val cert: CheckedQuadraticOptimum) :
-        CompactAffineOutcome
+    // A feasible point with its objective value, null when the objective is unbounded from there.
+    class Point(
+        val point: List<BigFraction>,
+        val value: BigFraction?,
+        val optimum: CheckedQuadraticOptimum? = null,
+    ) : CompactAffineOutcome
     data object Infeasible : CompactAffineOutcome
-    class Unbounded(val point: List<BigFraction>) : CompactAffineOutcome
-    class FeasiblePoint(val point: List<BigFraction>, val value: BigFraction) : CompactAffineOutcome
     data object Undecided : CompactAffineOutcome
-}
-
-@Suppress("LongParameterList", "ReturnCount")
-private suspend fun <R : Any> SequenceScope<R?>.buildCompactAssignment(
-    compactPoint: List<BigFraction>,
-    boolCount: Int,
-    numericCount: Int,
-    condition: PolynomialCondition,
-    freeVars: List<Int>,
-    fixed: Map<Int, BigFraction>,
-    reduction: PolynomialFormulaReduction?,
-    arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-): QfNraAssignment {
-    val bools = BooleanArray(boolCount) {
-        arithmetic.step()
-        condition.bools[it] ?: false
-    }
-    val initial = LinkedHashMap<Int, AlgebraicReal>(numericCount)
-    for ((index, id) in freeVars.withIndex()) {
-        arithmetic.step()
-        initial[id] = algebraic.rational(compactPoint[index])
-    }
-    for ((id, value) in fixed) {
-        arithmetic.step()
-        if (id !in initial) initial[id] = algebraic.rational(value)
-    }
-    val eliminated = reduction?.eliminatedVariables.orEmpty()
-    for (id in 0 until numericCount) {
-        arithmetic.step()
-        if (id !in initial && id !in eliminated) initial[id] = algebraic.rational(BigFraction.ZERO)
-    }
-    val full = if (reduction != null) {
-        awaitResult(reduction.prepareReconstruction(initial, arithmetic, algebraic))
-    } else initial
-    val reals = List(numericCount) { id ->
-        arithmetic.step()
-        full[id] ?: algebraic.rational(BigFraction.ZERO)
-    }
-    return QfNraAssignment(bools, reals)
-}
-
-@Suppress("LongParameterList")
-private suspend fun <R : Any> SequenceScope<R?>.handleCompactOutcome(
-    outcome: CompactAffineOutcome,
-    conditioned: PolynomialRealFormula,
-    objective: PolynomialExpression,
-    boolCount: Int,
-    numericCount: Int,
-    condition: PolynomialCondition,
-    freeVars: List<Int>,
-    fixed: Map<Int, BigFraction>,
-    reduction: PolynomialFormulaReduction?,
-    arithmetic: PolynomialArithmetic,
-    algebraic: AlgebraicArithmetic,
-    proof: (SourceDerivation) -> SourceDerivation,
-    onFeasible: ((QfNraAssignment) -> Unit)?,
-    feasibilityOnly: Boolean,
-): QuadraticRelaxationResult? = when (outcome) {
-    is CompactAffineOutcome.Optimal -> {
-        val assignment = buildCompactAssignment(
-            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-        )
-        verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
-        val convex = ConvexPolynomialOptimum(conditioned, objective, assignment, outcome.cert, condition.bools)
-        QuadraticRelaxationResult.Minimum(
-            assignment, algebraic.rational(outcome.value), true,
-            proof(QuadraticEngineDerivation.Convex(convex)),
-        )
-    }
-    CompactAffineOutcome.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
-    is CompactAffineOutcome.Unbounded -> {
-        val assignment = buildCompactAssignment(
-            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-        )
-        verifyExactAssignment(conditioned, objective, boolCount, assignment, null, arithmetic, algebraic)
-        QuadraticRelaxationResult.Unbounded(assignment, proof(QuadraticEngineDerivation.Condition(condition)))
-    }
-    is CompactAffineOutcome.FeasiblePoint -> {
-        val assignment = buildCompactAssignment(
-            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-        )
-        verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
-        onFeasible?.invoke(assignment)
-        if (feasibilityOnly) {
-            QuadraticRelaxationResult.Minimum(
-                assignment, algebraic.rational(outcome.value), false,
-                proof(QuadraticEngineDerivation.Condition(condition)),
-            )
-        } else null
-    }
-    CompactAffineOutcome.Undecided -> null
-}
-
-@Suppress("LongParameterList", "ReturnCount")
-private fun solveCompactAffine(
-    atoms: List<PolynomialAtom>,
-    objectivePoly: Polynomial,
-    freeVars: List<Int>,
-    limits: PolynomialLimits,
-    polynomial: ExecutionControl,
-    numerical: ExecutionControl,
-    lpEngineTuning: LpEngineTuning,
-    arithmetic: PolynomialArithmetic,
-): CompactAffineOutcome {
-    val n = freeVars.size
-    val varToCompact = MutableIntIntMap()
-    for (i in 0 until n) {
-        arithmetic.step()
-        varToCompact.put(freeVars[i], i)
-    }
-    val remappedAtoms = atoms.map { atom ->
-        PolynomialAtom(remapPolynomial(atom.polynomial, varToCompact, arithmetic), atom.relation)
-    }
-    val remappedObj = remapPolynomial(objectivePoly, varToCompact, arithmetic)
-    val quadControl = QuadraticControl(numerical, maximumMatrixCells = limits.optionalMatrixCells)
-    val compactModel: QuadraticModel? = try {
-        compactQuadraticModel(remappedAtoms, remappedObj, n, arithmetic, quadControl)
-    } catch (stop: QuadraticInterrupted) {
-        if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
-        null
-    }
-    if (compactModel != null) {
-        val convex = try {
-            tryConvexCompactOptimum(compactModel, quadControl)
-        } catch (stop: QuadraticInterrupted) {
-            if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
-            null
-        }
-        if (convex != null) return CompactAffineOutcome.Optimal(convex.point, convex.bound.value, convex)
-    }
-    val rows = compactAffineRows(remappedAtoms, n, arithmetic) ?: return CompactAffineOutcome.Undecided
-    val feasible = findExactLinearFeasiblePoint(rows, n, polynomial, lpEngineTuning, arithmetic)
-    return when (feasible) {
-        ExactLinearFeasibility.Infeasible -> CompactAffineOutcome.Infeasible
-        ExactLinearFeasibility.Undecided -> CompactAffineOutcome.Undecided
-        is ExactLinearFeasibility.Feasible -> {
-            val point = feasible.point
-            if (compactModel != null) {
-                val checker = QuadraticCertification(QuadraticControl(polynomial))
-                if (hasUnboundedCoordinateRay(compactModel, point, checker)) {
-                    return CompactAffineOutcome.Unbounded(point)
-                }
-                CompactAffineOutcome.FeasiblePoint(point, checker.evaluate(compactModel, point))
-            } else {
-                CompactAffineOutcome.FeasiblePoint(point, evaluateRationalPolynomial(remappedObj, point, arithmetic))
-            }
-        }
-    }
 }
 
 private sealed interface ExactLinearFeasibility {
@@ -586,143 +523,20 @@ private sealed interface ExactLinearFeasibility {
     data object Undecided : ExactLinearFeasibility
 }
 
-private fun exactRowsFeasible(
-    rows: List<QuadraticRow>,
-    rowCoeffs: List<List<BigFraction>>,
-    point: List<BigFraction>,
+private fun boundsCross(
+    lower: Map<Int, BigFraction>,
+    upper: Map<Int, BigFraction>,
     arithmetic: PolynomialArithmetic,
-): Boolean {
-    for (r in rows.indices) {
-        arithmetic.step()
-        val row = rows[r]
-        val coeffs = rowCoeffs[r]
-        var sum = row.rhs.negated()
-        for (j in coeffs.indices) {
-            val c = coeffs[j]
-            val p = point[j]
-            if (c.isZero || p.isZero) continue
-            arithmetic.step()
-            sum += c * p
-        }
-        val sign = sum.signum()
-        val ok = when (row.relation) {
-            QuadraticRowRelation.LE -> sign <= 0
-            QuadraticRowRelation.LT -> sign < 0
-            QuadraticRowRelation.EQ -> sign == 0
-        }
-        if (!ok) return false
-    }
-    return true
+): Boolean = lower.any { (id, value) ->
+    arithmetic.step()
+    upper[id]?.let { value > it } == true
 }
 
-@Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-private fun findExactLinearFeasiblePoint(
-    rows: List<QuadraticRow>,
-    dimension: Int,
-    polynomial: ExecutionControl,
-    lpEngineTuning: LpEngineTuning,
-    arithmetic: PolynomialArithmetic,
-): ExactLinearFeasibility {
-    val rowCoeffs = List(rows.size) { r ->
-        arithmetic.step()
-        rows[r].coefficients
-    }
-    val zeroPoint = List(dimension) { BigFraction.ZERO }
-    if (exactRowsFeasible(rows, rowCoeffs, zeroPoint, arithmetic)) return ExactLinearFeasibility.Feasible(zeroPoint)
-    val lower = arrayOfNulls<BigFraction>(dimension)
-    val upper = arrayOfNulls<BigFraction>(dimension)
-    for (r in rows.indices) {
-        arithmetic.step()
-        val row = rows[r]
-        val coeffs = rowCoeffs[r]
-        var singleCol = -1
-        var count = 0
-        for (j in 0 until dimension) {
-            if (!coeffs[j].isZero) {
-                singleCol = j
-                if (++count > 1) break
-            }
-        }
-        if (count != 1) continue
-        val coeff = coeffs[singleCol]
-        val bound = row.rhs * coeff.reciprocal()
-        when {
-            row.relation == QuadraticRowRelation.EQ -> {
-                lower[singleCol] = lower[singleCol]?.let { maxOf(it, bound) } ?: bound
-                upper[singleCol] = upper[singleCol]?.let { minOf(it, bound) } ?: bound
-            }
-            coeff.signum() > 0 -> upper[singleCol] = upper[singleCol]?.let { minOf(it, bound) } ?: bound
-            else -> lower[singleCol] = lower[singleCol]?.let { maxOf(it, bound) } ?: bound
-        }
-    }
-    for (j in 0 until dimension) {
-        val lo = lower[j]
-        val hi = upper[j]
-        if (lo != null && hi != null && lo > hi) return ExactLinearFeasibility.Infeasible
-    }
-    val half = BigFraction.ofLong(2).reciprocal()
-    val clamped = List(dimension) { j ->
-        val lo = lower[j]
-        val hi = upper[j]
-        when {
-            lo != null && hi != null -> (lo + hi) * half
-            lo != null -> if (lo.signum() > 0) lo else BigFraction.ZERO
-            hi != null -> if (hi.signum() < 0) hi else BigFraction.ZERO
-            else -> BigFraction.ZERO
-        }
-    }
-    if (exactRowsFeasible(rows, rowCoeffs, clamped, arithmetic)) return ExactLinearFeasibility.Feasible(clamped)
-    val inequalities = ArrayList<ExactRationalInequality>(rows.size * 2)
-    for (r in rows.indices) {
-        arithmetic.step()
-        val row = rows[r]
-        val rawCoeffs = rowCoeffs[r]
-        val cols = IntArrayList()
-        val coeffs = ArrayList<BigFraction>()
-        for (j in 0 until dimension) {
-            val c = rawCoeffs[j]
-            if (!c.isZero) {
-                cols.add(j)
-                coeffs.add(c)
-            }
-        }
-        if (cols.isEmpty()) {
-            val sign = row.rhs.negated().signum()
-            val ok = when (row.relation) {
-                QuadraticRowRelation.LE -> sign <= 0
-                QuadraticRowRelation.LT -> sign < 0
-                QuadraticRowRelation.EQ -> sign == 0
-            }
-            if (!ok) return ExactLinearFeasibility.Infeasible
-            continue
-        }
-        val colArr = cols.toIntArray()
-        when (row.relation) {
-            QuadraticRowRelation.LE -> inequalities.add(ExactRationalInequality(colArr, coeffs, row.rhs, false))
-            QuadraticRowRelation.LT -> inequalities.add(ExactRationalInequality(colArr, coeffs, row.rhs, true))
-            QuadraticRowRelation.EQ -> {
-                inequalities.add(ExactRationalInequality(colArr, coeffs, row.rhs, false))
-                inequalities.add(
-                    ExactRationalInequality(colArr, coeffs.map { it.negated() }, row.rhs.negated(), false),
-                )
-            }
-        }
-    }
-    val budget = SourceLpBudget(
-        solveContext = { LpSolveContext.Production.copy(tuning = lpEngineTuning) },
-    )
-    val lpResult = SourceLp(inequalities, dimension, budget).use { it.solve(cancellation = polynomial) }
-    if (polynomial()) throw PolynomialInterrupted()
-    val primal = lpResult?.exactPrimal
-    return when {
-        lpResult?.verdict == LpVerdict.INFEASIBLE -> ExactLinearFeasibility.Infeasible
-        primal != null -> {
-            val point = primal.take(dimension)
-            if (exactRowsFeasible(rows, rowCoeffs, point, arithmetic)) ExactLinearFeasibility.Feasible(point)
-            else ExactLinearFeasibility.Undecided
-        }
-        else -> ExactLinearFeasibility.Undecided
-    }
+private inline fun <T : Any> withinMatrixLimit(solve: () -> T?): T? = try {
+    solve()
+} catch (stop: QuadraticInterrupted) {
+    if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
+    null
 }
 
 private fun hasUnboundedCoordinateRay(
@@ -791,21 +605,15 @@ private fun propagateConstantFixings(
         }
         if (discovered.isEmpty()) return PropagatedAffine(remaining, fixed)
         fixed.putAll(discovered)
-        val substituted = ArrayList<PolynomialAtom>(remaining.size)
-        for (atom in remaining) {
+        current = remaining.map { atom ->
             arithmetic.step()
-            var poly = atom.polynomial
-            for (v in poly.variables) {
+            var polynomial = atom.polynomial
+            for (v in polynomial.variables) {
                 val value = discovered[v] ?: continue
-                poly = arithmetic.substitute(poly, v, Polynomial.constant(value))
+                polynomial = arithmetic.substitute(polynomial, v, Polynomial.constant(value))
             }
-            if (poly.variables.isEmpty()) {
-                if (!PolynomialAtom(poly, atom.relation).constantTruth()) return null
-            } else {
-                substituted.add(PolynomialAtom(poly, atom.relation))
-            }
+            PolynomialAtom(polynomial, atom.relation)
         }
-        current = substituted
     }
 }
 
@@ -857,26 +665,4 @@ private fun remapPolynomial(
         }
     }
     return Polynomial.of(terms)
-}
-
-private fun evaluateRationalPolynomial(
-    polynomial: Polynomial,
-    point: List<BigFraction>,
-    arithmetic: PolynomialArithmetic,
-): BigFraction {
-    var total = BigFraction.ZERO
-    for (term in polynomial.terms) {
-        arithmetic.step()
-        var prod = term.coefficient
-        val m = term.monomial
-        for (k in 0 until m.variableCount) {
-            val value = point[m.variableAt(k)]
-            repeat(m.degreeAt(k)) {
-                arithmetic.step()
-                prod *= value
-            }
-        }
-        total += prod
-    }
-    return total
 }

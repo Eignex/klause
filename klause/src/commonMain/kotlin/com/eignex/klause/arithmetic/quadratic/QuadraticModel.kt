@@ -2,7 +2,16 @@ package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.util.numbers.BigFraction
 
-internal enum class QuadraticRowRelation { LE, LT, EQ }
+internal enum class QuadraticRowRelation {
+    LE, LT, EQ;
+
+    // Whether a row holds when its activity less its right-hand side has [sign].
+    fun holds(sign: Int): Boolean = when (this) {
+        LE -> sign <= 0
+        LT -> sign < 0
+        EQ -> sign == 0
+    }
+}
 
 internal class QuadraticRow(coefficients: List<BigFraction>, val rhs: BigFraction, val relation: QuadraticRowRelation) {
     private val captured = coefficients.toList()
