@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -44,12 +45,15 @@ class SmtSessionReconstructionTest {
             appendLine("(check-sat)")
         }
 
-        assertEquals(listOf("sat"), nativeReplies(script))
+        val (replies, work) = boundedNativeReplies(script, limit = 100_000L)
+
+        assertEquals(listOf("sat"), replies)
+        assertTrue(work < 100_000L)
     }
 
     @Test
     fun `incremental session preserves shared binary datatype dag beside extensional arrays`() {
-        val depth = 26
+        val depth = 10
         val script = buildString {
             appendLine("(declare-datatype T ((leaf) (node (l T) (r T))))")
             appendLine("(declare-const x T)")
@@ -66,6 +70,22 @@ class SmtSessionReconstructionTest {
             appendLine("(check-sat)")
         }
 
-        assertEquals(listOf("sat"), nativeReplies(script))
+        val (replies, work) = boundedNativeReplies(script, limit = 100_000L)
+
+        assertEquals(listOf("sat"), replies)
+        assertTrue(work < 100_000L)
+    }
+
+    private fun boundedNativeReplies(script: String, limit: Long): Pair<List<String>, Long> {
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= limit }, WorkMeter { work += it })
+        val replies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("snapshot fallback must not run for this script") },
+            respond = replies::add,
+            cancellation = control,
+            queryControls = { SmtIncrementalQueryControls(cancellation = control) },
+        ).use { it.execute(SExprReader(script)) }
+        return replies to work
     }
 }

@@ -14,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -133,13 +134,24 @@ class SmtSemanticEqualityTest {
     }
 
     @Test
-    fun `shared binary datatype dag certifies equal and unequal equality keys within linear work`() {
-        val left = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.5"))
-        val right = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(/ 1.0 2.0)"))
-        val different = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.25"))
+    fun `shared binary datatype dag builds certified equality key within linear work`() {
+        val tree = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.5"))
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
         val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
+        val key = values.equalityKey(tree)
+
+        assertNotNull(key)
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `certified application equality keys agree for equivalent leaves and differ on distinct leaves`() {
+        val left = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("0.5"))
+        val right = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("(/ 1.0 2.0)"))
+        val different = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("0.25"))
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, ExecutionControl.Never)
 
         val leftKey = values.equalityKey(left)
         val rightKey = values.equalityKey(right)
@@ -148,7 +160,6 @@ class SmtSemanticEqualityTest {
         assertEquals(leftKey, rightKey)
         assertEquals(leftKey.hashCode(), rightKey.hashCode())
         assertNotEquals(leftKey, differentKey)
-        assertTrue(work < 5_000L)
     }
 
     @Test

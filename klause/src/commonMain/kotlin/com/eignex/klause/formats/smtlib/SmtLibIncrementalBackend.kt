@@ -1670,6 +1670,8 @@ internal class SmtLibIncrementalBackend(
             val results = ArrayDeque<SmtValue>()
             work.addLast(ConvertWork.Visit(rootValue, rootSort))
             while (work.isNotEmpty()) {
+                control.charge(1)
+                if (control()) throw CancellationException("SMT model conversion interrupted")
                 when (val item = work.removeLast()) {
                     is ConvertWork.Build -> {
                         val args = ArrayList<SmtValue>(item.arity)
