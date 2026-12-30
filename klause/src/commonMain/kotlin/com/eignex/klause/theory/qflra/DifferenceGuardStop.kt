@@ -1,7 +1,6 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.hasUnlimitedNativeAccounting
 import com.eignex.klause.util.ExecutionControl
 
 // Stop of one difference propagation call. The search's own limits are read at every checkpoint, external
@@ -10,16 +9,10 @@ internal class DifferenceGuardStop(
     private val context: SearchContext,
     private val owner: ExecutionControl,
 ) : ExecutionControl() {
-    private val checkNativeAllowance = !context.hasUnlimitedNativeAccounting
-
-    // A linear operation binds its meter before propagation and releases it after this guard expires.
-    private val accountingSource = owner.takeUnless {
-        it is LinearOperationCancellation && it.active && it.accounting == null
-    }
     private var interrupted = false
     private var remaining = DIFFERENCE_GUARD_POLL_INTERVAL
 
-    override val accounting get() = accountingSource?.accounting
+    override val accounting get() = owner.accounting
     override val admission get() = admissionFrom(owner)
     override fun deadline() = owner.deadline()
 
@@ -37,7 +30,7 @@ internal class DifferenceGuardStop(
     }
 
     private fun nativeStop(): Boolean {
-        if (!interrupted && checkNativeAllowance) interrupted = context.executionControls.exhausted
+        if (!interrupted) interrupted = context.executionControls.exhausted
         return interrupted
     }
 }

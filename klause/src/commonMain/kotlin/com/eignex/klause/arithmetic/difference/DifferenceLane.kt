@@ -177,8 +177,7 @@ internal class LongDifferenceLane(
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
         val bound = disequalityBounds[index]
-        val source = potential[from]
-        return source + bound == potential[to] && !addOverflows(source, bound)
+        return !addOverflows(potential[from], bound) && potential[from] + bound == potential[to]
     }
 
     override fun difference(node: Int, base: Int): BigFraction {

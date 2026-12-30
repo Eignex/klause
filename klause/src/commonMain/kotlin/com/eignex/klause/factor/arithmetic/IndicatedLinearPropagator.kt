@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.arithmetic
 
-import com.eignex.klause.factor.arithmetic.internals.CompactLinearRange
 import com.eignex.klause.factor.arithmetic.internals.PAIR_DISJOINT_PAYLOAD_SIZE
 import com.eignex.klause.factor.arithmetic.internals.PAIR_HOLE_PAYLOAD_SIZE
 import com.eignex.klause.factor.arithmetic.internals.PairEquality
@@ -229,7 +228,10 @@ internal abstract class IndicatedLinearPropagator(
                 vars = vars,
                 factorId = factorId,
                 resumable = pairEquality == null,
-                indicator = this,
+                onRange = { lo, hi, allBoundsReason ->
+                    settleCompact(state, factorId, compact, lo, hi, allBoundsReason)
+                },
+                onUnsettled = { settleByTarget(state) ?: settlePair(state, factorId) },
                 effectiveOp = effectiveOp,
                 effectiveBound = boundOrNull ?: 0L,
                 complementOverflow = demand != null && boundOrNull == null,
@@ -244,22 +246,15 @@ internal abstract class IndicatedLinearPropagator(
         return true
     }
 
-    internal fun settleCompact(
+    @Suppress("LongParameterList")
+    private fun settleCompact(
         state: PropagationState,
         factorId: Int,
         compact: LongArray,
-        range: CompactLinearRange?,
-    ): Boolean? = range?.let { settleRange(state, factorId, compact, it) }
-        ?: settleByTarget(state) ?: settlePair(state, factorId)
-
-    private fun settleRange(
-        state: PropagationState,
-        factorId: Int,
-        compact: LongArray,
-        range: CompactLinearRange,
+        lo: Long,
+        hi: Long,
+        allBoundsReason: () -> IntArray?,
     ): Boolean? {
-        val lo = range.sumLo
-        val hi = range.sumHi
         val holds = rowTruth(lo.compareTo(compactBound), hi.compareTo(compactBound)) ?: return null
         return settle(state, holds) {
             compactSide(lo, hi, holds)?.let { useLo ->
@@ -270,7 +265,7 @@ internal abstract class IndicatedLinearPropagator(
                     state.currentLevel == 0 -> null
                     else -> collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
                 }
-            } ?: range.collectAllBoundsReason(state, vars)
+            } ?: allBoundsReason()
         }
     }
 

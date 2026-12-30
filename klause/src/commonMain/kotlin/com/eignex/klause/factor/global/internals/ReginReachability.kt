@@ -8,8 +8,9 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 // Reverse reachability marks exactly the nodes that can reach a free value. A forward
 // walk from any other node stays outside that set, so its marks can share the bitmap.
-internal class ReginReachability(private val n: Int, total: Int, private val queue: IntArray = IntArray(total)) {
+internal class ReginReachability(private val n: Int, total: Int) {
     private val seen = BooleanArray(total)
+    private val queue = IntArray(total)
 
     inline fun markFreePaths(
         reverse: Array<IntArrayList>,
