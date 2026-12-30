@@ -491,4 +491,82 @@ class NativeSatStateTest {
         session.forgetLearnedClauses { _, lbd -> lbd <= 2 }
         assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
     }
+
+    @Test
+    fun `learned replacement scans should retain the cursor across watch moves`() {
+        val len = 200
+        val session = session(len + 2, or(len, true, len + 1, true))
+        session.addLearnedClause(Clause(IntArray(len) { Lit.make(it, true) }), lbd = 5)
+        for (v in 2 until 150) session.pinBool(v, false)
+
+        val beforeFirst = session.work
+        session.pinBool(0, false)
+        val firstMoveWork = session.work - beforeFirst
+        val beforeSecond = session.work
+        session.pinBool(1, false)
+        val secondMoveWork = session.work - beforeSecond
+
+        assertTrue(secondMoveWork < firstMoveWork)
+        for (v in 152 until len) session.pinBool(v, false)
+        assertNull(session.boolValue(150))
+        session.pinBool(151, false)
+        assertEquals(true, session.boolValue(150))
+    }
+
+    @Test
+    fun `base replacement scans should skip watched literals and wrap after backtracking`() {
+        val len = 10
+        val session = session(len, IntArray(len) { Lit.make(it, true) })
+        for (v in 2 until 4) session.pinBool(v, false)
+        session.pinBool(0, false)
+        session.pinBool(1, false)
+        session.popToLevel(0)
+
+        for (v in 6 until len) session.pinBool(v, false)
+        session.pinBool(3, false)
+        session.pinBool(2, false)
+        session.pinBool(0, false)
+        session.pinBool(4, false)
+        assertNull(session.boolValue(5))
+        session.pinBool(1, false)
+
+        assertEquals(true, session.boolValue(5))
+    }
+
+    @Test
+    fun `learned replacement scans should wrap from a retained cursor after backtracking`() {
+        val lits = IntArray(6) { Lit.make(it, true) }
+        val session = session(8, or(6, true, 7, true))
+        session.addLearnedClause(Clause(lits), lbd = 4)
+        session.pinBool(2, false)
+        session.pinBool(3, false)
+        session.pinBool(0, false)
+        session.popToLevel(0)
+
+        session.pinBool(5, false)
+        session.pinBool(3, false)
+        session.pinBool(0, false)
+        session.pinBool(4, false)
+        assertNull(session.boolValue(1))
+        session.pinBool(2, false)
+
+        assertEquals(true, session.boolValue(1))
+        assertEquals(lits.toList(), session.learnedClauseLiterals(0).toList())
+    }
+
+    @Test
+    fun `ternary replacement should relocate watches and propagate for base and learned clauses`() {
+        val clause = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))
+        for (learned in listOf(false, true)) {
+            val session = if (learned) session(5, or(3, true, 4, true)) else session(3, clause)
+            if (learned) session.addLearnedClause(Clause(clause), lbd = 3)
+
+            session.pinBool(0, false)
+            session.popToLevel(0)
+            session.pinBool(2, false)
+            session.pinBool(1, false)
+
+            assertEquals(true, session.boolValue(0), "learned=$learned")
+        }
+    }
 }
