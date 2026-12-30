@@ -528,7 +528,7 @@ class ExactContinuationTest {
     }
 
     @Test
-    fun `negated unit pivot scaling and elimination should charge fraction allocation for wide entries`() {
+    fun `negated unit pivot scaling should charge fraction allocation for wide entries`() {
         val small = BigFraction.ofLong(2)
         val wide = BigFraction.ofInteger(BIG_ONE shl 200)
 
@@ -545,6 +545,14 @@ class ExactContinuationTest {
             assertNotNull(result.values)
             return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
         }
+
+        assertTrue(scaleImportAlloc(wide) > scaleImportAlloc(small))
+    }
+
+    @Test
+    fun `unit pivot row elimination should charge fraction allocation for wide negated entries`() {
+        val small = BigFraction.ofLong(2)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 200)
 
         fun eliminateImportAlloc(factor: BigFraction, entry: BigFraction): Long {
             val input = ExactContinuationInput(
@@ -576,11 +584,9 @@ class ExactContinuationTest {
             return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
         }
 
-        assertTrue(scaleImportAlloc(wide) > scaleImportAlloc(small))
-        assertTrue(eliminateImportAlloc(BigFraction.ONE, wide) > eliminateImportAlloc(BigFraction.ONE, small))
-        assertTrue(
-            eliminateImportAlloc(BigFraction.MINUS_ONE, wide) > eliminateImportAlloc(BigFraction.MINUS_ONE, small),
-        )
+        for (factor in listOf(BigFraction.ONE, BigFraction.MINUS_ONE)) {
+            assertTrue(eliminateImportAlloc(factor, wide) > eliminateImportAlloc(factor, small))
+        }
     }
 
     private fun singleColumn(
