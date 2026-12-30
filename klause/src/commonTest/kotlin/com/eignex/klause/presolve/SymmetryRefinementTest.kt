@@ -15,18 +15,28 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SymmetryRefinementTest {
+    private fun multiRunDomain(runCount: Int): RunsDomain {
+        val runs = LongArray(runCount * 2) { index ->
+            val run = index / 2
+            if (index % 2 == 0) run * 10L else run * 10L + 1L
+        }
+        return RunsDomain(runs.first(), runs.last(), runs)
+    }
+
     @Test
     fun `symmetry refinement should handle a hundred million interior gap without exhausting memory`() {
         val wideGap = RunsDomain(0L, 200_000_000L, longArrayOf(0L, 5L, 100_000_000L, 200_000_000L))
         val problem = intProblem(
             arrayOf(wideGap, wideGap),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
         ).bake()
+        assertEquals(wideGap, problem.rootIntDomain(0))
+        assertEquals(wideGap, problem.rootIntDomain(1))
 
         val presolved = Presolver.run(problem, symConfig)
         val solved = BacktrackSolver(presolved.problem).solve(BacktrackParams(randomSeed = 0L))
@@ -35,7 +45,9 @@ class SymmetryRefinementTest {
         val sat = assertIs<SolveResult.Sat>(solved)
         val lifted = presolved.reconstruct(sat.assignment)
         assertTrue(lifted.ints[0] <= lifted.ints[1])
-        assertTrue(lifted.ints[0] + lifted.ints[1] <= 10L)
+        assertTrue(lifted.ints[0] + lifted.ints[1] != 7L)
+        assertTrue(lifted.ints[0] in wideGap)
+        assertTrue(lifted.ints[1] in wideGap)
     }
 
     @Test
@@ -74,8 +86,10 @@ class SymmetryRefinementTest {
         val right = RunsDomain(0L, 200_000_000L, longArrayOf(0L, 6L, 100_000_000L, 200_000_000L))
         val problem = intProblem(
             arrayOf(left, right),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
         ).bake()
+        assertEquals(left, problem.rootIntDomain(0))
+        assertEquals(right, problem.rootIntDomain(1))
 
         val presolved = Presolver.run(problem, symConfig)
 
@@ -83,39 +97,38 @@ class SymmetryRefinementTest {
     }
 
     @Test
-    fun `symmetry seed construction should stop cleanly when domain runs exceed budget or cancellation`() {
-        val runCount = 500
-        val runs = LongArray(runCount * 2) { index ->
-            val run = index / 2
-            if (index % 2 == 0) run * 10L else run * 10L + 1L
-        }
-        val manyRuns = RunsDomain(runs.first(), runs.last(), runs)
+    fun `symmetry seed construction should stop cleanly when domain runs exceed budget`() {
+        val manyRuns = multiRunDomain(500)
         val problem = intProblem(
             arrayOf(manyRuns, manyRuns),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 100L),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
         ).bake()
-
-        val budgetedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val columns = SymmetryColumns(matrix)
+        val held = columns.held(emptySet(), emptySet(), emptySet())
         val budget = PresolveBudget(100L)
-        val budgeted = SymmetryBreaking.breakOnMatrix(
-            budgetedMatrix,
-            budgetedMatrix.newCursor(),
-            isFinite = true,
-            control = budget.orSpent(ExecutionControl.Never),
-        )
-        assertFalse(budgeted.changed)
-        assertTrue(budgeted.interrupted)
-        assertTrue(budget.spent() <= 100L)
 
-        val cancelledMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val seeds = PresolveScan(budget.orSpent(ExecutionControl.Never)).use { columns.seeds(held, it) }
+
+        assertNull(seeds)
+        assertTrue(budget.spent() <= 100L)
+    }
+
+    @Test
+    fun `symmetry seed construction should stop cleanly when cancelled during domain run walk`() {
+        val manyRuns = multiRunDomain(500)
+        val problem = intProblem(
+            arrayOf(manyRuns, manyRuns),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.NE, 7L),
+        ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val columns = SymmetryColumns(matrix)
+        val held = columns.held(emptySet(), emptySet(), emptySet())
         var polls = 0
-        val cancelled = SymmetryBreaking.breakOnMatrix(
-            cancelledMatrix,
-            cancelledMatrix.newCursor(),
-            isFinite = true,
-            control = ExecutionControl(Cancellation { ++polls >= 3 }),
-        )
-        assertFalse(cancelled.changed)
-        assertTrue(cancelled.interrupted)
+        val control = ExecutionControl(Cancellation { ++polls >= 4 })
+
+        val seeds = PresolveScan(control).use { columns.seeds(held, it) }
+
+        assertNull(seeds)
     }
 }
