@@ -24,7 +24,7 @@ internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
 // extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
 // proof peer. Twice DEFAULT_RESEED_STALE_THRESHOLD so the heuristic receives two full reseed cycles before
 // releasing its core to reduce contention on surviving proof search.
-internal const val DEDICATED_INCOMPLETE_RETIRE_SEGMENTS: Int = 6
+internal const val DEDICATED_INCOMPLETE_RETIRE_SEGMENTS: Int = DEFAULT_RESEED_STALE_THRESHOLD * 2
 
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
@@ -91,7 +91,7 @@ internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
 // Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
 // (minShares > 0.0, without real columns) alongside an active non-LP complete peer. Twice LP_UNPRODUCTIVE_SEGMENTS
 // so linear MIP LP startup receives extra patience before retiring and releasing its reservation.
-internal const val LP_RESERVED_UNPRODUCTIVE_SEGMENTS: Int = 6
+internal const val LP_RESERVED_UNPRODUCTIVE_SEGMENTS: Int = LP_UNPRODUCTIVE_SEGMENTS * 2
 
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
 internal const val ARM_PRIOR: Double = 1.0

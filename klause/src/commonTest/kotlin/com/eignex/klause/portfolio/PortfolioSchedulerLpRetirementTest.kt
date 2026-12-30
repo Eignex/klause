@@ -273,8 +273,15 @@ class PortfolioSchedulerLpRetirementTest {
                 assertEquals(0, last.retirement?.arm)
             }
         }
-        // Intermittent reward must reset the reserved arm's unproductive streak rather than only pausing it.
-        val intermittent = schedulerFor(
+    }
+
+    @Test
+    fun `intermittent reward on a reserved lp arm should reset its unproductive retirement streak`() {
+        val stalled = SolveStats(
+            run = RunStats(backend = "bnb"),
+            lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+        )
+        val scheduler = schedulerFor(
             listOf(
                 SchedulingArm(
                     ArmFamily.Backtrack,
@@ -285,14 +292,16 @@ class PortfolioSchedulerLpRetirementTest {
             ),
             minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0),
         )
+
         repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
-            assertNull(runTurn(intermittent, stalled, newSearch = turn == 0).retirement)
+            assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
         }
-        assertNull(runTurn(intermittent, stalled, newSearch = false, creditSignal = Signal.RootFixings).retirement)
+        assertNull(runTurn(scheduler, stalled, newSearch = false, creditSignal = Signal.RootFixings).retirement)
         repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) {
-            assertNull(runTurn(intermittent, stalled, newSearch = false).retirement)
+            assertNull(runTurn(scheduler, stalled, newSearch = false).retirement)
         }
-        assertEquals(0, runTurn(intermittent, stalled, newSearch = false).retirement?.arm)
+
+        assertEquals(0, runTurn(scheduler, stalled, newSearch = false).retirement?.arm)
     }
 
     @Test
@@ -513,18 +522,17 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
-    fun `dedicated multi core portfolio should retire unproductive lp and stalled incomplete lanes`() {
+    fun `dedicated multi core portfolio should retire an unproductive lp lane`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
             SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
         )
-        val retired = BooleanArray(3)
         val roster = SchedulingRoster(
             arms,
             Array(3) { ArmSnapshot(hasResumableSearch = true) },
             BooleanArray(3),
-            retired,
+            BooleanArray(3),
         )
         val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 3, workScheduled = true, profile = cpProfile)
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(3, 0))
@@ -551,17 +559,33 @@ class PortfolioSchedulerLpRetirementTest {
         repeat(LP_UNPRODUCTIVE_SEGMENTS - 2) {
             assertNull(runTurn(scheduler, stalledLp, newSearch = false, arm = 0).retirement)
         }
+
         val lpExit = runTurn(scheduler, stalledLp, newSearch = false, arm = 0)
         assertEquals(0, lpExit.retirement?.arm)
-        retired[0] = true
+    }
 
+    @Test
+    fun `dedicated multi core portfolio should retire a stalled incomplete lane`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(2) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
+        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true, profile = cpProfile)
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
         scheduler.endFeasibilityCoverage()
-        scheduler.incumbentImproved(1)
+        scheduler.incumbentImproved(0)
         scheduler.startImprovementPhase()
+
         repeat(DEDICATED_INCOMPLETE_RETIRE_SEGMENTS - 1) { turn ->
-            assertNull(runTurn(scheduler, null, newSearch = turn == 0, arm = 2).retirement)
+            assertNull(runTurn(scheduler, null, newSearch = turn == 0, arm = 1).retirement)
         }
-        val lsExit = runTurn(scheduler, null, newSearch = false, arm = 2)
-        assertEquals(2, lsExit.retirement?.arm)
+        val lsExit = runTurn(scheduler, null, newSearch = false, arm = 1)
+        assertEquals(1, lsExit.retirement?.arm)
     }
 }

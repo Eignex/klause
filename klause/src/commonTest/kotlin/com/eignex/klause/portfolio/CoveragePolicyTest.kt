@@ -434,7 +434,7 @@ class CoveragePolicyTest {
     }
 
     @Test
-    fun `stalled zero reward companion arms should yield pre incumbent shares and taper post incumbent`() {
+    fun `stalled zero reward companion arms should yield pre incumbent shares`() {
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
             SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS),
@@ -450,7 +450,6 @@ class CoveragePolicyTest {
             TestTimeSource(),
             lanes = 1,
             workScheduled = true,
-            minShares = doubleArrayOf(0.0, 0.3),
             preIncumbentShares = doubleArrayOf(0.0, 0.3),
         )
         val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
@@ -467,19 +466,47 @@ class CoveragePolicyTest {
             scheduler.finish(companion, 0L)
         }
         scheduler.endFeasibilityCoverage()
-        val preNext = checkNotNull(scheduler.claim(0))
-        assertEquals(0, preNext.arm)
 
+        assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
+    }
+
+    @Test
+    fun `stalled zero reward companion arms should taper post incumbent despite reserved shares`() {
+        val arms = listOf(
+            SchedulingArm(ArmFamily.Backtrack, emptySet(), restartingSearch = true),
+            SchedulingArm(ArmFamily.Lns, COUNTED_SIGNALS),
+        )
+        val roster = SchedulingRoster(
+            arms,
+            Array(2) { ArmSnapshot(hasResumableSearch = true) },
+            BooleanArray(2),
+            BooleanArray(2),
+        )
+        val settings = SchedulerSettings(
+            limits,
+            TestTimeSource(),
+            lanes = 1,
+            workScheduled = true,
+            minShares = doubleArrayOf(0.0, 0.3),
+        )
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(2, 1))
+        repeat(FAST_START_COMPLETE_PROBES) { turn ->
+            val bt = checkNotNull(scheduler.claim(0) { it == 0 })
+            scheduler.settle(bt, null, newSearch = turn == 0, work = bt.sliceWork, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(bt, 0L)
+        }
+        scheduler.endFeasibilityCoverage()
         scheduler.incumbentImproved(0)
         scheduler.startImprovementPhase()
-        repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) {
+        repeat(INCOMPLETE_TAPER_STALE_SEGMENTS + 2) { turn ->
             val companion = checkNotNull(scheduler.claim(0) { it == 1 })
-            scheduler.settle(companion, null, newSearch = false, work = companion.sliceWork, failed = false,
+            scheduler.settle(companion, null, newSearch = turn == 0, work = companion.sliceWork, failed = false,
                 initializationCancelled = false)
             scheduler.finish(companion, 0L)
         }
-        val postNext = checkNotNull(scheduler.claim(0))
-        assertEquals(0, postNext.arm)
+
+        assertEquals(0, checkNotNull(scheduler.claim(0)).arm)
     }
 
     @Test
