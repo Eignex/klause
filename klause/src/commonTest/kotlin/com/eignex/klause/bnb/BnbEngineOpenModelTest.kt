@@ -40,6 +40,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -216,12 +217,21 @@ class BnbEngineOpenModelTest {
         assertTrue(isLinearBnbModel(problem))
 
         val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 0.0, -1.0))
-        val optimum = finiteSearch(problem.bake(), objective, numerical = true).use { search ->
-            assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
+        for (numerical in listOf(true, false)) {
+            val optimum = bnbOptimum(problem, objective, numerical) { sample ->
+                val x = sample.ints
+                val y0 = sample.approximateRealValue(0)
+                val y1 = sample.approximateRealValue(1)
+                val z = sample.approximateRealValue(2)
+                x[0] + x[2] == 1L && x[1] + x[3] == 1L &&
+                    abs(2.0 * y0 - (x[0] + x[1])) <= 1e-6 &&
+                    abs(2.0 * y1 - (x[2] + x[3])) <= 1e-6 &&
+                    z <= y0 + 1e-6 && z <= y1 + 1e-6
+            }
+            assertEquals(-0.5, optimum.objective, 1e-6)
+            val x = optimum.assignment.ints
+            assertTrue(x[0] < x[2] || (x[0] == x[2] && x[1] <= x[3]), "expected lex-leader witness, got ${x.toList()}")
         }
-        assertEquals(-0.5, optimum.objective, 1e-6)
-        val x = optimum.assignment.ints
-        assertTrue(x[0] < x[2] || (x[0] == x[2] && x[1] <= x[3]), "expected lex-leader witness, got ${x.toList()}")
     }
 
     @Test

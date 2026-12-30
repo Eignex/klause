@@ -538,10 +538,7 @@ internal class FiniteBnbAdapter(
         val workingModel = driver.solver.state.ownerWorkingModel()
         if (node.depth == 0) {
             rootLpNeedsCutResolve = false
-            if (term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
-                term == LpFloatTermination.UNBOUNDED_CANDIDATE
-            ) {
+            if (term != LpFloatTermination.CANCELLED && !stop()) {
                 rootLpSolved = true
                 if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
                     lastRootBasis = floatRes?.basis ?: lastRootBasis
@@ -1396,6 +1393,8 @@ internal class FiniteBnbAdapter(
             }
             LpFloatTermination.OPTIMAL_CANDIDATE -> {
                 val res = outcome.result ?: return null
+                rootLpSolved = true
+                res.basis?.let { lastRootBasis = it }
                 val (rawBound, rawExact) = computeDualBound(workingModel, res, stop)
                 recordRestartDualBound(rawBound, rawExact)
                 res.toNodeLp(rawBound, rawExact, outcome.pivots, objective = res.objective + objectiveConstant)

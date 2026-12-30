@@ -361,7 +361,7 @@ internal data class BacktrackWorkerConfig(
 // conditional rows bind and disequalities split, while `PropagationSession` enforces symmetry handling and
 // forwards orbital fixings to the node LP.
 internal fun isLinearBnbModel(problem: Problem): Boolean =
-    problem.factors.any { it !is SymmetryHandling } && problem.factors.all { factor ->
+    (problem.factors.isEmpty() || problem.factors.any { it !is SymmetryHandling }) && problem.factors.all { factor ->
         when (factor) {
             is Linear -> factor.realVars.isEmpty() || factor.hasClosedRows
             is SymmetryHandling -> true

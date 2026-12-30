@@ -362,7 +362,9 @@ internal class BnbEngine(
 
         override fun afterNode(): SearchStep {
             refreshDualBound()
-            return checkGapClosed()?.let(::emit) ?: SearchStep.Next
+            checkGapClosed()?.let { return emit(it) }
+            if (shared.isExhaustedIdle()) return SearchStep.Exhausted
+            return SearchStep.Next
         }
 
         override fun exhausted(): BnbTerminal = shared.finishExhausted(adapter)

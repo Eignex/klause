@@ -566,8 +566,10 @@ class FiniteBnbAdapterCutsTest {
         val problem = intProblem(
             Array(4) { IntDomain(0, 1) },
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 1),
             Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 1),
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))
@@ -613,11 +615,12 @@ class FiniteBnbAdapterCutsTest {
             )
             BnbEngine(it, config).use { engine ->
                 val terminal = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
-                assertEquals(-2.0, terminal.objective, 1e-6)
+                assertEquals(-1.0, terminal.objective, 1e-6)
                 assertTrue(it.rootCutsAddedCount > 0, "expected initial root cuts to recover after fallback")
                 val recordedRootBound = sink.snapshot().lp.rootBound
                 assertTrue(recordedRootBound.isFinite(), "expected root bound to publish after fallback recovery")
-                assertTrue(recordedRootBound <= -2.0 + 1e-6)
+                assertTrue(recordedRootBound > -2.0 + 1e-6, "expected recovered cuts to tighten root bound")
+                assertTrue(recordedRootBound <= -1.0 + 1e-6)
             }
         }
     }

@@ -544,11 +544,11 @@ class LpPrimalHeuristicsRoundingTest {
                             allowance: LpFloatAllowance?,
                             retainFundingStop: Boolean,
                         ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
-                            while (advances < 2) {
-                                advances++
-                                pausedWork += 5_000L
-                                pauseAt(pausedWork)
-                            }
+                            advances++
+                            pausedWork += 5_000L
+                            pauseAt(pausedWork)
+                            advances++
+                            pausedWork += 5_000L
                             solved
                         }
                     }
