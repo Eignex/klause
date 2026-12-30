@@ -258,7 +258,7 @@ internal class BitsetDomain private constructor(
 
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
-    override fun forEachRun(action: RunConsumer) {
+    override fun forEachRunWhile(action: RunPredicate): Boolean {
         var hasRun = false
         var runLo = 0L
         var runHi = 0L
@@ -271,14 +271,14 @@ internal class BitsetDomain private constructor(
                 val segLo = base + lo
                 word = if (lo + len == 64) 0L else word and (-1L shl (lo + len))
                 if (!hasRun || runHi + 1L != segLo) {
-                    if (hasRun) action.accept(runLo, runHi)
+                    if (hasRun && !action.accept(runLo, runHi)) return false
                     runLo = segLo
                     hasRun = true
                 }
                 runHi = segLo + len - 1L
             }
         }
-        if (hasRun) action.accept(runLo, runHi)
+        return !hasRun || action.accept(runLo, runHi)
     }
 
     internal inline fun walkValues(visit: (Long) -> Unit) {
