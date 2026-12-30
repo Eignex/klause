@@ -39,7 +39,7 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
 
     fun reducedIsZero(): Boolean = reducedEps == 0L && reducedSign() == 0
 
-    fun isTight(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean =
+    open fun isTight(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean =
         reduceEps(edge, from, to) && reducedEps == 0L && reduceValue(edge, from, to, accounting) && reducedSign() == 0
 
     // Sets the sum to the distance of `node` plus the reduced weight.
@@ -200,8 +200,17 @@ internal class LongDifferenceLane(
         limit = paths.longLimit
     }
 
-    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
-        val bound = disequalityBounds[index]
+    override fun isTight(edge: Int, from: Int, to: Int, accounting: WorkMeter?): Boolean {
+        val eps = potentialEps[from]
+        val targetEps = potentialEps[to]
+        val tightEps = if (strict[edge]) eps != Long.MIN_VALUE && eps - 1L == targetEps else eps == targetEps
+        return tightEps && matchesOffset(from, to, weights[edge])
+    }
+
+    override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
+        matchesOffset(from, to, disequalityBounds[index])
+
+    private fun matchesOffset(from: Int, to: Int, bound: Long): Boolean {
         val source = potential[from]
         return source + bound == potential[to] && !addOverflows(source, bound)
     }
