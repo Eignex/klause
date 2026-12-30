@@ -9,6 +9,7 @@ import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 
 class SmtModelSynthesisTest {
     @Test
@@ -56,6 +57,69 @@ class SmtModelSynthesisTest {
         val (first, second, unread) = List(3) { model.datatypeValue(SmtTerm(3 + it, box)) }
         assertEquals(first, second)
         assertNotEquals(first, unread)
+    }
+
+    @Test
+    fun `canonicalizing array fields inside a shared binary datatype dag preserves sharing`() {
+        val tree = SmtTermSort.Datatype("Tree")
+        val declaration = SmtDatatypeDeclaration(
+            tree,
+            listOf(
+                SmtDatatypeConstructor("leaf", listOf(SmtDatatypeField("content", arraySort))),
+                SmtDatatypeConstructor("node", listOf(SmtDatatypeField("l", tree), SmtDatatypeField("r", tree))),
+            ),
+        )
+        val depth = 8
+        val integer = SmtTerm(0, SmtTermSort.Int)
+        // Nodes 3 and 4 are equivalent arrays; the two datatype chains build equal shared binary DAGs over them.
+        val firstLeaf = 5
+        val secondLeaf = firstLeaf + depth + 1
+        val totalNodes = secondLeaf + depth + 1
+        val nodeSorts = IntArray(totalNodes) { idx ->
+            when {
+                idx <= 1 -> BOOL
+                idx == 2 -> INT
+                idx <= 4 -> ARRAY
+                else -> DATATYPE
+            }
+        }
+        val applications = ArrayList<ConstructorAppRecord>()
+        applications += ConstructorAppRecord(firstLeaf, DATATYPE, ctorIndex = 0, args = intArrayOf(4))
+        for (i in 1..depth) {
+            val child = firstLeaf + i - 1
+            applications += ConstructorAppRecord(
+                firstLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child),
+            )
+        }
+        applications += ConstructorAppRecord(secondLeaf, DATATYPE, ctorIndex = 0, args = intArrayOf(3))
+        for (i in 1..depth) {
+            val child = secondLeaf + i - 1
+            applications += ConstructorAppRecord(
+                secondLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child),
+            )
+        }
+        val model = synthesize(
+            declaration = declaration,
+            nodeSorts = nodeSorts,
+            termNodes = intArrayOf(2, 3, 4, firstLeaf + depth, secondLeaf + depth),
+            applications = applications,
+            integerNode = 2,
+            selects = listOf(
+                SmtArraySelectEntry(integer, array = SmtTerm(1, arraySort), index = integer),
+                SmtArraySelectEntry(integer, array = SmtTerm(2, arraySort), index = integer),
+            ),
+        )
+
+        val firstRoot = model.datatypeValue(SmtTerm(3, tree))
+        val secondRoot = model.datatypeValue(SmtTerm(4, tree))
+
+        var node = firstRoot
+        repeat(depth) {
+            assertSame(node.arguments[0], node.arguments[1])
+            node = node.arguments[0] as SmtTermValue.Datatype
+        }
+        assertEquals(firstRoot, secondRoot)
+        assertEquals(firstRoot.hashCode(), secondRoot.hashCode())
     }
 
     // Every node is a class of its own, and the one integer column has the value 1.

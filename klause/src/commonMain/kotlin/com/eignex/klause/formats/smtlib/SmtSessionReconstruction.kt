@@ -5,6 +5,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import kotlin.coroutines.cancellation.CancellationException
 
 /** Capture an owned interpretation for all later model queries on this checked sample. */
@@ -50,15 +51,19 @@ private fun captureSmtSessionModel(
             smtSymbol((command.items[1] as SExpr.Atom).text) to (command.items[2] as SExpr.Atom).text.toInt()
         } else null
     }.toMap()
+    val visited = HashSet<IdentityKey>()
     fun capture(name: String, value: SmtValue) {
         captured[smtSymbol(name)] = value
+        if (!visited.add(IdentityKey(value))) return
         val work = ArrayDeque<SmtValue>()
         work += value
         while (work.isNotEmpty()) {
             checkpoint()
             val item = work.removeLast()
             if (item is SmtValue.Real) values.exactReal(item)?.let { authorities[item] = it }
-            work.addAll(item.parts())
+            for (part in item.parts()) {
+                if (visited.add(IdentityKey(part))) work += part
+            }
         }
     }
     for (name in problem.encodingBoolVarNames.keys) capture(name, SmtValue.Boolean(values.boolean(name)))

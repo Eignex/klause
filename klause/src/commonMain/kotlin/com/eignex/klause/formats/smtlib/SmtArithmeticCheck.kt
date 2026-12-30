@@ -97,31 +97,141 @@ internal data class SmtArithmeticApplication(val coordinates: List<String>, val 
 
 internal class SmtArithmeticCongruenceCheck(private val applications: List<SmtArithmeticApplication>,
     private val real: Boolean) : SmtSourceCheck {
-    override fun check(values: SmtModelValues): Boolean {
-        for (first in applications.indices) {
-            for (second in first + 1 until applications.size) {
-                values.arithmeticCheckpoint()
-                val firstApplication = applications[first]
-                val secondApplication = applications[second]
-                if (firstApplication.activation?.let { !values.boolean(it) } == true ||
-                    secondApplication.activation?.let { !values.boolean(it) } == true) continue
-                val a = firstApplication.coordinates
-                val b = secondApplication.coordinates
-                if (real) {
-                    val numeratorEqual = values.equal(a[0], b[0])
-                    val denominatorEqual = values.equal(a[1], b[1])
-                    if (numeratorEqual == false || denominatorEqual == false) continue
-                    if (numeratorEqual == null || denominatorEqual == null) throw SmtSourceCheckingUnavailable()
-                    val resultEqual = values.equal(a[2], b[2]) ?: throw SmtSourceCheckingUnavailable()
-                    if (!resultEqual) return false
-                } else if (parseBigInt(values.integer(a[0])) == parseBigInt(values.integer(b[0])) &&
-                    parseBigInt(values.integer(a[1])) == parseBigInt(values.integer(b[1]))) {
-                    if (parseBigInt(values.integer(a[2])) != parseBigInt(values.integer(b[2])) ||
-                        parseBigInt(values.integer(a[3])) != parseBigInt(values.integer(b[3]))) return false
+    private class RealApplication(
+        val numerator: SmtValue,
+        val denominator: SmtValue,
+        val result: SmtValue,
+        val numeratorKey: Any?,
+        val denominatorKey: Any?,
+    )
+
+    private class RealGroup(var representative: RealApplication, var certifiedResult: Any? = null)
+
+    override fun check(values: SmtModelValues): Boolean =
+        if (real) checkRealApplications(values) else checkIntegerApplications(values)
+
+    private fun checkIntegerApplications(values: SmtModelValues): Boolean {
+        val seen = HashMap<Pair<BigInt, BigInt>, Pair<BigInt, BigInt>>()
+        for (application in applications) {
+            values.arithmeticCheckpoint()
+            if (application.activation?.let { !values.boolean(it) } == true) continue
+            val coordinates = application.coordinates
+            val arguments = parseBigInt(values.integer(coordinates[0])) to parseBigInt(values.integer(coordinates[1]))
+            val results = parseBigInt(values.integer(coordinates[2])) to parseBigInt(values.integer(coordinates[3]))
+            val existing = seen[arguments]
+            if (existing == null) seen[arguments] = results
+            else if (existing != results) return false
+        }
+        return true
+    }
+
+    private fun checkRealApplications(values: SmtModelValues): Boolean {
+        val groups = HashMap<Pair<Any, Any>, RealGroup>()
+        val uncertified = ArrayList<RealApplication>()
+        var unavailable = false
+        for (application in applications) {
+            values.arithmeticCheckpoint()
+            if (application.activation?.let { !values.boolean(it) } == true) continue
+            val entry = readRealApplication(values, application.coordinates)
+            if (entry.numeratorKey != null && entry.denominatorKey != null) {
+                when (recordCertified(values, groups, entry.numeratorKey to entry.denominatorKey, entry)) {
+                    false -> return false
+                    null -> unavailable = true
+                    true -> Unit
+                }
+            } else {
+                uncertified += entry
+            }
+        }
+        if (uncertified.isNotEmpty()) {
+            when (checkUncertifiedRealApplications(values, uncertified, groups.values.map { it.representative })) {
+                false -> return false
+                null -> unavailable = true
+                true -> Unit
+            }
+        }
+        if (unavailable) throw SmtSourceCheckingUnavailable()
+        return true
+    }
+
+    private fun readRealApplication(values: SmtModelValues, coordinates: List<String>): RealApplication {
+        val numerator = values.value(coordinates[0])
+        val denominator = values.value(coordinates[1])
+        val result = values.value(coordinates[2])
+        return RealApplication(
+            numerator = numerator,
+            denominator = denominator,
+            result = result,
+            numeratorKey = values.equalityKey(numerator),
+            denominatorKey = values.equalityKey(denominator),
+        )
+    }
+
+    private fun recordCertified(
+        values: SmtModelValues,
+        groups: HashMap<Pair<Any, Any>, RealGroup>,
+        key: Pair<Any, Any>,
+        entry: RealApplication,
+    ): Boolean? {
+        val group = groups[key]
+        if (group == null) {
+            groups[key] = RealGroup(entry)
+            return true
+        }
+        val existingKey = group.certifiedResult
+            ?: values.equalityKey(group.representative.result)?.also { group.certifiedResult = it }
+        val entryResultKey = values.equalityKey(entry.result)
+        if (existingKey != null && entryResultKey != null) return existingKey == entryResultKey
+        val equal = values.equal(group.representative.result, entry.result)
+        if (equal != false && existingKey == null && entryResultKey != null) {
+            group.representative = entry
+            group.certifiedResult = entryResultKey
+        }
+        return equal
+    }
+
+    private fun checkUncertifiedRealApplications(
+        values: SmtModelValues,
+        uncertified: List<RealApplication>,
+        certified: List<RealApplication>,
+    ): Boolean? {
+        var unavailable = false
+        for (first in uncertified.indices) {
+            val a = uncertified[first]
+            for (second in first + 1 until uncertified.size) {
+                when (checkRealPair(values, a, uncertified[second])) {
+                    false -> return false
+                    null -> unavailable = true
+                    true -> Unit
+                }
+            }
+            for (b in certified) {
+                when (checkRealPair(values, a, b)) {
+                    false -> return false
+                    null -> unavailable = true
+                    true -> Unit
                 }
             }
         }
-        return true
+        return if (unavailable) null else true
+    }
+
+    private fun checkRealPair(values: SmtModelValues, a: RealApplication, b: RealApplication): Boolean? {
+        values.arithmeticCheckpoint()
+        if (a.numeratorKey != null && b.numeratorKey != null && a.numeratorKey != b.numeratorKey) return true
+        if (a.denominatorKey != null && b.denominatorKey != null && a.denominatorKey != b.denominatorKey) return true
+        val numeratorEqual = if (a.numeratorKey != null && b.numeratorKey != null) true
+        else values.equal(a.numerator, b.numerator)
+        if (numeratorEqual == false) return true
+        val denominatorEqual = if (a.denominatorKey != null && b.denominatorKey != null) true
+        else values.equal(a.denominator, b.denominator)
+        if (denominatorEqual == false) return true
+        val resultEqual = values.equal(a.result, b.result)
+        return when {
+            resultEqual == true -> true
+            numeratorEqual == null || denominatorEqual == null -> null
+            else -> resultEqual
+        }
     }
 }
 

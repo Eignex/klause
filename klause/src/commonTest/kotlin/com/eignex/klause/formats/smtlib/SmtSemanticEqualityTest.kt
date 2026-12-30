@@ -13,6 +13,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SmtSemanticEqualityTest {
@@ -104,5 +107,107 @@ class SmtSemanticEqualityTest {
             ExecutionControl.Never)
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
+    }
+
+    @Test
+    fun `shared binary datatype dag compares equal within linear work`() {
+        val left = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
+        val right = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
+        assertEquals(true, values.equal(left, right))
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `shared binary datatype dag preserves indeterminate leaf comparison`() {
+        val left = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)"))
+        val right = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(root-obj (+ (^ x 4) (- 4)) 2)"))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
+        assertNull(values.equal(left, right))
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `shared binary datatype dag builds certified equality key within linear work`() {
+        val tree = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.5"))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
+        val key = values.equalityKey(tree)
+
+        assertNotNull(key)
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `certified application equality keys agree for equivalent leaves and differ on distinct leaves`() {
+        val left = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("0.5"))
+        val right = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("(/ 1.0 2.0)"))
+        val different = sharedBinaryTree(depth = 6, leaf = SmtValue.Real("0.25"))
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, ExecutionControl.Never)
+
+        val leftKey = values.equalityKey(left)
+        val rightKey = values.equalityKey(right)
+        val differentKey = values.equalityKey(different)
+
+        assertEquals(leftKey, rightKey)
+        assertEquals(leftKey.hashCode(), rightKey.hashCode())
+        assertNotEquals(leftKey, differentKey)
+    }
+
+    @Test
+    fun `shared binary datatype dag declines equality key for uncertified leaf`() {
+        val uncertified = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)"))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
+        assertNull(values.equalityKey(uncertified))
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `shared binary datatype dag equals and hashCode agree with unshared tree`() {
+        val shared = sharedBinaryTree(depth = 6, leaf = SmtValue.Application("leaf", emptyList()))
+        val equalShared = sharedBinaryTree(depth = 6, leaf = SmtValue.Application("leaf", emptyList()))
+        val unshared = unsharedBinaryTree(depth = 6)
+
+        assertEquals(shared, equalShared)
+        assertEquals(shared.hashCode(), equalShared.hashCode())
+        assertEquals(shared, unshared)
+        assertEquals(shared.hashCode(), unshared.hashCode())
+    }
+
+    @Test
+    fun `shared binary datatype dag computes depth in linear steps`() {
+        val tree = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
+        var steps = 0
+
+        val depth = datatypeValueDepth(tree) {
+            steps++
+            check(steps < 200) { "depth traversal exceeded linear step limit" }
+        }
+
+        assertEquals(29, depth)
+    }
+
+    private fun sharedBinaryTree(depth: Int, leaf: SmtValue): SmtValue.Application {
+        var current = SmtValue.Application("node", listOf(leaf, leaf))
+        repeat(depth - 1) {
+            current = SmtValue.Application("node", listOf(current, current))
+        }
+        return current
+    }
+
+    private fun unsharedBinaryTree(depth: Int): SmtValue.Application {
+        if (depth == 0) return SmtValue.Application("leaf", emptyList())
+        return SmtValue.Application("node", listOf(unsharedBinaryTree(depth - 1), unsharedBinaryTree(depth - 1)))
     }
 }

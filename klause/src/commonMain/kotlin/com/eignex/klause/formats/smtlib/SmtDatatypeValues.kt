@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -133,6 +134,7 @@ internal class SmtDatatypeCardinalities(private val registry: SmtDatatypes, limi
 internal class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, private val limit: Int,
     private val values: SmtModelValues) {
     private val cache = HashMap<Pair<SmtSort, Int>, List<SmtValue>>()
+    private val depths = HashMap<IdentityKey, Int>()
 
     fun values(sort: SmtSort): List<SmtValue> {
         var depth = 0
@@ -262,34 +264,39 @@ internal class SmtDatatypeTermGenerator(private val registry: SmtDatatypes, priv
         return result
     }
 
-    private fun termDepth(value: SmtValue): Int = datatypeValueDepth(value) { values.checkpoint() }
+    private fun termDepth(value: SmtValue): Int = datatypeValueDepth(value, depths) { values.checkpoint() }
 }
 
-private fun datatypeValueDepth(root: SmtValue, step: () -> Unit): Int {
-    val work = ArrayDeque<Pair<SmtValue, Int>>()
-    work.addLast(root to 0)
-    var maximum = 0
+internal fun datatypeValueDepth(
+    root: SmtValue,
+    depths: MutableMap<IdentityKey, Int> = HashMap(),
+    step: () -> Unit,
+): Int {
+    val work = ArrayDeque<SmtValue>()
+    work.addLast(root)
     while (work.isNotEmpty()) {
         step()
-        val (value, parent) = work.removeLast()
-        when (value) {
-            is SmtValue.Application -> {
-                if (parent == Int.MAX_VALUE) throw SmtSourceCheckingUnavailable()
-                val depth = parent + 1
-                maximum = maxOf(maximum, depth)
-                for (argument in value.arguments) work.addLast(argument to depth)
-            }
-            is SmtValue.Array -> {
-                work.addLast(value.default to parent)
-                for ((index, element) in value.entries) {
-                    work.addLast(index to parent)
-                    work.addLast(element to parent)
-                }
-            }
-            else -> Unit
+        val node = work.last()
+        val key = IdentityKey(node)
+        if (key in depths) {
+            work.removeLast()
+            continue
         }
+        val children = if (node is SmtValue.Application || node is SmtValue.Array) node.parts() else emptyList()
+        var missing = false
+        for (child in children) {
+            if (IdentityKey(child) !in depths) {
+                work.addLast(child)
+                missing = true
+            }
+        }
+        if (missing) continue
+        work.removeLast()
+        val inside = children.maxOfOrNull { depths.getValue(IdentityKey(it)) } ?: 0
+        if (node is SmtValue.Application && inside == Int.MAX_VALUE) throw SmtSourceCheckingUnavailable()
+        depths[key] = if (node is SmtValue.Application) inside + 1 else inside
     }
-    return maximum
+    return depths.getValue(IdentityKey(root))
 }
 
 internal fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =

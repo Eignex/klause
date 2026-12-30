@@ -4,6 +4,8 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.solver.source.SourceWitnessValidator
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
+import com.eignex.klause.util.IdentityPair
 import com.eignex.klause.util.stoppedAfter
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -122,15 +124,22 @@ sealed interface SmtValue {
         override fun equals(other: Any?): kotlin.Boolean {
             if (this === other) return true
             if (other !is Application) return false
+            if (constructor != other.constructor || arguments.size != other.arguments.size) return false
+            if (arguments.isEmpty()) return true
             val left = ArrayDeque<SmtValue>()
             val right = ArrayDeque<SmtValue>()
-            left.addLast(this)
-            right.addLast(other)
+            val seen = HashSet<IdentityPair>()
+            seen.add(IdentityPair(this, other))
+            for (i in arguments.lastIndex downTo 0) {
+                left.addLast(arguments[i])
+                right.addLast(other.arguments[i])
+            }
             while (left.isNotEmpty()) {
                 val a = left.removeLast()
                 val b = right.removeLast()
                 if (a === b) continue
                 if (a is Application && b is Application) {
+                    if (!seen.add(IdentityPair(a, b))) continue
                     if (a.constructor != b.constructor || a.arguments.size != b.arguments.size) return false
                     for (i in a.arguments.lastIndex downTo 0) {
                         left.addLast(a.arguments[i])
@@ -144,23 +153,45 @@ sealed interface SmtValue {
         }
 
         override fun hashCode(): Int {
-            var result = 1
-            val work = ArrayDeque<SmtValue>()
-            work.addLast(this)
-            while (work.isNotEmpty()) {
-                when (val node = work.removeLast()) {
-                    is Application -> {
-                        result = 31 * result + node.constructor.hashCode()
-                        result = 31 * result + node.arguments.size
-                        for (i in node.arguments.lastIndex downTo 0) {
-                            work.addLast(node.arguments[i])
-                        }
+            if (arguments.isEmpty()) return 31 * constructor.hashCode()
+            val hashes = HashMap<IdentityKey, Int>()
+            val stack = ArrayList<Application>()
+            val indices = ArrayList<Int>()
+            stack.add(this)
+            indices.add(0)
+            while (stack.isNotEmpty()) {
+                val top = stack.lastIndex
+                val node = stack[top]
+                val nodeKey = IdentityKey(node)
+                if (nodeKey in hashes) {
+                    stack.removeAt(top)
+                    indices.removeAt(top)
+                    continue
+                }
+                val idx = indices[top]
+                if (idx < node.arguments.size) {
+                    indices[top] = idx + 1
+                    val child = node.arguments[idx]
+                    if (child is Application && child.arguments.isNotEmpty() && IdentityKey(child) !in hashes) {
+                        stack.add(child)
+                        indices.add(0)
                     }
-
-                    else -> result = 31 * result + node.hashCode()
+                } else {
+                    stack.removeAt(top)
+                    indices.removeAt(top)
+                    var result = node.constructor.hashCode()
+                    for (arg in node.arguments) {
+                        val argHash = if (arg is Application && arg.arguments.isNotEmpty()) {
+                            hashes.getValue(IdentityKey(arg))
+                        } else {
+                            arg.hashCode()
+                        }
+                        result = 31 * result + argHash
+                    }
+                    hashes[nodeKey] = 31 * result + node.arguments.size
                 }
             }
-            return result
+            return hashes.getValue(IdentityKey(this))
         }
     }
 
