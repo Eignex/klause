@@ -10,6 +10,7 @@ import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -177,7 +178,7 @@ class CoveragePolicyTest {
                 get() = SolveStats(
                     ls = LocalSearchStats(
                         moves = SumResult(slices[1] * 10.0),
-                        incumbentViolation = 1_000.0 / (slices[1] + 1),
+                        incumbentViolation = 1_000_000.0 * 0.5.pow(slices[1]),
                     ),
                 )
         }
