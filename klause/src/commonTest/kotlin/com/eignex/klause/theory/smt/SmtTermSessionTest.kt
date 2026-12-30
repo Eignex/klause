@@ -574,7 +574,7 @@ class SmtTermSessionTest {
     }
 
     @Test
-    fun `refutations inside pushed scopes should remain unsatisfiable until popped and then succeed`() {
+    fun `EUF refutation inside a pushed scope should remain unsatisfiable until popped and then succeed`() {
         SmtTermSession().use { smt ->
             val sort = SmtTermSort.Uninterpreted("U")
             val f = smt.declareFun("f", listOf(sort), sort)
@@ -582,8 +582,6 @@ class SmtTermSessionTest {
             val v = smt.declareConst("v", sort)
             val w = smt.declareConst("w", sort)
             val fw = smt.apply(f, listOf(w))
-            val x = smt.declareConst("x", SmtTermSort.Bool)
-            val y = smt.declareConst("y", SmtTermSort.Bool)
 
             smt.push()
             smt.assertFormula(smt.not(smt.eq(smt.apply(f, listOf(v)), smt.apply(f, listOf(u)))))
@@ -594,6 +592,14 @@ class SmtTermSessionTest {
             }
             smt.pop()
             assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `Boolean clause refutation inside a pushed scope should remain unsatisfiable until popped and then succeed`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Bool)
+            val y = smt.declareConst("y", SmtTermSort.Bool)
 
             smt.push()
             smt.assertFormula(smt.or(listOf(x, y)))

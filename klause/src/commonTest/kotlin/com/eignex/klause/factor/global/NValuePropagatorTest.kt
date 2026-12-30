@@ -340,43 +340,68 @@ class NValuePropagatorTest {
         assertEquals(IntDomain(1, 1), state.intDomains[1])
     }
 
-    @Test
-    fun `kernel squeeze reasons should cite the next window representative at the frontier`() {
-        for (mode in listOf(NValue.Mode.Eq, NValue.Mode.AtMost)) {
-            val lowerDeduction = nvalueProblem(
-                xsDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(1, 3), IntDomain(2, 4)),
-                nDomain = IntDomain(2, 2),
-                mode = mode,
-            )
-            assertEquals(
-                Outcome.DEDUCTION,
-                PropagationReasonOracle.assertReasonsImply(lowerDeduction, "lower-deduction-$mode") { state ->
-                    state.tightenIntMin(3, 4)
-                },
-            )
-
-            val upperDeduction = nvalueProblem(
-                xsDomains = arrayOf(IntDomain(3, 4), IntDomain(1, 4), IntDomain(1, 3), IntDomain(0, 2)),
-                nDomain = IntDomain(2, 2),
-                mode = mode,
-            )
-            assertEquals(
-                Outcome.DEDUCTION,
-                PropagationReasonOracle.assertReasonsImply(upperDeduction, "upper-deduction-$mode") { state ->
-                    state.tightenIntMax(3, 0)
-                },
-            )
-
-            val lowerConflict = intProblem(
-                NValue(n = 1, xs = intArrayOf(0, 1, 2, 3), mode = mode),
-                IntDomain(2, 2), IntDomain(2, 3), IntDomain(3, 4), IntDomain(4, 7),
-            )
-            assertEquals(
-                Outcome.CONFLICT,
-                PropagationReasonOracle.assertReasonsImply(lowerConflict, "lower-conflict-$mode") { state ->
-                    state.tightenIntMin(2, 4) && state.tightenIntMin(3, 5)
-                },
-            )
-        }
+    private fun assertLowerFrontierDeductionReason(mode: NValue.Mode) {
+        val problem = nvalueProblem(
+            xsDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 3), IntDomain(1, 3), IntDomain(2, 4)),
+            nDomain = IntDomain(2, 2),
+            mode = mode,
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "lower-deduction-$mode") { state ->
+                state.tightenIntMin(3, 4)
+            },
+        )
     }
+
+    private fun assertUpperFrontierDeductionReason(mode: NValue.Mode) {
+        val problem = nvalueProblem(
+            xsDomains = arrayOf(IntDomain(3, 4), IntDomain(1, 4), IntDomain(1, 3), IntDomain(0, 2)),
+            nDomain = IntDomain(2, 2),
+            mode = mode,
+        )
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "upper-deduction-$mode") { state ->
+                state.tightenIntMax(3, 0)
+            },
+        )
+    }
+
+    private fun assertLowerFrontierConflictReason(mode: NValue.Mode) {
+        val problem = intProblem(
+            NValue(n = 1, xs = intArrayOf(0, 1, 2, 3), mode = mode),
+            IntDomain(2, 2), IntDomain(2, 3), IntDomain(3, 4), IntDomain(4, 7),
+        )
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "lower-conflict-$mode") { state ->
+                state.tightenIntMin(2, 4) && state.tightenIntMin(3, 5)
+            },
+        )
+    }
+
+    @Test
+    fun `lower pass kernel squeeze deduction should cite the next window representative for eq`() =
+        assertLowerFrontierDeductionReason(NValue.Mode.Eq)
+
+    @Test
+    fun `lower pass kernel squeeze deduction should cite the next window representative for at most`() =
+        assertLowerFrontierDeductionReason(NValue.Mode.AtMost)
+
+    @Test
+    fun `upper pass kernel squeeze deduction should cite the next window representative for eq`() =
+        assertUpperFrontierDeductionReason(NValue.Mode.Eq)
+
+    @Test
+    fun `upper pass kernel squeeze deduction should cite the next window representative for at most`() =
+        assertUpperFrontierDeductionReason(NValue.Mode.AtMost)
+
+    @Test
+    fun `lower pass kernel squeeze conflict should cite the next window representative for eq`() =
+        assertLowerFrontierConflictReason(NValue.Mode.Eq)
+
+    @Test
+    fun `lower pass kernel squeeze conflict should cite the next window representative for at most`() =
+        assertLowerFrontierConflictReason(NValue.Mode.AtMost)
 }

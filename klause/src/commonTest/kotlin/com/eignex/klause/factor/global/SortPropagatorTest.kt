@@ -262,25 +262,28 @@ class SortPropagatorTest {
     }
 
     @Test
-    fun `sort deductions with a shared variable snapping across a gap should be implied by their reasons`() {
-        val upperProblem = intProblem(
+    fun `sort upper gap snap with a shared variable should be implied by its reasons`() {
+        val problem = intProblem(
             Sort(xs = intArrayOf(1, 0), ys = intArrayOf(0, 2)),
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(1, 3),
         )
         assertEquals(
             Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(upperProblem, "sort-aliased-upper") { state ->
+            PropagationReasonOracle.assertReasonsImply(problem, "sort-aliased-upper") { state ->
                 state.excludeIntValue(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMax(2, 2)
             },
         )
+    }
 
-        val lowerProblem = intProblem(
+    @Test
+    fun `sort lower gap snap with a shared variable should be implied by its reasons`() {
+        val problem = intProblem(
             Sort(xs = intArrayOf(1, 0), ys = intArrayOf(2, 0)),
             IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2),
         )
         assertEquals(
             Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(lowerProblem, "sort-aliased-lower") { state ->
+            PropagationReasonOracle.assertReasonsImply(problem, "sort-aliased-lower") { state ->
                 state.excludeIntValue(0, 2) && state.tightenIntMin(1, 2) && state.tightenIntMin(2, 1)
             },
         )
