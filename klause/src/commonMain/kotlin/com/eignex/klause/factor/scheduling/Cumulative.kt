@@ -14,7 +14,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntHashSet
@@ -35,7 +34,7 @@ import com.eignex.util.collections.IntIntMap
  *  - A task whose duration is not positive consumes no resource and imposes no constraint.
  *  - Any task with `resources(i) > capacity` makes the problem infeasible.
  *
- * The local-search [Invariant.violationDegree] is the compressed overage
+ * The local-search violation degree is the compressed overage
  * `Σ_t max(0, usage(t) − capacity)`, so broken assignments rank by total energy overflow.
  *
  * Propagation is time-tabling over compulsory parts `[lst_i, ect_i)`, paired with Θ-tree edge-finding

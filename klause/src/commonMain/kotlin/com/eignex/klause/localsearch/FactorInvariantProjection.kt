@@ -1,7 +1,6 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.Reified
-import com.eignex.klause.factor.ReifiedInvariant
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
@@ -10,22 +9,28 @@ import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
 import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.factor.circuit.Circuit
-import com.eignex.klause.factor.circuit.CircuitInvariant
-import com.eignex.klause.factor.circuit.SubcircuitInvariant
 import com.eignex.klause.factor.global.*
-import com.eignex.klause.factor.objective.FloatObjectiveBoundInvariant
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
-import com.eignex.klause.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.table.internals.TableGroupCache
 import com.eignex.klause.factor.toIntIntMap
 import com.eignex.klause.factor.tree.RootedTree
-import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LongConsts
+import com.eignex.klause.localsearch.factor.ReifiedInvariant
+import com.eignex.klause.localsearch.factor.arithmetic.*
+import com.eignex.klause.localsearch.factor.bool.*
+import com.eignex.klause.localsearch.factor.circuit.CircuitInvariant
+import com.eignex.klause.localsearch.factor.circuit.SubcircuitInvariant
+import com.eignex.klause.localsearch.factor.global.*
+import com.eignex.klause.localsearch.factor.objective.FloatObjectiveBoundInvariant
+import com.eignex.klause.localsearch.factor.objective.ObjectiveBoundInvariant
+import com.eignex.klause.localsearch.factor.scheduling.*
+import com.eignex.klause.localsearch.factor.table.*
+import com.eignex.klause.localsearch.factor.tree.RootedTreeInvariant
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 

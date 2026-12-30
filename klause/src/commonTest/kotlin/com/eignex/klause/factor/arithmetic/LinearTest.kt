@@ -19,6 +19,7 @@ import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.factor.arithmetic.scoringView
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.propagation.PropagationResult

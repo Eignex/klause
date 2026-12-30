@@ -1,0 +1,114 @@
+package com.eignex.klause.localsearch.factor.global
+
+import com.eignex.klause.factor.global.GlobalCardinality
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.solution.Move
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class GlobalCardinalityInvariantTest {
+
+    private fun problem(
+        xs: IntArray,
+        cover: IntArray,
+        countLow: IntArray,
+        countHigh: IntArray,
+        domainHi: Int = 5,
+    ): Problem {
+        val n = xs.size
+        return intProblem(
+            GlobalCardinality(
+                xs,
+                LongArray(cover.size) { cover[it].toLong() },
+                countLow = countLow,
+                countHigh = countHigh,
+            ),
+            *Array(n) { IntDomain(0, domainHi.toLong()) },
+        )
+    }
+
+    @Test
+    fun `violation degree should equal total count deviation`() {
+        // Both covered values are 2 short of their lower count.
+        val p = problem(intArrayOf(0, 1, 2), intArrayOf(1, 2), intArrayOf(2, 2), intArrayOf(3, 3))
+        val state = LocalSearchState(p.bake(), Random(0))
+        state.assignAndRecompute(0, 0, 0)
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertEquals(4, state.factors[0].violationDegree(state, 0))
+    }
+
+    @Test
+    fun `over-count repair should target only values below their upper bound when the bounds are tight`() {
+        val p = problem(
+            xs = intArrayOf(0, 1, 2, 3, 4, 5),
+            cover = intArrayOf(1, 2, 3),
+            countLow = intArrayOf(1, 1, 1),
+            countHigh = intArrayOf(2, 2, 2),
+            domainHi = 3,
+        )
+        val state = LocalSearchState(p.bake(), Random(0))
+        for ((x, v) in longArrayOf(1, 1, 1, 2, 2, 3).withIndex()) state.assignment.setInt(x, v)
+        state.recompute()
+        val sink = MoveSink()
+
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+
+        assertEquals(setOf<Move>(Move.IntSet(0, 3), Move.IntSet(1, 3), Move.IntSet(2, 3)), sink.list.toSet())
+    }
+
+    @Test
+    fun `over-count repair should fall back to a value outside the cover when every cover value is full`() {
+        val p = problem(
+            xs = intArrayOf(0, 1, 2),
+            cover = intArrayOf(0, 1),
+            countLow = intArrayOf(0, 0),
+            countHigh = intArrayOf(1, 1),
+            domainHi = 3,
+        )
+        val state = LocalSearchState(p.bake(), Random(0))
+        for ((x, v) in longArrayOf(0, 0, 1).withIndex()) state.assignment.setInt(x, v)
+        state.recompute()
+        val sink = MoveSink()
+
+        state.factors[0].proposeRepairMoves(state, 0, sink)
+
+        assertEquals(setOf<Move>(Move.IntSet(0, 2), Move.IntSet(1, 2)), sink.list.toSet())
+    }
+
+    @Test
+    fun `moving to a repeated cover value should satisfy both count entries`() {
+        val p = problem(intArrayOf(0), intArrayOf(1, 1), intArrayOf(1, 1), intArrayOf(1, 1))
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+        state.assignment.setInt(0, 0)
+        state.recompute()
+
+        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 1)
+        state.apply(Move.IntSet(0, 1))
+
+        assertEquals(-2, delta)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `a saturated repeated count deviation should retain the closed cover violation`() {
+        val factor = GlobalCardinality(intArrayOf(0, 1), longArrayOf(1, 1), countVars = intArrayOf(2, 3), closed = true)
+        val expected = Long.MIN_VALUE + 1
+        val domains = arrayOf(IntDomain(1, 1), IntDomain(2, 2), IntDomain(expected, expected), IntDomain(1, 1))
+        val p = Problem(0, domains.size, domains, arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(p), Random(0))
+        for (v in domains.indices) state.assignment.setInt(v, domains[v].min)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+    }
+}

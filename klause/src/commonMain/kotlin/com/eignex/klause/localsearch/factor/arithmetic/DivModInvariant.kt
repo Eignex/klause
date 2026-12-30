@@ -1,0 +1,90 @@
+package com.eignex.klause.localsearch.factor.arithmetic
+
+import com.eignex.klause.factor.arithmetic.DivMod
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.factor.RescoredInvariant
+import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.solution.Move
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.abs
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.div
+import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.negate
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedDistance
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toLongExact
+
+internal class DivModInvariant(private val relation: DivMod) : RescoredInvariant() {
+    private fun error(expected: BigInt, actual: Long): Long =
+        if (expected.fitsLong()) saturatedDistance(expected.toLongExact(), actual) else Long.MAX_VALUE
+
+    private inline fun grade(state: LocalSearchState, value: (Int) -> Long): Int {
+        val wordDivisor = relation.divisor?.let(value)
+            ?: relation.constantDivisor?.takeIf { it.fitsLong() }?.toLongExact()
+        if (wordDivisor != null) {
+            relation.withWordOutputs(value(relation.dividend), wordDivisor) { quotient, remainder ->
+                val error = saturatedAdd(
+                    saturatedDistance(quotient, value(relation.quotient)),
+                    saturatedDistance(remainder, value(relation.remainder)),
+                )
+                return compressViolation(error, state.violationSoftCap)
+            }
+            return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
+        }
+        val outputs = checkNotNull(relation.outputs(bigIntOf(value(relation.dividend)),
+            checkNotNull(relation.constantDivisor)))
+        return compressViolation(saturatedAdd(error(outputs.first, value(relation.quotient)),
+            error(outputs.second, value(relation.remainder))), state.violationSoftCap)
+    }
+
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int =
+        grade(state) { if (it == changed) value else state.assignment.intValue(it) }
+
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        val current = score(state)
+        if (current == 0) return
+        val a = state.assignment.intValue(relation.dividend)
+        val b = relation.divisor?.let { bigIntOf(state.assignment.intValue(it)) }
+            ?: checkNotNull(relation.constantDivisor)
+        val outputs = relation.outputs(bigIntOf(a), b)
+        val changes = linkedMapOf<Int, Long>()
+        fun candidate(variable: Int, value: BigInt) {
+            if (value.fitsLong()) sink.propose(state, variable, value.toLongExact(), current)
+        }
+        if (outputs != null) {
+            candidate(relation.quotient, outputs.first)
+            candidate(relation.remainder, outputs.second)
+            if (outputs.first.fitsLong() && outputs.second.fitsLong() &&
+                (relation.quotient != relation.remainder || outputs.first == outputs.second)) {
+                changes[relation.quotient] = outputs.first.toLongExact()
+                changes[relation.remainder] = outputs.second.toLongExact()
+                if (changes.all { (v, value) -> value in state.rootDomains[v] } &&
+                    grade(state) { changes[it] ?: state.assignment.intValue(it) } <= current) {
+                    val parts = changes.filter { (v, value) -> value != state.assignment.intValue(v) }
+                        .map { (v, value) -> Move.IntSet(v, value) }
+                    if (parts.isNotEmpty()) sink.addChannelingCompound(state, parts)
+                }
+            }
+        }
+        val quotient = bigIntOf(state.assignment.intValue(relation.quotient))
+        val remainder = bigIntOf(state.assignment.intValue(relation.remainder))
+        candidate(relation.dividend, b * quotient + remainder)
+        relation.divisor?.let { variable ->
+            if (!quotient.isZero()) {
+                val numerator = bigIntOf(a) - remainder
+                val target = numerator / quotient
+                if (target * quotient == numerator) candidate(variable, target)
+            }
+            val magnitude = remainder.abs() + BIG_ONE
+            candidate(variable, magnitude)
+            candidate(variable, magnitude.negate())
+        }
+    }
+}

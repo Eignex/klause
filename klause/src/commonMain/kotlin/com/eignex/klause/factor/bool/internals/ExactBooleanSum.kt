@@ -1,6 +1,5 @@
 package com.eignex.klause.factor.bool.internals
 
-import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
@@ -70,12 +69,5 @@ internal class ExactBooleanSum(constants: IntegralConstants, literals: IntArray)
             PbOp.GE -> sign >= 0
             PbOp.EQ -> sign == 0
         }
-    }
-
-    fun degree(value: ExactIntSum, scratch: ExactIntSum, op: PbOp, softCap: Int): Int {
-        if (holds(value, op)) return 0
-        scratch.copyFrom(value)
-        if (longCoeffs != null) scratch.subtract(longBound) else scratch.subtract(bound)
-        return compressViolation(scratch.saturatedAbsLong(), softCap)
     }
 }

@@ -1,0 +1,72 @@
+package com.eignex.klause.localsearch.factor.bool
+
+import com.eignex.klause.factor.CoeffLookup
+import com.eignex.klause.factor.bool.internals.buildParityByVar
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.localsearch.Invariant
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+
+internal class XorInvariant(
+    private val boolVars: IntArray,
+    private val literals: IntArray,
+    private val targetParity: Int,
+) : Invariant {
+
+    // Occurrence count in `literals`, mod 2.
+    private val parityByVar: CoeffLookup = buildParityByVar(boolVars, literals)
+
+    private fun parityOf(v: Int): Int = parityByVar.coeffOf(v)
+
+    override fun initialize(state: LocalSearchState, factorId: Int) {
+        var parity = 0
+        for (lit in literals) {
+            if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) parity = parity xor 1
+        }
+        state.intPayload[factorId] = parity
+    }
+
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
+        state.intPayload[factorId] != targetParity
+
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        val parity = state.intPayload[factorId]
+        val newParity = parity xor parityOf(boolVar)
+        val wasViolated = parity != targetParity
+        val willViolate = newParity != targetParity
+        return (if (willViolate) 1 else 0) - (if (wasViolated) 1 else 0)
+    }
+
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        state.intPayload[factorId] = state.intPayload[factorId] xor parityOf(boolVar)
+    }
+
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (state.intPayload[factorId] == targetParity) return
+        for (v in boolVars) {
+            if (parityOf(v) == 1) sink.addBoolFlip(v)
+        }
+    }
+
+    override val maintainsBreakMakeIncrementally: Boolean get() = true
+
+    // A flip with parity contribution 1 flips violation and swaps break and make for every contributing var.
+    override fun updateBoolBreakMakeForFlip(state: LocalSearchState, factorId: Int, flippedVar: Int) {
+        if (parityOf(flippedVar) == 0) return
+        val newParity = state.intPayload[factorId]
+        val nowViolated = newParity != targetParity
+        if (nowViolated) {
+            for (v in boolVars) {
+                if (parityOf(v) == 0) continue
+                state.boolBreakCount[v]--
+                state.boolMakeCount[v]++
+            }
+        } else {
+            for (v in boolVars) {
+                if (parityOf(v) == 0) continue
+                state.boolMakeCount[v]--
+                state.boolBreakCount[v]++
+            }
+        }
+    }
+}

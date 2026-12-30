@@ -6,7 +6,6 @@ import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -19,7 +18,7 @@ import com.eignex.util.collections.toSortedIntArray
  *
  * Each generator is a kind-preserving permutation `(intImage, boolImage)` over the current variable ids; an
  * identity entry fixes the variable. The factor watches only the group's support. Its local-search projection is
- * [NoInvariant]: symmetry breaking is backtrack-only.
+ * inert: symmetry breaking is backtrack-only.
  */
 class SymmetryHandling internal constructor(
     /** The generators, each `(intImage, boolImage)` over the current variable ids. */

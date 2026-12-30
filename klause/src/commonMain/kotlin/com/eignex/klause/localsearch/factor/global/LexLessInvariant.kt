@@ -1,0 +1,114 @@
+package com.eignex.klause.localsearch.factor.global
+
+import com.eignex.klause.factor.global.GLOBAL_MOVE_ATTEMPT_STRIDE
+import com.eignex.klause.factor.global.GLOBAL_STRUCTURED_MOVE_CAP
+import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.localsearch.factor.RescoredInvariant
+import com.eignex.klause.localsearch.factor.compressViolation
+import com.eignex.klause.localsearch.randomCandidate
+import com.eignex.klause.solution.Move
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.numbers.saturatedSub
+
+internal class LexLessInvariant(private val xs: IntArray, private val ys: IntArray, private val strict: Boolean) :
+    RescoredInvariant() {
+
+    override val providesImplicitNeighbourhood: Boolean get() = true
+
+    override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (score(state) == 0) return
+        val len = minOf(xs.size, ys.size)
+        var k = -1
+        for (i in 0 until len) {
+            val a = state.assignment.intValue(xs[i])
+            val b = state.assignment.intValue(ys[i])
+            if (a != b) {
+                k = i
+                break
+            }
+        }
+        if (k < 0) {
+            proposePrefixBreak(state, sink, 0)
+            return
+        }
+        val a = state.assignment.intValue(xs[k])
+        val b = state.assignment.intValue(ys[k])
+        if (a < b) return
+        val xV = xs[k]
+        val yV = ys[k]
+        val dx = state.rootDomains[xV]
+        val dy = state.rootDomains[yV]
+        sink.proposeWithin(state, xV, limit = if (strict) b - 1 else b, lowering = true)
+        sink.proposeWithin(state, yV, limit = if (strict) a + 1 else a, lowering = false)
+        if (xV != yV && b in dx && a in dy) {
+            sink.addCompound(listOf(Move.IntSet(xV, b), Move.IntSet(yV, a)))
+        }
+        if (a > dx.min) sink.addChannelingIntSet(state, xV, dx.lower(a))
+        if (b < dy.max) sink.addChannelingIntSet(state, yV, dy.higher(b))
+    }
+
+    override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        val len = minOf(xs.size, ys.size)
+        var k = -1
+        for (i in 0 until len) {
+            if (state.assignment.intValue(xs[i]) != state.assignment.intValue(ys[i])) {
+                k = i
+                break
+            }
+        }
+        if (k < 0) return
+        val prefix = IntHashSet()
+        for (i in 0..k) {
+            prefix.add(xs[i])
+            prefix.add(ys[i])
+        }
+        attemptMoves(GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) {
+            state.checkScoringWork()
+            val arr = if (state.rng.nextBoolean()) xs else ys
+            if (k + 1 >= arr.size) return@attemptMoves false
+            val vId = arr[k + 1 + state.rng.nextInt(arr.size - (k + 1))]
+            if (prefix.contains(vId)) return@attemptMoves false
+            val cur = state.assignment.intValue(vId)
+            val pick = state.rootDomains[vId].randomCandidate(state) { it != cur }
+            sink.addChannelingIntSet(state, vId, pick ?: return@attemptMoves false)
+            true
+        }
+    }
+
+    override fun score(state: LocalSearchState, changed: Int, value: Long): Int {
+        val len = minOf(xs.size, ys.size)
+        for (i in 0 until len) {
+            val a = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
+            val b = if (ys[i] == changed) value else state.assignment.intValue(ys[i])
+            if (a < b) return 0
+            if (a > b) return compressViolation(saturatedSub(a, b), state.violationSoftCap)
+        }
+        return when {
+            xs.size == ys.size -> if (strict) 1 else 0
+            xs.size < ys.size -> 0
+            else -> 1
+        }
+    }
+
+    private fun proposePrefixBreak(state: LocalSearchState, sink: MoveSink, startK: Int) {
+        val len = minOf(xs.size, ys.size)
+        for (i in startK until len) {
+            val a = state.assignment.intValue(xs[i])
+            val b = state.assignment.intValue(ys[i])
+            val dx = state.rootDomains[xs[i]]
+            val dy = state.rootDomains[ys[i]]
+            var added = false
+            if (a > dx.min) {
+                sink.addChannelingIntSet(state, xs[i], dx.lower(a))
+                added = true
+            }
+            if (b < dy.max) {
+                sink.addChannelingIntSet(state, ys[i], dy.higher(b))
+                added = true
+            }
+            if (added) return
+        }
+    }
+}
