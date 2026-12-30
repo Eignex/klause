@@ -432,4 +432,23 @@ class NativeWatchListsTest {
         val reopenedFirstPage = watches.append(3, packNativeWatch(5, 2))
         assertEquals(firstOnSecondPage, reopenedFirstPage)
     }
+
+    @Test
+    fun `logical directory growth should charge at unaligned block boundaries once per tail lifetime`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 8)
+        for (i in 0 until 14) watches.append(0, packNativeWatch(i + 2, 6))
+
+        // With source capacity 2, overflow index 14 opens logical page 1 while the flat array stays size 16.
+        val firstSecondBlockWork = watches.append(0, packNativeWatch(16, 6))
+        watches.removeLast(0)
+        val reopenedSecondBlockWork = watches.append(0, packNativeWatch(17, 6))
+
+        assertTrue(firstSecondBlockWork > reopenedSecondBlockWork)
+
+        watches.truncateTo(0, 2)
+        for (i in 0 until 14) watches.append(0, packNativeWatch(i + 18, 6))
+        val afterTailResetWork = watches.append(0, packNativeWatch(32, 6))
+
+        assertEquals(firstSecondBlockWork, afterTailResetWork)
+    }
 }

@@ -44,6 +44,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     // Tracks live tail holders per 64-literal page so overflow setup work stays invariant to the flat layout.
     private var tailPageUsed = ByteArray(holderCount)
+
+    // Bit 7 records first-block expansion past the initial slot count; low bits record the logical directory shift.
+    private var logicalOverflowState = ByteArray(0)
     private var learnedPrefixPages: Array<IntArray?>? = null
     private var learnedPrefixUsed: ByteArray? = null
 
@@ -60,6 +63,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val page = lit ushr TAIL_SHIFT
         val used = tailPageUsed[page].toInt()
         if (used > 0) tailPageUsed[page] = (used - 1).toByte()
+        if (logicalOverflowState.isNotEmpty()) logicalOverflowState[lit] = 0
     }
 
     fun growLiterals(newLiteralCount: Int) {
@@ -69,6 +73,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val newHolderCount = ((newLiteralCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
         if (overflow.isNotEmpty() && newLiteralCount > overflow.size) {
             overflow = overflow.copyOf(maxOf(newLiteralCount, overflow.size * 2))
+        }
+        if (logicalOverflowState.isNotEmpty() && newLiteralCount > logicalOverflowState.size) {
+            logicalOverflowState = logicalOverflowState.copyOf(maxOf(newLiteralCount, logicalOverflowState.size * 2))
         }
         if (newHolderCount > tailRetired.size) {
             val nextSize = maxOf(newHolderCount, tailRetired.size * 2)
@@ -345,13 +352,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             if (!hadTail) work += noteTailAdded(lit)
             updatePromotedTailCredit(flat.size, overflowIndex, overflowIndex + 1)
             flat[index] = entry
-            work += logicalPromotedAppendWork(overflowIndex, capacity)
+            work += logicalOverflowAppendWork(lit, overflowIndex, capacity)
         } else {
             val overflowIndex = index - capacity
-            val priorSize = if (overflow.isNotEmpty()) overflow[lit]?.size ?: 0 else 0
             val entries = ensureOverflowSlot(lit, overflowIndex)
             if (!hadTail) work += noteTailAdded(lit)
-            work += logicalOverflowAppendWork(overflowIndex, capacity, priorSize, entries.size)
+            work += logicalOverflowAppendWork(lit, overflowIndex, capacity)
             entries[overflowIndex] = entry
             overflowEntries = entries
         }
@@ -672,38 +678,49 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return ((tailSize - 1 + (capacity and OVERFLOW_WORK_PAGE_MASK)) ushr OVERFLOW_WORK_PAGE_SHIFT) + 1
     }
 
-    private fun logicalPromotedAppendWork(overflowIndex: Int, capacity: Int): Long {
-        val pageOffset = capacity and OVERFLOW_WORK_PAGE_MASK
-        val pos = overflowIndex + pageOffset
-        val page = pos ushr OVERFLOW_WORK_PAGE_SHIFT
-        val slot = if (page == 0) overflowIndex else pos and OVERFLOW_WORK_PAGE_MASK
-        return when {
-            page > 0 && slot == 0 -> 1L + OVERFLOW_WORK_PAGE_SIZE * 2L + 4L
-            page == 0 && slot == 0 ->
-                1L + minOf(OVERFLOW_WORK_PAGE_SIZE - pageOffset, NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) * 2L + 4L
-            else -> 1L
-        }
-    }
-
-    private fun logicalOverflowAppendWork(overflowIndex: Int, capacity: Int, priorSize: Int, newSize: Int): Long {
+    private fun logicalOverflowAppendWork(lit: Int, overflowIndex: Int, capacity: Int): Long {
         val pageOffset = capacity and OVERFLOW_WORK_PAGE_MASK
         val pos = overflowIndex + pageOffset
         val page = pos ushr OVERFLOW_WORK_PAGE_SHIFT
         val slot = if (page == 0) overflowIndex else pos and OVERFLOW_WORK_PAGE_MASK
         var work = 1L
         if (page > 0 && slot == 0) {
-            if (newSize != priorSize && (page and (page - 1)) == 0) work += page * 3L + 1L
+            val states = ensureLogicalOverflowState()
+            val raw = states[lit].toInt()
+            var dirShift = raw and LOGICAL_DIR_SHIFT_MASK
+            val slots = 1 shl dirShift
+            if (page >= slots) {
+                work += slots * 3L + 1L
+                while ((1 shl dirShift) <= page) dirShift++
+                states[lit] = ((raw and LOGICAL_FIRST_PAGE_EXPANDED) or dirShift).toByte()
+            }
             work += OVERFLOW_WORK_PAGE_SIZE * 2L + 4L
         } else if (page == 0) {
-            val initial = minOf(OVERFLOW_WORK_PAGE_SIZE - pageOffset, NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
-            if (priorSize == 0) {
+            val firstMax = OVERFLOW_WORK_PAGE_SIZE - pageOffset
+            val initial = minOf(firstMax, NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
+            if (slot == 0) {
+                if (logicalOverflowState.isNotEmpty()) {
+                    val raw = logicalOverflowState[lit].toInt()
+                    if ((raw and LOGICAL_FIRST_PAGE_EXPANDED) != 0) {
+                        logicalOverflowState[lit] = (raw and LOGICAL_DIR_SHIFT_MASK).toByte()
+                    }
+                }
                 work += initial * 2L + 4L
-            } else if (priorSize <= initial && newSize > priorSize) {
-                work += (OVERFLOW_WORK_PAGE_SIZE - pageOffset) * 2L + initial + 4L
+            } else if (slot == initial && initial < firstMax) {
+                val states = ensureLogicalOverflowState()
+                val raw = states[lit].toInt()
+                if ((raw and LOGICAL_FIRST_PAGE_EXPANDED) == 0) {
+                    states[lit] = (raw or LOGICAL_FIRST_PAGE_EXPANDED).toByte()
+                    work += firstMax * 2L + initial + 4L
+                }
             }
         }
         return work
     }
+
+    private fun ensureLogicalOverflowState(): ByteArray =
+        if (logicalOverflowState.isNotEmpty()) logicalOverflowState
+        else ByteArray(literalCount).also { logicalOverflowState = it }
 
     fun truncateTo(lit: Int, count: Int) {
         val capacity = capacity(lit)
@@ -788,6 +805,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val OVERFLOW_WORK_PAGE_SHIFT = 4
         const val OVERFLOW_WORK_PAGE_SIZE = 1 shl OVERFLOW_WORK_PAGE_SHIFT
         const val OVERFLOW_WORK_PAGE_MASK = OVERFLOW_WORK_PAGE_SIZE - 1
+        const val LOGICAL_FIRST_PAGE_EXPANDED = 0x80
+        const val LOGICAL_DIR_SHIFT_MASK = 0x3F
         const val PROMOTED_LIST: Byte = 1
         const val RESTORED_LIST: Byte = -1
 
