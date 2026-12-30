@@ -19,7 +19,7 @@ fun SmtLibProblem.reconstructSessionModel(
 fun SmtLibProblem.reconstructSessionModel(
     assignment: OpenTheoryAssignment, cancellation: ExecutionControl = ExecutionControl.Never,
 ): SmtSessionModel = if (assignment is NativeSessionAssignment) {
-    (assignment.payload as SmtCapturedModel).under(cancellation)
+    (assignment.payload as SmtSessionWitness).sessionModel(cancellation)
 } else {
     retainSmtSessionModel(this, assignment::boolValue, assignment::intValue,
         { assignment.smtRealValue(it, cancellation) }, { assignment.smtExactRealValue(it, cancellation) }, cancellation)

@@ -310,6 +310,40 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
+    fun `polymorphic wide bitvector past the recorded clause limit should route to the lazy session and solve`() {
+        val wide = SmtLib.parse(
+            "(declare-sort-parameter A) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+
+        assertEquals(SourceExecutionKind.SESSION, invocation.executionKind)
+        val satisfied = assertIs<SourceAnswer.Satisfied>(result.answer)
+        val problem = assertIs<SmtLibProblem>(invocation.deferredMetadata)
+        val model = problem.reconstructSessionModel(satisfied.point)
+        assertEquals("true", model.evaluate(SExprReader("(= (bvmul x y) (_ bv0 512))").readAll().single()))
+    }
+
+    @Test
+    fun `zero decision limit on wide bitvector session route should still refute root contradiction`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (assert false) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.maxDecisions(0L))),
+        )
+
+        assertEquals(SourceAnswer.Infeasible, result.answer)
+    }
+
+    @Test
     fun `bound cancellation during factor lowering should stop bound inference without failing preparation`() {
         val document = SmtLib.parse(
             "(declare-const x Int) (assert (>= x 0)) (assert (<= x 10)) (assert (= x 5)) (check-sat)",

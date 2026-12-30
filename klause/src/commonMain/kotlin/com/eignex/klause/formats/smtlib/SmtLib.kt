@@ -86,7 +86,7 @@ data class SmtLibProblem(
         assignment: OpenTheoryAssignment,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): SmtSourceModel = if (assignment is NativeSessionAssignment) {
-        (assignment.payload as SmtCapturedModel).model
+        (assignment.payload as SmtSessionWitness).model
     } else {
         reconstructSmtModel(this, assignment::boolValue, assignment::intValue,
             { assignment.smtRealValue(it, cancellation) }, cancellation,

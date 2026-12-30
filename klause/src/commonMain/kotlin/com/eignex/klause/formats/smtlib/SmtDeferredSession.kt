@@ -28,11 +28,16 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 
+// Format-owned model payload carried inside [NativeSessionAssignment].
+internal class SmtSessionWitness(
+    val model: SmtSourceModel,
+    val sessionModel: (ExecutionControl) -> SmtSessionModel,
+)
+
 // Decides an SMT-LIB script directly in a lazy incremental session when eager clause recording
 // outgrew its lowering budget, preserving a complete lazy route for snapshot and API callers.
 internal fun deferredSmtSessionProblem(
-    commands: List<SExpr>,
-    captured: SmtReduction,
+    reduction: SmtReduction,
     settings: ProblemSettings,
     semantics: EffectiveSourceSemantics,
     cancellation: ExecutionControl,
@@ -40,7 +45,7 @@ internal fun deferredSmtSessionProblem(
     val boolVarNames = LinkedHashMap<String, Int>()
     val intVarNames = LinkedHashMap<String, Int>()
     val realVarNames = LinkedHashMap<String, Int>()
-    for (declaration in captured.declarations) {
+    for (declaration in reduction.declarations) {
         cancellation.polynomialSourceCheckpoint(1)
         if (declaration.parameters.isNotEmpty()) continue
         when (declaration.result) {
@@ -50,12 +55,18 @@ internal fun deferredSmtSessionProblem(
             else -> Unit
         }
     }
-    val sense = embeddedSmtObjectiveSense(commands)
+    val sense = embeddedSmtObjectiveSense(reduction.commands)
+    val sourceBindings = reduction.polymorphicModel?.bindings(reduction.bindings) ?: reduction.bindings
+    val originalSource = reduction.original?.let { SmtSourceSnapshot(it, reduction.polymorphicModel) }
     val nativeSession = SmtDeferredSession(
-        commands = withAssumptionsAsserted(commands),
+        commands = withAssumptionsAsserted(reduction.commands),
         boolVarNames = boolVarNames,
         intVarNames = intVarNames,
         realVarNames = realVarNames,
+        sourceBindings = sourceBindings,
+        originalSource = originalSource,
+        sourceChecks = reduction.checks,
+        hasPolymorphicModel = reduction.polymorphicModel != null,
         semantics = semantics,
         embeddedObjectiveSense = sense,
     )
@@ -66,8 +77,9 @@ internal fun deferredSmtSessionProblem(
         boolVarNames = boolVarNames,
         realVarNames = realVarNames,
         sense = sense ?: ObjectiveSense.MINIMIZE,
-        sourceBindings = captured.bindings,
-        originalSource = captured.original?.let(::SmtSourceSnapshot),
+        sourceBindings = sourceBindings,
+        originalSource = originalSource,
+        sourceChecks = reduction.checks,
     )
 }
 
@@ -76,6 +88,10 @@ private class SmtDeferredSession(
     private val boolVarNames: Map<String, Int>,
     private val intVarNames: Map<String, Int>,
     private val realVarNames: Map<String, Int>,
+    private val sourceBindings: List<SmtSourceBinding>,
+    private val originalSource: SmtSourceSnapshot?,
+    private val sourceChecks: List<SmtSourceCheck>,
+    private val hasPolymorphicModel: Boolean,
     override val semantics: EffectiveSourceSemantics,
     override val embeddedObjectiveSense: ObjectiveSense?,
 ) : SourceNativeSession {
@@ -84,33 +100,69 @@ private class SmtDeferredSession(
         val nodeBudget = params.nodeBudget
         val script = smtSessionScript(commands)
         return SmtLiveSession(script, nodeBudget, idle = stop).use { live ->
-            val spent = ExecutionControl {
+            val cut = ExecutionControl {
                 stop() ||
-                    live.decisions >= params.maxDecisions ||
                     (params.openWorkLimit != Long.MAX_VALUE && live.nodeWork >= params.openWorkLimit) ||
                     nodeBudget?.exhausted() == true
             }
+            // Enforce maxDecisions only after lowering so root propagation and refutation still run at 0 decisions.
+            val pause = { cut() || (live.isLowered && live.decisions >= params.maxDecisions) }
             var state = SmtLiveState.Paused
-            while (state == SmtLiveState.Paused && !spent()) {
-                state = live.advance(stop, cut = spent) { spent() }
+            if (!cut()) {
+                do {
+                    state = live.advance(stop, cut = cut, pause = pause)
+                } while (state == SmtLiveState.Paused && !pause())
             }
             val stats = solveStatsOf(live.counts, timedOut = params.timeout())
-            val assignment = (live.result().model as? SmtCapturedModel)?.let { captured ->
-                // Materialize model parts while the live backend is still open.
-                captured.model
-                assignmentOf(captured, live.backend, live.model)
+            val captured = live.result().model as? SmtCapturedModel
+            val assignment = captured?.let { model ->
+                witnessOf(model, stop)?.let { witness ->
+                    assignmentOf(witness, live.backend, live.model)
+                }
             }
+            val witnessRejected = captured != null && assignment == null
             if (optimize) {
-                optimizeExecution(live, state, params, stop, stats, assignment)
+                optimizeExecution(live, state, witnessRejected, params, stop, stats, assignment)
             } else {
-                satisfyExecution(live, state, params, stop, stats, assignment)
+                satisfyExecution(live, state, witnessRejected, params, stop, stats, assignment)
             }
         }
+    }
+
+    private fun witnessOf(captured: SmtCapturedModel, stop: ExecutionControl): SmtSessionWitness? {
+        if (!hasPolymorphicModel && sourceChecks.isEmpty()) {
+            // Materialize model parts while the live backend is still open.
+            return SmtSessionWitness(captured.model, captured::under)
+        }
+        val parts = captured.partsSnapshot()
+        val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, stop, parts.authorities)
+        val checked = try {
+            sourceChecks.all { it.check(retained) }
+        } catch (_: SmtSourceCheckingUnavailable) {
+            false
+        }
+        if (!checked) return null
+        val declarations = sourceBindings.map { binding ->
+            binding.declaration to binding.reconstruction.reconstruct(retained)
+        }
+        val sourceModel = SmtSourceModel(declarations)
+        val original = originalSource?.typed?.commands.orEmpty()
+        val normalized = normalizeSmtSourceCommands(original, SmtLibScope(stop), stop)
+        val fixed = SmtFixedModel(
+            normalized,
+            sourceModel,
+            retained,
+            stop,
+            originalSource,
+            allowSolverSymbols = true,
+        )
+        return SmtSessionWitness(sourceModel) { control -> fixed.under(control) }
     }
 
     private fun satisfyExecution(
         live: SmtLiveSession,
         state: SmtLiveState,
+        witnessRejected: Boolean,
         params: TheoryParams,
         stop: ExecutionControl,
         stats: SolveStats,
@@ -118,6 +170,7 @@ private class SmtDeferredSession(
     ): OpenTheoryExecution.Satisfy {
         val result = when {
             assignment != null -> OpenTheoryResult.Sat(assignment, stats, semantics)
+            witnessRejected -> OpenTheoryResult.Unknown(TerminationReason.RepresentationDeclined, stats, semantics)
             live.isRefuted -> OpenTheoryResult.Unsat(stats, semantics)
             else -> OpenTheoryResult.Unknown(stopReason(state, params, stop), stats, semantics)
         }
@@ -127,11 +180,19 @@ private class SmtDeferredSession(
     private fun optimizeExecution(
         live: SmtLiveSession,
         state: SmtLiveState,
+        witnessRejected: Boolean,
         params: TheoryParams,
         stop: ExecutionControl,
         stats: SolveStats,
         assignment: OpenTheoryAssignment?,
     ): OpenTheoryExecution.Optimize {
+        if (witnessRejected) {
+            return OpenTheoryExecution.Optimize(
+                OpenTheoryOptimum.Bounded(null, null, TerminationReason.RepresentationDeclined, stats,
+                    semantics = semantics),
+                semantics,
+            )
+        }
         val descent = live.descent
             ?: return OpenTheoryExecution.Optimize(
                 if (live.isRefuted) {
@@ -188,7 +249,7 @@ private class SmtDeferredSession(
     }
 
     private fun assignmentOf(
-        captured: SmtCapturedModel,
+        witness: SmtSessionWitness,
         backend: SmtLibIncrementalBackend?,
         model: SmtTermModel?,
     ): OpenTheoryAssignment {
@@ -211,7 +272,7 @@ private class SmtDeferredSession(
                 if (term.sort == SmtTermSort.Real) reals[id] = SourceRealCoordinate.Rational(model.realValue(term))
             }
         }
-        return NativeSessionAssignment(captured, SourceCoordinateWitness(bools, ints, reals))
+        return NativeSessionAssignment(witness, SourceCoordinateWitness(bools, ints, reals))
     }
 
     private fun stopReason(

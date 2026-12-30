@@ -56,7 +56,7 @@ internal fun prepareSmtDocument(
             if (session != null || semantics.hasOverrides) {
                 return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
             }
-            val deferred = deferredSmtSessionProblem(commands, captured, settings, semantics, cancellation)
+            val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
             return DeferredSourceOutcome.Ready(attachment = deferred.source, metadata = deferred)
         } ?: lowerSmtReduction(
             expandSmtScalars(polymorphic, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,

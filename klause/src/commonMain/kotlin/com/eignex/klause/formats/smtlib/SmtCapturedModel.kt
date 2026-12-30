@@ -29,6 +29,8 @@ internal class SmtCapturedModel(
 
     val model: SmtSourceModel get() = sourceModel
 
+    fun partsSnapshot(): SmtModelParts = parts
+
     fun under(control: ExecutionControl): SmtSessionModel = interpretation(control)
 
     private fun interpretation(control: ExecutionControl): SmtFixedModel {
