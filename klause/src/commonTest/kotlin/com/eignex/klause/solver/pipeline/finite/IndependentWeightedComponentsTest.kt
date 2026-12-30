@@ -36,7 +36,18 @@ import kotlin.test.assertTrue
 
 class IndependentWeightedComponentsTest {
     @Test
-    fun `two independent weighted blocks decompose and match full exact optimum`() {
+    fun `two independent weighted blocks decompose to exact optimum with fixed engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.FIXED)
+
+    @Test
+    fun `two independent weighted blocks decompose to exact optimum with backtrack engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.BACKTRACK)
+
+    @Test
+    fun `two independent weighted blocks decompose to exact optimum with mixed engine`() =
+        assertTwoIndependentWeightedBlocks(FiniteEngine.MIXED)
+
+    private fun assertTwoIndependentWeightedBlocks(engine: FiniteEngine) {
         val wcnf = """
             h -1 -2 0
             2 1 2 0
@@ -46,15 +57,14 @@ class IndependentWeightedComponentsTest {
             7 3 0
         """.trimIndent() + "\n"
 
-        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
-            val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
-            val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-            assertEquals(BigFraction.ZERO, rationalValue(optimal.value))
-            assertEquals(2, run.componentBlocks)
-            val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
-            assertHardClausesHold(run.source, sample)
-            assertEquals(BigFraction.ZERO, run.source.evaluateCost(sample))
-        }
+        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
+
+        val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
+        assertEquals(BigFraction.ZERO, rationalValue(optimal.value))
+        assertEquals(2, run.componentBlocks)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
+        assertHardClausesHold(run.source, sample)
+        assertEquals(BigFraction.ZERO, run.source.evaluateCost(sample))
     }
 
     @Test
@@ -89,7 +99,14 @@ class IndependentWeightedComponentsTest {
     }
 
     @Test
-    fun `soft only variables and soft only blocks decompose to exact optimum`() {
+    fun `soft only variables and soft only blocks decompose to exact optimum with fixed engine`() =
+        assertSoftOnlyVariablesAndBlocks(FiniteEngine.FIXED)
+
+    @Test
+    fun `soft only variables and soft only blocks decompose to exact optimum with mixed engine`() =
+        assertSoftOnlyVariablesAndBlocks(FiniteEngine.MIXED)
+
+    private fun assertSoftOnlyVariablesAndBlocks(engine: FiniteEngine) {
         // Block 0: hard -1 -2, soft-only var 5 coupled by (1 2 5) -> optimum 2 (1=F, 2=T, 5=F).
         // Block 1: pure soft-only (no hard clauses) on vars 3, 4 -> optimum 3 (3=T, 4=F).
         // Block 2: single-variable soft-only opposing pair on var 6 -> optimum 2 (6=T).
@@ -109,17 +126,16 @@ class IndependentWeightedComponentsTest {
             9 8 0
         """.trimIndent() + "\n"
 
-        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.MIXED)) {
-            val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
-            val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-            assertEquals(4, run.componentBlocks)
-            assertEquals(BigFraction.ofLong(7L), rationalValue(optimal.value))
-            assertEquals(BigFraction.ofLong(7L), run.componentBound)
-            val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
-            assertEquals(8, sample.numBoolVars)
-            assertHardClausesHold(run.source, sample)
-            assertEquals(BigFraction.ofLong(7L), run.source.evaluateCost(sample))
-        }
+        val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
+
+        val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
+        assertEquals(4, run.componentBlocks)
+        assertEquals(BigFraction.ofLong(7L), rationalValue(optimal.value))
+        assertEquals(BigFraction.ofLong(7L), run.componentBound)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
+        assertEquals(8, sample.numBoolVars)
+        assertHardClausesHold(run.source, sample)
+        assertEquals(BigFraction.ofLong(7L), run.source.evaluateCost(sample))
     }
 
     @Test
