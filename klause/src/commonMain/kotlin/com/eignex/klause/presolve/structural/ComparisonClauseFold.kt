@@ -63,7 +63,7 @@ internal object ComparisonClauseFold {
             val seenClause = IntHashSet()
 
             fun collectPeerClause(aux: Int) {
-                if (aux in objectiveBoolVars || occ.boolDegree(aux) != 2) return
+                if (aux in objectiveBoolVars || matrix.columns.isBoolPinned(aux) || occ.boolDegree(aux) != 2) return
                 occ.forEachBoolSlot(aux, matrix, scan) { peerSlot ->
                     val c = matrix.factorOrNull(peerSlot) as? Clause
                     if (c != null && c.literals.size >= 2 && seenClause.add(peerSlot)) {
@@ -204,7 +204,9 @@ internal object ComparisonClauseFold {
         for (lit in clause.literals) {
             val aux = Lit.variable(lit)
             if (aux >= matrix.numBoolVars || !seen.add(aux)) return null
-            if (occ.boolDegree(aux) != 2) return null
+            // A fixed indicator carries a constraint outside its occurrences;
+            // folding and marking it eliminated would drop that constraint.
+            if (columns.isBoolPinned(aux) || occ.boolDegree(aux) != 2) return null
             if (aux in objectiveBoolVars) return null
             val slots = matrix.liveBoolSlots(aux, scan)
             if (slots.size != 2) return null
