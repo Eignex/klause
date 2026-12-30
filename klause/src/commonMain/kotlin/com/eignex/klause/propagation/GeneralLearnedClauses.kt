@@ -692,7 +692,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                     val otherLit = slab[start + (if (unitIdx == 0) 1 else 0)]
                     pinUnitBinary(learnedIndex, unitLit, otherLit, maxFalseLevel, curLevel)
                 } else {
-                    pinUnitClause(learnedIndex, unitLit, -1, -1, maxFalseLevel, curLevel, secondIsMax = true)
+                    pinUnitClause(learnedIndex, unitLit, slab, start, len, minOf(maxFalseLevel, curLevel), curLevel)
                 }
                 if (!ok) return false
             }
@@ -781,14 +781,13 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 evalLit(otherLit)
             }
             if (otherTruth == LIT_TRUE) {
-                if (blocker != otherLit) list[wi] = packWatch(learnedIndex, otherLit, binary = false)
+                list[wi] = packWatch(learnedIndex, otherLit, binary = false)
                 wi++
                 continue
             }
-            var scanPos = page.scan[pSlot]
-            if (scanPos < 0 || scanPos >= len) scanPos = 0
             var replacement = -1
-            var k = scanPos
+            // Only nonbinary postings reach this scan. The cursor starts at 2 and wraps on each move.
+            var k = page.scan[pSlot]
             var remaining = len
             while (remaining > 0) {
                 if (k != lIdx && k != otherIdx) {
@@ -821,9 +820,8 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
                 recordConflict(learnedIndex)
                 return false
             }
-            if (!pinUnitClause(learnedIndex, otherLit, lIdx, otherIdx, falseLitLevel, curLevel, secondIsMax = false)) {
-                return false
-            }
+            val level = watchedFalseLevel(slab, start, len, lIdx, otherIdx, falseLitLevel, curLevel)
+            if (!pinUnitClause(learnedIndex, otherLit, slab, start, len, level, curLevel)) return false
             wi++
         }
         watchSizes[falseLit] = size
@@ -841,44 +839,40 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         curLevel: Int,
     ): Boolean {
         val unitVar = Lit.variable(unitLit)
-        val effective = maxOf(minOf(falseLitLevel, curLevel), state.bindingTop)
-        val antecedents = if (unitVar < state.problem.numBoolVars || effective <= state.bindingTop) {
-            null
-        } else intArrayOf(falseLit)
+        val antecedents = if (unitVar >= state.problem.numBoolVars &&
+            minOf(falseLitLevel, curLevel) > state.bindingTop
+        ) intArrayOf(falseLit) else null
         return pinUnitRaw(learnedIndex, unitLit, antecedents, falseLitLevel, curLevel)
+    }
+
+    private fun watchedFalseLevel(
+        slab: IntArray,
+        start: Int,
+        len: Int,
+        lIdx: Int,
+        otherIdx: Int,
+        falseLitLevel: Int,
+        curLevel: Int,
+    ): Int {
+        if (falseLitLevel >= curLevel) return curLevel
+        var max = falseLitLevel
+        for (k in 0 until len) {
+            if (k == lIdx || k == otherIdx) continue
+            max = maxOf(max, litLevel(slab[start + k]))
+            if (max >= curLevel) return curLevel
+        }
+        return max
     }
 
     private fun pinUnitClause(
         learnedIndex: Int,
         unitLit: Int,
-        lIdx: Int,
-        otherIdx: Int,
-        falseLitLevel: Int,
+        slab: IntArray,
+        start: Int,
+        len: Int,
+        maxFalseLevel: Int,
         curLevel: Int,
-        secondIsMax: Boolean,
     ): Boolean {
-        val page = payloads.pageFor(learnedIndex)
-        val pSlot = learnedIndex and NativeLearnedPayloads.PAGE_MASK
-        val slab = page.slab
-        val start = page.offsets[pSlot]
-        val len = page.lengths[pSlot]
-        val maxFalseLevel = if (secondIsMax || falseLitLevel >= curLevel) {
-            minOf(falseLitLevel, curLevel)
-        } else {
-            var max = falseLitLevel
-            for (k in 0 until len) {
-                if (k == lIdx || k == otherIdx) continue
-                val lvl = litLevel(slab[start + k])
-                if (lvl > max) {
-                    max = lvl
-                    if (max >= curLevel) {
-                        max = curLevel
-                        break
-                    }
-                }
-            }
-            max
-        }
         val unitVar = Lit.variable(unitLit)
         val antecedents = if (unitVar < state.problem.numBoolVars) {
             null
@@ -894,8 +888,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         len: Int,
         maxFalseLevel: Int,
     ): IntArray? {
-        val effectiveLevel = maxOf(maxFalseLevel, state.bindingTop)
-        if (effectiveLevel <= state.bindingTop || len <= 1) return null
+        if (maxFalseLevel <= state.bindingTop || len <= 1) return null
         if (!state.undoLogging || len <= FLAT_CLAUSE_EAGER_ATOM_REASON_MAX_LEN) {
             val out = IntArray(len - 1)
             var w = 0
@@ -906,7 +899,7 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
             return if (w == out.size) out else out.copyOf(w)
         }
         // Lazy marker: constant 6-int allocation regardless of clause length; materialized only if conflict walks it.
-        state.currentLevel = effectiveLevel
+        state.currentLevel = maxFalseLevel
         return state.flatClauseReason(learnedIndex, Lit.variable(unitLit))
     }
 
