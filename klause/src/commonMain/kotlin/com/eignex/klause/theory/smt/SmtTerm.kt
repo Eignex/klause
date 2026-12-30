@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.smt
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -223,7 +224,7 @@ class SmtTermModel internal constructor(
     /** All datatype selector terms recorded in the session up to this check. */
     val datatypeSelectors: List<SmtDatatypeSelectorEntry> = emptyList(),
     private val datatypeRepValues: Map<Int, SmtTermValue.Datatype> = emptyMap(),
-    private val termBitLiterals: Array<IntArray?> = emptyArray(),
+    private val termBitLiterals: Array<IntBitSlice?> = emptyArray(),
     private val arrayCanonicalReps: IntArray = IntArray(0),
     private val arrayDefaults: Map<Int, SmtTerm> = emptyMap(),
     // What the datatype terms of a recording session are, by representative.
@@ -374,3 +375,10 @@ internal fun BooleanArray.truth(literal: Int): Boolean {
 // Most significant bit first, from literals with the least significant one first.
 internal fun BooleanArray.bitString(bits: IntArray): String =
     CharArray(bits.size) { if (truth(bits[bits.lastIndex - it])) '1' else '0' }.concatToString()
+
+internal fun BooleanArray.bitString(bits: IntBitSlice): String {
+    val chars = CharArray(bits.size)
+    var index = bits.size
+    bits.forEachBit { literal -> chars[--index] = if (truth(literal)) '1' else '0' }
+    return chars.concatToString()
+}
