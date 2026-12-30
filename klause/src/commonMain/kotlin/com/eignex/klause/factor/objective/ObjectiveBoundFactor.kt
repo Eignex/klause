@@ -17,10 +17,13 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.TWO_POW_63
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.IntSwapSet
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -44,18 +47,50 @@ internal fun objectiveBoundOverlay(
 
 // The minimize engine tightens this at each incumbent, so the bound factor turns "beat the incumbent" into
 // ordinary repair. Inactive until the first incumbent.
-internal class MutableObjectiveBound(private val objectiveConstant: Long) {
-    var value: Long = Long.MAX_VALUE
+internal class MutableObjectiveBound(private val objectiveConstant: Long = 0L) {
+    var active: Boolean = false
         private set
 
-    // For a sum kept in floating point.
+    // Strict upper limit on the integer variable sum `Σ boolWeights·b + Σ intCoeffs·i` (`sum < strictUpper`).
+    // Storing the incumbent sum directly avoids underflow when tightening below `Long.MIN_VALUE`.
+    var strictUpper: Long = Long.MAX_VALUE
+        private set
+
+    // For a sum kept in floating point (`sum ≤ realLimit`).
     var realLimit: Double = Double.POSITIVE_INFINITY
         private set
 
+    // The next feasible integer variable sum must be strictly below `sum`.
+    fun tightenBelowSum(sum: Long) {
+        strictUpper = if (active) minOf(strictUpper, sum) else sum
+        val floatSum = sum.toDouble()
+        val limit = floatSum - REAL_IMPROVEMENT * maxOf(1.0, abs(floatSum))
+        realLimit = if (active) minOf(realLimit, limit) else limit
+        active = true
+    }
+
+    // The next feasible floating-point variable sum must beat `sum` by a relative margin.
+    fun tightenBelowRealSum(sum: Double) {
+        if (!sum.isFinite()) return
+        val limit = sum - REAL_IMPROVEMENT * maxOf(1.0, abs(sum))
+        realLimit = if (active) minOf(realLimit, limit) else limit
+        active = true
+    }
+
     // The next feasible sum must strictly beat `objectiveValue`; a floating-point sum by a relative margin.
     fun tightenBelow(objectiveValue: Double) {
-        value = objectiveValue.toLong() - 1 - objectiveConstant
-        realLimit = objectiveValue - objectiveConstant - REAL_IMPROVEMENT * maxOf(1.0, abs(objectiveValue))
+        if (!objectiveValue.isFinite()) return
+        val shifted = objectiveValue - objectiveConstant.toDouble()
+        val upper = ceil(shifted)
+        val sum = when {
+            upper <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
+            upper >= TWO_POW_63 -> Long.MAX_VALUE
+            else -> upper.toLong()
+        }
+        strictUpper = if (active) minOf(strictUpper, sum) else sum
+        val limit = shifted - REAL_IMPROVEMENT * maxOf(1.0, abs(shifted))
+        realLimit = if (active) minOf(realLimit, limit) else limit
+        active = true
     }
 
     private companion object {
@@ -130,8 +165,10 @@ internal class ObjectiveBoundInvariant(
     private fun intCoeffOf(intVar: Int): Long = intIndex[intVar].let { if (it < 0) 0L else intCoeffs[it] }
 
     private fun degree(state: LocalSearchState, sum: Long): Int {
-        val overshoot = sum - bound.value
-        return if (overshoot <= 0L) 0 else compressViolation(overshoot, state.violationSoftCap)
+        if (!bound.active) return 0
+        val limit = bound.strictUpper
+        if (sum < limit) return 0
+        return compressViolation(saturatedAdd(saturatedSub(sum, limit), 1L), state.violationSoftCap)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -151,20 +188,25 @@ internal class ObjectiveBoundInvariant(
         state.longPayload[factorId] = sum
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean = state.longPayload[factorId] > bound.value
+    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
+        bound.active && state.longPayload[factorId] >= bound.strictUpper
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
         degree(state, state.longPayload[factorId])
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        if (!bound.active) return 0
         val w = boolWeightOf(boolVar)
-        val cur = if (state.assignment.boolValue(boolVar)) 1 else 0
-        val newSum = state.longPayload[factorId] + w * (1 - 2 * cur)
+        if (w == 0L) return 0
+        val cur = state.longPayload[factorId]
+        val newSum = if (state.assignment.boolValue(boolVar)) cur - w else cur + w
         return degree(state, newSum) - state.factorDegree[factorId]
     }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
+        if (!bound.active) return 0
         val c = intCoeffOf(intVar)
+        if (c == 0L) return 0
         val old = state.assignment.intValue(intVar)
         val newSum = state.longPayload[factorId] + c * (newValue - old)
         return degree(state, newSum) - state.factorDegree[factorId]
@@ -174,7 +216,7 @@ internal class ObjectiveBoundInvariant(
         val i = boolIndex[boolVar]
         if (i < 0) return
         val value = state.assignment.boolValue(boolVar)
-        state.longPayload[factorId] += if (value) boolWeights[i] else -boolWeights[i]
+        if (value) state.longPayload[factorId] += boolWeights[i] else state.longPayload[factorId] -= boolWeights[i]
         val pool = state.refPayload[factorId] as ObjectiveRepairPool?
         pool?.updateBool(i, value, boolWeights[i])
     }
@@ -188,7 +230,7 @@ internal class ObjectiveBoundInvariant(
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (state.longPayload[factorId] <= bound.value) return
+        if (!bound.active || state.longPayload[factorId] < bound.strictUpper) return
         val pool = state.refPayload[factorId] as ObjectiveRepairPool?
         proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, pool, 0) {}
     }
@@ -312,10 +354,15 @@ internal class FloatObjectiveBoundInvariant(
 
     private fun cell(state: LocalSearchState, factorId: Int): Cell = state.refPayload[factorId] as Cell
 
+    internal fun currentSum(state: LocalSearchState, factorId: Int): Double = cell(state, factorId).sum
+
     private fun degree(state: LocalSearchState, sum: Double): Int {
+        if (!bound.active) return 0
         val overshoot = sum - bound.realLimit
-        if (overshoot <= 0.0) return 0
-        return compressViolation(ceil(overshoot).toLong(), state.violationSoftCap)
+        if (!(overshoot > 0.0)) return 0
+        val ceiled = ceil(overshoot)
+        val raw = if (ceiled >= TWO_POW_63) Long.MAX_VALUE else ceiled.toLong()
+        return compressViolation(raw, state.violationSoftCap)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -339,7 +386,7 @@ internal class FloatObjectiveBoundInvariant(
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        cell(state, factorId).sum > bound.realLimit
+        bound.active && cell(state, factorId).sum > bound.realLimit
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int = degree(state, cell(state, factorId).sum)
 
@@ -353,16 +400,20 @@ internal class FloatObjectiveBoundInvariant(
 
     private fun realCoeff(realVar: Int): Double = realIndex[realVar].let { if (it < 0) 0.0 else realCoeffs[it] }
 
-    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        degree(state, cell(state, factorId).sum + boolStep(boolVar, state.assignment.boolValue(boolVar))) -
+    override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        if (!bound.active) return 0
+        return degree(state, cell(state, factorId).sum + boolStep(boolVar, state.assignment.boolValue(boolVar))) -
             state.factorDegree[factorId]
+    }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val step = intCoeff(intVar) * (newValue - state.assignment.intValue(intVar)).toDouble()
+        if (!bound.active) return 0
+        val step = intCoeff(intVar) * (newValue.toDouble() - state.assignment.intValue(intVar).toDouble())
         return degree(state, cell(state, factorId).sum + step) - state.factorDegree[factorId]
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
+        if (!bound.active) return 0
         val step = realCoeff(realVar) * (newValue - state.assignment.realValue(realVar))
         return degree(state, cell(state, factorId).sum + step) - state.factorDegree[factorId]
     }
@@ -380,7 +431,7 @@ internal class FloatObjectiveBoundInvariant(
         val i = intIndex[intVar]
         if (i < 0) return
         val cell = cell(state, factorId)
-        cell.sum += intCoeffs[i].toDouble() * (state.assignment.intValue(intVar) - oldValue).toDouble()
+        cell.sum += intCoeffs[i].toDouble() * (state.assignment.intValue(intVar).toDouble() - oldValue.toDouble())
         cell.pool?.updateInt(i, state, intVar, intCoeffs[i])
     }
 
@@ -394,9 +445,10 @@ internal class FloatObjectiveBoundInvariant(
 
     // Each continuous term moves by the whole overshoot.
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (!bound.active) return
         val cell = cell(state, factorId)
         val overshoot = cell.sum - bound.realLimit
-        if (overshoot <= 0.0) return
+        if (!(overshoot > 0.0)) return
         proposeLoweringSteps(state, boolVars, boolWeights, intVars, intCoeffs, sink, cell.pool, realVars.size) { i ->
             val r = realVars[i]
             val target = state.assignment.realValue(r) - overshoot / realCoeffs[i]
