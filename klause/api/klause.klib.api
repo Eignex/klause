@@ -1795,6 +1795,7 @@ abstract interface com.eignex.klause.solver.search/DomainView { // com.eignex.kl
 
 abstract interface com.eignex.klause.solver.search/SearchBranchAttemptObserver : com.eignex.klause.solver.search/SearchRunObserver { // com.eignex.klause.solver.search/SearchBranchAttemptObserver|null[0]
     abstract fun onAttempt(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.solver.search/SearchBranchAttemptObserver.onAttempt|onAttempt(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun onAttemptBoolean(kotlin/Int, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.solver.search/SearchBranchAttemptObserver.onAttemptBoolean|onAttemptBoolean(kotlin.Int;com.eignex.klause.solver.search.SearchContext){}[0]
 }
 
 abstract interface com.eignex.klause.solver.search/SearchBranchProposal { // com.eignex.klause.solver.search/SearchBranchProposal|null[0]
@@ -1892,11 +1893,13 @@ abstract interface com.eignex.klause.solver.search/SearchExecutionAccounting { /
 
     open fun canCommitDecision(): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.canCommitDecision|canCommitDecision(){}[0]
     open fun consumeCheck(): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.consumeCheck|consumeCheck(){}[0]
+    open fun recordBooleanDecision(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.recordBooleanDecision|recordBooleanDecision(kotlin.Int){}[0]
     open fun recordDecision(com.eignex.klause.solver.search/SearchDecision): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.recordDecision|recordDecision(com.eignex.klause.solver.search.SearchDecision){}[0]
 
     final object Unlimited : com.eignex.klause.solver.search/SearchExecutionAccounting { // com.eignex.klause.solver.search/SearchExecutionAccounting.Unlimited|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.Unlimited.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/SearchExecutionAccounting.Unlimited.hashCode|hashCode(){}[0]
+        final fun recordBooleanDecision(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionAccounting.Unlimited.recordBooleanDecision|recordBooleanDecision(kotlin.Int){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.search/SearchExecutionAccounting.Unlimited.toString|toString(){}[0]
     }
 }
@@ -1982,7 +1985,9 @@ abstract interface com.eignex.klause.solver.search/SearchRunLifecycle { // com.e
 
 abstract interface com.eignex.klause.solver.search/SearchRunObserver { // com.eignex.klause.solver.search/SearchRunObserver|null[0]
     open fun onCommit(com.eignex.klause.solver.search/SearchDecision, kotlin/Int) // com.eignex.klause.solver.search/SearchRunObserver.onCommit|onCommit(com.eignex.klause.solver.search.SearchDecision;kotlin.Int){}[0]
+    open fun onCommitBoolean(kotlin/Int, kotlin/Int) // com.eignex.klause.solver.search/SearchRunObserver.onCommitBoolean|onCommitBoolean(kotlin.Int;kotlin.Int){}[0]
     open fun onConflict(com.eignex.klause.solver.search/SearchDecision?) // com.eignex.klause.solver.search/SearchRunObserver.onConflict|onConflict(com.eignex.klause.solver.search.SearchDecision?){}[0]
+    open fun onConflictBoolean(kotlin/Int) // com.eignex.klause.solver.search/SearchRunObserver.onConflictBoolean|onConflictBoolean(kotlin.Int){}[0]
     open fun onLearnedConflict(com.eignex.klause.solver.search/SearchLearnedConflict) // com.eignex.klause.solver.search/SearchRunObserver.onLearnedConflict|onLearnedConflict(com.eignex.klause.solver.search.SearchLearnedConflict){}[0]
     open fun onLearnedNodeBackjump() // com.eignex.klause.solver.search/SearchRunObserver.onLearnedNodeBackjump|onLearnedNodeBackjump(){}[0]
     open fun onModel(com.eignex.klause.solver.search/AssembledSearchModel) // com.eignex.klause.solver.search/SearchRunObserver.onModel|onModel(com.eignex.klause.solver.search.AssembledSearchModel){}[0]
@@ -1991,6 +1996,8 @@ abstract interface com.eignex.klause.solver.search/SearchRunObserver { // com.ei
     final object None : com.eignex.klause.solver.search/SearchRunObserver { // com.eignex.klause.solver.search/SearchRunObserver.None|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.search/SearchRunObserver.None.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.solver.search/SearchRunObserver.None.hashCode|hashCode(){}[0]
+        final fun onCommitBoolean(kotlin/Int, kotlin/Int) // com.eignex.klause.solver.search/SearchRunObserver.None.onCommitBoolean|onCommitBoolean(kotlin.Int;kotlin.Int){}[0]
+        final fun onConflictBoolean(kotlin/Int) // com.eignex.klause.solver.search/SearchRunObserver.None.onConflictBoolean|onConflictBoolean(kotlin.Int){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.solver.search/SearchRunObserver.None.toString|toString(){}[0]
     }
 }
@@ -15141,7 +15148,9 @@ final class com.eignex.klause.solver.search/HeuristicBooleanBranching : com.eign
     constructor <init>(com.eignex.klause.solver.search/VariableBranching<com.eignex.klause.solver.search/BranchingState>, kotlin/Int, kotlin.random/Random = ...) // com.eignex.klause.solver.search/HeuristicBooleanBranching.<init>|<init>(com.eignex.klause.solver.search.VariableBranching<com.eignex.klause.solver.search.BranchingState>;kotlin.Int;kotlin.random.Random){}[0]
 
     final fun alternatives(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.solver.search/HeuristicBooleanBranching.alternatives|alternatives(com.eignex.klause.solver.search.SearchContext){}[0]
+    final fun onCommitBoolean(kotlin/Int, kotlin/Int) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onCommitBoolean|onCommitBoolean(kotlin.Int;kotlin.Int){}[0]
     final fun onConflict(com.eignex.klause.solver.search/SearchDecision?) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onConflict|onConflict(com.eignex.klause.solver.search.SearchDecision?){}[0]
+    final fun onConflictBoolean(kotlin/Int) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onConflictBoolean|onConflictBoolean(kotlin.Int){}[0]
     final fun onLearnedConflict(com.eignex.klause.solver.search/SearchLearnedConflict) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onLearnedConflict|onLearnedConflict(com.eignex.klause.solver.search.SearchLearnedConflict){}[0]
     final fun onRestart(kotlin/Long) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onRestart|onRestart(kotlin.Long){}[0]
     final fun onUnassign(kotlin/Int) // com.eignex.klause.solver.search/HeuristicBooleanBranching.onUnassign|onUnassign(kotlin.Int){}[0]
@@ -15325,6 +15334,7 @@ final class com.eignex.klause.solver.search/SearchExecutionControlAdapter : com.
     final fun canCommitDecision(): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionControlAdapter.canCommitDecision|canCommitDecision(){}[0]
     final fun consumeCheck(): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionControlAdapter.consumeCheck|consumeCheck(){}[0]
     final fun operationAllowance(com.eignex.klause.util/ExecutionControl): com.eignex.klause.util/ExecutionControl // com.eignex.klause.solver.search/SearchExecutionControlAdapter.operationAllowance|operationAllowance(com.eignex.klause.util.ExecutionControl){}[0]
+    final fun recordBooleanDecision(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionControlAdapter.recordBooleanDecision|recordBooleanDecision(kotlin.Int){}[0]
     final fun recordDecision(com.eignex.klause.solver.search/SearchDecision): kotlin/Boolean // com.eignex.klause.solver.search/SearchExecutionControlAdapter.recordDecision|recordDecision(com.eignex.klause.solver.search.SearchDecision){}[0]
     final fun reportStop(com.eignex.klause.solver.search/SearchStopCause) // com.eignex.klause.solver.search/SearchExecutionControlAdapter.reportStop|reportStop(com.eignex.klause.solver.search.SearchStopCause){}[0]
 }
