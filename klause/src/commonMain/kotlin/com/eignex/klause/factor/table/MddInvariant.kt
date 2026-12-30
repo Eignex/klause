@@ -9,11 +9,12 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.overlapsRange
-import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchStepBatch
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ZERO
@@ -98,12 +99,13 @@ internal class MddInvariant(
         state.factorDegree[factorId] = violationDegree(state, factorId)
     }
 
-    override fun initializeSteps(state: LocalSearchState, factorId: Int): Sequence<Unit> = sequence {
-        val batch = StepBatch()
+    override fun initializeSteps(state: LocalSearchState, factorId: Int, work: WorkMeter?): Sequence<Unit> = sequence {
+        val batch = LocalSearchStepBatch(work)
         val st = buildState { fresh, layer, forward -> updateLayerSteps(state, fresh, layer, forward, batch) }
         refreshDistanceSteps(st, batch)
         refreshCostRangeSteps(state, st, batch)
         refreshCostGapSteps(state, st, batch)
+        batch.flush()
         state.refPayload[factorId] = st
         state.factorDegree[factorId] = violationDegree(state, factorId)
     }
@@ -234,7 +236,7 @@ internal class MddInvariant(
         val positions = positionsByVar[intVar]
         if (positions == null && intVar != cost) return@sequence
         val st = state.refPayload[factorId] as MddLsState
-        val batch = StepBatch()
+        val batch = LocalSearchStepBatch()
         if (positions != null) {
             sweepChanged(positions) { layer, forward -> updateLayerSteps(state, st, layer, forward, batch) }
             refreshDistanceSteps(st, batch)
@@ -251,17 +253,17 @@ internal class MddInvariant(
         st: MddLsState,
         layer: Int,
         forward: Boolean,
-        batch: StepBatch,
+        batch: LocalSearchStepBatch,
     ): Boolean = updateLayer(state, st, layer, forward) { if (batch.isFull()) yield(Unit) }
 
-    private suspend fun SequenceScope<Unit>.refreshDistanceSteps(st: MddLsState, batch: StepBatch) {
+    private suspend fun SequenceScope<Unit>.refreshDistanceSteps(st: MddLsState, batch: LocalSearchStepBatch) {
         st.distance = acceptingDistance(st.forward[seq.size]) { if (batch.isFull()) yield(Unit) }
     }
 
     private suspend fun SequenceScope<Unit>.refreshCostRangeSteps(
         state: LocalSearchState,
         st: MddLsState,
-        batch: StepBatch,
+        batch: LocalSearchStepBatch,
     ) {
         st.costRange = currentCostRange(state, st) { if (batch.isFull()) yield(Unit) }
     }
@@ -269,7 +271,7 @@ internal class MddInvariant(
     private suspend fun SequenceScope<Unit>.refreshCostGapSteps(
         state: LocalSearchState,
         st: MddLsState,
-        batch: StepBatch,
+        batch: LocalSearchStepBatch,
     ) {
         st.costGap = currentCostGap(state, st) { if (batch.isFull()) yield(Unit) }
     }
@@ -718,16 +720,6 @@ private fun mddPickAllowed(
 
 // No distance is negative.
 private const val WIDE_PATH_WEIGHT: Long = -1L
-
-private class StepBatch {
-    private var work = 0
-
-    fun isFull(): Boolean {
-        if (++work < LOCAL_SEARCH_OPERATION_BATCH) return false
-        work = 0
-        return true
-    }
-}
 
 // Kept so a single-symbol move recombines one layer in O(Q·Σ) instead of resweeping the DP.
 // `forward(i)(q)`: min symbol changes over layers `0 until i` to reach `q` from `initial`.
