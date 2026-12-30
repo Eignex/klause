@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
