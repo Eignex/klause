@@ -20,21 +20,31 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.util.EXPONENT_BIAS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
+import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.SIGNIFICAND_BITS
+import com.eignex.klause.util.SIGNIFICAND_MASK
+import com.eignex.klause.util.powerOfTwo
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.lcm
+import com.eignex.util.numbers.shl
+import kotlin.math.abs
 
 internal class LinearSourceView(
     val source: LinearSourceProblem,
@@ -358,7 +368,7 @@ internal fun lowerLinearSource(
     val loweredObjective = source.objective?.let { original ->
         lowerLinearObjective(
             original, columns, booleans, integers, reals, floating, numerical, directRealBounds,
-            factors, ::projected, stop,
+            factors, constraintFactorCount, ::projected, stop,
         ) ?: return null
     }
     val objective = loweredObjective?.spec
@@ -429,13 +439,15 @@ private fun lowerLinearObjective(
     numerical: Boolean,
     directRealBounds: Boolean,
     factors: MutableList<Factor>,
+    constraintFactorCount: Int,
     projected: (BigFraction) -> Double,
     stop: ExecutionControl,
 ): LoweredLinearObjective? = if (floating) {
     lowerFloatingObjective(original, columns, reals, projected, stop)
 } else {
     lowerExactOrMixedObjective(
-        original, columns, booleans, integers, reals, numerical || directRealBounds, factors, stop,
+        original, columns, booleans, integers, reals, numerical || directRealBounds,
+        factors, constraintFactorCount, stop,
     )
 }
 
@@ -517,6 +529,7 @@ private fun lowerExactOrMixedObjective(
     initialReals: Int,
     allowDirectRealBounds: Boolean,
     factors: MutableList<Factor>,
+    constraintFactorCount: Int,
     stop: ExecutionControl,
 ): LoweredLinearObjective? {
     val boolRat = MutableList(booleans) { BigFraction.ZERO }
@@ -536,8 +549,8 @@ private fun lowerExactOrMixedObjective(
     val constRat = original.constant.fraction()
     tryDirectScaledObjective(boolRat, intRat, realRat, constRat, stop)?.let { return it }
     if (stop()) return null
-    return emitDecoupledAuxiliaryObjective(
-        boolRat, intRat, realRat, constRat, allowDirectRealBounds, factors, stop,
+    return emitComponentAuxiliaryObjective(
+        boolRat, intRat, realRat, constRat, allowDirectRealBounds, factors, constraintFactorCount, stop,
     )
 }
 
@@ -548,9 +561,10 @@ private fun tryDirectScaledObjective(
     constRat: BigFraction,
     stop: ExecutionControl,
 ): LoweredLinearObjective? {
+    val maxScale = bigIntOf(MAX_DIRECT_OBJECTIVE_SCALE)
     var multiplier = BIG_ONE
     fun absorbDen(value: BigFraction) {
-        if (!value.isZero && multiplier.fitsLong()) multiplier = multiplier.lcm(value.den)
+        if (!value.isZero && multiplier <= maxScale) multiplier = multiplier.lcm(value.den)
     }
     for (value in boolRat) {
         if (stop.stoppedAfter()) return null
@@ -565,15 +579,20 @@ private fun tryDirectScaledObjective(
         if (stop.stoppedAfter()) return null
         if (!value.isZero && !value.projectsExactlyToDouble()) absorbDen(value)
     }
-    if (!multiplier.fitsLong()) return null
+    if (multiplier > maxScale) return null
     val scale = BigFraction.ofInteger(multiplier)
-    val constLong = (constRat * scale).toObjectiveLongOrNull() ?: return null
+    val scaledDiscrete = multiplier != BIG_ONE
+    fun BigFraction.toDirectLongOrNull(): Long? {
+        val value = toObjectiveLongOrNull() ?: return null
+        return if (scaledDiscrete && value !in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) null else value
+    }
+    val constLong = (constRat * scale).toDirectLongOrNull() ?: return null
     val boolWeights = LongArray(boolRat.size)
     var anyBool = false
     for (b in boolRat.indices) {
         if (stop.stoppedAfter()) return null
         if (boolRat[b].isZero) continue
-        val l = (boolRat[b] * scale).toObjectiveLongOrNull() ?: return null
+        val l = (boolRat[b] * scale).toDirectLongOrNull() ?: return null
         boolWeights[b] = l
         if (l != 0L) anyBool = true
     }
@@ -581,7 +600,7 @@ private fun tryDirectScaledObjective(
     for (i in intRat.indices) {
         if (stop.stoppedAfter()) return null
         if (intRat[i].isZero) continue
-        intCoeffs[i] = (intRat[i] * scale).toObjectiveLongOrNull() ?: return null
+        intCoeffs[i] = (intRat[i] * scale).toDirectLongOrNull() ?: return null
     }
     val realCoeffs = DoubleArray(realRat.size)
     var anyReal = false
@@ -603,15 +622,17 @@ private fun tryDirectScaledObjective(
     return LoweredLinearObjective(spec, scale, realRat.size)
 }
 
-// Keep variables decoupled even when scaling overflows Long or binary64: emit one defining row per unrepresentable
-// variable (and an isolated constant column/row when needed) so no objective row joins independent blocks.
-private fun emitDecoupledAuxiliaryObjective(
+// Keep independent constraint blocks decoupled without emitting one auxiliary column/row per variable:
+// direct terms stay on `LinearObjectiveSpec` at scale 1, and unrepresentable terms sharing a constraint
+// component share a single power-of-two scaled auxiliary real column and defining equality row.
+private fun emitComponentAuxiliaryObjective(
     boolRat: List<BigFraction>,
     intRat: List<BigFraction>,
     realRat: List<BigFraction>,
     constRat: BigFraction,
     allowDirectRealBounds: Boolean,
     factors: MutableList<Factor>,
+    constraintFactorCount: Int,
     stop: ExecutionControl,
 ): LoweredLinearObjective? {
     var nextReals = realRat.size
@@ -620,16 +641,8 @@ private fun emitDecoupledAuxiliaryObjective(
     val intCoeffs = LongArray(intRat.size)
     val realCoeffs = ArrayList<Double>(realRat.size)
     repeat(realRat.size) { realCoeffs.add(0.0) }
-    fun emitAuxTerm(ref: Int, coeff: BigFraction) {
-        val aux = nextReals++
-        realCoeffs.add(1.0)
-        factors += Linear.exact(
-            intArrayOf(ref, Term.ofRealVar(aux)),
-            listOf(coeff, BigFraction.MINUS_ONE),
-            LinearOp.EQ,
-            BigFraction.ZERO,
-        )
-    }
+    val auxRefs = IntArrayList()
+    val auxCoeffs = ArrayList<BigFraction>()
     for (b in boolRat.indices) {
         if (stop.stoppedAfter()) return null
         val c = boolRat[b]
@@ -639,7 +652,8 @@ private fun emitDecoupledAuxiliaryObjective(
             boolWeights[b] = l
             anyBool = true
         } else {
-            emitAuxTerm(Term.ofLit(Lit.make(b, true)), c)
+            auxRefs.add(Term.ofLit(Lit.make(b, true)))
+            auxCoeffs.add(c)
         }
     }
     for (i in intRat.indices) {
@@ -650,7 +664,8 @@ private fun emitDecoupledAuxiliaryObjective(
         if (l != null) {
             intCoeffs[i] = l
         } else {
-            emitAuxTerm(Term.ofIntVar(i), c)
+            auxRefs.add(Term.ofIntVar(i))
+            auxCoeffs.add(c)
         }
     }
     for (r in realRat.indices) {
@@ -660,8 +675,15 @@ private fun emitDecoupledAuxiliaryObjective(
         if (c.projectsExactlyToDouble()) {
             realCoeffs[r] = c.toDouble()
         } else {
-            emitAuxTerm(Term.ofRealVar(r), c)
+            auxRefs.add(Term.ofRealVar(r))
+            auxCoeffs.add(c)
         }
+    }
+    if (auxRefs.isNotEmpty()) {
+        nextReals = emitGroupedAuxiliaryTerms(
+            auxRefs, auxCoeffs, nextReals, realCoeffs, factors, constraintFactorCount,
+            boolRat.size, intRat.size, realRat.size, stop,
+        ) ?: return null
     }
     var fixedAuxIndex = -1
     var fixedAuxValue = 0.0
@@ -692,6 +714,133 @@ private fun emitDecoupledAuxiliaryObjective(
         realCoefficients = if (finalReals.any { it != 0.0 }) finalReals else emptyDoubleArray(),
     )
     return LoweredLinearObjective(spec, BigFraction.ONE, nextReals, fixedAuxIndex, fixedAuxValue)
+}
+
+private fun emitGroupedAuxiliaryTerms(
+    auxRefs: IntArrayList,
+    auxCoeffs: List<BigFraction>,
+    initialReals: Int,
+    realCoeffs: MutableList<Double>,
+    factors: MutableList<Factor>,
+    constraintFactorCount: Int,
+    booleans: Int,
+    integers: Int,
+    reals: Int,
+    stop: ExecutionControl,
+): Int? {
+    var nextReals = initialReals
+    if (auxRefs.size == 1) {
+        val aux = nextReals++
+        realCoeffs.add(emitAuxObjectiveRow(aux, auxRefs, auxCoeffs, factors))
+        return nextReals
+    }
+    val components = computeConstraintComponents(
+        factors, constraintFactorCount, booleans, integers, reals, stop,
+    ) ?: return null
+    val grouped = LinkedHashMap<Int, Pair<IntArrayList, ArrayList<BigFraction>>>()
+    for (idx in 0 until auxRefs.size) {
+        if (stop.stoppedAfter()) return null
+        val ref = auxRefs[idx]
+        val key = components.keyOf(ref, idx)
+        val bucket = grouped.getOrPut(key) { IntArrayList() to ArrayList() }
+        bucket.first.add(ref)
+        bucket.second.add(auxCoeffs[idx])
+    }
+    for ((bucketRefs, bucketCoeffs) in grouped.values) {
+        if (stop.stoppedAfter()) return null
+        val aux = nextReals++
+        realCoeffs.add(emitAuxObjectiveRow(aux, bucketRefs, bucketCoeffs, factors))
+    }
+    return nextReals
+}
+
+private class ConstraintComponents(
+    private val sets: IntDisjointSet,
+    private val boolOwner: IntArray,
+    private val intOwner: IntArray,
+    private val realOwner: IntArray,
+) {
+    fun keyOf(ref: Int, fallbackIndex: Int): Int {
+        val owner = when {
+            Term.isBool(ref) -> boolOwner[Lit.variable(Term.lit(ref))]
+            Term.isInt(ref) -> intOwner[Term.intVar(ref)]
+            else -> realOwner[Term.realVar(ref)]
+        }
+        return if (owner >= 0) sets.find(owner) else -(fallbackIndex + 1)
+    }
+}
+
+private fun computeConstraintComponents(
+    factors: List<Factor>,
+    constraintFactorCount: Int,
+    booleans: Int,
+    integers: Int,
+    reals: Int,
+    stop: ExecutionControl,
+): ConstraintComponents? {
+    val sets = IntDisjointSet(constraintFactorCount)
+    val boolOwner = IntArray(booleans) { -1 }
+    val intOwner = IntArray(integers) { -1 }
+    val realOwner = IntArray(reals) { -1 }
+    fun connect(owners: IntArray, variable: Int, factorIndex: Int) {
+        val previous = owners[variable]
+        if (previous < 0) {
+            owners[variable] = factorIndex
+        } else {
+            val rf = sets.find(factorIndex)
+            val rp = sets.find(previous)
+            if (rf != rp) sets.union(rf, rp)
+        }
+    }
+    for (factorIndex in 0 until constraintFactorCount) {
+        if (stop.stoppedAfter()) return null
+        val factor = factors[factorIndex]
+        if (factor is Clause && !factor.tautological) {
+            val lits = factor.literals
+            for (k in lits.indices) connect(boolOwner, Lit.variable(lits[k]), factorIndex)
+        } else {
+            for (variable in factor.boolVars) connect(boolOwner, variable, factorIndex)
+            for (variable in factor.intVars) connect(intOwner, variable, factorIndex)
+            for (variable in factor.variables.reals) connect(realOwner, variable, factorIndex)
+        }
+    }
+    return ConstraintComponents(sets, boolOwner, intOwner, realOwner)
+}
+
+// Power-of-two scaling (`2^k >= max |c_i|`) keeps the defining row normalized by `2^k * denom` so `aux`
+// enters the LP with exact coefficient `-1.0` and every binary64 `c_i` projects without rounding error.
+private fun emitAuxObjectiveRow(
+    aux: Int,
+    refs: IntArrayList,
+    coeffs: List<BigFraction>,
+    factors: MutableList<Factor>,
+): Double {
+    var maxMag = 0.0
+    var allFinite = true
+    for (c in coeffs) {
+        val mag = abs(c.toDouble())
+        if (!mag.isFinite()) {
+            allFinite = false
+            break
+        }
+        if (mag > maxMag) maxMag = mag
+    }
+    val exp = if (allFinite && maxMag > 1.0) ceilBinaryLog(maxMag).coerceAtMost(AUX_OBJECTIVE_MAX_SCALE_EXP) else 0
+    val auxScale = if (exp == 0) BigFraction.ONE else BigFraction.ofInteger(BIG_ONE shl exp)
+    val auxCost = if (exp == 0) 1.0 else powerOfTwo(exp)
+    val rowRefs = IntArray(refs.size + 1) { if (it < refs.size) refs[it] else Term.ofRealVar(aux) }
+    val rowCoeffs = ArrayList<BigFraction>(coeffs.size + 1).apply {
+        addAll(coeffs)
+        add(auxScale.negated())
+    }
+    factors += Linear.exact(rowRefs, rowCoeffs, LinearOp.EQ, BigFraction.ZERO)
+    return auxCost
+}
+
+private fun ceilBinaryLog(magnitude: Double): Int {
+    val bits = magnitude.toRawBits()
+    val exp = ((bits ushr SIGNIFICAND_BITS).toInt() and 0x7ff) - EXPONENT_BIAS
+    return if ((bits and SIGNIFICAND_MASK) != 0L) exp + 1 else exp
 }
 
 private fun BigFraction.toObjectiveLongOrNull(): Long? {
