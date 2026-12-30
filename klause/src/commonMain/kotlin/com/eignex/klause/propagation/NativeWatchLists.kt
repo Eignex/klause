@@ -117,13 +117,15 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= NATIVE_CONTIGUOUS_BYTE_BUDGET
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val page = replacements[offset ushr REPLACEMENT_SHIFT] ?: return seed.posting(lit, offset)
-        val slot = offset and REPLACEMENT_MASK
-        val entry = page[slot]
-        if (entry != 0L) return entry and Long.MAX_VALUE
+        val page = replacements[offset ushr REPLACEMENT_SHIFT]
+        val entry = page?.get(offset and REPLACEMENT_MASK) ?: 0L
+        return if (entry != 0L) entry and Long.MAX_VALUE else decodeInitial(lit, offset, page)
+    }
+
+    private fun decodeInitial(lit: Int, offset: Int, page: LongArray?): Long {
         // A private page can retain the decoded blocker without allocating storage on a read.
         val original = seed.posting(lit, offset)
-        page[slot] = original or Long.MIN_VALUE
+        if (page != null) page[offset and REPLACEMENT_MASK] = original or Long.MIN_VALUE
         return original
     }
 
