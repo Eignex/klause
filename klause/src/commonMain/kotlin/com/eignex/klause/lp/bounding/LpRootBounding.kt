@@ -20,6 +20,8 @@ import com.eignex.klause.lp.engine.hasIntegralObjective
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.RootDomains
+import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
@@ -71,7 +73,12 @@ private fun LpEngine.standaloneRootLpRelaxationBound(
     globalCuts: List<Cut>,
     cancellation: ExecutionControl,
 ): Double {
-    val relaxation = relaxer.build(PropagationSession(problem), globalCuts, cancellation)
+    val domains = if (problem.intBounds.hasOpenSides) {
+        RootDomains(problem)
+    } else {
+        SessionDomains(PropagationSession(problem))
+    }
+    val relaxation = relaxer.build(domains, globalCuts, cancellation)
     // Charged after the solve, so a slice smaller than the assembly still opens a solve that later slices resume.
     return try {
         if (relaxation.model.n == 0) Double.NaN else solveStandaloneRoot(relaxation, cancellation)
