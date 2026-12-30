@@ -10,6 +10,8 @@ internal class SearchTrail {
 
     // Packed as (trailOrdinal << 32) | (decisionLevel << 1) | value; negative marks unassigned.
     private var denseBoolAssignments = EMPTY_LONG_ARRAY
+    // Watch scans need only the truth value and can read eight times as many variables per cache line.
+    private var denseBoolValues = EMPTY_BYTE_ARRAY
     private var sparseBoolAssignments: MutableIntLongMap? = null
     private var boolReasons = MutableIntObjectMap<SearchExplanation>()
     private val publisherTable = ArrayList<SearchComponent>(4)
@@ -60,7 +62,8 @@ internal class SearchTrail {
     val size: Int get() = boolTrail.size + intFactEntries
 
     fun rawBoolValue(variable: Int): Int {
-        val packed = packedAssignment(variable)
+        if (variable in denseBoolValues.indices) return denseBoolValues[variable].toInt()
+        val packed = sparseBoolAssignments?.getOrDefault(variable, -1L) ?: return -1
         return if (packed < 0L) -1 else (packed and 1L).toInt()
     }
 
@@ -74,8 +77,8 @@ internal class SearchTrail {
     fun levelEnd(level: Int): Int = if (level < decisionLevel) trailStartAtLevel[level + 1] else boolTrail.size
 
     fun literalTruth(literal: Int): Int {
-        val packed = packedAssignment(literal ushr 1)
-        return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
+        val value = rawBoolValue(literal ushr 1)
+        return if (value < 0) -1 else (value xor literal) and 1
     }
 
     fun truth(literal: Int): Boolean? {
@@ -251,6 +254,7 @@ internal class SearchTrail {
         if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
             ensureDenseAssignments(variable)
             denseBoolAssignments[variable] = packed
+            denseBoolValues[variable] = (packed and 1L).toByte()
             return
         }
         val sparse = sparseBoolAssignments ?: MutableIntLongMap().also { sparseBoolAssignments = it }
@@ -260,6 +264,7 @@ internal class SearchTrail {
     private fun clearPackedAssignment(variable: Int) {
         if (variable in denseBoolAssignments.indices) {
             denseBoolAssignments[variable] = -1L
+            denseBoolValues[variable] = -1
         } else {
             sparseBoolAssignments?.remove(variable)
         }
@@ -271,6 +276,7 @@ internal class SearchTrail {
         val grown = nextDenseCapacity(current.size, variable + 1)
         val next = current.copyOf(grown)
         next.fill(-1L, current.size, grown)
+        denseBoolValues = denseBoolValues.copyOf(grown).also { it.fill(-1, current.size, grown) }
         denseBoolAssignments = next
     }
 
