@@ -81,11 +81,12 @@ internal fun RealToleranceScope.publishableSample(
     if (snapRealDefinitions(source, sample, rounded, control) || snappedAny) {
         tryCandidate(rounded)?.let { return it }
     }
-    // Pass 3: try neighbouring binary64 coordinates under a bounded probe allowance.
+    // Pass 3: try neighbouring binary64 coordinates under a bounded candidate allowance.
     var probes = 0L
-    val adjacentControl = control or ExecutionControl { ++probes > PUBLISHED_REPAIR_ADJACENT_PROBES }
-    val adjusted = adjacentPublishedReals(original, adjacentControl) { values ->
-        acceptsPublished(source, sample.copy(reals = values, exactReals = null), policy, adjacentControl)
+    val candidateLimit = control or ExecutionControl { probes >= PUBLISHED_REPAIR_ADJACENT_PROBES }
+    val adjusted = adjacentPublishedReals(original, candidateLimit) { values ->
+        probes++
+        acceptsPublished(source, sample.copy(reals = values, exactReals = null), policy, control)
     } ?: return null
     return sample.copy(reals = adjusted, exactReals = null)
 }

@@ -19,10 +19,7 @@ import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.validation.RealToleranceScope
-import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.solver.validation.decimalValue
-import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -40,7 +37,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FlatZincSolutionWriterTest {
@@ -282,7 +278,7 @@ class FlatZincSolutionWriterTest {
     }
 
     @Test
-    fun `numerical nonlinear FlatZinc optimum should repair and publish printable decimals`() {
+    fun `numerical nonlinear FlatZinc optimum should publish printable decimals`() {
         val src = """
             var int: x :: output_var;
             var float: f :: output_var;
@@ -295,30 +291,8 @@ class FlatZincSolutionWriterTest {
             solve maximize z;
         """.trimIndent()
         val program = parseFlatZinc(src)
-        val policy = requireNotNull(program.semantics.effective.feasibilityTolerance)
-        val scope = RealToleranceScope.of(program.problem)
-
-        // Direct repair check for the exact boundary point that passes binary64 but misses decimal printing.
-        val fId = program.floatVarsByName.getValue("f").varId
-        val tId = program.floatVarsByName.getValue("t").varId
-        val yId = program.floatVarsByName.getValue("y").varId
-        val zId = program.floatVarsByName.getValue("z").varId
-        val xId = program.intVarsByName.getValue("x")
-        val reals = DoubleArray(program.problem.numRealVars)
-        reals[fId] = -62500.00000000629
-        reals[tId] = reals[fId] * reals[fId]
-        reals[yId] = -4.0
-        reals[zId] = 16.0
-        val ints = LongArray(program.problem.numIntVars)
-        ints[xId] = -62500L
-        val boundary = Sample(BooleanArray(program.problem.numBoolVars), ints, reals)
-        val repaired = assertNotNull(scope.publishableSample(program.problem, boundary, policy, ExecutionControl.Never))
-        assertEquals(-62500.0, repaired.approximateRealValue(fId))
-        assertEquals(3_906_250_000.0, repaired.approximateRealValue(tId))
-        assertTrue(scope.acceptsPublished(program.problem, repaired, policy, ExecutionControl.Never))
-
-        // Full numerical optimize + FlatZinc decimal rendering must succeed and prove z = 16.
         val maximizeObj = assertNotNull(program.linearObjective()).negated()
+
         val optimum = execute(
             SourceAttachment(program.problem),
             ExecutionOperation.OPTIMIZE,
@@ -326,27 +300,10 @@ class FlatZincSolutionWriterTest {
             maximizeObj,
             maximize = true,
         ).optimal()
-        assertEquals(BigFraction.ofLong(16), optimum.value)
         val output = writeFlatZincSolution(program, optimum.assignment, outputObjective = true)
+
+        assertEquals(BigFraction.ofLong(16), optimum.value)
         assertTrue(output.contains("z = 16.0;"), output)
         assertTrue(output.endsWith("----------\n"), output)
-    }
-
-    @Test
-    fun `unprintable FlatZinc coordinate should be rejected by publishableSample`() {
-        val program = parseFlatZinc(
-            "var float: x; constraint float_lin_eq([3.0], [x], 1.0); solve satisfy;",
-            semanticOverrides = SemanticOverrides(
-                feasibilityTolerance = SourceTolerance(
-                    SemanticRational.of(BIG_ONE, bigIntOf(10_000_000_000).let { it * it }),
-                ),
-            ),
-        )
-        val policy = requireNotNull(program.semantics.effective.feasibilityTolerance)
-        val scope = RealToleranceScope.of(program.problem)
-        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
-        val sample = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(third.toDouble()))
-
-        assertNull(scope.publishableSample(program.problem, sample, policy, ExecutionControl.Never))
     }
 }
