@@ -313,8 +313,9 @@ class PortfolioFastStartTest {
                 },
             )
 
-            val result = Portfolio.thompson(
+            val result = Portfolio(
                 workers,
+                fixedBandit(2, 1),
                 baseSliceMillis = 2_000L,
                 probeSliceMillis = 300L,
                 baseSliceWork = 5_000L,
