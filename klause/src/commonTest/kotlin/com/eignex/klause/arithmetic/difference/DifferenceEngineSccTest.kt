@@ -165,9 +165,9 @@ class DifferenceEngineSccTest {
         val n2 = fragment.nodeOf(2)
         val n3 = fragment.nodeOf(3)
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(0, 0, ExecutionControl.Never))
-        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 0, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(3, 0, ExecutionControl.Never))
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(4, 2, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(5, 3, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
@@ -258,7 +258,18 @@ class DifferenceEngineSccTest {
             }
             add(RealDifferenceEdge(length, 0, BigFraction.ZERO))
         }
-        val (fragment, engine) = engineOf(edges)
+        val fragment = RealDifferenceFragment(edges)
+        val dynamicBounds = ArrayList<BigFraction>()
+        val engine = assertNotNull(
+            DifferenceEngine.create(
+                fragment,
+                fragment.longScale(),
+                ExecutionControl.Never,
+                exactEdgeBound = { idx ->
+                    if (idx < edges.size) fragment.exactBound(idx) else dynamicBounds[idx - edges.size]
+                },
+            ),
+        )
         for (i in edges.indices) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
@@ -269,6 +280,7 @@ class DifferenceEngineSccTest {
 
         // Appending a bound outside scaled Long range promotes to ExactDifferenceLane.
         val wide = BigFraction.ofInteger(parseBigInt("100000000000000000000000000000000000000"))
+        dynamicBounds.add(wide)
         val promotedEdge = engine.appendEdge(n0, nLast, wide, isStrict = false)
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(promotedEdge, 1, ExecutionControl.Never))
 
