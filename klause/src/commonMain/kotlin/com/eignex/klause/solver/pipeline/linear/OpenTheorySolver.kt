@@ -199,7 +199,7 @@ internal class OpenTheoryEngine(
             return OpenTheoryStart.Decided(unknown(false, budgetExhausted = true, stats = stats, state = state))
         }
         val route = routed.route
-        stats.backend = route.backendName()
+        stats.backend = if (route == ProblemPipeline.FINITE_CP) "finite-cp" else route.backendName()
         // Close the open sides before the theory sees them. A proved bound narrows the box the theory
         // searches; a refutation here is over the genuinely open ranges, so it refutes the unbounded model
         // rather than an invented box, and is reportable as unsat.

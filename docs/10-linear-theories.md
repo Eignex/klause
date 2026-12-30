@@ -98,6 +98,18 @@ fractional value, say `n = 3.5`, the search splits into `n <= 3` and `n >= 4`. K
 tries [cuts](09-linear-programming.md#cuts) at such points, since one cut can replace many
 splits.
 
+An incumbent can make the remaining search finite. For example, when minimizing
+`x + y` over nonnegative integers, a solution worth 20 lets the next round impose
+`x + y <= 19`. Each variable is then at most 19. In an exact integer descent, Klause
+can propagate the first local improvement cutoff through unconditional rows. If
+every range closes and the finite propagators can enforce the whole round, the
+next search session uses finite domains. Guarded rows still apply during search.
+
+The narrower domains belong only to that improving search and its stricter local
+cutoffs. The original model keeps its open sides. A failed closure leaves the theory
+in charge, and a proof that no improvement exists establishes optimality for the
+incumbent. All rounds share the solve's remaining work and decision allowances.
+
 Splitting alone does not always end. Consider
 
 ```text
