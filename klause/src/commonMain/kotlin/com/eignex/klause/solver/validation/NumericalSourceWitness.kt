@@ -1,11 +1,10 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
-import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
@@ -17,6 +16,7 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
+import com.eignex.klause.ir.toNonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BIG_ONE

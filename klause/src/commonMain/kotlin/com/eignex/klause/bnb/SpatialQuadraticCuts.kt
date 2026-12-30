@@ -1,9 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.BqpGraphBuilder
 import com.eignex.klause.lp.cut.BqpProductGraph

@@ -1,7 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
-import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -15,6 +13,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearRowSet
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.Term
@@ -22,6 +21,7 @@ import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.mapBounds
+import com.eignex.klause.ir.toNonlinearOperator
 import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample

@@ -14,6 +14,8 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.factor.scheduling.SchedulingView
+import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
@@ -86,7 +88,6 @@ import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
 import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
-import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
@@ -2381,7 +2382,7 @@ internal class LpEngine(
         }
         if (params.lpPlan.cumulativeFlow) {
             val views = prepareSchedulingViews(problem)
-            val bounded = ArrayList<com.eignex.klause.lp.relaxation.SchedulingView>()
+            val bounded = ArrayList<SchedulingView>()
             for (i in views.indices) {
                 if (views[i].starts.size >= 2) bounded.add(views[i])
                 if ((i + 1) % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)

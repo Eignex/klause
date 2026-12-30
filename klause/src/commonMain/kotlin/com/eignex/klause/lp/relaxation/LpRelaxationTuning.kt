@@ -1,5 +1,7 @@
 package com.eignex.klause.lp.relaxation
 
+import com.eignex.klause.factor.scheduling.DEFAULT_MAKESPAN_LINK_ROUNDS
+
 // Every tuning constant of relaxation assembly, in one place so that each can be read against the others.
 
 // Immutable heuristic tuning constants for relaxation assembly. Defaults match historical behavior.
@@ -28,9 +30,8 @@ internal data class LpRelaxationTuning(
     // Rows per scheduling factor, keeping only the top makespan variables by coverage.
     val maxMakespanVars: Int = 4,
 
-    // Relaxations per harvested makespan link. A FIFO pass relaxes each link at most once per round and a chain
-    // of k links settles within k rounds; stopping early leaves smaller but still valid makespan offsets.
-    val makespanLinkRounds: Long = 64L,
+    // Follows [DEFAULT_MAKESPAN_LINK_ROUNDS]; configurable per LP tuning profile.
+    val makespanLinkRounds: Long = DEFAULT_MAKESPAN_LINK_ROUNDS,
 ) {
     init {
         require(hullCompactMaxColumns >= 0) { "hullCompactMaxColumns must be >= 0" }
