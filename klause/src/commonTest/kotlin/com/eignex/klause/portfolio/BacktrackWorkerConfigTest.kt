@@ -21,7 +21,6 @@ import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -207,31 +206,6 @@ class BacktrackWorkerConfigTest {
         assertTrue(Contribution.Cut in linearWorker.sharing)
         assertTrue(Contribution.Bound in linearWorker.sharing)
         assertTrue(Contribution.Floor in linearWorker.sharing)
-    }
-
-    @Test
-    fun `lp lbtree worker seeds optimal incumbent and proves optimum on linear mip`() {
-        val linearProblem = intProblem(
-            Array(6) { IntDomain(0, 1) },
-            Linear(intArrayOf(400, 10, 7), intArrayOf(0, 1, 2), LinearOp.GE, 7),
-            Linear(intArrayOf(10, -3), intArrayOf(1, 5), LinearOp.LE, 8),
-            Linear(intArrayOf(2, 2), intArrayOf(3, 4), LinearOp.GE, 1),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(100L, 1L, 3L, 1L, 1L, 10L))
-        val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel("lp-lbtree"))
-        val worker = config.materializeAlone(linearProblem, objective, allPools())
-        val results = worker.use {
-            it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).toList()
-        }
-        val first = assertIs<MinimizeResult.WithSample>(results.first())
-        assertEquals(4.0, first.objective, 1e-6)
-        val settled = assertIs<MinimizeResult.BestFound>(results.last())
-        assertEquals(TerminationReason.SearchExhausted, settled.reason)
-        assertEquals(4.0, settled.objective, 1e-6)
-        val x = settled.assignment.ints
-        assertTrue(400L * x[0] + 10L * x[1] + 7L * x[2] >= 7L)
-        assertTrue(10L * x[1] - 3L * x[5] <= 8L)
-        assertTrue(2L * x[3] + 2L * x[4] >= 1L)
     }
 
     private fun feasibleLinear() = intProblem(

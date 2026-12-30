@@ -103,10 +103,6 @@ are hard. They can fade over time so that old troubles do not dominate forever.
 changes. This prevents the walk from undoing what it just did. A move that is clearly an
 improvement is allowed anyway in the main strategies.
 
-**Configuration checking.** A variable may not be flipped again until something around it
-has changed (Cai and Su 2012). If nothing has, the reasons for its current value still
-apply. This is a finer version of the same idea and is available as an option.
-
 **Randomness.** Always taking the best move gets stuck. Some strategies take a random
 repair now and then, and more often while stalled. Others pick moves with probabilities
 based on how many satisfied constraints they would break (Balint and Schöning 2012).

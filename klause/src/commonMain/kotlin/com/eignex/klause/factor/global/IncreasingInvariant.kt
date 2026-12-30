@@ -100,22 +100,4 @@ internal class IncreasingInvariant(private val xs: IntArray, private val gap: In
             }
         }
     }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        var floor = Long.MIN_VALUE // minimal value the current variable may take
-        for (i in xs.indices) {
-            val v = xs[i]
-            val d = state.rootDomains[v]
-            if (state.assumptions.isFrozenInt(v)) {
-                val fv = state.assignment.intValue(v)
-                if (fv < floor) return false // a frozen value already breaks the chain
-                if (i < xs.lastIndex) floor = step(fv, raise = true) ?: return false
-            } else {
-                val pick = d.ceilingOrNull(floor) ?: return false
-                state.assignment.setInt(v, pick)
-                if (i < xs.lastIndex) floor = step(pick, raise = true) ?: return false
-            }
-        }
-        return true
-    }
 }

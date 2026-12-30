@@ -246,7 +246,7 @@ class FiniteBnbAdapterSharingTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 3.0 },
-            bnbConfig = BnbConfig(rootCutRounds = false, restartNodeInterval = 1L),
+            bnbConfig = BnbConfig(rootCutRounds = false),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
             assertEquals(2.0, opt.objective, 1e-6)

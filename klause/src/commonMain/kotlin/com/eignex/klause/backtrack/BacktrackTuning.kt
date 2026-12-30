@@ -84,10 +84,6 @@ internal data class BacktrackTuning(
     // Upper bound on variables/candidates scanned by LP branching and indexed by directional history; exceeding skips
     // LP branching or ignores additional directional-history candidates and falls back to the baseline selector.
     val lpGuidanceMaxCandidates: Int = 8192,
-    // Best-bound tree search: exceeding lbTreeBudget ends root primal tree search and returns the best seed found;
-    // exceeding rootCrashWorkLimit stops crash-basis construction and starts from the current/standard basis.
-    val lbTreeBudget: Long = 256L,
-    val rootCrashWorkLimit: Long = 100_000L,
     // Directional history: observations beyond directionalHistoryMaxDepth are ignored, keeping baseline ordering.
     val directionalHistoryMaxDepth: Int = 128,
     // Checked directional history: the divisor of the engine's solve work its probes may spend, and the least
@@ -103,9 +99,6 @@ internal data class BacktrackTuning(
     val pumpMinFlip: Int = 3,
     val pumpAssemblyMaxStorageUnits: Long = 262_144L,
     val pumpComponentStorageBytes: Long = 16L * 1024L * 1024L,
-    // Features of the regression variable selector.
-    val regressionPropSquash: Double = 16.0,
-    val regressionActivityDecay: Double = 0.95,
     // The BacktrackParams fields set through `--tune backtrack.<key>=<value>`, by key. A field without an entry keeps
     // each arm's configured value.
     val paramEdits: Map<String, (BacktrackParams) -> BacktrackParams> = emptyMap(),
@@ -140,8 +133,6 @@ internal data class BacktrackTuning(
 
     private fun validateLpAndSelector() {
         require(lpGuidanceMaxCandidates >= 0) { "lpGuidanceMaxCandidates must be non-negative" }
-        require(lbTreeBudget >= 0L) { "lbTreeBudget must be non-negative" }
-        require(rootCrashWorkLimit >= 1L) { "rootCrashWorkLimit must be positive" }
         require(directionalHistoryMaxDepth >= 0) { "directionalHistoryMaxDepth must be non-negative" }
         require(checkedHistoryWorkShare >= 1L) { "checkedHistoryWorkShare must be positive" }
         require(checkedHistoryMinWork >= 0L) { "checkedHistoryMinWork must be non-negative" }
@@ -150,12 +141,6 @@ internal data class BacktrackTuning(
         require(pumpMinFlip >= 1) { "pumpMinFlip must be positive" }
         require(pumpAssemblyMaxStorageUnits >= 0L) { "pumpAssemblyMaxStorageUnits must be non-negative" }
         require(pumpComponentStorageBytes >= 0L) { "pumpComponentStorageBytes must be non-negative" }
-        require(regressionPropSquash.isFinite() && regressionPropSquash > 0.0) {
-            "regressionPropSquash must be positive"
-        }
-        require(regressionActivityDecay.isFinite() && regressionActivityDecay > 0.0 && regressionActivityDecay <= 1.0) {
-            "regressionActivityDecay must be in (0, 1]"
-        }
     }
 
     companion object {

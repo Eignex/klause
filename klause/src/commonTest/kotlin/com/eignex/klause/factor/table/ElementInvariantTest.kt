@@ -119,7 +119,7 @@ class ElementInvariantTest {
 
     @Test
     fun `alternative affine index repairs should retain protected root coordinates`() {
-        for (protection in listOf("pin", "owner", "definition")) {
+        for (protection in listOf("pin", "definition")) {
             val problem = intProblem(
                 arrayOf(IntDomain(0, 1), IntDomain(0, 2), IntDomain(0, 5), IntDomain(9, 9), IntDomain(0, 0)),
                 Linear(intArrayOf(3, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
@@ -129,7 +129,6 @@ class ElementInvariantTest {
             val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             val factors = if (protection == "definition") problem.factors else problem.factors.copyOfRange(0, 2)
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1, -1, -1, -1))
             state.assignWithSweep(factors, 2, 0, 0, 0, 9, 0)
             val before = state.cost
 
@@ -263,28 +262,24 @@ class ElementInvariantTest {
     }
 
     @Test
-    fun `index repairs should skip matching cells that require a pinned or owned coordinate`() {
-        for (pinned in listOf(true, false)) {
-            val factors = arrayOf<Factor>(
-                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
-                Element(2, 3, longArrayOf(9, 1, 1, 9), arrIsVars = false, indexOffset = 0),
-            )
-            val problem = Problem(
-                0,
-                4,
-                arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3), IntDomain(9, 9)),
-                factors,
-            )
-            val assumptions = if (pinned) Assumptions(ints = mapOf(0 to 1L)) else Assumptions.None
-            val state = LocalSearchState(problem.bake(), Random(0), assumptions)
-            if (!pinned) state.moveSink.setOwners(intArrayOf(7, -1, -1, -1))
-            state.assignWithSweep(factors, 2, 1, 0, 2, 9)
+    fun `index repairs should skip matching cells that require a pinned coordinate`() {
+        val factors = arrayOf<Factor>(
+            Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            Element(2, 3, longArrayOf(9, 1, 1, 9), arrIsVars = false, indexOffset = 0),
+        )
+        val problem = Problem(
+            0,
+            4,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 3), IntDomain(9, 9)),
+            factors,
+        )
+        val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(0 to 1L)))
+        state.assignWithSweep(factors, 2, 1, 0, 2, 9)
 
-            state.apply(state.proposedRepairs(1).single())
+        state.apply(state.proposedRepairs(1).single())
 
-            assertEquals(1L, state.assignment.intValue(0))
-            assertEquals(0L, state.cost)
-        }
+        assertEquals(1L, state.assignment.intValue(0))
+        assertEquals(0L, state.cost)
     }
 
     @Test

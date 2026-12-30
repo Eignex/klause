@@ -225,7 +225,6 @@ internal class LpEngine(
     private var rootBoundHandedOff = false
     private var rootProgress: RootProgress? = null
     internal var primalPropagationWork: Long = 0L
-    internal var primalSearchWork: Long = 0L
     internal var rootRoundingWarmStart: RootRoundingWarmStart? = null
         set(value) {
             if (field !== value) {

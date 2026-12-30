@@ -173,7 +173,6 @@ internal fun ValueSelector.guidedIntValueOrNull(varId: Int): Long? = when (this)
 // its [VariableSelector.onUnassign] calls boxed.
 internal fun VariableSelector.primitiveUnassign(): PrimitiveUnassignSelector = when (this) {
     is PrimitiveUnassignSelector -> this
-    is ConflictOrdering -> base.primitiveUnassign()
     is LastConflict -> base.primitiveUnassign()
     is TieredVariableSelector -> fallback.primitiveUnassign()
     is Chb -> object : PrimitiveUnassignSelector {
@@ -193,7 +192,6 @@ internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is DomWdeg -> true
     is Chb,
     is ActivityBasedSearch,
-    is RegressionVariableSelector,
     SmallestDomain,
     MostConstrained,
     Occurrence,
@@ -213,7 +211,6 @@ internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
     is TieredVariableSelector -> fallback.needsPropagationImplied()
     is Chb, is ActivityBasedSearch -> true
     is DomWdeg,
-    is RegressionVariableSelector,
     SmallestDomain,
     MostConstrained,
     Occurrence,

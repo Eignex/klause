@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch.movesource
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -68,27 +67,6 @@ class GreedyInitTest {
         GreedyInit().run(state)
 
         assertEquals(0L, state.assignment.intValue(2))
-    }
-
-    @Test
-    fun `a greedy pass should preserve an implicitly seeded permutation`() {
-        val problem = intProblem(
-            Array(3) { IntDomain(0, 2) },
-            AllDifferent(intArrayOf(0, 1, 2)),
-            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            Linear.reified(Lit.make(0, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-            numBoolVars = 1,
-        )
-        val state = freshState(problem, 7L)
-        state.seedImplicitFeasible()
-        state.seeding.setOwners(state, intArrayOf(0, 0, 0))
-        state.assumptions = Assumptions(bools = mapOf(0 to true))
-        state.assignAndRecompute(bools = booleanArrayOf(true))
-        val seeded = state.assignment.snapshot()
-
-        GreedyInit().run(state)
-
-        assertEquals(seeded, state.assignment.snapshot())
     }
 
     private fun problem(): Problem = intProblem(

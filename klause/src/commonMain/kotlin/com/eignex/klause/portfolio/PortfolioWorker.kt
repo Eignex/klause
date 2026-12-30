@@ -109,20 +109,12 @@ class PortfolioWorker private constructor(
 
     internal var startAfterIncumbent: Boolean = false
     internal var standbyForLp: Boolean = false
-    private var mayHaveBooleanProofRecipe: Boolean = false
     private var ensureMaterializedFn: (() -> PortfolioWorker)? = null
     private var materializedWorker: PortfolioWorker? = null
     internal fun ensureMaterialized() {
         ensureMaterializedFn?.invoke().let {}
     }
 
-    internal var booleanProofRecipe: BooleanProofRecipe? = null
-        get() {
-            if (field == null && mayHaveBooleanProofRecipe && ensureMaterializedFn != null) {
-                field = ensureMaterializedFn?.invoke()?.booleanProofRecipe
-            }
-            return field
-        }
     internal var constructionNanos: Long = 0
     internal var createdNanos: Long = 0
     internal var onLifecycle: ((PortfolioLifecycleKind, Long) -> Unit)? = null
@@ -497,7 +489,6 @@ class PortfolioWorker private constructor(
                 it.nativeProjection = descriptor.sharedPools?.nativeProjection
                 it.sharedPropagationIndexes = descriptor.sharedPools?.propagationIndexes
                 it.executionAssumptions = descriptor.executionAssumptions
-                it.mayHaveBooleanProofRecipe = descriptor.mayHaveBooleanProofRecipe
                 it.ensureMaterializedFn = ::ensure
                 descriptor.evidenceModel?.let { model ->
                     it.bindEvidence(model, provesResults = descriptor.permitsSourceProofs)

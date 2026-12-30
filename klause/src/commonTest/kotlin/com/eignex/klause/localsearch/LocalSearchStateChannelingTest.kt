@@ -64,8 +64,8 @@ class LocalSearchStateChannelingTest {
     @Test
     fun `scaled literal inverses should preserve protected coordinates and target domains`() {
         for (protection in listOf(
-            "choice pin", "choice owner", "channel pin", "channel owner", "indicator pin",
-            "output pin", "output owner", "output domain", "channel domain",
+            "choice pin", "channel pin", "indicator pin",
+            "output pin", "output domain", "channel domain",
         )) {
             val domains = arrayOf(
                 IntDomain(0, 1),
@@ -89,13 +89,6 @@ class LocalSearchStateChannelingTest {
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             val network = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(4, 1)
             state.invariants = network.withTripledOutput(1)
-            val owned = when (protection) {
-                "choice owner" -> 0
-                "channel owner" -> 1
-                "output owner" -> 3
-                else -> -1
-            }
-            if (owned >= 0) state.moveSink.setOwners(IntArray(4) { if (it == owned) 4 else -1 })
             for ((id, value) in longArrayOf(0, 1, 3, 3).withIndex()) state.assignment.setInt(id, value)
             state.assignAndRecompute(bools = booleanArrayOf(true))
             val snapshot = state.assignment.snapshot()
@@ -176,7 +169,7 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `indicator moves should retain protected channel coordinates`() {
-        for (protection in listOf("pin", "owner", "definition")) {
+        for (protection in listOf("pin", "definition")) {
             val problem = indicatorChannelProblem(
                 arrayOf(IntDomain(0, 2), IntDomain(0, 1), IntDomain(0, 0)),
                 source = 1,
@@ -185,7 +178,6 @@ class LocalSearchStateChannelingTest {
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(1, 0) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(-1, 1, -1))
             if (protection == "definition") {
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 3)).network(3, 1)
             }
@@ -250,7 +242,7 @@ class LocalSearchStateChannelingTest {
 
     @Test
     fun `Linear EQ channeling should skip protected partners`() {
-        for (protection in listOf("pin", "owner", "definition")) {
+        for (protection in listOf("pin", "definition")) {
             val problem = intProblem(
                 arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(1, 1)),
                 Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 2),
@@ -258,7 +250,6 @@ class LocalSearchStateChannelingTest {
             )
             val assumptions = if (protection == "pin") Assumptions.None.withInt(1, 1) else Assumptions.None
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(-1, 7, -1, -1, -1))
             if (protection == "definition") {
                 state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, 5)).network(5, 0)
             }

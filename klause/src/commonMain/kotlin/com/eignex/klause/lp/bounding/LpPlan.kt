@@ -197,11 +197,6 @@ data class LpPlan(
      */
     val variableShaving: Boolean = false,
     /**
-     * LP-guided tree-search primal subsolver over finite discrete domains. Returns checked incumbents
-     * only; exhaustion and unbounded leaves supply no terminal proof. Requires [bounding].
-     */
-    val lbTreeSearch: Boolean = false,
-    /**
      * Add the big-M tight face of each [com.eignex.klause.factor.arithmetic.ArrayMinMax] on top of the
      * envelope, bounding the extremum from the tight side (Anderson, Huchette, Ma, Tjandraatmadja and
      * Vielma, "Strong mixed-integer programming formulations for trained neural networks", Math. Program.

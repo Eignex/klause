@@ -92,7 +92,7 @@ class LocalSearchStateRepairTest {
 
     @Test
     fun `Element-preserving proposals should respect protected roots and cells`() {
-        for (protection in listOf("cell-pin", "cell-owner", "cell-domain", "cell-definition", "root-pin")) {
+        for (protection in listOf("cell-pin", "cell-domain", "cell-definition", "root-pin")) {
             val factors = arrayOf<Factor>(
                 Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, -2),
                 Element(0, 2, longArrayOf(4, 5), true, 0),
@@ -117,7 +117,6 @@ class LocalSearchStateRepairTest {
             for ((variable, value) in longArrayOf(0, 2, 1, 1, 1, 0, 1, 0, 0).withIndex()) {
                 state.assignment.setInt(variable, value)
             }
-            if (protection == "cell-owner") state.moveSink.setOwners(IntArray(9) { if (it == 5) 1 else -1 })
             state.recompute()
             val before = state.assignment.snapshot()
 

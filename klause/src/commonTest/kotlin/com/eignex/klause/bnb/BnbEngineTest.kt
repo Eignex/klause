@@ -49,7 +49,7 @@ class BnbEngineTest {
         val adapter = SimpleMipAdapter(driver, model)
         val engine = BnbEngine(
             adapter = adapter,
-            config = BnbConfig(restartNodeInterval = 1L, plungeLimit = 2, rootCutRounds = false),
+            config = BnbConfig(plungeLimit = 2, rootCutRounds = false),
         )
         driver.use {
             val firstSlice = engine.runSlice(ExecutionControl.Never, sliceNodes = 2L)

@@ -30,11 +30,9 @@ import com.eignex.klause.localsearch.cumulativeOverageFraction
 import com.eignex.klause.localsearch.positiveScaledBinaryDefinition
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Move.IntSet
-import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
-import com.eignex.util.collections.LongArrayList
 import kotlin.math.max
 import kotlin.math.min
 
@@ -731,131 +729,6 @@ internal class CumulativeInvariant(
             sink.addChannelingCompound(state, listOf(IntSet(starts[i], sj), IntSet(starts[j], si)))
             true
         }
-    }
-
-    // Capacity-aware earliest-fit schedule generation (Serial SGS) in release order: packs tasks concurrently up to
-    // capacity rather than serially, and works across arbitrary Long horizons without a dense usage array.
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        if (starts.isEmpty()) return false
-        val cap = curCap(state)
-        if (cap < 0L) return false
-        val placedStart = LongArrayList(n)
-        val placedEnd = LongArrayList(n)
-        val placedRes = LongArrayList(n)
-        val candidates = LongArrayList(n + 1)
-        val eventTimes = LongArrayList(n * 2)
-        val eventLoads = LongArrayList(n * 2)
-        // First validate and record all frozen present tasks so unfrozen tasks pack around them.
-        for (i in 0 until n) {
-            if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
-            val res = curRes(state, i)
-            if (res > cap) return false
-            val v = starts[i]
-            if (!state.assumptions.isFrozenInt(v)) continue
-            val dur = curDur(state, i)
-            if (dur <= 0L || res <= 0L) continue
-            val s = state.assignment.intValue(v)
-            val e = saturatedEnd(s, dur)
-            if (!intervalFits(s, e, res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)) return false
-            placedStart.add(s)
-            placedEnd.add(e)
-            placedRes.add(res)
-        }
-        val order = argsortBy(starts.size) { a, b ->
-            state.rootDomains[starts[a]].min.compareTo(state.rootDomains[starts[b]].min)
-        }
-        for (oi in order.indices) {
-            val i = order[oi]
-            if (!OptionalPresence.isPresentInAssignment(presents, i, state)) continue
-            val v = starts[i]
-            if (state.assumptions.isFrozenInt(v)) continue
-            if (!placeTaskEarliestFit(
-                    state, i, v, cap, placedStart, placedEnd, placedRes, candidates, eventTimes, eventLoads,
-                )
-            ) return false
-        }
-        return true
-    }
-
-    @Suppress("LongParameterList")
-    private fun placeTaskEarliestFit(
-        state: LocalSearchState,
-        task: Int,
-        startVar: Int,
-        cap: Long,
-        placedStart: LongArrayList,
-        placedEnd: LongArrayList,
-        placedRes: LongArrayList,
-        candidates: LongArrayList,
-        eventTimes: LongArrayList,
-        eventLoads: LongArrayList,
-    ): Boolean {
-        val res = curRes(state, task)
-        if (res > cap) return false
-        val dur = curDur(state, task)
-        val dom = state.rootDomains[startVar]
-        if (dur <= 0L || res <= 0L) {
-            state.assignment.setInt(startVar, dom.min)
-            return true
-        }
-        val s = earliestFit(dom, candidates, placedEnd.size, { placedEnd[it] }) {
-            intervalFits(it, saturatedEnd(it, dur), res, cap, placedStart, placedEnd, placedRes, eventTimes, eventLoads)
-        } ?: return false
-        state.assignment.setInt(startVar, s)
-        placedStart.add(s)
-        placedEnd.add(saturatedEnd(s, dur))
-        placedRes.add(res)
-        return true
-    }
-
-    private fun saturatedEnd(start: Long, duration: Long): Long =
-        if (duration > Long.MAX_VALUE - start) Long.MAX_VALUE else start + duration
-
-    @Suppress("LongParameterList")
-    private fun intervalFits(
-        start: Long,
-        end: Long,
-        res: Long,
-        cap: Long,
-        placedStart: LongArrayList,
-        placedEnd: LongArrayList,
-        placedRes: LongArrayList,
-        eventTimes: LongArrayList,
-        eventLoads: LongArrayList,
-    ): Boolean {
-        val slack = cap - res
-        if (slack < 0L) return false
-        eventTimes.clear()
-        eventLoads.clear()
-        for (p in 0 until placedStart.size) {
-            val ps = placedStart[p]
-            val pe = placedEnd[p]
-            if (pe <= start || ps >= end) continue
-            val pr = placedRes[p]
-            if (pr > slack) return false
-            val lo = max(start, ps)
-            val hi = min(end, pe)
-            eventTimes.add(lo)
-            eventLoads.add(pr)
-            eventTimes.add(hi)
-            eventLoads.add(-pr)
-        }
-        if (eventTimes.size == 0) return true
-        val evOrder = argsortBy(eventTimes.size) { a, b ->
-            val cmp = eventTimes[a].compareTo(eventTimes[b])
-            if (cmp != 0) cmp else eventLoads[a].compareTo(eventLoads[b])
-        }
-        var load = 0L
-        var i = 0
-        while (i < evOrder.size) {
-            val t = eventTimes[evOrder[i]]
-            while (i < evOrder.size && eventTimes[evOrder[i]] == t) {
-                load += eventLoads[evOrder[i]]
-                i++
-            }
-            if (load > slack) return false
-        }
-        return true
     }
 
     private class DenseHorizon(val start: Long, val slots: Int)

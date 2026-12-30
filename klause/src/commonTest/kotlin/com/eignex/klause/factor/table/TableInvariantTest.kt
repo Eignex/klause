@@ -64,23 +64,6 @@ class TableInvariantTest {
     }
 
     @Test
-    fun `a wide tuple seed should fit a linear scoring allowance`() {
-        val width = 128
-        val table = Table(IntArray(width) { it }, LongArray(width) { 1L })
-        val problem = intProblem(table, *Array(width) { IntDomain(0, 1) })
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignAndRecompute(*LongArray(width))
-        var polls = 0
-
-        val seeded = state.probe.scoringUnder(ExecutionControl { ++polls > 8 }) {
-            state.factors[0].seedFeasible(state, 0)
-        }
-
-        assertEquals(true, seeded)
-        assertTrue(table.xs.all { state.assignment.intValue(it) == 1L })
-    }
-
-    @Test
     fun `probing every column of a distant tuple should fit a linear scoring allowance`() {
         val width = 128
         val table = Table(IntArray(width) { it }, LongArray(width))
@@ -227,19 +210,15 @@ class TableInvariantTest {
 
     @Test
     fun `structured tuple moves should preserve protected coordinates atomically`() {
-        for (protection in listOf("pin", "owner")) {
-            val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) })
-            val assumptions = if (protection == "pin") Assumptions.None.withInt(0, 0) else Assumptions.None
-            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), assumptions)
-            state.assignAndRecompute(0, 0)
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(7, -1))
-            state.moveSink.proposer = 0
+        val problem = intProblem(Table(intArrayOf(0, 1), longArrayOf(0, 0, 1, 1)), *Array(2) { IntDomain(0, 1) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0), Assumptions.None.withInt(0, 0))
+        state.assignAndRecompute(0, 0)
+        state.moveSink.proposer = 0
 
-            state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
+        state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
 
-            assertTrue(state.moveSink.list.isEmpty())
-            assertFalse(state.factors[0].isViolated(state, 0))
-        }
+        assertTrue(state.moveSink.list.isEmpty())
+        assertFalse(state.factors[0].isViolated(state, 0))
     }
 
     @Test
@@ -249,10 +228,7 @@ class TableInvariantTest {
             *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.seedImplicitFeasible()
-        state.recompute()
-        assertEquals(3L, state.assignment.intValue(0))
-        assertEquals(3L, state.assignment.intValue(1))
+        state.assignAndRecompute(3, 3)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -271,8 +247,7 @@ class TableInvariantTest {
             *Array(2) { IntDomain(0, 3) },
         )
         val state = LocalSearchState(problem.bake(), Random(0))
-        state.seedImplicitFeasible()
-        state.recompute()
+        state.assignAndRecompute(3, 0)
         state.moveSink.proposer = 0
 
         state.factors[0].proposeStructuredMoves(state, 0, state.moveSink)
@@ -282,55 +257,6 @@ class TableInvariantTest {
         assertEquals(3L, state.assignment.intValue(0))
         assertTrue(state.assignment.intValue(1) in 1L..3L)
         assertFalse(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
-    fun `repeated coordinates should use a joint support value outside domain holes`() {
-        for (reachable in listOf(true, false)) {
-            var domain = IntDomain(0, 6).excludeValue(2).excludeValue(3)
-            if (!reachable) domain = domain.excludeValue(4)
-            val table = Table(intArrayOf(0, 0), longArrayOf(0, 2), longArrayOf(4, 4))
-            val state = LocalSearchState(LocalSearchModel.open(intProblem(table, domain)), Random(0))
-            state.assignment.setInt(0, 0)
-
-            val seeded = state.factors[0].seedFeasible(state, 0)
-
-            assertEquals(reachable, seeded)
-            assertEquals(if (reachable) 4L else 0L, state.assignment.intValue(0))
-        }
-    }
-
-    @Test
-    fun `an unreachable pinned support should leave the seed assignment untouched`() {
-        val problem = intProblem(
-            Table(intArrayOf(0, 1), longArrayOf(0, 3), longArrayOf(1, 3)),
-            *Array(2) { IntDomain(0, 3) },
-        )
-        val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(1 to 2L)))
-        state.assignment.setInt(0, 2)
-        state.assignment.setInt(1, 2)
-        val before = state.assignment.snapshot()
-
-        val seeded = state.factors[0].seedFeasible(state, 0)
-
-        assertFalse(seeded)
-        assertEquals(before, state.assignment.snapshot())
-    }
-
-    @Test
-    fun `a table reading a defined integer should decline implicit seeding`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 9)),
-            Product(0, 1, 2),
-            Table(intArrayOf(0, 2), longArrayOf(1, 1, 0, 0), longArrayOf(1, 1, 3, 9)),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.invariants = assertNotNull(DefinitionalSweep.infer(problem.factors, problem.numIntVars))
-            .network(problem.numIntVars, problem.numBoolVars)
-
-        val seeded = state.factors[1].seedFeasible(state, 1)
-
-        assertFalse(seeded)
     }
 
     @Test

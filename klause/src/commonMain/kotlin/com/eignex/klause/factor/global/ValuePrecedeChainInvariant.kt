@@ -5,7 +5,6 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 
 internal class ValuePrecedeChainInvariant(
@@ -116,85 +115,6 @@ internal class ValuePrecedeChainInvariant(
             sink.addChannelingIntSet(state, v, pick ?: return@attemptMoves false)
             true
         }
-    }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        if (spec.unsatisfiable) return false
-        if (covered) return seedCovered(state)
-        var seen = 0
-        for (i in uniqueXs.indices) {
-            state.checkScoringWork()
-            val v = uniqueXs[i]
-            if (state.assumptions.isFrozenInt(v)) {
-                val cur = state.assignment.intValue(v)
-                if (forbiddenSet.contains(cur)) return false
-                val rank = valueToRank.getOrDefault(cur, -1)
-                if (rank > seen) return false
-                if (rank == seen) seen++
-                continue
-            }
-            val limit = seen
-            val pick = state.rootDomains[v].firstCandidate(state) { w ->
-                !forbiddenSet.contains(w) && valueToRank.getOrDefault(w, -1) <= limit
-            } ?: return false
-            state.assignment.setInt(v, pick)
-            if (valueToRank.getOrDefault(pick, -1) == seen) seen++
-        }
-        return true
-    }
-
-    @Suppress("ReturnCount")
-    private fun seedCovered(state: LocalSearchState): Boolean {
-        val n = uniqueXs.size
-        val minNeed = IntArray(n + 1)
-        var b = m
-        minNeed[n] = b
-        for (i in n - 1 downTo 0) {
-            state.checkScoringWork()
-            val v = uniqueXs[i]
-            if (state.assumptions.isFrozenInt(v)) {
-                val cur = state.assignment.intValue(v)
-                if (forbiddenSet.contains(cur)) return false
-                val rank = valueToRank.getOrDefault(cur, -1)
-                if (b > 0 && rank == b - 1) {
-                    b--
-                } else if (rank > b) {
-                    b = rank
-                }
-            } else if (b > 0 && activeValues[b - 1] in state.rootDomains[v]) {
-                b--
-            }
-            minNeed[i] = b
-        }
-        if (minNeed[0] > 0) return false
-        var seen = 0
-        for (i in 0 until n) {
-            state.checkScoringWork()
-            val v = uniqueXs[i]
-            if (state.assumptions.isFrozenInt(v)) {
-                val cur = state.assignment.intValue(v)
-                val rank = valueToRank.getOrDefault(cur, -1)
-                if (rank > seen) return false
-                if (rank == seen) seen++
-                continue
-            }
-            val dom = state.rootDomains[v]
-            val pick = if (seen < minNeed[i + 1]) {
-                val target = activeValues[seen]
-                if (target !in dom) return false
-                target
-            } else if (seen < m && activeValues[seen] in dom) {
-                activeValues[seen]
-            } else {
-                val limit = seen
-                dom.firstCandidate(state) { w ->
-                    !forbiddenSet.contains(w) && valueToRank.getOrDefault(w, -1) <= limit
-                } ?: return false
-            }
-            state.assignment.setInt(v, pick)
-            if (valueToRank.getOrDefault(pick, -1) == seen) seen++
-        }
-        return seen == m
     }
 
     // Out-of-order and forbidden occurrences, plus uncovered chain values when `covered` is true.

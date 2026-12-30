@@ -97,21 +97,6 @@ class ValuePrecedeChainInvariantTest {
     }
 
     @Test
-    fun `seed feasible should construct a valid assignment for a covered chain`() {
-        val problem = intProblem(
-            ValuePrecedeChain(longArrayOf(1, 2, 3), intArrayOf(0, 1, 2, 3), covered = true),
-            IntDomain(0, 1),
-            IntDomain(0, 2),
-            IntDomain(0, 3),
-            IntDomain(0, 3),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        assertFalse(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
     fun `wide domain repair and structured moves should stay bounded`() {
         val wide = IntDomain(-1_000_000_000L, 1_000_000_000L)
         val problem = Problem(

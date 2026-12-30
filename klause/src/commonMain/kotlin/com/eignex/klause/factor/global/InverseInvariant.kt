@@ -1,15 +1,11 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.CountedInvariant
-import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.MutableIntLongMap
 
 internal class InverseInvariant(
     private val f: IntArray,
@@ -149,61 +145,6 @@ internal class InverseInvariant(
             parts.add(Move.IntSet(v, value))
         }
         sink.addCompound(parts)
-        return true
-    }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean =
-        seedIdentity(state) || seedByMatching(state)
-
-    // Checks every variable before writing any, so a failure leaves the assignment for the matching fallback.
-    private fun seedIdentity(state: LocalSearchState): Boolean {
-        val n = f.size
-        val values = MutableIntLongMap(n)
-        for (i in 0 until n) {
-            val fv = i.toLong() + gOffset
-            val gv = i.toLong() + fOffset
-            if (values.getOrDefault(f[i], fv) != fv) return false
-            values.put(f[i], fv)
-            if (values.getOrDefault(g[i], gv) != gv) return false
-            values.put(g[i], gv)
-            if (!state.admitsSeed(f[i], fv) || !state.admitsSeed(g[i], gv)) return false
-        }
-        for (i in 0 until n) {
-            state.seedInt(f[i], i.toLong() + gOffset)
-            state.seedInt(g[i], i.toLong() + fOffset)
-        }
-        return true
-    }
-
-    // A perfect matching of f-indices to g-indices, with an edge only where both channel directions are
-    // in domain, is a feasible inverse pair. A self-inverse needs a symmetric matching the plain matcher
-    // does not guarantee, so overlapping or frozen f/g fall back to `false`.
-    private fun seedByMatching(state: LocalSearchState): Boolean {
-        val n = f.size
-        if (g.size != n) return false
-        for (i in 0 until n) {
-            if (state.assumptions.isFrozenInt(f[i]) || state.assumptions.isFrozenInt(g[i])) return false
-        }
-        val fVars = IntHashSet(n)
-        for (v in f) fVars.add(v)
-        for (v in g) if (fVars.contains(v)) return false
-        val valuesPerVar = Array(n) { i ->
-            val allowed = IntArrayList()
-            val fd = state.rootDomains[f[i]]
-            for (vid in 0 until n) {
-                if (vid.toLong() + gOffset !in fd) continue
-                if (i.toLong() + fOffset !in state.rootDomains[g[vid]]) continue
-                allowed.add(vid)
-            }
-            IntArray(allowed.size) { allowed[it] }
-        }
-        val matchVar = reginMaximumMatching(valuesPerVar, valueCount = n)
-        if (-1 in matchVar) return false
-        for (i in 0 until n) {
-            val vid = matchVar[i]
-            state.assignment.setInt(f[i], vid.toLong() + gOffset)
-            state.assignment.setInt(g[vid], i.toLong() + fOffset)
-        }
         return true
     }
 

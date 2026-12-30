@@ -75,7 +75,6 @@ internal fun FinitePipeline.portfolioExecutor(
     cancellation: ExecutionControl,
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
-    booleanProofTasks: Boolean? = false,
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
@@ -148,7 +147,6 @@ internal fun FinitePipeline.portfolioExecutor(
                 scenario.maxSliceWork != DEFAULT_MAX_SLICE_WORK,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
             reseedStaleThreshold = scenario.reseedStaleThreshold,
-            booleanProofTasks = booleanProofTasks,
             reproducible = scenario.reproducible,
             onProgress = if (scenario.reportPortfolioProgress) { event ->
                 onEvent?.invoke("portfolio", SearchEvent.PortfolioDiagnostic(event))

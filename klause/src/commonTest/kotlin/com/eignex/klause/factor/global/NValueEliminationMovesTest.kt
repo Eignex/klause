@@ -232,19 +232,6 @@ class NValueEliminationMovesTest {
     }
 
     @Test
-    fun `foreign ownership should block the entire class instead of dropping a member`() {
-        val p = intProblem(NValue(0, intArrayOf(1, 2, 3, 4)), *Array(5) { IntDomain(0, 2) })
-        val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.assignAndRecompute(2, 0, 0, 1, 1)
-        state.moveSink.setOwners(intArrayOf(0, 1, 0, 1, 0))
-        state.moveSink.proposer = 0
-
-        val eliminations = state.eliminations(Move.IntSet(0, 1))
-
-        assertTrue(eliminations.isEmpty())
-    }
-
-    @Test
     fun `at most elimination should preserve a frozen count that remains satisfied`() {
         val p = intProblem(NValue(0, intArrayOf(1, 1, 2, 2), NValue.Mode.AtMost), *Array(3) { IntDomain(0, 2) })
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3), Assumptions(ints = mapOf(0 to 2L)))
@@ -301,37 +288,6 @@ class NValueEliminationMovesTest {
     }
 
     @Test
-    fun `count channels should use a free partner when another is foreign owned`() {
-        val p = intProblem(
-            arrayOf(
-                IntDomain(1, 2),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 1),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-                IntDomain(0, 2),
-            ),
-            NValue(0, intArrayOf(1, 2, 3, 4)),
-            AllDifferent(intArrayOf(5, 7)),
-            Linear(intArrayOf(1, -1, 1), intArrayOf(0, 5, 6), LinearOp.EQ, 0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.seedImplicitFeasible()
-        state.seeding.setOwners(state, IntArray(8) { if (it == 5 || it == 7) 1 else -1 })
-        state.assignAndRecompute(2, 0, 0, 1, 1, 2, 0, 0)
-        state.moveSink.proposer = 0
-
-        state.applyElimination(Move.IntSet(0, 1))
-
-        assertEquals(1L, state.assignment.intValue(0))
-        assertEquals(2L, state.assignment.intValue(5))
-        assertEquals(1L, state.assignment.intValue(6))
-        assertEquals(0L, state.cost)
-    }
-
-    @Test
     fun `class elimination should retain a maintained count indicator`() {
         val p = intProblem(
             arrayOf(IntDomain(1, 2), IntDomain(0, 1), IntDomain(0, 1)),
@@ -372,7 +328,6 @@ class NValueEliminationMovesTest {
             Linear(intArrayOf(1, -1), intArrayOf(5, 6), LinearOp.EQ, 0),
         )
         val state = LocalSearchState(LocalSearchModel.open(p), Random(3))
-        state.seedImplicitFeasible()
         state.assignAndRecompute(3, 0, 0, 1, 1, 2, 2)
         state.moveSink.proposer = 0
 
@@ -442,7 +397,7 @@ class NValueEliminationMovesTest {
 
     @Test
     fun `class clause completion should respect protected auxiliary attributes`() {
-        for (protection in listOf("pin", "domain hole", "owner")) {
+        for (protection in listOf("pin", "domain hole")) {
             val p = intProblem(
                 arrayOf(
                     IntDomain(1, 2),
@@ -470,7 +425,6 @@ class NValueEliminationMovesTest {
                 6,
                 3,
             )
-            if (protection == "owner") state.moveSink.setOwners(intArrayOf(-1, -1, -1, -1, -1, 7))
             state.assignment.setInt(0, 2)
             for (variable in 3..5) state.assignment.setInt(variable, 1)
             state.assignment.setBool(0, true)

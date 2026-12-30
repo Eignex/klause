@@ -19,7 +19,6 @@ internal enum class ExecutionOptionScope {
     LOCAL_SEARCH,
     PORTFOLIO,
     ARM_COUNTS,
-    PORTFOLIO_PROOF,
 
     // Settings of the application around a solve. A library route refuses them like an unregistered key.
     CALLER,

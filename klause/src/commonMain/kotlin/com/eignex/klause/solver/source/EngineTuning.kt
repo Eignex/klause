@@ -291,8 +291,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
         intTuningField("lp-guidance-max-candidates", min = 0) { t, v -> t.copy(lpGuidanceMaxCandidates = v) },
-        longTuningField("lb-tree-budget", min = 0L) { t, v -> t.copy(lbTreeBudget = v) },
-        longTuningField("root-crash-work-limit", min = 1L) { t, v -> t.copy(rootCrashWorkLimit = v) },
         intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
         longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
         longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
@@ -303,12 +301,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
             t.copy(pumpAssemblyMaxStorageUnits = v)
         },
         longTuningField("pump-component-storage-bytes", min = 0L) { t, v -> t.copy(pumpComponentStorageBytes = v) },
-        doubleTuningField("regression-prop-squash", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(regressionPropSquash = v)
-        },
-        doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(regressionActivityDecay = v)
-        },
     ) + BACKTRACK_PARAM_FIELDS.map { field ->
         TuningField<BacktrackTuning>(field.key) { engine, raw ->
             val edit = field.edit(engine, raw)

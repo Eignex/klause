@@ -1,10 +1,8 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.CountedInvariant
-import com.eignex.klause.factor.global.internals.ValueIds
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
-import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
@@ -127,95 +125,6 @@ internal class AllDifferentInvariant(
 
     override val providesImplicitNeighbourhood: Boolean get() = true
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean =
-        seedGreedy(state) || seedByMatching(state)
-
-    // First-fit; mutates as it goes, and a `false` result is retried by seedByMatching, which
-    // overwrites every non-frozen var.
-    private fun seedGreedy(state: LocalSearchState): Boolean {
-        val used = LongHashSet(vars.size)
-        for (i in vars.indices) {
-            if (!presentInvFn(state, i)) continue
-            val v = vars[i]
-            if (!state.assumptions.isFrozenInt(v)) continue
-            val value = state.assignment.intValue(v)
-            if (value !in exceptValues && !used.add(value)) return false
-        }
-        for (i in vars.indices) {
-            if (!presentInvFn(state, i)) continue
-            val v = vars[i]
-            if (state.assumptions.isFrozenInt(v)) continue
-            val d = state.rootDomains[v]
-            var chosen: Long? = null
-            var candidate = d.min
-            while (true) {
-                if (candidate in exceptValues || candidate !in used) {
-                    chosen = candidate
-                    break
-                }
-                if (candidate == d.max) break
-                candidate = d.higher(candidate)
-            }
-            val value = chosen ?: return false
-            state.assignment.setInt(v, value)
-            if (value !in exceptValues) used.add(value)
-        }
-        return seededDistinct(state)
-    }
-
-    private fun seedByMatching(state: LocalSearchState): Boolean {
-        val taken = LongHashSet()
-        val freeVars = IntArrayList()
-        for (i in vars.indices) {
-            if (!presentInvFn(state, i)) continue
-            val v = vars[i]
-            if (!state.assumptions.isFrozenInt(v)) {
-                freeVars.add(v)
-                continue
-            }
-            val value = state.assignment.intValue(v)
-            if (value !in exceptValues && !taken.add(value)) return false
-        }
-        val ids = ValueIds()
-        val m = freeVars.size
-        val valuesPerVar = Array(m) { k ->
-            val allowed = IntArrayList()
-            val domain = state.rootDomains[freeVars[k]]
-            var candidate = domain.min
-            while (true) {
-                if (candidate !in exceptValues && candidate !in taken) {
-                    allowed.add(ids.idFor(candidate))
-                }
-                // A domain retaining m candidates cannot violate Hall for any subset of m free positions.
-                if (allowed.size == m || candidate == domain.max) break
-                candidate = domain.higher(candidate)
-            }
-            allowed.toIntArray()
-        }
-        val matchVar = reginMaximumMatching(valuesPerVar, ids.valueOfId.size)
-        for (k in 0 until m) {
-            val v = freeVars[k]
-            val id = matchVar[k]
-            val value = if (id >= 0) ids.valueOfId[id] else {
-                var fallback: Long? = null
-                exceptValues.forEach { if (fallback == null && it in state.rootDomains[v]) fallback = it }
-                fallback ?: return false
-            }
-            state.assignment.setInt(v, value)
-        }
-        return seededDistinct(state)
-    }
-
-    private fun seededDistinct(state: LocalSearchState): Boolean {
-        val used = LongHashSet()
-        for (i in vars.indices) {
-            if (!presentInvFn(state, i)) continue
-            val value = state.assignment.intValue(vars[i])
-            if (value !in exceptValues && !used.add(value)) return false
-        }
-        return true
-    }
-
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId)) return
         val counts = if (plainPair) null else countsOf(state, factorId)
@@ -270,42 +179,6 @@ internal class AllDifferentInvariant(
         proposeRandomSwaps(state, vars, sink, GLOBAL_STRUCTURED_MOVE_CAP, GLOBAL_MOVE_ATTEMPT_STRIDE) { s, idx ->
             presentInvFn(s, idx)
         }
-    }
-
-    internal fun proposeOwnedSwaps(state: LocalSearchState, factorId: Int, variable: Int, sink: MoveSink) {
-        if (presents.isNotEmpty() || !exceptValues.isEmpty()) return
-        if (state.seeding.ownerInt?.get(variable) != factorId || isViolated(state, factorId)) return
-        val left = vars.indexOf(variable)
-        if (left < 0) return
-        val previous = sink.proposer
-        val before = sink.size
-        val start = state.rng.nextInt(vars.size)
-        try {
-            sink.proposer = factorId
-            if (!allowsSwapCoordinate(state, left, sink)) return
-            val attempts = minOf(vars.size, GLOBAL_STRUCTURED_MOVE_CAP * GLOBAL_MOVE_ATTEMPT_STRIDE)
-            for (step in 0 until attempts) {
-                proposeSwap(state, left, (start + step) % vars.size, sink)
-                if (sink.size - before >= GLOBAL_STRUCTURED_MOVE_CAP) break
-            }
-        } finally {
-            sink.proposer = previous
-        }
-    }
-
-    internal fun allowsSwapCoordinate(state: LocalSearchState, index: Int, sink: MoveSink): Boolean =
-        presentInvFn(state, index) && sink.allowsInt(vars[index]) &&
-            state.rootDomains[vars[index]].min != state.rootDomains[vars[index]].max
-
-    internal fun proposeSwap(state: LocalSearchState, ai: Int, bi: Int, sink: MoveSink) {
-        val a = vars[ai]
-        val b = vars[bi]
-        if (a == b || !presentInvFn(state, ai) || !presentInvFn(state, bi)) return
-        if (!sink.allowsInt(a) || !sink.allowsInt(b)) return
-        val va = state.assignment.intValue(a)
-        val vb = state.assignment.intValue(b)
-        if (va == vb || vb !in state.rootDomains[a] || va !in state.rootDomains[b]) return
-        sink.addCompound(listOf(Move.IntSet(a, vb), Move.IntSet(b, va)))
     }
 
     private fun excessOf(count: Int): Int = if (count > 1) count - 1 else 0

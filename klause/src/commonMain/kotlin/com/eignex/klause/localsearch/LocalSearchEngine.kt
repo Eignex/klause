@@ -46,7 +46,6 @@ internal class LocalSearchEngine(
     val greedyRepairOnRestart: Boolean = true,
     val definitionalSweep: DefinitionalSweep? = null,
     val perMoveInvariants: Boolean = false,
-    val seedImplicitOnRestart: Boolean = false,
     completion: CandidateCompletion? = null,
     val tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     sharesStrategyWith: LocalSearchEngine? = null,
@@ -130,9 +129,9 @@ internal class LocalSearchEngine(
         strategy.schedule.restart ?: restartPolicy
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
-    // Every restart call site gets the same post-randomization seeding, sweep and recompute.
+    // Every restart call site gets the same post-randomization sweep and recompute.
     internal val restarts: RestartPolicy =
-        if (definitionalSweep == null && !seedImplicitOnRestart && problem.numRealVars == 0) {
+        if (definitionalSweep == null && problem.numRealVars == 0) {
             configuredRestart
         } else {
             object : RestartPolicy {
@@ -146,29 +145,19 @@ internal class LocalSearchEngine(
                     configuredRestart.onFeasibleStall(state, sample, objective)
 
                 override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                    val anchored = isAnchoredRestart(bestSoFar)
                     configuredRestart.restart(state, bestSoFar)
-                    val seeded = !anchored && seedImplicitOnRestart
-                    if (seeded) state.seedImplicitFeasible()
                     sweepDefinitions(state)
                     state.realOperators?.sweep(state)
-                    if (seeded || definitionalSweep != null || state.realOperators != null) state.recompute()
+                    if (definitionalSweep != null || state.realOperators != null) state.recompute()
                 }
             }
         }
-
-    private fun isAnchoredRestart(bestSoFar: Sample?): Boolean = when (configuredRestart) {
-        is FixedCadenceRestart, is LubyRestart -> false
-        is IteratedLocalSearchRestart -> bestSoFar != null || configuredRestart.incumbents.isNotEmpty()
-        else -> bestSoFar != null
-    }
 
     private fun sweepDefinitions(state: LocalSearchState) {
         definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
     }
 
     private fun prepareAssignment(state: LocalSearchState) {
-        if (seedImplicitOnRestart) state.seedImplicitFeasible()
         sweepDefinitions(state)
         state.realOperators?.sweep(state)
     }
@@ -182,8 +171,7 @@ internal class LocalSearchEngine(
         val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is AdaptivePerturbationRestart ||
             configuredRestart is IteratedLocalSearchRestart || configuredRestart is LubyRestart
         if (!randomDraw ||
-            (!slicedInitialization(checkpoint) && definitionalSweep == null && !seedImplicitOnRestart &&
-                state.realOperators == null)
+            (!slicedInitialization(checkpoint) && definitionalSweep == null && state.realOperators == null)
         ) {
             restarts.restart(state, bestSoFar = null)
             return
@@ -306,7 +294,6 @@ internal class LocalSearchEngine(
         params: LocalSearchParams,
         checkpoint: LocalSearchCheckpoint?,
     ) {
-        if (seedImplicitOnRestart) prepareSteps(state.seeding.seedSteps(state), params, checkpoint)
         sweepDefinitionSteps(state, params, checkpoint)
         state.realOperators?.sweep(state)
     }
@@ -344,7 +331,6 @@ internal class LocalSearchEngine(
         state.repairWork = checkpoint?.repairWork
         state.violationSoftCap = params.violationSoftCap
         state.weights.normalizeWeightsByClass = params.normalizeWeightsByClass
-        state.trackConfChange = strategy.configurationChecking || optimizeStrategy?.configurationChecking == true
         installInvariants(state, params, checkpoint)
         if (state.invariants?.hasBooleanLiterals == true) {
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure

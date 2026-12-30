@@ -165,44 +165,34 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
     return sum
 }
 
-internal fun LocalSearchState.confChangedAt(sink: MoveSink, index: Int): Boolean =
-    sink.compoundOrNullAt(index)?.parts?.all { confChanged(MoveSink.keyOf(it)) } ?: confChanged(sink.keyAt(index))
-
-private fun LocalSearchState.confChanged(key: Long): Boolean = when {
-    MoveSink.isIntSet(key) -> intConfChange[MoveSink.varOf(key)]
-    MoveSink.isRealSet(key) -> true
-    else -> boolConfChange[MoveSink.varOf(key)]
-}
-
 internal fun TabuFilter.filterSink(
     state: LocalSearchState,
     sink: MoveSink,
-    input: IntArrayList,
     output: IntArrayList,
 ) {
     output.clear()
-    if (tenure <= 0 || input.size == 0) {
-        for (i in 0 until input.size) output.add(input[i])
+    val n = sink.size
+    if (tenure <= 0 || n == 0) {
+        for (i in 0 until n) output.add(i)
         return
     }
     var anyTabu = false
-    for (i in 0 until input.size) {
-        if (state.tabu.isTabooAt(sink, input[i], tenure)) {
+    for (i in 0 until n) {
+        if (state.tabu.isTabooAt(sink, i, tenure)) {
             anyTabu = true
             break
         }
     }
     if (!anyTabu) {
-        for (i in 0 until input.size) output.add(input[i])
+        for (i in 0 until n) output.add(i)
         return
     }
-    for (i in 0 until input.size) {
-        val idx = input[i]
-        val isTabu = state.tabu.isTabooAt(sink, idx, tenure)
-        if (!isTabu || aspiration.admitsTabuAt(state, sink, idx)) output.add(idx)
+    for (i in 0 until n) {
+        val isTabu = state.tabu.isTabooAt(sink, i, tenure)
+        if (!isTabu || aspiration.admitsTabuAt(state, sink, i)) output.add(i)
     }
     if (output.size == 0) {
-        for (i in 0 until input.size) output.add(input[i])
+        for (i in 0 until n) output.add(i)
     }
 }
 

@@ -95,7 +95,7 @@ class LocalSearchState private constructor(
             tuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
             work: WorkMeter? = null,
         ): Sequence<LocalSearchState?> = sequence {
-            for (buffers in LocalSearchBuffers.preparation(model.problem, work)) {
+            for (buffers in LocalSearchBuffers.preparation(model.problem)) {
                 yield(buffers?.let { LocalSearchState(model, rng, assumptions, projection, it, tuning) })
             }
         }
@@ -192,12 +192,8 @@ class LocalSearchState private constructor(
     /** Tabu / activity bookkeeping: the accepted-move clock, last-touched stamps, and touch counts. */
     val tabu: TabuBook = buffers.tabu
 
-    /** Implicit-solving setup: elected globals, disjoint seed set, owner map, implication graph. */
+    /** Implicit-solving setup: elected structured globals for implicit-neighbourhood move proposals. */
     val seeding: ImplicitSeeding = ImplicitSeeding(problem, projection)
-
-    /** Seeds disjoint [ImplicitSeeding.electedImplicit] globals feasibly, skipping vars frozen by [assumptions];
-     *  the caller must [recompute] afterwards. */
-    fun seedImplicitFeasible() = seeding.seedImplicitFeasible(this)
 
     /** Accepted-move step counter (the search clock); see [TabuBook.step]. */
     val step: Long get() = tabu.step
@@ -232,21 +228,6 @@ class LocalSearchState private constructor(
     /** Soft cap for `compressViolation` shared by every graded factor; set once per solve before [recompute]. */
     var violationSoftCap: Int = DEFAULT_VIOLATION_SOFT_CAP
         internal set
-
-    /** Configuration-checking flag per Boolean variable: true when a neighbour changed since its last flip, so
-     *  re-flipping it is no cycle. S. Cai, K. Su, "Local search for Boolean Satisfiability with configuration
-     *  checking and subscore", Artificial Intelligence 204, 2013, https://doi.org/10.1016/j.artint.2013.09.001. */
-    val boolConfChange: BooleanArray = buffers.boolConfChange
-
-    /** Configuration-Checking flag per integer variable. See [boolConfChange]. */
-    val intConfChange: BooleanArray = buffers.intConfChange
-
-    // Only the model's own factors make neighbours: the objective-bound overlay spans every objective variable, so
-    // it would make them all neighbours of each other and cost a pass over the objective per flip.
-    internal val confNeighbours = buffers.confNeighbours
-
-    // Skips neighbour configuration-change updates on every move when the active strategies do not use CC.
-    internal var trackConfChange: Boolean = true
 
     internal val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
     internal val moveIntSeeds = IntArrayList(2)
@@ -353,14 +334,6 @@ class LocalSearchState private constructor(
         // A fresh state has an empty activity epoch and configuration flags already set.
     }
 
-    // Whether a seed may leave [v] at [target]: its root domain holds it and no assumption fixes another value.
-    internal fun admitsSeed(v: Int, target: Long): Boolean =
-        target in rootDomains[v] && (!assumptions.isFrozenInt(v) || assignment.intValue(v) == target)
-
-    internal fun seedInt(v: Int, target: Long) {
-        if (!assumptions.isFrozenInt(v)) assignment.setInt(v, target)
-    }
-
     internal fun seedReals(sample: Sample) {
         val carried = sample.numRealVars == problem.numRealVars
         for (r in 0 until problem.numRealVars) {
@@ -434,14 +407,10 @@ class LocalSearchState private constructor(
         return d.clamp(target)
     }
 
-    /** Clear tabu / configuration-checking bookkeeping without touching the assignment, for warm-up
+    /** Clear tabu bookkeeping without touching the assignment, for warm-up
      *  passes that mutate the assignment via [apply] but should leave the search a fresh tabu epoch. */
     fun resetStepCounters() {
         tabu.reset()
-        if (trackConfChange) {
-            for (i in boolConfChange.indices) boolConfChange[i] = true
-            for (i in intConfChange.indices) intConfChange[i] = true
-        }
     }
 
     /** Recompute cost and per-factor degrees from scratch. */

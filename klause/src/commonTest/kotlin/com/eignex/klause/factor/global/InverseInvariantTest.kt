@@ -11,38 +11,9 @@ import com.eignex.klause.solution.Move
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class InverseInvariantTest {
-
-    @Test
-    fun `identity seed should reject conflicting values for overlapping channel variables`() {
-        val problem = intProblem(Inverse(intArrayOf(0, 1), intArrayOf(1, 0)), *Array(2) { IntDomain(0, 1) })
-        val state = LocalSearchState(problem.bake(), Random(0))
-        val before = (0..1).map { state.assignment.intValue(it) }
-
-        val seeded = state.factors[0].seedFeasible(state, 0)
-
-        assertFalse(seeded)
-        assertEquals(before, (0..1).map { state.assignment.intValue(it) })
-    }
-
-    @Test
-    fun `identity seed should support channel values beyond the largest int offset`() {
-        val offset = Int.MAX_VALUE.toLong()
-        val problem = intProblem(
-            Inverse(intArrayOf(0, 1), intArrayOf(2, 3), Int.MAX_VALUE, Int.MAX_VALUE),
-            *Array(4) { IntDomain(offset, offset + 1) },
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-
-        assertEquals(listOf(offset, offset + 1, offset, offset + 1), (0..3).map { state.assignment.intValue(it) })
-        assertEquals(0L, state.cost)
-    }
 
     private val f = intArrayOf(0, 1, 2)
     private val g = intArrayOf(3, 4, 5)
@@ -74,23 +45,6 @@ class InverseInvariantTest {
             }
         }
         assertTrue(moves > 0)
-    }
-
-    @Test
-    fun `matching seed should find a feasible inverse when the identity is out of domain`() {
-        val problem = intProblem(
-            Inverse(f, g, fOffset = 0, gOffset = 0),
-            IntDomain(1, 2),
-            IntDomain(0, 2),
-            IntDomain(0, 1),
-            IntDomain(0, 2),
-            IntDomain(0, 2),
-            IntDomain(0, 2),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-        assertEquals(0L, state.cost)
     }
 
     @Test

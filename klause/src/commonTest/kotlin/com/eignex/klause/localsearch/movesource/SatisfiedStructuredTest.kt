@@ -36,7 +36,6 @@ class SatisfiedStructuredTest {
         val state = freshState(problem, 7L)
         seedPermutation(state)
         val sink = MoveSink()
-        sink.setOwners(intArrayOf(0, 0, 0))
 
         SatisfiedStructured.structural(1).generate(state, sink)
 

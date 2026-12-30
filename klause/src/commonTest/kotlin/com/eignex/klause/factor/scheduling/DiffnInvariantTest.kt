@@ -166,23 +166,6 @@ class DiffnInvariantTest {
     }
 
     @Test
-    fun `2d bottom left fill seeding should pack rectangles inside a tight box`() {
-        // Four 2x2 squares in a 4x4 box: a 1D x-strip needs width 8 and fails, 2D BLF packs all four at (0..2, 0..2).
-        val factor = Diffn(
-            xs = intArrayOf(0, 1, 2, 3),
-            ys = intArrayOf(4, 5, 6, 7),
-            widths = longArrayOf(2, 2, 2, 2),
-            heights = longArrayOf(2, 2, 2, 2),
-        )
-        val problem = Problem(0, 8, Array(8) { IntDomain(0, 2) }, listOf(factor)).bake()
-        val state = LocalSearchState(problem, Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-        assertEquals(0L, state.cost)
-    }
-
-    @Test
     fun `structured diffn swaps should preserve feasibility for unequal sizes`() {
         val factor = Diffn(
             xs = intArrayOf(0, 1, 2),

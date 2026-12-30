@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.backtrack.lp.LpHints
-import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
 import com.eignex.klause.backtrack.lp.lpRoundingProbe
@@ -202,10 +201,7 @@ internal class ResumableMinimize(
     }
     internal fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
     private val slice = SliceBudget(
-        {
-            sink.search.searchWork + (clausePrimal?.work ?: 0L) +
-                (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
-        },
+        { sink.search.searchWork + (clausePrimal?.work ?: 0L) },
         { lpWork },
         propagationWork,
         preparationBudget,
@@ -340,7 +336,6 @@ internal class ResumableMinimize(
         get() = rootStage == RootStage.LayoutPending || rootStage == RootStage.RoundingPending
 
     private var rootRoundingAttempted = false
-    private var treeBudgetExhausted = false
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
 
@@ -756,7 +751,6 @@ internal class ResumableMinimize(
         lpEngine.resetRootBoundSearch()
         lpEngine.rootRoundingWarmStart = null
         lpEngine.rootRoundingInterrupted = false
-        treeBudgetExhausted = false
         incumbents = minimizingSampleExchange(problem, params.toleranceCheck)
         objVarBest = null
         lastObjBoundAsserted = null
@@ -780,7 +774,6 @@ internal class ResumableMinimize(
             advanceClausePrimal()?.let { return it }
             advanceRoot()?.let { return it }
             unboundedLeaf?.let { return terminal(terminalUnbounded(it)) }
-            if (treeBudgetExhausted) return terminal(terminalBudget())
             return traversalEvent()
         } catch (failure: Throwable) {
             closeAfter(failure)
@@ -789,7 +782,7 @@ internal class ResumableMinimize(
     }
 
     private fun nonPrimalWork(): Long {
-        val search = sink.search.searchWork + (if (::lpEngine.isInitialized) lpEngine.primalSearchWork else 0L)
+        val search = sink.search.searchWork
         return saturatedAdd(
             saturatedAdd(
                 saturatedAdd(search, lpWork / LP_WORK_PER_NODE),
@@ -1387,15 +1380,6 @@ internal class ResumableMinimize(
         boundExchange.publishGlobalVarBounds()
         rootPrimalWork(rootToken)?.let { return it }
         if (rootStage == RootStage.RoundingPending) return null
-        if (lpEngine.params.lpPlan.lbTreeSearch && lpEngine.lpRelaxer != null && params.componentFactory == null) {
-            val before = lpEngine.primalSearchWork
-            val seed = lpEngine.lbTreeSearch(objective, rootToken, currentAssumptions, params.toleranceCheck,
-                complete = realLeaf::complete, nodeBudget = params.nodeBudget, tuning = solver.tuning)
-            treeBudgetExhausted = lpEngine.primalSearchWork > before && params.nodeBudget?.exhausted() == true
-            if (seed != null && !params.cancellation()) {
-                recordIfImproving(seed.sample, objective.evaluate(seed.sample))?.let { return it }
-            }
-        }
         return null
     }
 
@@ -1456,9 +1440,8 @@ internal class ResumableMinimize(
     }
 
     private fun handoffRootBound(afterQuery: Boolean = false): Boolean {
-        val plan = lpEngine.params.lpPlan
         if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 ||
-            plan.lbTreeSearch || !lpEngine.ordinaryRootHandoffActive ||
+            !lpEngine.ordinaryRootHandoffActive ||
             !lpEngine.rootRoundingQueryPaused || lpEngine.measuredRootLowerBound == null
         ) return false
         val defer = lpEngine.deferRootHandoff(afterQuery)
@@ -1729,17 +1712,13 @@ internal class ResumableMinimize(
         }
         override val nodePolicy: SearchNodePolicy = LpNodePolicy()
 
-        // Replaying a peer point bypasses the LP tree's alternative ordering.
-        private val replayPooledIncumbent: Boolean get() = !lpEngine.params.lpPlan.lbTreeSearch
-
         override fun afterResume(): SearchRunDisposition {
             if (realLeaf.pending) return SearchRunDisposition.Continue
             boundExchange.applySharedFloor()
             val local = incumbents.current()
             if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
-                    val replay = local == null && replayPooledIncumbent
-                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
+                    brancher.importPooledSolution(it.assignment, guideValues = true, replay = local == null)
                 }
             }
             return SearchRunDisposition.Continue
@@ -1760,8 +1739,7 @@ internal class ResumableMinimize(
         override fun afterRestartMaintenance(): SearchRunDisposition {
             // A restart is a root, so a pooled point replays from a consistent prefix when no local incumbent exists.
             pooledIncumbents?.poll()?.let {
-                val replay = replayPooledIncumbent && incumbents.current() == null
-                brancher.importPooledSolution(it.assignment, replay = replay)
+                brancher.importPooledSolution(it.assignment, replay = incumbents.current() == null)
             }
             if (stepClausePrimal()) return SearchRunDisposition.Pause
             return if (solveCancelled()) interruption() else SearchRunDisposition.Continue

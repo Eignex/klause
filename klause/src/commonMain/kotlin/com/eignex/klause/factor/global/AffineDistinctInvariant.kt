@@ -139,12 +139,6 @@ internal class AffineDistinctInvariant(
         }
         if (occupant < 0) return
         val variable = vars[occupant]
-        val owner = state.seeding.ownerInt?.get(variable) ?: -1
-        if (owner >= 0) {
-            // A plain seeded AllDifferent can preserve its occupied values through its own swap kernel.
-            (state.factors[owner] as? AllDifferentInvariant)?.proposeOwnedSwaps(state, owner, variable, sink)
-            return
-        }
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
         val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
