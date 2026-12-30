@@ -166,12 +166,12 @@ object PortfolioBuilder {
         val maxSat = profile.problemClass == ProblemClass.Sat && scenario.kind == Kind.COP
         val deferCore = scenario.engine == EngineMix.MIXED && scenario.btPool == null &&
             !maxSat && (count > scenario.cores || scenario.cores == 1)
-        val clausePeers = (
-            (0 until count).count {
-                val config = configs[it % configs.size]
-                config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig
-            } + standbyConfigs.count { it is BacktrackWorkerConfig || it is CoreGuidedWorkerConfig }
-        ) > 1
+        val primaryClausePeers = (0 until count).count {
+            val config = configs[it % configs.size]
+            config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig
+        }
+        val standbyClausePeers = standbyConfigs.count { it is BacktrackWorkerConfig || it is CoreGuidedWorkerConfig }
+        val clausePeers = primaryClausePeers + standbyClausePeers > 1
         val hasCompletePeers = configs.any {
             it !is LocalSearchWorkerConfig || it.recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint
         }

@@ -20,12 +20,6 @@ internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 internal const val INCOMPLETE_TAPER_STALE_SEGMENTS: Int = 4
 internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
 
-// Consecutive non-improving, zero-reward, non-violation-reducing completed segments on a multi-core lane with no
-// extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
-// proof peer. Twice DEFAULT_RESEED_STALE_THRESHOLD so the heuristic receives two full reseed cycles before
-// releasing its core to reduce contention on surviving proof search.
-internal const val DEDICATED_INCOMPLETE_RETIRE_SEGMENTS: Int = DEFAULT_RESEED_STALE_THRESHOLD * 2
-
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
 // 20 s and took 3.6 % of the time. So a short run leaves the search after its opening, and a long one comes back to it.
@@ -40,6 +34,12 @@ internal const val DEFAULT_RESEED_STALE_THRESHOLD: Int = 3
 internal const val DEFAULT_MAX_SLICE_WORK: Long = 150_000L
 internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
 internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
+
+// Consecutive non-improving, zero-reward, non-violation-reducing completed segments on a multi-core lane with no
+// extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
+// proof peer. Twice DEFAULT_RESEED_STALE_THRESHOLD so the heuristic receives two full reseed cycles before
+// releasing its core to reduce contention on surviving proof search.
+internal const val DEDICATED_INCOMPLETE_RETIRE_SEGMENTS: Int = DEFAULT_RESEED_STALE_THRESHOLD * 2
 
 // Initial wall-clock probe slice bound for sequential portfolio warm-up: short enough to trim multi-second
 // initial probes on cold arms while letting fast closures finish cleanly.
