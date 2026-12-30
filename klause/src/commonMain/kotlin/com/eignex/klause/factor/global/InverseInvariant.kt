@@ -1,8 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.CountedInvariant
-import com.eignex.klause.factor.global.internals.ReginAugmentScratch
-import com.eignex.klause.factor.global.internals.reginTryAugment
+import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -198,12 +197,8 @@ internal class InverseInvariant(
             }
             IntArray(allowed.size) { allowed[it] }
         }
-        val matchVar = IntArray(n) { -1 }
-        val matchVal = IntArray(n) { -1 }
-        val scratch = ReginAugmentScratch(n, n)
-        for (i in 0 until n) {
-            if (!reginTryAugment(i, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())) return false
-        }
+        val matchVar = reginMaximumMatching(valuesPerVar, valueCount = n)
+        if (-1 in matchVar) return false
         for (i in 0 until n) {
             val vid = matchVar[i]
             state.assignment.setInt(f[i], vid.toLong() + gOffset)

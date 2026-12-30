@@ -335,37 +335,6 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
-// Reusable DFS stacks and O(1)-reset visit stamps for `reginTryAugment`.
-internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
-    // At most numVars + 1 frames sit on the stack simultaneously (start plus at most one frame per variable).
-    val varStack = IntArray(numVars + 1)
-    val iterStack = IntArray(numVars + 1)
-    val visitedStamp = IntArray(numVals)
-    private var stamp = 0
-
-    fun nextStamp(): Int {
-        var next = stamp + 1
-        if (next == Int.MAX_VALUE) {
-            visitedStamp.fill(0)
-            next = 1
-        }
-        stamp = next
-        return next
-    }
-}
-
-// All-different needs every variable matched. On failure it recovers a Hall violator from a free variable.
-@Suppress("LongParameterList")
-internal fun reginHopcroftKarp(
-    n: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    distScratch: IntArray,
-    queueScratch: IntArray,
-    state: PropagationState? = null,
-): Boolean = reginMaximumMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, state) == n
-
 // Completes a partial seed in place and returns its maximum cardinality. The final BFS leaves finite
 // distances exactly on variables reachable from free variables by alternating paths, Int.MAX_VALUE elsewhere.
 // Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
@@ -381,6 +350,13 @@ internal fun reginMaximumMatching(
     state: PropagationState? = null,
     iterScratch: IntArray? = null,
 ): Int = ReginMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iterScratch).advance(state)
+
+// The value id matched to each variable, or -1, in a maximum matching over [valueCount] value ids.
+internal fun reginMaximumMatching(rows: Array<IntArray>, valueCount: Int): IntArray {
+    val matching = ReginMatching(rows.size, rows, IntArray(rows.size) { -1 }, IntArray(valueCount) { -1 })
+    matching.advance(state = null)
+    return matching.matchVar
+}
 
 // The queue doubles as the explicit DFS stack between breadth-first sweeps. An edge is
 // consumed only after its work check succeeds, including deep in an augmenting path.
@@ -508,56 +484,6 @@ internal inline fun forEachMatchedArc(
             if (vid == own) arc(n + vid, i) else arc(i, n + vid)
         }
     }
-}
-
-// Alternating-path DFS from a free variable, on explicit stacks so long chains stay stack-safe. On success the path is
-// flipped into the matching: each stacked variable takes the value its cursor last read.
-@Suppress("LongParameterList")
-internal fun reginTryAugment(
-    start: Int,
-    valuesPerVar: Array<IntArray>,
-    matchVar: IntArray,
-    matchVal: IntArray,
-    scratch: ReginAugmentScratch,
-    stamp: Int,
-    state: PropagationState? = null,
-): Boolean {
-    val varStack = scratch.varStack
-    val iterStack = scratch.iterStack
-    val visited = scratch.visitedStamp
-    var depth = 0
-    varStack[0] = start
-    iterStack[0] = 0
-    while (depth >= 0) {
-        val u = varStack[depth]
-        val vids = valuesPerVar[u]
-        var holder = -1
-        var descended = false
-        while (!descended && iterStack[depth] < vids.size) {
-            state?.checkFiniteWork()
-            val vid = vids[iterStack[depth]++]
-            if (visited[vid] == stamp) continue
-            visited[vid] = stamp
-            holder = matchVal[vid]
-            if (holder == -1) {
-                for (d in depth downTo 0) {
-                    val chosen = valuesPerVar[varStack[d]][iterStack[d] - 1]
-                    matchVar[varStack[d]] = chosen
-                    matchVal[chosen] = varStack[d]
-                }
-                return true
-            }
-            descended = true
-        }
-        if (descended) {
-            depth++
-            varStack[depth] = holder
-            iterStack[depth] = 0
-        } else {
-            depth--
-        }
-    }
-    return false
 }
 
 internal class ReginTarjanScratch(capacity: Int) {
