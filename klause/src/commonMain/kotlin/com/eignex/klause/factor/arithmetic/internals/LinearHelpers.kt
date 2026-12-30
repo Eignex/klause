@@ -854,7 +854,9 @@ private fun CompactScan.enforce(
         }
         return excludeNotEqualValues(state, coeffs, vars, upper, extraLit, includeExtraLit)
     }
-    if ((hasUpper && !loOverflow && sumLo > upper) || (hasLower && !hiOverflow && sumHi < lower)) return false
+    val useUpper = hasUpper && !loOverflow
+    val useLower = hasLower && !hiOverflow
+    if ((useUpper && sumLo > upper) || (useLower && sumHi < lower)) return false
     if (!loOverflow && !hiOverflow && !termWidthOverflow) {
         val loSlackCoversTerms = !hasUpper ||
             (!subOverflows(upper, sumLo) && upper - sumLo >= maxTermWidth)
@@ -870,12 +872,10 @@ private fun CompactScan.enforce(
         vars,
         lower,
         upper,
-        hasLower,
-        hasUpper,
+        useLower,
+        useUpper,
         sumLo,
         sumHi,
-        loOverflow,
-        hiOverflow,
         extraLit,
         includeExtraLit,
         factorId,
@@ -927,7 +927,7 @@ internal fun propagateWordSafeLinearUpperBoundFrom(
     if (minimum > bound) return false
     return tightenLinearTerms(
         state, coeffs, vars, lower = 0L, upper = bound, hasLower = false, hasUpper = true,
-        sumLo = minimum, sumHi = 0L, loOverflow = false, hiOverflow = false,
+        sumLo = minimum, sumHi = 0L,
         extraLit = extraLit, includeExtraLit = includeExtraLit, factorId = -1,
     )
 }
@@ -1093,8 +1093,6 @@ private fun tightenLinearTerms(
     hasUpper: Boolean,
     sumLo: Long,
     sumHi: Long,
-    loOverflow: Boolean,
-    hiOverflow: Boolean,
     extraLit: Int,
     includeExtraLit: Boolean,
     factorId: Int,
@@ -1140,8 +1138,7 @@ private fun tightenLinearTerms(
         val b = c * d.max
         val loTerm = if (a <= b) a else b
         val hiTerm = if (a <= b) b else a
-        if (hasUpper && !loOverflow && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)
-        ) {
+        if (hasUpper && !subOverflows(sumLo, loTerm) && !subOverflows(upper, sumLo - loTerm)) {
             val slack0 = upper - (sumLo - loTerm)
             if (c > 0) {
                 val t = slack0.floorDiv(c)
@@ -1151,8 +1148,7 @@ private fun tightenLinearTerms(
                 if (!tightenLinearMin(state, v, t) { loReason(i, liftBudget(c, t, -slack0)) }) return false
             }
         }
-        if (hasLower && !hiOverflow && !subOverflows(sumHi, hiTerm) && !subOverflows(lower, sumHi - hiTerm)
-        ) {
+        if (hasLower && !subOverflows(sumHi, hiTerm) && !subOverflows(lower, sumHi - hiTerm)) {
             val needed = lower - (sumHi - hiTerm)
             // MIN_VALUE / -1 gives an upper bound above every Long value.
             if (c == -1L && needed == Long.MIN_VALUE) continue
