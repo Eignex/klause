@@ -47,7 +47,7 @@ object BuiltInRelaxationProjectionProvider : RelaxationProjectionProvider {
         is ArrayMinMax, is Element, is Abs, is Increasing, is Linear, is RootedTree,
         is Mdd, is Regular, is GlobalCardinality, is NValue -> sound
         // Structured emitters use this selection even when the per-factor emitter has no rows.
-        is Circuit, is Cumulative, is Diffn, is SymmetricAllDifferent -> sound
+        is Circuit, is Cumulative, is Diffn -> sound
         is AllDifferent -> if (factor.isAffine) null else sound
         is Table -> if (factor.hi == null) sound else null
         is Power -> if (factor.base is Power.Coordinate.Real && factor.exponent <= 1) sound else null

@@ -149,8 +149,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Sort -> SortPropagator(intVars, xs, ys)
 
-    is SymmetricAllDifferent -> SymmetricAllDifferentPropagator(intVars, xs, indexOffset)
-
     is SymmetryHandling -> symmetryPropagator()
 
     is Table -> TablePropagator(xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))

@@ -107,7 +107,7 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is GaussianXor -> gaussianParity
         is SymmetryHandling -> symmetry
         is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,
-        is NValue, is SymmetricAllDifferent, is Inverse, is ValuePrecedeChain,
+        is NValue, is Inverse, is ValuePrecedeChain,
         is DivMod, is Increasing,
         is Circuit, is Cumulative, is Reified, is BinPacking, is Diffn, is BoxPacking,
         is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> graded

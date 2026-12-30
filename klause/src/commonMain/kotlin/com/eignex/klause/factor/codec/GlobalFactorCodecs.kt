@@ -12,7 +12,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
@@ -86,9 +85,6 @@ internal class LexLessPayload(val xs: IntArray, val ys: IntArray, val strict: Bo
 
 @Serializable
 internal class InversePayload(val f: IntArray, val g: IntArray, val fOffset: Int = 0, val gOffset: Int = 0)
-
-@Serializable
-internal class SymmetricAllDifferentPayload(val xs: IntArray, val indexOffset: Int = 0)
 
 @Serializable
 internal class CircuitPayload(val succ: IntArray, val subcircuit: Boolean = false)
@@ -252,11 +248,6 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         "inverse",
         { InversePayload(it.f, it.g, it.fOffset, it.gOffset) },
         { Inverse(it.f, it.g, it.fOffset, it.gOffset) },
-    ),
-    factorCodec<SymmetricAllDifferent, SymmetricAllDifferentPayload>(
-        "symmetricAllDifferent",
-        { SymmetricAllDifferentPayload(it.xs, it.indexOffset) },
-        { SymmetricAllDifferent(it.xs, it.indexOffset) },
     ),
     factorCodec<Circuit, CircuitPayload>(
         "circuit",

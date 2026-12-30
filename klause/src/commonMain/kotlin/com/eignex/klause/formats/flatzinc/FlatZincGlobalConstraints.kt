@@ -10,7 +10,6 @@ import com.eignex.klause.factor.global.Inverse
 import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
-import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
@@ -72,7 +71,7 @@ internal fun FlatZincCompiler.emitSymmetricAllDifferent(c: FznConstraint) {
     expectArity(c, 1)
     val xs = evalIntVarArray(c.args[0])
     if (xs.isEmpty()) return
-    factors.add(SymmetricAllDifferent(xs, indexOffset = 1))
+    factors.add(Inverse(f = xs, g = xs, fOffset = 1, gOffset = 1))
 }
 
 internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {

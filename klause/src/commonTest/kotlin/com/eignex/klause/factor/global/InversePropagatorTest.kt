@@ -120,6 +120,19 @@ class InversePropagatorTest {
     }
 
     @Test
+    fun `self-inverse reasons should cover mirror deductions and conflicts`() {
+        val vars = IntArray(5) { it }
+        val problem = intProblem(Inverse(vars, vars), *Array(5) { IntDomain(0, 4) })
+        for ((mismatch, expected) in listOf(false to Outcome.DEDUCTION, true to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "mismatch=$mismatch") { state ->
+                state.setInt(1, 3) && (!mismatch || state.setInt(3, 0))
+            }
+
+            assertEquals(expected, outcome)
+        }
+    }
+
+    @Test
     fun `a removed value should cascade to the mirrored side`() {
         val problem = intProblem(
             Inverse(f = intArrayOf(0, 1), g = intArrayOf(2, 3)),
