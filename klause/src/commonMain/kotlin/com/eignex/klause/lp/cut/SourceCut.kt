@@ -30,6 +30,7 @@ import com.eignex.klause.lp.rowDivisor
 import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.sortedNonzeroRowColumns
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
@@ -239,14 +240,19 @@ internal class SourceCut(
         }
         val original = if (prepared != null) provenance else provenance.retainReferencedDefinitions(expression)
             ?: return CutMapping.Declined(CutMappingDecline.MISSING_SOURCE)
-        if (original.model !== map.model || !map.assumptions.containsAll(original.assumptions)) {
+        if (original.model !== map.model || !map.containsAssumptions(original.assumptions)) {
             return CutMapping.Declined(CutMappingDecline.MODEL_SCOPE)
         }
-        if (prepared == null && (expression.terms.size > limits.terms || !limits.accepts(original) ||
+        var sourceTerms: Map<CutSource, BigFraction>? = null
+        if (prepared == null) {
+            val terms = expression.terms
+            if (terms.size > limits.terms || !limits.accepts(original) ||
                 !limits.accepts(rhs) || !limits.accepts(expression.constant) ||
-                expression.terms.values.any { !limits.accepts(it) })
-        ) {
-            return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
+                terms.values.any { !limits.accepts(it) }
+            ) {
+                return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
+            }
+            sourceTerms = terms
         }
         if (prepared is PreparedSourceCutProjection && columnBinding?.layoutFor(map) === prepared.layout) {
             if (original.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
@@ -254,46 +260,49 @@ internal class SourceCut(
             }
             return CutMapping.Mapped(prepared.cut(original))
         }
-        val mapping = LinkedHashMap<CutSource, CutSource>()
-        for ((source, definition) in original.auxiliaryDefinitions) {
-            mapping[source] = map.auxiliarySource(source, definition)
-                ?: return CutMapping.Declined(CutMappingDecline.MISSING_SOURCE)
+        val provenance: CutProvenance
+        val expression: CutExpression
+        if (original.auxiliaryDefinitions.isEmpty()) {
+            provenance = original
+            expression = this.expression
+        } else {
+            val mapping = LinkedHashMap<CutSource, CutSource>(original.auxiliaryDefinitions.size)
+            for ((source, definition) in original.auxiliaryDefinitions) {
+                mapping[source] = map.auxiliarySource(source, definition)
+                    ?: return CutMapping.Declined(CutMappingDecline.MISSING_SOURCE)
+            }
+            provenance = original.remapSources(mapping)
+            expression = this.expression.remapSources(mapping)
         }
-        val provenance = original.remapSources(mapping)
-        val expression = this.expression.remapSources(mapping)
         if (provenance.facts.any { it.requiresActiveCheck() && !map.isActive(it.premise) }) {
             return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
         }
-        val coefficients = LinkedHashMap<Int, BigFraction>()
+        val remappedTerms = if (expression === this.expression && sourceTerms != null) sourceTerms else expression.terms
+        val coefficients = MutableIntObjectMap<BigFraction>(remappedTerms.size)
         var bound = rhs - expression.constant
-        val facts = provenance.facts.toMutableList()
-        val structuralScheduling = family == CutFamily.SCHEDULING_COMPLETION
-        val columns = if (structuralScheduling) emptyList() else map.columns
-        for ((source, coefficient) in expression.terms) {
-            val col = if (structuralScheduling) {
-                map.columnIndex(source)
-            } else {
-                columns.indexOfFirst { it?.source == source }
-            }
+        var addedFacts: MutableList<CutProofFact>? = null
+        for ((source, coefficient) in remappedTerms) {
+            val col = map.columnIndex(source)
             if (col >= 0) {
                 val definition = checkNotNull(map.column(col))
                 if (!limits.accepts(definition.scale) || !limits.accepts(definition.offset)) {
                     return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
                 }
                 val scaled = coefficient * definition.scale.reciprocal()
-                coefficients[col] = (coefficients[col] ?: BigFraction.ZERO) + scaled
+                val updated = coefficients[col]?.plus(scaled) ?: scaled
+                if (!limits.accepts(updated)) return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
+                coefficients.put(col, updated)
                 bound += scaled * definition.offset
             } else {
-                val fixed = map.fixed[source] ?: return CutMapping.Declined(CutMappingDecline.MISSING_SOURCE)
+                val fixed = map.fixedValue(source) ?: return CutMapping.Declined(CutMappingDecline.MISSING_SOURCE)
                 if (!limits.accepts(fixed)) return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
                 val premise = CutPremise.Fixed(source, fixed)
                 if (!map.isActive(premise)) return CutMapping.Declined(CutMappingDecline.INACTIVE_GUARD)
-                facts.add(CutProofFact(premise, map.isGlobal(premise)))
+                (addedFacts ?: provenance.facts.toMutableList().also { addedFacts = it })
+                    .add(CutProofFact(premise, map.isGlobal(premise)))
                 bound -= coefficient * fixed
             }
-            if (coefficients.size > limits.terms || !limits.accepts(bound) ||
-                coefficients.values.any { !limits.accepts(it) }
-            ) {
+            if (coefficients.size > limits.terms || !limits.accepts(bound)) {
                 return CutMapping.Declined(CutMappingDecline.ARITHMETIC_LIMIT)
             }
         }
@@ -319,7 +328,8 @@ internal class SourceCut(
             return CutMapping.Declined(CutMappingDecline.LONG_RANGE)
         }
         val conclusion = CutPremise.Row(expression, relation, rhs)
-        val proof = if (provenance.conclusion == conclusion && facts == provenance.facts) provenance else CutProvenance(
+        val facts = addedFacts ?: provenance.facts
+        val proof = if (addedFacts == null && provenance.conclusion == conclusion) provenance else CutProvenance(
             map.model,
             provenance.epoch,
             facts,

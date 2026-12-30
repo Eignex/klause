@@ -70,12 +70,14 @@ private class CutSourceDefinition(
     val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
 ) {
     val columnIndexes: Map<CutSource, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
-        buildMap {
-            for ((index, definition) in this@CutSourceDefinition.columns.withIndex()) {
-                val source = definition?.source ?: continue
-                if (source !in this) put(source, index)
-            }
+        val columns = this@CutSourceDefinition.columns
+        if (columns.isEmpty()) return@lazy emptyMap()
+        val index = HashMap<CutSource, Int>(columns.size)
+        for (col in columns.indices) {
+            val source = columns[col]?.source ?: continue
+            if (source !in index) index[source] = col
         }
+        index
     }
 }
 
@@ -131,6 +133,9 @@ internal class CutSourceMap private constructor(
     val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
     fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
+    fun fixedValue(source: CutSource): BigFraction? = sourceDefinition.fixed[source]
+    fun containsAssumptions(required: Set<String>): Boolean =
+        required.isEmpty() || sourceDefinition.assumptions.containsAll(required)
     fun parent(row: Int): CutProvenance? = parentSnapshot[row]
     fun parentFamilies(): Map<Int, CutFamily> = parentSnapshot.mapValues { it.value.family }
     fun auxiliarySource(source: CutSource, definition: CutAuxiliaryDefinition): CutSource? {

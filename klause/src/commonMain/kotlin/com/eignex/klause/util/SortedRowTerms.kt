@@ -40,6 +40,17 @@ internal inline fun <T> sortedNonzeroRowColumns(
     return columns.toIntArray().apply { sort() }
 }
 
+internal inline fun <T> sortedNonzeroRowColumns(
+    coefficients: MutableIntObjectMap<T>,
+    isZero: (T) -> Boolean,
+): IntArray {
+    val columns = IntArrayList(coefficients.size)
+    coefficients.forEach { column, coefficient ->
+        if (!isZero(coefficient)) columns.add(column)
+    }
+    return columns.toIntArray().apply { sort() }
+}
+
 internal fun sortedRowTerms(coefficients: MutableIntLongMap): Pair<IntArray, LongArray> {
     val nonzero = IntArrayList()
     coefficients.forEach { column, coefficient ->
