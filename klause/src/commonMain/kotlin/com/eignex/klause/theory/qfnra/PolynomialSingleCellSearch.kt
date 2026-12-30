@@ -1396,7 +1396,7 @@ private class SingleCellCadSolver(
             val other = active[i]
             val otherPoly = other.effectiveReductum
             if (otherPoly == sectionPoly) {
-                if (other !== polySection) addVanishingCoefficients(other, projPolys, level)
+                if (!usePolySection || other !== polySection) addVanishingCoefficients(other, projPolys, level)
                 continue
             }
             if (otherPoly in guardPolys) {
