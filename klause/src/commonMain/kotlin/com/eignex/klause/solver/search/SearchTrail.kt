@@ -328,6 +328,7 @@ internal class PendingSearchAssertion(
 
 internal class SearchAssertionQueue {
     private var data: Array<PendingSearchAssertion?> = arrayOfNulls(8)
+    private var spareBoolean: PendingSearchAssertion? = null
     private var head = 0
     private var size = 0
     fun isEmpty(): Boolean = size == 0
@@ -343,7 +344,15 @@ internal class SearchAssertionQueue {
                 return
             }
         }
-        addLast(PendingSearchAssertion(null, source, position))
+        val spare = spareBoolean
+        if (source == null && spare != null) {
+            spareBoolean = null
+            spare.position = position
+            spare.end = position + 1
+            addLast(spare)
+        } else {
+            addLast(PendingSearchAssertion(null, source, position))
+        }
     }
 
     fun addLast(assertion: PendingSearchAssertion) {
@@ -366,6 +375,12 @@ internal class SearchAssertionQueue {
         data[head] = null
         head = (head + 1) % data.size
         size--
+        // Only a fully delivered range without a publisher can be retained between batches.
+        if (assertion.position >= 0 && assertion.source == null) {
+            assertion.decision = null
+            assertion.nextComponent = 0
+            spareBoolean = assertion
+        }
     }
     fun first(): PendingSearchAssertion {
         check(size > 0)
