@@ -3,7 +3,6 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -12,6 +11,7 @@ import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective

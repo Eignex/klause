@@ -1,0 +1,146 @@
+package com.eignex.klause.propagation.factor.global
+
+import com.eignex.klause.factor.PropagationReasonOracle
+import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.global.Inverse
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.holeReasonFor
+import com.eignex.klause.propagation.mark
+import com.eignex.klause.propagation.propagate
+import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.propagation.rootPropagatedState
+import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.solution.Assumptions
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class InversePropagatorTest {
+
+    @Test
+    fun `a mirrored root Hall deletion should need no trail explanation`() {
+        val full = IntDomain(0, 3)
+        val hall = IntDomain(0, 2).excludeValue(1)
+        val other = IntDomain(1, 2)
+        val problem = intProblem(
+            Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)),
+            hall, full, full, hall, full, other, full, other,
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertFalse(1L in state.intDomains[6])
+        assertNull(state.holeReasonFor(6, 1))
+    }
+
+    @Test
+    fun `a mirrored Hall deletion should share the forward explanation`() {
+        val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
+        val state = rootPropagatedState(problem)
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        for (v in intArrayOf(0, 3)) {
+            check(state.excludeIntValue(v, 1) && state.excludeIntValue(v, 3))
+        }
+
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        val forward = assertNotNull(state.reasonOf(state.holeReasonFor(1, 2)))
+        val backward = assertNotNull(state.reasonOf(state.holeReasonFor(6, 1)))
+        assertContentEquals(forward, backward)
+    }
+
+    @Test
+    fun `a restored sibling should mirror only its own Hall deletions`() {
+        val problem = intProblem(Inverse(intArrayOf(0, 1, 2, 3), intArrayOf(4, 5, 6, 7)), *Array(8) { IntDomain(0, 3) })
+        val state = rootPropagatedState(problem)
+        val root = state.mark()
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        for (v in intArrayOf(0, 3)) {
+            check(state.excludeIntValue(v, 1) && state.excludeIntValue(v, 3))
+        }
+        assertNull(state.runToFixpoint(allFactors = false))
+        check(1L !in state.intDomains[6])
+        state.undoTo(root)
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        for (v in intArrayOf(0, 3)) {
+            check(state.excludeIntValue(v, 0) && state.excludeIntValue(v, 2))
+        }
+
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertTrue(1L in state.intDomains[6])
+        assertFalse(1L in state.intDomains[7])
+    }
+
+    @Test
+    fun `inverse should preserve channel values beyond the largest int offset`() {
+        val offset = Int.MAX_VALUE.toLong()
+        val problem = intProblem(
+            Inverse(intArrayOf(0, 1), intArrayOf(2, 3), Int.MAX_VALUE, Int.MAX_VALUE),
+            IntDomain(offset + 1, offset + 1), IntDomain(offset, offset),
+            IntDomain(offset, offset + 1), IntDomain(offset, offset + 1),
+        )
+
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(offset + 1, state.intDomains[2].min)
+        assertEquals(offset + 1, state.intDomains[2].max)
+        assertEquals(offset, state.intDomains[3].min)
+        assertEquals(offset, state.intDomains[3].max)
+    }
+
+    @Test
+    fun `inverse deductions should be implied by their reasons under carved holes`() {
+        val factor = Inverse(IntArray(3) { it }, IntArray(3) { 3 + it })
+        val problem = Problem(0, 6, Array(6) { IntDomain(0, 2) }, listOf(factor))
+        val d = PropagationReasonOracle.assertReasonsImply(problem, "inverse-deduction") { state ->
+            state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2)
+        }
+        assertEquals(Outcome.DEDUCTION, d)
+        val c = PropagationReasonOracle.assertReasonsImply(problem, "inverse-conflict") { state ->
+            state.excludeIntValue(0, 0) && state.excludeIntValue(0, 2) && state.excludeIntValue(4, 0)
+        }
+        assertEquals(Outcome.CONFLICT, c)
+    }
+
+    @Test
+    fun `self-inverse reasons should cover mirror deductions and conflicts`() {
+        val vars = IntArray(5) { it }
+        val problem = intProblem(Inverse(vars, vars), *Array(5) { IntDomain(0, 4) })
+        for ((mismatch, expected) in listOf(false to Outcome.DEDUCTION, true to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "mismatch=$mismatch") { state ->
+                state.setInt(1, 3) && (!mismatch || state.setInt(3, 0))
+            }
+
+            assertEquals(expected, outcome)
+        }
+    }
+
+    @Test
+    fun `a removed value should cascade to the mirrored side`() {
+        val problem = intProblem(
+            Inverse(f = intArrayOf(0, 1), g = intArrayOf(2, 3)),
+            IntDomain(0, 1), IntDomain(0, 1), IntDomain(1, 1), IntDomain(0, 1),
+        )
+        val impl = assertIs<PropagationResult.Implied>(problem.propagate(Assumptions.None))
+        assertEquals(1, impl.intValueOrNull(0))
+        assertEquals(0, impl.intValueOrNull(3))
+    }
+}

@@ -1,0 +1,618 @@
+package com.eignex.klause.propagation.factor.global.internals
+
+import com.eignex.klause.factor.global.internals.REGIN_RETAINED_DIRTY_NODES
+import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.util.GenerationMarks
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+
+/*
+ * Reversible matching GAC for alldifferent. ReginIncrementalState keeps the maximum
+ * matching and canonical SCC labels on the undo trail; forward fires patch SCC components
+ * touched by domain removals, and backtracking restores them in O(changes).
+ *
+ * Variable i is node i; value-id j is node n + j in the cache's grow-only value universe.
+ * Each SCC is labelled by its minimum node id, avoiding reversible writes to unchanged components.
+ */
+
+// Same contract as reginFilter: null at the GAC fixpoint, else the Hall-violator variable ids.
+internal fun reginIncremental(
+    state: PropagationState,
+    vars: IntArray,
+    cache: ReginCache,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    val pending = cache.resumeCuts(state, vars, premises)
+    val inc: ReginIncrementalState
+    val conflict = if (pending != null) {
+        inc = pending.inc
+        try {
+            pending.advance(state, mirror).also { outcome ->
+                cache.clearPendingCuts()
+                if (outcome == null) inc.labelsValid.set(pending.restoreLabelsValid)
+            }
+        } catch (interrupted: FinitePropagationInterrupted) {
+            pending.captureDomains(state)
+            throw interrupted
+        }
+    } else {
+        // Assign every live id before sizing the reversible matching, in variable and value order.
+        val valuesPerVar = cache.valuesPerVar(state, vars)
+        inc = cache.incrementalForKnownValues(state, vars)
+        if (inc.valid.value == 0) {
+            reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        } else {
+            reginDelta(state, cache, inc, valuesPerVar, premises, mirror)
+        }
+    }
+    if (conflict == null) {
+        // With aliased operands a cut in one row may also remove a supported edge in another.
+        if (cache.aliasesChanged(state)) {
+            inc.valid.set(0)
+        } else {
+            inc.valid.set(1)
+            for (i in vars.indices) inc.domRef[i].set(state.intDomains[vars[i]])
+            cache.recordFixpoint(state, vars)
+        }
+    }
+    cache.finish()
+    return conflict
+}
+
+// On the first fire and after a backtrack or domain widening that invalidated the incremental state.
+private fun reginRebuild(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    if (inc.valueCap < inc.n) return inc.hallVars
+    val matching = cache.matching ?: seedMatching(inc, valuesPerVar, cache.seed).also { cache.matching = it }
+    if (matching.advance(state) != inc.n) return matching.hall(inc.hallVars)
+    for (i in inc.vars.indices) inc.matchVar[i] = matching.matchVar[i]
+    for (j in 0 until inc.valueCap) inc.matchVal[j] = matching.matchVal[j]
+    return reginSccReachPrune(state, cache, inc, valuesPerVar, null, premises, mirror)
+}
+
+private fun seedMatching(inc: ReginIncrementalState, rows: Array<IntArray>, seed: IntArray?): ReginMatching {
+    val matchVar = IntArray(inc.n) { -1 }
+    val matchVal = IntArray(inc.valueCap) { -1 }
+    for (i in inc.vars.indices) {
+        val j = seed?.getOrNull(i) ?: inc.matchVar[i]
+        if (j >= 0 && matchVal[j] == -1 && j in rows[i]) {
+            matchVar[i] = j
+            matchVal[j] = i
+        }
+    }
+    return ReginMatching(inc.n, rows, matchVar, matchVal)
+}
+
+// Patches SCC components touched by deleted edges, repairing broken matched edges along shortest
+// augmenting paths when possible and rebuilding only when a domain widened or state is uninitialized.
+private fun reginDelta(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    val vars = inc.vars
+    val n = inc.n
+    val scratch = state.dirtyScratch(inc.total)
+    // Only deleting an intra-component edge can split an SCC; cross-component edges carry no cycle.
+    val dirtyLabels = scratch?.dirtyLabels?.also { it.clear() } ?: IntHashSet()
+    val exposedVars = scratch?.exposedVars?.also { it.clear() } ?: IntArrayList()
+    var preserved = true
+    for (i in 0 until n) {
+        val prev = inc.domRef[i].value ?: return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        val cur = state.intDomains[vars[i]]
+        if (cur === prev) continue
+        val removed = prev.values.size - valuesPerVar[i].size
+        var missing = 0
+        val matchedId = inc.matchVar[i]
+        if (matchedId < 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+        prev.values.forEachValue { v ->
+            if (v !in cur) {
+                missing++
+                val vid = cache.idFor(i, v)
+                if (preserved) {
+                    preserved = vid != matchedId && removed == 1 && hasDetour(inc, valuesPerVar, i, vid)
+                }
+                if (vid == matchedId) exposedVars.add(i)
+                if (inc.sccId[i] == inc.sccId[n + vid]) {
+                    dirtyLabels.add(inc.sccId[i])
+                }
+            }
+        }
+        // A larger loss than the size difference means at least one edge was added.
+        if (missing != removed) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
+    }
+    if (preserved) return null
+    var crossScc = false
+    if (exposedVars.size > 0) {
+        val repair = repairBrokenMatches(inc, valuesPerVar, exposedVars, dirtyLabels, scratch)
+        if (repair.hallConflict != null) return repair.hallConflict
+        crossScc = repair.crossScc
+    }
+    val effectiveDirty = if (crossScc || inc.labelsValid.value == 0) null else dirtyLabels
+    return reginSccReachPrune(state, cache, inc, valuesPerVar, effectiveDirty, premises, mirror)
+}
+
+// An unmatched i -> v deletion preserves all reachability if i -> w -> j -> v
+// survives. Probe one other holder, falling through to the component pass on a miss.
+// A broken matched edge anywhere in the batch disables this shortcut.
+private fun hasDetour(inc: ReginIncrementalState, rows: Array<IntArray>, i: Int, v: Int): Boolean {
+    for (w in rows[i]) {
+        val j = inc.matchVal[w]
+        if (j < 0 && inc.matchVal[v] < 0) return true
+        if (j >= 0 && j != i) return v in rows[j]
+    }
+    return false
+}
+
+private class MatchingRepairOutcome(val hallConflict: IntArray?, val crossScc: Boolean)
+
+private val REPAIR_LOCAL = MatchingRepairOutcome(null, false)
+private val REPAIR_CROSS = MatchingRepairOutcome(null, true)
+
+private fun repairBrokenMatches(
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    exposedVars: IntArrayList,
+    dirtyLabels: IntHashSet,
+    scratch: ReginDirtyScratch?,
+): MatchingRepairOutcome = if (exposedVars.size == 1) {
+    repairSingleBrokenMatch(inc, valuesPerVar, exposedVars[0], dirtyLabels, scratch)
+} else {
+    repairMultipleBrokenMatches(inc, valuesPerVar, exposedVars, dirtyLabels, scratch)
+}
+
+// Repairs a single exposed variable with a shortest augmenting path directly against `inc`,
+// preferring a path inside its prior SCC so unrelated components keep their labels.
+private fun repairSingleBrokenMatch(
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    u0: Int,
+    dirtyLabels: IntHashSet,
+    scratch: ReginDirtyScratch?,
+): MatchingRepairOutcome {
+    val n = inc.n
+    val cap = inc.valueCap
+    val oldVid = inc.matchVar[u0]
+    val queue = scratch?.bfsQueue ?: IntArray(n)
+    val parent = scratch?.parentVar ?: IntArray(n)
+    val visited = scratch?.visited ?: GenerationMarks(cap)
+    val found = augment(inc, valuesPerVar, u0, queue, parent, visited) { vid ->
+        if (vid == oldVid) -1 else inc.matchVal[vid]
+    }
+    if (found < 0) return unmatched(inc, queue, found)
+    var cur = (found ushr 32).toInt()
+    var chosen = found.toInt()
+
+    var crossScc = false
+    if (chosen != oldVid) inc.matchVal[oldVid] = -1
+    while (cur != -1) {
+        val prevMatch = inc.matchVar[cur]
+        if (crossesScc(inc, cur, chosen, dirtyLabels)) crossScc = true
+        if (cur != u0 && crossesScc(inc, cur, prevMatch, dirtyLabels)) crossScc = true
+        inc.matchVar[cur] = chosen
+        inc.matchVal[chosen] = cur
+        chosen = prevMatch
+        cur = parent[cur]
+    }
+    return if (crossScc) REPAIR_CROSS else REPAIR_LOCAL
+}
+
+// Whether the reversed edge between variable `i` and value `vid` left its SCC; otherwise that SCC is marked dirty.
+private fun crossesScc(inc: ReginIncrementalState, i: Int, vid: Int, dirtyLabels: IntHashSet): Boolean {
+    if (inc.sccId[i] != inc.sccId[inc.n + vid]) return true
+    dirtyLabels.add(inc.sccId[i])
+    return false
+}
+
+// The Hall violator an exhausted search left in `queue`.
+private fun unmatched(inc: ReginIncrementalState, queue: IntArray, found: Long): MatchingRepairOutcome =
+    MatchingRepairOutcome(IntArray((-found - 1L).toInt()) { inc.hallVars[queue[it]] }, false)
+
+// Searches from `u0`, first inside its SCC when its old value shares it. Returns packed `(endVar shl 32) | endVal`
+// when an augmenting path reaches a free value, or `-(tail + 1)` when exhausted so `queue[0 until tail]` holds the
+// Hall violator variables.
+@Suppress("LongParameterList")
+private inline fun augment(
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    u0: Int,
+    queue: IntArray,
+    parent: IntArray,
+    visited: GenerationMarks,
+    holderOf: (vid: Int) -> Int,
+): Long {
+    val n = inc.n
+    val label = inc.sccId[u0]
+    var restrictScc = if (inc.labelsValid.value != 0 && label == inc.sccId[n + inc.matchVar[u0]]) label else -1
+    while (true) {
+        visited.clear()
+        var head = 0
+        var tail = 1
+        queue[0] = u0
+        parent[u0] = -1
+        while (head < tail) {
+            val u = queue[head++]
+            for (vid in valuesPerVar[u]) {
+                if (restrictScc >= 0 && inc.sccId[n + vid] != restrictScc) continue
+                if (!visited.add(vid)) continue
+                val holder = holderOf(vid)
+                if (holder == -1) return (u.toLong() shl 32) or (vid.toLong() and 0xFFFFFFFFL)
+                if (restrictScc >= 0 && inc.sccId[holder] != restrictScc) continue
+                parent[holder] = u
+                queue[tail++] = holder
+            }
+        }
+        if (restrictScc < 0) return -(tail.toLong() + 1L)
+        restrictScc = -1
+    }
+}
+
+private fun repairMultipleBrokenMatches(
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    exposedVars: IntArrayList,
+    dirtyLabels: IntHashSet,
+    scratch: ReginDirtyScratch?,
+): MatchingRepairOutcome {
+    val n = inc.n
+    val cap = inc.valueCap
+    // Repair finishes before SCC labeling, which overwrites both prefixes before reading them.
+    val workMatchVar = scratch?.compact ?: IntArray(n)
+    val workMatchVal = scratch?.canonical ?: IntArray(cap)
+    inc.matchVar.copyInto(workMatchVar)
+    inc.matchVal.copyInto(workMatchVal)
+    val broken = BooleanArray(n)
+    for (k in 0 until exposedVars.size) {
+        val u = exposedVars[k]
+        broken[u] = true
+        val oldVid = workMatchVar[u]
+        if (oldVid >= 0) workMatchVal[oldVid] = -1
+        workMatchVar[u] = -1
+    }
+    val queue = scratch?.bfsQueue ?: IntArray(n)
+    val parent = scratch?.parentVar ?: IntArray(n)
+    val visited = scratch?.visited ?: GenerationMarks(cap)
+    for (k in 0 until exposedVars.size) {
+        val u0 = exposedVars[k]
+        val found = augment(inc, valuesPerVar, u0, queue, parent, visited) { workMatchVal[it] }
+        if (found < 0) return unmatched(inc, queue, found)
+        var cur = (found ushr 32).toInt()
+        var chosen = found.toInt()
+        while (cur != -1) {
+            val prevMatch = workMatchVar[cur]
+            workMatchVar[cur] = chosen
+            workMatchVal[chosen] = cur
+            chosen = prevMatch
+            cur = parent[cur]
+        }
+    }
+    return commitRepairedMatching(inc, workMatchVar, workMatchVal, broken, dirtyLabels)
+}
+
+// Commits only changed slots to the reversible arrays and checks whether any reversed edge crossed old SCCs.
+private fun commitRepairedMatching(
+    inc: ReginIncrementalState,
+    workMatchVar: IntArray,
+    workMatchVal: IntArray,
+    broken: BooleanArray,
+    dirtyLabels: IntHashSet,
+): MatchingRepairOutcome {
+    val n = inc.n
+    var crossScc = false
+    for (i in 0 until n) {
+        val oldVid = inc.matchVar[i]
+        val newVid = workMatchVar[i]
+        if (oldVid == newVid) continue
+        if (crossesScc(inc, i, newVid, dirtyLabels)) crossScc = true
+        if (!broken[i] && crossesScc(inc, i, oldVid, dirtyLabels)) crossScc = true
+        if (workMatchVal[oldVid] == -1) inc.matchVal[oldVid] = -1
+    }
+    for (i in 0 until n) {
+        val newVid = workMatchVar[i]
+        if (inc.matchVar[i] == newVid) continue
+        inc.matchVar[i] = newVid
+        inc.matchVal[newVid] = i
+    }
+    return if (crossScc) REPAIR_CROSS else REPAIR_LOCAL
+}
+
+// A matched value can be freed along any alternating path to a free value.
+// If every non-singleton has such a path and singletons are isolated, every
+// remaining choice has support. A miss in either sweep leaves the proof to SCCs.
+private fun allReachFree(inc: ReginIncrementalState, rows: Array<IntArray>, state: PropagationState): Boolean {
+    val reached = state.dirtyScratch(inc.total)?.visited ?: GenerationMarks(inc.n)
+    reached.clear()
+    var lastUnknown = -1
+    for (i in rows.indices) {
+        if (rows[i].size == 1) continue
+        var live = false
+        for (v in rows[i]) {
+            val holder = inc.matchVal[v]
+            if (holder < 0 || holder in reached) live = true
+            else if (rows[holder].size == 1) return false
+        }
+        if (live) reached.add(i) else lastUnknown = i
+    }
+    for (i in lastUnknown downTo 0) {
+        if (rows[i].size == 1 || i in reached) continue
+        if (rows[i].none { v -> inc.matchVal[v] < 0 || inc.matchVal[v] in reached }) return false
+        reached.add(i)
+    }
+    return true
+}
+
+// Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
+// Null dirtyLabels relabels every SCC; otherwise only the dirty components are re-decomposed, since a
+// deletion can only split its own component. Canonical min-node labels make both paths agree.
+@Suppress("LongParameterList")
+private fun reginSccReachPrune(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyLabels: IntHashSet?,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    val total = inc.total
+    val hasFreeValue = inc.valueCap > inc.n
+    if (hasFreeValue && allReachFree(inc, valuesPerVar, state)) {
+        inc.labelsValid.set(0)
+        return null
+    }
+    // With no free values and dirtyLabels != null, every surviving edge stayed intra-SCC prior to this fire,
+    // so only components in dirtyLabels can split or lose support; build and prune directly over the dirty subgraph.
+    try {
+        if (!hasFreeValue && dirtyLabels != null) {
+            if (dirtyLabels.isEmpty()) return null
+            val dirty = recomputeDirtySccFromRows(state, inc, valuesPerVar, dirtyLabels)
+            return pruneUnsupportedEdges(
+                state, cache, inc, valuesPerVar, dirty.nodes, null,
+                dirty.rawRank, dirty.sccCount, null, premises, mirror,
+            )
+        }
+        val adj: Array<IntArrayList>
+        val reached: ReginReachability?
+        if (hasFreeValue) {
+            val (forward, reverse) = cache.graph(state, total).buffers(total)
+            orientMatchedGraph(state, inc, valuesPerVar, forward, reverse)
+            adj = forward
+            val queue = state.dirtyScratch(total)?.bfsQueue ?: IntArray(total)
+            reached = ReginReachability(inc.n, total, queue).also { r ->
+                r.markFreePaths(reverse, state) { inc.matchVal[it] == -1 }
+            }
+        } else {
+            adj = cache.graph(state, total).forwardBuffers(total)
+            orientForwardMatchedGraph(state, inc, valuesPerVar, adj)
+            reached = null
+        }
+        // An empty dirtyLabels means no intra-component deletion, so every label is still valid.
+        var rawRank: IntArray? = null
+        var sccCount = 0
+        if (dirtyLabels == null) {
+            val tarjan = relabelAllScc(state, adj, inc)
+            rawRank = tarjan.sccId
+            sccCount = tarjan.count
+            inc.labelsValid.set(1)
+        } else if (!dirtyLabels.isEmpty()) {
+            recomputeDirtySccFromRows(state, inc, valuesPerVar, dirtyLabels)
+        }
+        return pruneUnsupportedEdges(
+            state, cache, inc, valuesPerVar, null, adj, rawRank, sccCount, reached, premises, mirror,
+        )
+    } catch (interrupted: FinitePropagationInterrupted) {
+        inc.labelsValid.set(0)
+        throw interrupted
+    }
+}
+
+private class DirtySccResult(val nodes: IntArrayList, val rawRank: IntArray?, val sccCount: Int)
+
+// Keeps only edges between endpoints with the same previous label, so distinct dirty components never merge.
+private fun recomputeDirtySccFromRows(
+    state: PropagationState,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyLabels: IntHashSet,
+): DirtySccResult {
+    val n = inc.n
+    val total = inc.total
+    val scratch = state.dirtyScratch(total)
+    // Only nodes in a dirty component are read through compact, and every such slot is overwritten.
+    val compact = scratch?.compact ?: IntArray(total)
+    val dirtyNodes = scratch?.nodes ?: IntArrayList()
+    collectDirtyNodes(inc, dirtyLabels, compact, dirtyNodes)
+    val d = dirtyNodes.size
+    if (d == 0) return DirtySccResult(dirtyNodes, null, 0)
+    val sub = scratch?.sub ?: Array(d) { IntArrayList() }
+    for (c in 0 until d) {
+        sub[c].clear()
+        val u = dirtyNodes[c]
+        val uScc = inc.sccId[u]
+        if (u < n) {
+            val matched = inc.matchVar[u]
+            for (vid in valuesPerVar[u]) {
+                if (vid == matched) continue
+                val vNode = n + vid
+                if (inc.sccId[vNode] == uScc) sub[c].add(compact[vNode])
+            }
+        } else {
+            val holder = inc.matchVal[u - n]
+            if (holder >= 0 && inc.sccId[holder] == uScc) sub[c].add(compact[holder])
+        }
+    }
+    val tarjan = relabelDirtyNodes(state, inc, sub, dirtyNodes, scratch)
+    return DirtySccResult(dirtyNodes, tarjan.sccId, tarjan.count)
+}
+
+// Lists the nodes of the dirty components, with each one's position in `compact`.
+private fun collectDirtyNodes(
+    inc: ReginIncrementalState,
+    dirtyLabels: IntHashSet,
+    compact: IntArray,
+    dirtyNodes: IntArrayList,
+) {
+    dirtyNodes.clear()
+    for (node in 0 until inc.total) {
+        if (dirtyLabels.contains(inc.sccId[node])) {
+            compact[node] = dirtyNodes.size
+            dirtyNodes.add(node)
+        }
+    }
+}
+
+// Splits the dirty components by `sub`, the graph over positions in `dirtyNodes`.
+private fun relabelDirtyNodes(
+    state: PropagationState,
+    inc: ReginIncrementalState,
+    sub: Array<IntArrayList>,
+    dirtyNodes: IntArrayList,
+    scratch: ReginDirtyScratch?,
+): ReginTarjanScratch {
+    val d = dirtyNodes.size
+    val tarjan = state.reginTarjanComponents(sub, d)
+    val raw = tarjan.sccId
+    val canonical = scratch?.canonical ?: IntArray(d)
+    canonical.fill(Int.MAX_VALUE, 0, d)
+    for (c in 0 until d) {
+        val r = raw[c]
+        if (dirtyNodes[c] < canonical[r]) canonical[r] = dirtyNodes[c]
+    }
+    for (c in 0 until d) inc.sccId[dirtyNodes[c]] = canonical[raw[c]]
+    return tarjan
+}
+
+// The passes are separate methods so each compiles apart: one body holding every loop is recompiled whole for each
+// loop it enters on-stack.
+private fun orientMatchedGraph(
+    state: PropagationState,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    adj: Array<IntArrayList>,
+    radj: Array<IntArrayList>,
+) = forEachMatchedArc(inc.n, valuesPerVar, { inc.matchVar[it] }) { from, to ->
+    state.finiteWork.check()
+    adj[from].add(to)
+    radj[to].add(from)
+}
+
+private fun orientForwardMatchedGraph(
+    state: PropagationState,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    adj: Array<IntArrayList>,
+) = forEachMatchedArc(inc.n, valuesPerVar, { inc.matchVar[it] }) { from, to ->
+    state.finiteWork.check()
+    adj[from].add(to)
+}
+
+// Canonical min-node labels are written reversibly, a no-op for unchanged components.
+private fun relabelAllScc(
+    state: PropagationState,
+    adj: Array<IntArrayList>,
+    inc: ReginIncrementalState,
+): ReginTarjanScratch {
+    val total = inc.total
+    val tarjan = state.reginTarjanComponents(adj, total)
+    val raw = tarjan.sccId
+    val canon = state.dirtyScratch(total)?.canonical ?: IntArray(total)
+    canon.fill(Int.MAX_VALUE, 0, total)
+    for (node in 0 until total) if (node < canon[raw[node]]) canon[raw[node]] = node
+    for (node in 0 until total) inc.sccId[node] = canon[raw[node]]
+    return tarjan
+}
+
+private fun hasUnsupportedEdge(
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyNodes: IntArrayList?,
+    reached: ReginReachability?,
+): Boolean {
+    val n = inc.n
+    for (c in 0 until (dirtyNodes?.size ?: n)) {
+        val i = if (dirtyNodes == null) c else dirtyNodes[c]
+        if (i >= n) continue
+        val matched = inc.matchVar[i]
+        val iScc = inc.sccId[i]
+        for (vid in valuesPerVar[i]) {
+            if (vid == matched) continue
+            val vNode = n + vid
+            if (iScc == inc.sccId[vNode]) continue
+            if (reached != null && reached[vNode]) continue
+            return true
+        }
+    }
+    return false
+}
+
+// Prune unsupported unmatched edges of `dirtyNodes`, or of every variable when null: different SCC and not reachable
+// from a free value. Components are ordered bottom-up so each Hall set stays local to its target SCC.
+@Suppress("LongParameterList")
+private fun pruneUnsupportedEdges(
+    state: PropagationState,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyNodes: IntArrayList?,
+    adj: Array<IntArrayList>?,
+    rawRank: IntArray?,
+    sccCount: Int,
+    reached: ReginReachability?,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    if (!hasUnsupportedEdge(inc, valuesPerVar, dirtyNodes, reached)) return null
+    val effectiveRank: IntArray
+    val effectiveCount: Int
+    if (rawRank != null) {
+        effectiveRank = rawRank
+        effectiveCount = sccCount
+    } else {
+        val tarjan = state.reginTarjanComponents(checkNotNull(adj), inc.total)
+        effectiveRank = tarjan.sccId
+        effectiveCount = tarjan.count
+    }
+    val cuts = ReginHallCuts.build(
+        state, cache, inc, valuesPerVar, dirtyNodes, effectiveRank, effectiveCount, reached, premises,
+    )
+    val prevLabelsValid = inc.labelsValid.value
+    return try {
+        cuts.advance(state, mirror)
+    } catch (interrupted: FinitePropagationInterrupted) {
+        cache.pauseCuts(state, cuts, prevLabelsValid)
+        throw interrupted
+    }
+}
+
+internal class ReginDirtyScratch(val capacity: Int) {
+    val compact = IntArray(capacity)
+    val nodes = IntArrayList()
+    val sub = Array(capacity) { IntArrayList() }
+    val canonical = IntArray(capacity)
+    val bfsQueue = IntArray(capacity)
+    val parentVar = IntArray(capacity)
+    val visited = GenerationMarks(capacity)
+    val dirtyLabels = IntHashSet()
+    val exposedVars = IntArrayList()
+}
+
+private fun PropagationState.dirtyScratch(total: Int): ReginDirtyScratch? {
+    if (total > REGIN_RETAINED_DIRTY_NODES) return null
+    val current = reginDirtyScratch
+    if (current != null && current.capacity >= total) return current
+    val capacity = maxOf(total, (current?.capacity ?: 0) * 2).coerceAtMost(REGIN_RETAINED_DIRTY_NODES)
+    return ReginDirtyScratch(capacity).also { reginDirtyScratch = it }
+}

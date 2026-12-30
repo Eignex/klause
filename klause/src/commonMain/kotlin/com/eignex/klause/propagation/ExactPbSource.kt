@@ -1,11 +1,11 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
-import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.internals.PB_NO_LOWER
 import com.eignex.klause.factor.bool.internals.PB_NO_UPPER
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.propagation.factor.arithmetic.ReifiedSumPropagator
+import com.eignex.klause.propagation.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

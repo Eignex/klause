@@ -33,11 +33,6 @@ internal class CleanupCancellation(
     }
 }
 
-internal fun <T> PropagationState.withLearnedOwnershipBudget(budget: ReclamationPreparation, operation: () -> T): T {
-    nativeEngine?.let { return it.withOwnershipBudget(budget, operation) }
-    return operation()
-}
-
 internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation): Boolean = try {
     nativeEngine?.sweepRetiredMetadata(budget)
     nativeEngine?.sweepRetiredWatches(budget)

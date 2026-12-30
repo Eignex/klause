@@ -27,6 +27,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
+import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random

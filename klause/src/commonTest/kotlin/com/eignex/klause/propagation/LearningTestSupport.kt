@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.LinearPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.factor.arithmetic.LinearPropagator
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.solver.search.SearchDecision
@@ -85,13 +85,6 @@ internal fun clauseSession(numBoolVars: Int, vararg clauses: Clause, nativeSat: 
 // An unfunded sweep defers at the first piece it finds to release, so it completes only when none is left.
 internal fun cleanupFinished(session: PropagationSession): Boolean =
     session.explanationState.sweepRetiredLearnedMemory(ReclamationPreparation(0L, 0L, { false }, {}))
-
-internal fun sweepFinished(sweep: (ReclamationPreparation) -> Unit): Boolean = try {
-    sweep(ReclamationPreparation(0L, 0L, { false }, {}))
-    true
-} catch (_: ReclamationPreparation.Deferred) {
-    false
-}
 
 // A state over [problem] without assumptions that records undo entries and stands at decision [level].
 internal fun recordingState(problem: Problem, level: Int = 0): PropagationState {

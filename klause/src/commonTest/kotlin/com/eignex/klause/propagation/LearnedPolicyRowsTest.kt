@@ -3,7 +3,6 @@ package com.eignex.klause.propagation
 import com.eignex.klause.solver.search.ReclamationPreparation
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -24,33 +23,14 @@ class LearnedPolicyRowsTest {
                     budget.visit(0L)
                     rows.releaseRetired()
                 }
-                rows.sweepDirectory(budget)
             } catch (_: ReclamationPreparation.Deferred) { }
             assertTrue(budget.work <= 32_768L)
         }
 
-        assertTrue(sweepFinished(rows::sweepDirectory))
         assertFalse(rows.hasRetiredRows)
         assertEquals(20_016, rows.size)
         assertEquals(15L, rows.admission(15))
         assertEquals(8, rows[16, LearnedRowColumn.STAGES])
-    }
-
-    @Test
-    fun `cancellation after header funding should retain a released metadata page`() {
-        val rows = NativeLearnedMetadata()
-        repeat(32) { rows.add(9, false, -1, it.toLong()) }
-        for (index in 16..31) rows.release(index)
-        var work = 0L
-        val budget = ReclamationPreparation(24L, 256L, { work >= 24L }, { work += it })
-
-        assertFailsWith<ReclamationPreparation.Deferred> { rows.sweepDirectory(budget) }
-
-        assertEquals(24L, work)
-        assertFalse(sweepFinished(rows::sweepDirectory))
-        rows.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
-        assertTrue(sweepFinished(rows::sweepDirectory))
-        assertEquals(15L, rows.admission(15))
     }
 
     @Test
@@ -60,20 +40,17 @@ class LearnedPolicyRowsTest {
         repeat(40_000) { rows.add(9, false, -1, it.toLong()) }
 
         for (index in 32_768 until 72_768) rows.release(index)
-        rows.sweepDirectory(ReclamationPreparation(1_000_000L, 256L, { false }, {}))
 
-        assertTrue(sweepFinished(rows::sweepDirectory))
         assertEquals(9, rows[32_767, LearnedRowColumn.LBD])
+        assertEquals(0L, rows.admission(72_767))
     }
 
     @Test
-    fun `a queued metadata page should retain a remapped live row`() {
+    fun `an emptied metadata page should take a remapped live row`() {
         val rows = NativeLearnedMetadata()
         repeat(48) { rows.add(it, false, -1, it.toLong() + 1L) }
         for (index in 16..31) rows.release(index)
         rows.move(32, 16)
-
-        rows.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
 
         assertEquals(32, rows[16, LearnedRowColumn.LBD])
         assertEquals(33L, rows.admission(16))

@@ -7,6 +7,12 @@ import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableLongIntMap
 
 /**
  * `value_precede_chain(values, xs)`: for every `i` in `1 until values.size`, any occurrence of `values(i)`
@@ -43,4 +49,72 @@ class ValuePrecedeChain(
         ValuePrecedeChain(LongArray(values.size) { valueMap(values[it]) }, xs, covered)
 
     override val variables: VarList = SpanIntVars(xs)
+}
+
+// Canonical view of a value precedence chain shared by propagation and local search.
+// Keeping only the first occurrence of each variable in `xs` preserves exact semantics because a later
+// occurrence of the same variable never alters any value's first occurrence; distinct variables then
+// satisfy the independent-domain premise of Law & Lee's prefix DP. Any duplicate value in `values`
+// introduces a cycle `v_a -> ... -> v_b = v_a`, making every value from the earliest repeated index
+// onward statically impossible.
+internal class ValuePrecedeChainSpec(rawValues: LongArray, rawXs: IntArray, val covered: Boolean) {
+    val uniqueXs: IntArray
+    val activeValues: LongArray
+    val forbiddenList: LongArray
+    val forbiddenSet: LongHashSet
+    val valueToRank: MutableLongIntMap
+    val unsatisfiable: Boolean
+
+    init {
+        val seenVars = IntHashSet(rawXs.size)
+        var hasDupVar = false
+        for (v in rawXs) {
+            if (!seenVars.add(v)) {
+                hasDupVar = true
+                break
+            }
+        }
+        uniqueXs = if (!hasDupVar) {
+            rawXs
+        } else {
+            seenVars.clear()
+            val out = IntArrayList(rawXs.size)
+            for (v in rawXs) {
+                if (seenVars.add(v)) out.add(v)
+            }
+            out.toIntArray()
+        }
+
+        val firstIndex = MutableLongIntMap(rawValues.size)
+        var cycleStart = rawValues.size
+        for (r in rawValues.indices) {
+            val value = rawValues[r]
+            val prev = firstIndex.getOrDefault(value, -1)
+            if (prev >= 0) {
+                if (prev < cycleStart) cycleStart = prev
+            } else {
+                firstIndex.put(value, r)
+            }
+        }
+
+        activeValues = if (cycleStart == rawValues.size) rawValues else rawValues.copyOf(cycleStart)
+        if (cycleStart < rawValues.size) {
+            val fSet = LongHashSet(rawValues.size - cycleStart)
+            val fList = LongArrayList(rawValues.size - cycleStart)
+            for (r in cycleStart until rawValues.size) {
+                val value = rawValues[r]
+                if (fSet.add(value)) fList.add(value)
+            }
+            forbiddenSet = fSet
+            forbiddenList = fList.toLongArray()
+        } else {
+            forbiddenSet = LongHashSet()
+            forbiddenList = emptyLongArray()
+        }
+
+        val ranks = MutableLongIntMap(activeValues.size)
+        for (r in activeValues.indices) ranks.put(activeValues[r], r)
+        valueToRank = ranks
+        unsatisfiable = covered && (cycleStart < rawValues.size || uniqueXs.size < activeValues.size)
+    }
 }
