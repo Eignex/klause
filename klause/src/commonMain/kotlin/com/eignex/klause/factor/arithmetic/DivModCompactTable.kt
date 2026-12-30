@@ -27,6 +27,7 @@ private const val STEP_MINUS_HIGH = 4
 private const val STEP_MINUS_INT = 5
 private const val STEP_SCAN_COL = 6
 private const val STEP_COL0_RANGE = 7
+private const val STEP_MINUS_HOLES = 8
 
 private const val PRUNE_MODE_NONE = 0
 private const val PRUNE_MODE_LIVE = 1
@@ -89,6 +90,9 @@ internal class DivModCompactTable(
     private var activeWordsMask = 0L
     private var synced = false
     private val syncedDomains = arrayOfNulls<IntDomain>(numCols)
+    private val syncedHoleCount = IntArray(numCols)
+    private val syncedRootHoleCount = IntArray(numCols)
+    private val syncedSurvivor = arrayOfNulls<Any>(numCols)
     private val colHasUnindexed = BooleanArray(numCols)
 
     // Retained across non-undo pauses so an intervening propagator cannot hide tuples killed before the pause.
@@ -102,6 +106,9 @@ internal class DivModCompactTable(
     private val undoActiveMask = LongArrayList()
     private val undoAlive = ArrayList<LongArray>()
     private val undoDomains = ArrayList<Array<IntDomain?>?>()
+    private val undoHoleCounts = ArrayList<IntArray?>()
+    private val undoRootHoleCounts = ArrayList<IntArray?>()
+    private val undoSurvivors = ArrayList<Array<Any?>?>()
     private val undoUnindexed = ArrayList<BooleanArray>()
     private val tableTrail = object : Trailed {
         override fun restore() {
@@ -132,6 +139,8 @@ internal class DivModCompactTable(
     private var colStep = STEP_START
     private var cursorVal = 0L
     private var cursorVid = 0
+    private var holeCursor = 0
+    private var holeEnd = 0
     private var removedSoFar = 0L
     private var targetRemoved = 0L
 
@@ -360,6 +369,9 @@ internal class DivModCompactTable(
         activeWordsMask = if (wordCount == 64) -1L else (1L shl wordCount) - 1L
         synced = false
         syncedDomains.fill(null)
+        syncedHoleCount.fill(0)
+        syncedRootHoleCount.fill(0)
+        syncedSurvivor.fill(null)
         colHasUnindexed.fill(false)
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -2
@@ -434,7 +446,14 @@ internal class DivModCompactTable(
 
     private fun completeSync(state: PropagationState) {
         synced = true
-        for (c in 0 until numCols) syncedDomains[c] = state.intDomains[variables[c]]
+        val bh = state.boundHistory
+        for (c in 0 until numCols) {
+            val v = variables[c]
+            syncedDomains[c] = state.intDomains[v]
+            syncedHoleCount[c] = bh.holeCount(v)
+            syncedRootHoleCount[c] = bh.rootHoleCount(v)
+            syncedSurvivor[c] = bh.latestSurvivorRestriction(v)
+        }
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -1
         clearKilledBits()
@@ -488,12 +507,13 @@ internal class DivModCompactTable(
                         colIdx -> colIdx
                         else -> -2
                     }
-                    chooseDeltaStrategy(colIdx, prev, curr)
+                    chooseDeltaStrategy(state, colIdx, prev, curr)
                 }
                 val ok = when (colStep) {
                     STEP_COL0_RANGE -> runCol0RangeClear(state, curr, prev)
                     STEP_SCAN_COL -> runScanCol(state, colIdx, curr)
                     STEP_PLUS_BUILD, STEP_PLUS_INTERSECT -> runPlus(state, colIdx, curr)
+                    STEP_MINUS_HOLES -> runMinusHoles(state, colIdx, curr)
                     STEP_MINUS_LOW, STEP_MINUS_HIGH, STEP_MINUS_INT -> runMinus(state, colIdx, prev, curr)
                     else -> true
                 }
@@ -505,7 +525,16 @@ internal class DivModCompactTable(
         return activeWordsMask != 0L
     }
 
-    private fun chooseDeltaStrategy(col: Int, prev: IntDomain, curr: IntDomain) {
+    private fun canUseHoleHistory(state: PropagationState, col: Int): Boolean {
+        if (!state.undoLogging) return false
+        val v = variables[col]
+        val bh = state.boundHistory
+        return syncedRootHoleCount[col] == bh.rootHoleCount(v) &&
+            syncedSurvivor[col] === bh.latestSurvivorRestriction(v) &&
+            syncedHoleCount[col] <= bh.holeCount(v)
+    }
+
+    private fun chooseDeltaStrategy(state: PropagationState, col: Int, prev: IntDomain, curr: IntDomain) {
         val colValues = (colValStart[col + 1] - colValStart[col]).toLong()
         if (col == 0 && (prev.min < curr.min || prev.max > curr.max) && !colHasUnindexed[0]) {
             colStep = STEP_COL0_RANGE
@@ -541,6 +570,12 @@ internal class DivModCompactTable(
                 cursorVal = prev.max
                 STEP_MINUS_HIGH
             }
+            canUseHoleHistory(state, col) &&
+                (state.boundHistory.holeCount(variables[col]) - syncedHoleCount[col]).toLong() >= removed -> {
+                holeCursor = syncedHoleCount[col]
+                holeEnd = state.boundHistory.holeCount(variables[col])
+                STEP_MINUS_HOLES
+            }
             else -> {
                 cursorVal = prev.higher(curr.min)
                 STEP_MINUS_INT
@@ -562,6 +597,17 @@ internal class DivModCompactTable(
         if (keepStart > 0 && !clearTupleRange(0, keepStart)) return false
         if (keepEnd < tupleCount && !clearTupleRange(keepEnd, tupleCount)) return false
         if (curr.holeCount == 0L || prev == null) return activeWordsMask != 0L
+        if (canUseHoleHistory(state, 0)) {
+            val startH = syncedHoleCount[0]
+            val endH = state.boundHistory.holeCount(variables[0])
+            if (startH == endH) return activeWordsMask != 0L
+            if ((endH - startH).toLong() < curr.valueCount) {
+                holeCursor = startH
+                holeEnd = endH
+                colStep = STEP_MINUS_HOLES
+                return runMinusHoles(state, 0, curr)
+            }
+        }
         // Interior holes remain in curr; switch to the cheaper of domain-side union or interior delta.
         val survivingSpan = (hiId - loId).toLong()
         if (curr.valueCount < survivingSpan) {
@@ -573,6 +619,17 @@ internal class DivModCompactTable(
         cursorVal = if (curr.min < prev.max) prev.higher(curr.min) else curr.max
         colStep = STEP_MINUS_INT
         return runMinus(state, 0, prev, curr)
+    }
+
+    private fun runMinusHoles(state: PropagationState, col: Int, curr: IntDomain): Boolean {
+        val v = variables[col]
+        val bh = state.boundHistory
+        while (holeCursor < holeEnd) {
+            state.checkFiniteWork()
+            val value = bh.holeValueAt(v, holeCursor++)
+            if (value in curr.min..curr.max && !clearValue(col, value)) return false
+        }
+        return activeWordsMask != 0L
     }
 
     private fun lowerBoundCol0(target: Long, count: Int): Int {
@@ -699,12 +756,10 @@ internal class DivModCompactTable(
                     cursorVal = prev.max
                     STEP_MINUS_HIGH
                 }
-                removedSoFar < targetRemoved -> {
-                    cursorVal = prev.higher(curr.min)
-                    STEP_MINUS_INT
-                }
+                removedSoFar < targetRemoved -> startInteriorMinus(state, col, prev, curr)
                 else -> return activeWordsMask != 0L
             }
+            if (colStep == STEP_MINUS_HOLES) return runMinusHoles(state, col, curr)
         }
         if (colStep == STEP_MINUS_HIGH) {
             while (cursorVal > curr.max) {
@@ -714,8 +769,8 @@ internal class DivModCompactTable(
                 cursorVal = prev.lower(cursorVal)
             }
             if (removedSoFar >= targetRemoved) return activeWordsMask != 0L
-            cursorVal = prev.higher(curr.min)
-            colStep = STEP_MINUS_INT
+            colStep = startInteriorMinus(state, col, prev, curr)
+            if (colStep == STEP_MINUS_HOLES) return runMinusHoles(state, col, curr)
         }
         while (removedSoFar < targetRemoved && cursorVal < curr.max) {
             state.checkFiniteWork()
@@ -726,6 +781,21 @@ internal class DivModCompactTable(
             cursorVal = prev.higher(cursorVal)
         }
         return activeWordsMask != 0L
+    }
+
+    private fun startInteriorMinus(state: PropagationState, col: Int, prev: IntDomain, curr: IntDomain): Int {
+        val remaining = targetRemoved - removedSoFar
+        if (canUseHoleHistory(state, col)) {
+            val startH = syncedHoleCount[col]
+            val endH = state.boundHistory.holeCount(variables[col])
+            if ((endH - startH).toLong() >= remaining) {
+                holeCursor = startH
+                holeEnd = endH
+                return STEP_MINUS_HOLES
+            }
+        }
+        cursorVal = prev.higher(curr.min)
+        return STEP_MINUS_INT
     }
 
     private fun clearValue(col: Int, value: Long): Boolean {
@@ -1359,6 +1429,9 @@ internal class DivModCompactTable(
         undoActiveMask.add(activeWordsMask)
         undoAlive.add(tupleAlive.copyOf())
         undoDomains.add(if (synced) syncedDomains.copyOf() else null)
+        undoHoleCounts.add(if (synced) syncedHoleCount.copyOf() else null)
+        undoRootHoleCounts.add(if (synced) syncedRootHoleCount.copyOf() else null)
+        undoSurvivors.add(if (synced) syncedSurvivor.copyOf() else null)
         undoUnindexed.add(colHasUnindexed.copyOf())
         state.logReversible(tableTrail)
     }
@@ -1369,6 +1442,9 @@ internal class DivModCompactTable(
         val prevActive = undoActiveMask[last]
         val prevAlive = undoAlive.removeAt(last)
         val prevDomains = undoDomains.removeAt(last)
+        val prevHoleCounts = undoHoleCounts.removeAt(last)
+        val prevRootHoleCounts = undoRootHoleCounts.removeAt(last)
+        val prevSurvivors = undoSurvivors.removeAt(last)
         val prevUnindexed = undoUnindexed.removeAt(last)
         undoSynced.truncateTo(last)
         undoActiveMask.truncateTo(last)
@@ -1376,6 +1452,9 @@ internal class DivModCompactTable(
         activeWordsMask = prevActive
         synced = wasSynced
         if (prevDomains != null) prevDomains.copyInto(syncedDomains) else syncedDomains.fill(null)
+        if (prevHoleCounts != null) prevHoleCounts.copyInto(syncedHoleCount) else syncedHoleCount.fill(0)
+        if (prevRootHoleCounts != null) prevRootHoleCounts.copyInto(syncedRootHoleCount) else syncedRootHoleCount.fill(0)
+        if (prevSurvivors != null) prevSurvivors.copyInto(syncedSurvivor) else syncedSurvivor.fill(null)
         prevUnindexed.copyInto(colHasUnindexed)
         pendingDirtyWords = 0L
         pendingOnlyChangedCol = -1
