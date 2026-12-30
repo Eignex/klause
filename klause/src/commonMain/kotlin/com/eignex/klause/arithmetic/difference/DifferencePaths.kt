@@ -25,33 +25,56 @@ internal class DifferencePathScratch(size: Int) {
     private var queued = 0
     private var pending = 0
     private var exact = false
+    internal var bounded = true
+    internal var longLimit = 0L
+    internal var exactLimit = BigFraction.ZERO
+    internal var limitEps = 0L
+    internal var activeNode = -1
+    internal var activeEdge = -1
     var origin = -1
         private set
     var completion = DifferencePathCompletion.Declined
 
-    // Starts a query from `source` that is over once all `endpoints` are settled, or without any, once no reached node
-    // is left.
-    fun begin(source: Int, endpoints: IntIndexedCollection, exact: Boolean, stop: ExecutionControl) {
-        val accounting = stop.accounting
+    // Prepares a query from `source` whose endpoints are added incrementally before `startSearch`.
+    fun prepare(source: Int, exact: Boolean) {
         completion = DifferencePathCompletion.Declined
         reached.clear()
         settled.clear()
         needed.clear()
         origin = source
-        pending = if (endpoints.isEmpty()) 1 else 0
-        for (i in 0 until endpoints.size) {
-            val node = endpoints[i]
-            accounting?.charge(1)
-            if (needed.add(node)) pending++
-        }
-        accounting?.charge(queued.toLong())
-        for (i in 0 until queued) position[heap[i]] = -1
+        pending = 0
         queued = 0
         this.exact = exact
-        longDistance[source] = 0L
-        exactDistance[source] = BigFraction.ZERO
-        distanceEps[source] = 0L
-        reach(source, -1, stop)
+        bounded = true
+        longLimit = 0L
+        exactLimit = BigFraction.ZERO
+        limitEps = 0L
+        activeNode = -1
+        activeEdge = -1
+    }
+
+    fun addEndpoint(node: Int) {
+        if (needed.add(node)) pending++
+    }
+
+    fun startSearch(stop: ExecutionControl) {
+        if (pending == 0) pending = 1
+        longDistance[origin] = 0L
+        exactDistance[origin] = BigFraction.ZERO
+        distanceEps[origin] = 0L
+        reach(origin, -1, stop)
+    }
+
+    // Starts a query from `source` that is over once all `endpoints` are settled, or without any, once no reached node
+    // is left.
+    fun begin(source: Int, endpoints: IntIndexedCollection, exact: Boolean, stop: ExecutionControl) {
+        prepare(source, exact)
+        val accounting = stop.accounting
+        for (i in 0 until endpoints.size) {
+            accounting?.charge(1)
+            addEndpoint(endpoints[i])
+        }
+        startSearch(stop)
     }
 
     // The Dijkstra loop of a begun query: settles the nearest node and hands it to `relax` until the query is over.
@@ -90,9 +113,8 @@ internal class DifferencePathScratch(size: Int) {
 
     // Queues `node`, whose distance was set or lowered through `edge`.
     fun reach(node: Int, edge: Int, stop: ExecutionControl) {
-        reached.add(node)
         predecessor[node] = edge
-        if (position[node] < 0) {
+        if (reached.add(node)) {
             heap[queued] = node
             position[node] = queued
             queued++
