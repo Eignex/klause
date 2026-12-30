@@ -314,6 +314,7 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     val totalVars: Int = discreteCount + nReal
 
     val incident = Array(totalVars) { IntArrayList() }
+
     // Parallel per-arc port key for symmetric factors whose remapStructuralHash depends only on (oldColour, portKey)
     // within one variable space (plain Linear Int64/Float64 without boolLits, Clause, Cardinality).
     val incidentPortKey = Array(totalVars) { LongArrayList() }

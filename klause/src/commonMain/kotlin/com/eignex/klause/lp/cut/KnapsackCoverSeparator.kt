@@ -743,7 +743,6 @@ internal class KnapsackCoverSeparator : CutSeparator {
         next.copyInto(dp)
         propagateMinWeightSuffix(dp)
     }
-
 }
 
 private fun propagateMinWeightSuffix(dp: LongArray) {

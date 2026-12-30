@@ -661,7 +661,8 @@ class FiniteBnbAdapterCutsTest {
             assertTrue(it.rootCutsAddedCount >= 1)
             assertTrue(
                 tightened.certifiedBound > initialLp.certifiedBound + 100.0,
-                "expected cover cut to tighten bound above ${initialLp.certifiedBound}, got ${tightened.certifiedBound}",
+                "expected cover cut to tighten bound above ${initialLp.certifiedBound}, " +
+                    "got ${tightened.certifiedBound}",
             )
             assertEquals(-2000.0, tightened.certifiedBound, 1e-6)
         }

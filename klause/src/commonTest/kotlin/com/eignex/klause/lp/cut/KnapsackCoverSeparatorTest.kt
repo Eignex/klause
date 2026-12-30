@@ -7,7 +7,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -248,11 +247,15 @@ class KnapsackCoverSeparatorTest {
         val lifted = cuts.first { coverVarsOf(r, it) == setOf(0, 1, 2) }
         val lpLhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * primal[lifted.cols[it]] }
         assertTrue(lpLhs > lifted.rhs + 1e-6)
-        for (x0 in 0L..1L) for (x1 in 0L..1L) for (y in 0L..2L) {
-            if (10 * x0 + 10 * x1 + 10 * y > 15) continue
-            val vals = longArrayOf(x0, x1, y)
-            val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * vals[r.colVarId[lifted.cols[it]]] }
-            assertTrue(lhs <= lifted.rhs, "cut violated at ($x0,$x1,$y): $lhs > ${lifted.rhs}")
+        for (x0 in 0L..1L) {
+            for (x1 in 0L..1L) {
+                for (y in 0L..2L) {
+                    if (10 * x0 + 10 * x1 + 10 * y > 15) continue
+                    val vals = longArrayOf(x0, x1, y)
+                    val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * vals[r.colVarId[lifted.cols[it]]] }
+                    assertTrue(lhs <= lifted.rhs, "cut violated at ($x0,$x1,$y): $lhs > ${lifted.rhs}")
+                }
+            }
         }
     }
 
@@ -277,11 +280,15 @@ class KnapsackCoverSeparatorTest {
         for (cut in cuts) {
             val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
             assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
-            for (y0 in 0L..2L) for (y1 in 0L..2L) for (y2 in 0L..2L) {
-                if (7 * y0 + 6 * y1 + 5 * y2 > 15) continue
-                val vals = longArrayOf(y0, y1, y2)
-                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-                assertTrue(lhs <= cut.rhs, "cut violated at feasible ($y0,$y1,$y2): $lhs > ${cut.rhs}")
+            for (y0 in 0L..2L) {
+                for (y1 in 0L..2L) {
+                    for (y2 in 0L..2L) {
+                        if (7 * y0 + 6 * y1 + 5 * y2 > 15) continue
+                        val vals = longArrayOf(y0, y1, y2)
+                        val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
+                        assertTrue(lhs <= cut.rhs, "cut violated at feasible ($y0,$y1,$y2): $lhs > ${cut.rhs}")
+                    }
+                }
             }
         }
     }
@@ -304,28 +311,27 @@ class KnapsackCoverSeparatorTest {
         val cut = cuts.first()
         val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
         assertTrue(lpLhs > cut.rhs + 1e-6)
-        for (x0 in 1L..2L) for (x1 in 1L..2L) for (x2 in 1L..2L) {
-            if (3 * x0 + 3 * x1 + 2 * x2 > 12) continue
-            val vals = longArrayOf(x0, x1, x2)
-            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-            assertTrue(lhs <= cut.rhs, "cut violated at ($x0,$x1,$x2): $lhs > ${cut.rhs}")
+        for (x0 in 1L..2L) {
+            for (x1 in 1L..2L) {
+                for (x2 in 1L..2L) {
+                    if (3 * x0 + 3 * x1 + 2 * x2 > 12) continue
+                    val vals = longArrayOf(x0, x1, x2)
+                    val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
+                    assertTrue(lhs <= cut.rhs, "cut violated at ($x0,$x1,$x2): $lhs > ${cut.rhs}")
+                }
+            }
         }
     }
 
     @Test
     fun `row with open variable lacking required global bound should emit no cover cut`() {
         // 3*x0 + 3*x1 - y <= 0 where y has no stated upper bound cannot validly relax y <= u.
-        val p = Problem.of(
+        val p = Problem(
             numBoolVars = 0,
             numIntVars = 3,
             intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)),
             factors = listOf(Linear(intArrayOf(3, 3, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0)),
-            intBounds = IntBounds(
-                lower = longArrayOf(0L, 0L, 0L),
-                hasLower = booleanArrayOf(true, true, true),
-                upper = longArrayOf(1L, 1L, 0L),
-                hasUpper = booleanArrayOf(true, true, false),
-            ),
+            openIntHi = booleanArrayOf(false, false, true),
         )
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, 0))).build(session)
