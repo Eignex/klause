@@ -15,7 +15,7 @@ internal class RestartClauseImports(private val cp: CpSearchComponent) {
         val session = cp.session
         val previous = session.pendingClauseAttachments
         clauses.onRestart(session)
-        if (session.pendingClauseAttachments > previous) {
+        if (session.pendingClauseAttachments > previous || session.hasPendingUnits) {
             fixpoint = cp.prepareRestartClauseImports(context as SearchSession)
         }
     }

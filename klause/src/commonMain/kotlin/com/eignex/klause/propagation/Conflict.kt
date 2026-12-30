@@ -12,8 +12,14 @@ private fun PropagationState.factorBoolVars(fid: Int): IntArray = when {
     fid < baseFactorCount -> problem.factors[fid].boolVars
     nativeEngine != null -> nativeEngine.literalsOf(fid - baseFactorCount).litVars()
     else -> {
-        val prop = learned.store[fid - baseFactorCount]
-        if (prop is ObjectiveCutoffPropagator) prop.activeBoolVars else prop.boolVars
+        val index = fid - baseFactorCount
+        val prop = learned.store[index]
+        when {
+            prop === FlatLearnedClausePropagator ->
+                generalLearnedClauses?.literalsCopy(index)?.litVars() ?: emptyIntArray()
+            prop is ObjectiveCutoffPropagator -> prop.activeBoolVars
+            else -> prop.boolVars
+        }
     }
 }
 
@@ -144,6 +150,15 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
                 val r = reasons.factorAt(native.variableOf(index, i))
                 if (r >= 0) scratch.add(r)
             }
+        } else if (fid >= baseFactorCount && generalLearnedClauses?.isFlatClause(fid - baseFactorCount) == true) {
+            val clauses = checkNotNull(generalLearnedClauses)
+            val index = fid - baseFactorCount
+            for (i in 0 until clauses.literalCountOf(index)) {
+                val v = Lit.variable(clauses.literalOf(index, i))
+                if (v >= numBoolVars) continue
+                val r = reasons.factorAt(v)
+                if (r >= 0) scratch.add(r)
+            }
         } else if (fid < baseFactorCount && problem.factors[fid] is Clause) {
             val lits = (problem.factors[fid] as Clause).literals
             for (lit in lits) {
@@ -206,6 +221,7 @@ internal fun PropagationState.boolAntecedentsOf(variable: Int): IntArray? {
     val fid = booleanReasons.factorAt(variable)
     if (fid < 0) return null
     nativeEngine?.let { return it.antecedentsForVar(fid, variable) }
+    generalLearnedClauses?.antecedentsForVar(fid, variable)?.let { return it }
     if (nativeBaseClauseAt(fid)) {
         val lits = (problem.factors[fid] as Clause).literals
         return antecedentsExceptVar(lits, 0, lits.size, variable)
@@ -216,6 +232,10 @@ internal fun PropagationState.boolAntecedentsOf(variable: Int): IntArray? {
 internal fun PropagationState.nativeClauseLiteralsForReason(fid: Int): IntArray? {
     nativeEngine?.let { native ->
         return if (native.hasClauseAntecedent(fid)) native.clauseLitsCopy(fid) else null
+    }
+    generalLearnedClauses?.let { clauses ->
+        val index = fid - baseFactorCount
+        if (clauses.isFlatClause(index) && clauses.literalCountOf(index) > 1) return clauses.literalsCopy(index)
     }
     if (nativeBaseClauseAt(fid)) {
         val lits = (problem.factors[fid] as Clause).literals

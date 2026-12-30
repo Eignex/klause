@@ -11,8 +11,9 @@ internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): Lea
         return if (it.permanentOf(index)) LearnedRetirementStatus.Unsupported else null
     }
     if (index !in 0 until learned.size || learned.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
+    val prop = learned.store[index]
     return if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 ||
-        learned.store[index] !is ClausePropagator ||
+        (prop !is ClausePropagator && prop !== FlatLearnedClausePropagator) ||
         learned.store[index, GeneralLearnedRows.STAGES] and 16 == 0
     ) LearnedRetirementStatus.Unsupported else null
 }
@@ -37,15 +38,21 @@ private fun PropagationState.retireSelectedGeneralClause(
     if (learned.retiredOf(index)) return LearnedRetirementResult(LearnedRetirementStatus.AlreadyGone,
         payloadReleased = true)
     budget.visit(8L)
-    val clause = learned.store[index] as? ClausePropagator
-        ?: return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
-    if (learned.store[index, GeneralLearnedRows.STAGES] and 16 == 0) {
+    val prop = learned.store[index]
+    val length = when {
+        prop === FlatLearnedClausePropagator -> generalLearnedClauses?.literalCountOf(index) ?: 0
+        prop is ClausePropagator -> prop.literals.size
+        else -> return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
+    }
+    val stages = learned.store[index, GeneralLearnedRows.STAGES]
+    if (stages and 16 == 0) {
         return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
     }
-    if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 || clause.literals.size <= 1 ||
+    if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 || length <= 1 ||
         learned.store[index, GeneralLearnedRows.BOOL_REASONS] > 0 ||
-        learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0 ||
-        learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
+        stages and 4 != 0 ||
+        stages and GeneralLearnedClauses.RECHECK_QUEUED_STAGE != 0 ||
+        stages and 1 == 0
     ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
     budget.fund(32L)
     retireLearnedRow(index)

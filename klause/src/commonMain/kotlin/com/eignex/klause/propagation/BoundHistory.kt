@@ -195,6 +195,20 @@ internal class BoundHistory private constructor(
         holeHistPos[v]?.truncateTo(size)
     }
 
+    inline fun forEachHoleReason(action: (IntArray?) -> Unit) {
+        for (reasons in holeHistAnt) {
+            if (reasons == null) continue
+            for (i in 0 until reasons.size) action(reasons[i])
+        }
+        survivorRestrictionHistory?.values?.forEach { cell ->
+            var node = cell.value
+            while (node != null) {
+                action(node.reason)
+                node = node.previous
+            }
+        }
+    }
+
     companion object {
         fun preparation(size: Int): Sequence<BoundHistory?> = sequence {
             val holeHistAnt = paused(arrayOfNulls<ArrayList<IntArray?>>(size))

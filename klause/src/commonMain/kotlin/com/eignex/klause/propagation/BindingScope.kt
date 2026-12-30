@@ -46,6 +46,7 @@ internal fun PropagationState.endBindingScope() {
     }
     if (!retired) return
     learned.capRanking.invalidateRetiredHandles()
+    generalLearnedClauses?.dropRetiredQueues()
     if (units) dropRetiredFactors(learned.units)
     if (attached) dropRetiredFactors(learned.pendingAttach)
     learned.unitsPending = learned.units.size > 0
