@@ -502,9 +502,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page.entries[slot] = null
     }
 
-    fun removalWork(lit: Int): Long {
-        val tail = tail(lit) ?: return 1L
-        val capacity = capacity(lit)
+    fun removalWork(lit: Int): Long = removalWork(tail(lit), capacity(lit))
+
+    private fun removalWork(tail: NativeWatchEntries?, capacity: Int): Long {
+        if (tail == null) return 1L
         val directoryWork = if (smallTails == null && tail.size <= 1) 3L else 0L
         if (capacity == 0) return tail.removalWork + directoryWork
         return directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
@@ -516,8 +517,29 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     fun removeLast(lit: Int) {
         val capacity = capacity(lit)
         val previousSizeAndFlags = sizeAndFlags(lit, capacity)
-        val size = previousSizeAndFlags and Int.MAX_VALUE
+        removeLast(lit, capacity, previousSizeAndFlags, tail(lit))
+    }
+
+    // The scan starts after retirement compaction and can only shrink this literal's list.
+    fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, flat: LongArray?): Long {
         val tail = tail(lit)
+        var work = removalWork(tail, capacity) + 4L
+        val last = size - 1
+        if (index < capacity) {
+            work += prefixWriteWork(lit, index)
+            this[lit, index] = flat?.get(last) ?: this[lit, last]
+        } else if (flat != null) {
+            flat[index] = flat[last]
+        } else {
+            val entries = checkNotNull(tail)
+            entries[index - capacity] = entries[last - capacity]
+        }
+        removeLast(lit, capacity, size, tail)
+        return work
+    }
+
+    private fun removeLast(lit: Int, capacity: Int, previousSizeAndFlags: Int, tail: NativeWatchEntries?) {
+        val size = previousSizeAndFlags and Int.MAX_VALUE
         if (tail != null) {
             if (size > capacity) {
                 val credited = tail.replacesPostingPayload

@@ -1260,12 +1260,7 @@ internal class NativeSatState(
                         state.work += watchRemovalWork(falseLit, wi)
                         removeWatchAt(falseLit, wi)
                     } else {
-                        work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                        val last = listSize - 1
-                        val tail = flat?.get(last)
-                            ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
-                        watches[falseLit, wi] = tail
-                        watches.removeLast(falseLit)
+                        work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, flat)
                     }
                     listSize--
                     addWatch(newLit, h, otherLit, pendingWork = work)
