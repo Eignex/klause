@@ -283,7 +283,6 @@ internal fun FinitePipeline.solve(
                 )
             },
         ),
-        preparation.weightedLayout.takeIf { allowComponents },
     )
     val qualified = result(
         preparation, preparationElapsed, execution.outcome.sourceOutcome(request.shape, preparation),

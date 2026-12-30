@@ -139,6 +139,26 @@ class IndependentWeightedComponentsTest {
     }
 
     @Test
+    fun `soft only block whose clauses can all hold adds no cost to the optimum`() {
+        val wcnf = """
+            h -1 -2 0
+            5 1 2 0
+            2 -1 0
+            4 -2 0
+            3 3 4 0
+            6 4 5 0
+        """.trimIndent() + "\n"
+
+        val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
+
+        val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
+        assertTrue(run.decomposed)
+        assertEquals(BigFraction.ofLong(2L), rationalValue(optimal.value))
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
+        assertEquals(BigFraction.ofLong(2L), run.source.evaluateCost(sample))
+    }
+
+    @Test
     fun `fixed cost offset is charged once across independent weighted blocks`() {
         val wcnf = """
             100 0
