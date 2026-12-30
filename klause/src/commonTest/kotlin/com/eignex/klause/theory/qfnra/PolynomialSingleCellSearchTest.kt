@@ -403,8 +403,8 @@ class PolynomialSingleCellSearchTest {
 
     @Test
     fun `quadratic discriminant projection isolates feasible region below vanishing leading coefficient boundary`() {
-        // (x0 + 1)*x1^2 + 2*x1 + 1 < 0 with -1 < x0 <= 1: infeasible at x0 = 0 and x0 = 1, feasible only on (-1, 0)
-        // where disc = -4*x0 > 0; dropping the discriminant projects only ldcf = x0 + 1 and falsely refutes (-1, +inf).
+        // (x0 + 1)*x1^2 + 2*x1 + 1 < 0 with -1 < x0 <= 1 and x0^3 + 2 > 0 (keeps x0 at level 0 under Brown's order):
+        // infeasible at x0 = 0 and x0 = 1, feasible on (-1, 0) where disc = -4*x0 > 0; dropping disc falsely refutes.
         val x0 = Polynomial.variable(0)
         val x1 = Polynomial.variable(1)
         val lead = arithmetic.add(x0, Polynomial.ONE)
@@ -418,6 +418,7 @@ class PolynomialSingleCellSearchTest {
         val atoms = listOf(
             PolynomialAtom(arithmetic.add(x0, Polynomial.ONE), PolynomialRelation.GT),
             PolynomialAtom(arithmetic.subtract(Polynomial.ONE, x0), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.power(x0, 3), constant(2)), PolynomialRelation.GT),
             PolynomialAtom(quad, PolynomialRelation.LT),
         )
         val formula = PolynomialFormula.conjunction(atoms, arithmetic)
@@ -447,19 +448,23 @@ class PolynomialSingleCellSearchTest {
 
     @Test
     fun `section projection omits redundant leading coefficient when resultant is nonzero`() {
+        // maxDeg(x0) = 2 > maxDeg(x1) = 1 places x0 at level 0 and x1 at level 1 under Brown's order.
+        // At x0 = 0, x1 = x0 + 1 fails both inequalities; (x0^2 - 4)*x1 - 5 has ldcf root 2 strictly inside (-inf, r),
+        // so omitting ldcf when res != 0 matches the constant-lead projection and lifted-cell counts.
         val x0 = Polynomial.variable(0)
         val x1 = Polynomial.variable(1)
-        val eq = PolynomialAtom(arithmetic.subtract(x1, Polynomial.ONE), PolynomialRelation.EQ)
+        val x0Sq = arithmetic.power(x0, 2)
+        val eq = PolynomialAtom(arithmetic.subtract(x1, arithmetic.add(x0, Polynomial.ONE)), PolynomialRelation.EQ)
         val nonNeg = PolynomialAtom(x0, PolynomialRelation.GE)
         val vanishingLead = PolynomialAtom(
             arithmetic.subtract(
-                arithmetic.multiply(arithmetic.subtract(x0, constant(2)), arithmetic.power(x1, 2)),
-                Polynomial.ONE,
+                arithmetic.multiply(arithmetic.subtract(x0Sq, constant(4)), x1),
+                constant(5),
             ),
             PolynomialRelation.GT,
         )
         val constantLead = PolynomialAtom(
-            arithmetic.subtract(arithmetic.add(arithmetic.power(x1, 2), x0), constant(4)),
+            arithmetic.subtract(arithmetic.add(x1, x0Sq), constant(10)),
             PolynomialRelation.GT,
         )
 
