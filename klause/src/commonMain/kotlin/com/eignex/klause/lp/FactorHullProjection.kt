@@ -6,7 +6,6 @@ import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -18,7 +17,6 @@ internal fun Factor.lpHullFamily(): HullFamily? = when (this) {
     is Mdd -> HullFamily.MDD
     is NValue -> HullFamily.NVALUE
     is Product -> if (isInteger) HullFamily.PRODUCT else null
-    is Regular -> HullFamily.REGULAR
     is Table -> HullFamily.TABLE
     else -> null
 }
@@ -37,7 +35,6 @@ internal suspend fun SequenceScope<Unit>.prepareLpHull(
     is GlobalCardinality -> prepareLpHull(factor, boxes)
     is Mdd -> prepareLpHull(factor, boxes)
     is NValue -> prepareLpHull(factor, boxes)
-    is Regular -> prepareLpHull(factor, boxes)
     is Table -> prepareLpHull(factor, boxes)
     else -> null
 }

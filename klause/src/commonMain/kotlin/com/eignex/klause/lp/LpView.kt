@@ -11,9 +11,6 @@ enum class HullFamily {
     /** NValue one-hot value hull. */
     NVALUE,
 
-    /** Regular layer-expanded DFA flow hull. */
-    REGULAR,
-
     /** Mdd layered flow hull. */
     MDD,
 
@@ -35,8 +32,6 @@ class HullFlags(
     val table: Boolean,
     /** NValue one-hot value hull. */
     val nValue: Boolean,
-    /** Regular layer-expanded DFA flow hull. */
-    val regular: Boolean,
     /** Mdd layered flow hull. */
     val mdd: Boolean,
     /** Count-variable GlobalCardinality one-hot selector hull. */
@@ -51,7 +46,6 @@ class HullFlags(
         HullFamily.ELEMENT -> element
         HullFamily.TABLE -> table
         HullFamily.NVALUE -> nValue
-        HullFamily.REGULAR -> regular
         HullFamily.MDD -> mdd
         HullFamily.GCC_COUNT -> gccCount
         HullFamily.ARRAY_MIN_MAX -> arrayMinMax

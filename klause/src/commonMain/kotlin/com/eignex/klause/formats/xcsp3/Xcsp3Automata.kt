@@ -1,8 +1,8 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.formats.NameIds
 import com.eignex.klause.formats.splitWhitespace
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.LayeredMddData
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.util.arrays.argsortBy
@@ -63,50 +63,31 @@ private fun internTransitions(text: String, firstState: String? = null): Interne
     return InternedTransitions(states, srcIds.toIntArray(), symbols.toLongArray(), dstIds.toIntArray())
 }
 
-// Deduplicated deterministic sparse transitions shared across a group's rows.
-internal class SparseAutomaton(
-    val numStates: Int,
-    val srcStates: IntArray,
-    val symbols: LongArray,
-    val dstStates: IntArray,
-    val q0: Int,
-    val accepting: IntArray,
-)
-
-// Validates determinism and deduplicates identical triples in O(E log E) without a states × alphabet table.
-private fun buildAutomaton(trs: InternedTransitions, q0: Int, accepting: IntArray): SparseAutomaton {
-    val n = trs.symbols.size
-    val order = argsortBy(n) { a, b ->
+// Validates determinism and drops repeated triples in O(E log E) without a states × alphabet table. [initial] and
+// [accepting] are interned ids.
+private fun buildAutomaton(trs: InternedTransitions, initial: Int, accepting: IntArray): Automaton {
+    val order = argsortBy(trs.symbols.size) { a, b ->
         val cmpSrc = trs.srcIds[a].compareTo(trs.srcIds[b])
         if (cmpSrc != 0) cmpSrc else trs.symbols[a].compareTo(trs.symbols[b])
     }
-    val keptSrc = IntArray(n)
-    val keptSym = LongArray(n)
-    val keptDst = IntArray(n)
-    var kept = 0
+    val records = LongArrayList(3 * order.size)
     for (i in order.indices) {
         val k = order[i]
-        val s = trs.srcIds[k]
-        val sym = trs.symbols[k]
-        val d = trs.dstIds[k]
-        if (kept > 0 && keptSrc[kept - 1] == s && keptSym[kept - 1] == sym) {
-            if (keptDst[kept - 1] != d) {
-                throw UnsupportedXcsp3Exception("regular/mdd: nondeterministic transitions are unsupported")
+        if (i > 0) {
+            val previous = order[i - 1]
+            if (trs.srcIds[previous] == trs.srcIds[k] && trs.symbols[previous] == trs.symbols[k]) {
+                if (trs.dstIds[previous] != trs.dstIds[k]) {
+                    throw UnsupportedXcsp3Exception("regular/mdd: nondeterministic transitions are unsupported")
+                }
+                continue
             }
-            continue
         }
-        keptSrc[kept] = s
-        keptSym[kept] = sym
-        keptDst[kept] = d
-        kept++
+        records.add(trs.srcIds[k] - 1L)
+        records.add(trs.symbols[k])
+        records.add(trs.dstIds[k] - 1L)
     }
-    return SparseAutomaton(
-        numStates = trs.numStates,
-        srcStates = if (kept == n) keptSrc else keptSrc.copyOf(kept),
-        symbols = if (kept == n) keptSym else keptSym.copyOf(kept),
-        dstStates = if (kept == n) keptDst else keptDst.copyOf(kept),
-        q0 = q0,
-        accepting = accepting,
+    return Automaton(
+        trs.numStates, records.toLongArray(), initial - 1, IntArray(accepting.size) { accepting[it] - 1 },
     )
 }
 
@@ -124,11 +105,11 @@ internal fun Compiler.Builder.regular(e: XmlElement) {
     emitRegular(listVars(e), automaton)
 }
 
-// A null layered form selects the Regular fallback.
+// A null layered form selects the automaton fallback.
 internal class MddResult(val layered: LayeredMddData?)
 
 // A cleanly layered diagram (every state at one depth, all sinks at the final depth) lowers onto the layered Mdd
-// factor; any other falls back to a flattened Regular automaton.
+// factor with its own block per layer; any other becomes an automaton over all its states.
 internal fun Compiler.Builder.mdd(e: XmlElement) {
     val text = requireNotNull(e.child("transitions")).textContent
     val seq = listVars(e)
@@ -158,7 +139,7 @@ private fun mddRoot(numStates: Int, isSrc: BooleanArray, isDst: BooleanArray): I
 }
 
 // Flattened-DFA fallback: a sparse automaton over the mdd's states (the sinks are the accepting set).
-private fun buildMddAutomaton(trs: InternedTransitions): SparseAutomaton {
+private fun buildMddAutomaton(trs: InternedTransitions): Automaton {
     val q = trs.numStates
     val isSrc = trs.touchedBy(trs.srcIds)
     val isDst = trs.touchedBy(trs.dstIds)
@@ -227,17 +208,7 @@ private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
     )
 }
 
-private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: SparseAutomaton) {
+private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: Automaton) {
     if (seqVars.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: empty sequence list")
-    factors.add(
-        SparseRegular(
-            seq = seqVars,
-            numStates = automaton.numStates,
-            srcStates = automaton.srcStates,
-            symbols = automaton.symbols,
-            dstStates = automaton.dstStates,
-            q0 = automaton.q0,
-            accepting = automaton.accepting,
-        ),
-    )
+    factors.add(automaton.toMdd(seqVars))
 }

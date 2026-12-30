@@ -10,7 +10,6 @@ import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.impliedLinearRows
@@ -44,7 +43,6 @@ internal fun Factor.buildLpRelaxation(builder: RelaxationBuilder, linearProjecti
         is NValue -> emitLpRelaxation(builder)
         is Product -> emitLpRelaxation(builder)
         is Power -> emitLpRelaxation(builder)
-        is Regular -> emitLpRelaxation(builder)
         is ReifiedCardinality -> emitLpRelaxation(builder)
         is Table -> emitLpRelaxation(builder)
         else -> Unit

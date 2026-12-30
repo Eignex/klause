@@ -21,7 +21,6 @@ import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ElementLpChoices
@@ -150,7 +149,6 @@ object LpAutoConfig {
         var constArrayElement = false
         var table = false
         var nValue = false
-        var regular = false
         var mdd = false
         var gccCount = false
         var diffn = false
@@ -220,8 +218,6 @@ object LpAutoConfig {
 
                 is NValue -> nValue = true
 
-                is Regular -> regular = true
-
                 is Mdd -> mdd = true
 
                 is Diffn -> diffn = true
@@ -258,7 +254,7 @@ object LpAutoConfig {
             !base.realResidual && !problem.intBounds.hasOpenSides
         val structApplicable =
             lpEmittable || cutEligible || pseudoBoolean || circuit || constArrayElement ||
-                table || nValue || regular || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
+                table || nValue || mdd || gccCount || makespanPlans > 0 || diffnPlans > 0 ||
                 arrayMinMax || product ||
                 (schedulingCutEligible && objective != null && hasSchedulingObjectivePair(problem, objective))
         val baseFits = cells <= baseCap
@@ -287,7 +283,6 @@ object LpAutoConfig {
                 }
                 if (table) admit(hullEstimate(problem, rootBoxes(), LpTechnique.TABLE, HullFamily.TABLE))
                 if (nValue) admit(hullEstimate(problem, rootBoxes(), LpTechnique.NVALUE, HullFamily.NVALUE))
-                if (regular) admit(hullEstimate(problem, rootBoxes(), LpTechnique.REGULAR, HullFamily.REGULAR))
                 if (mdd) admit(hullEstimate(problem, rootBoxes(), LpTechnique.MDD, HullFamily.MDD))
                 if (gccCount) admit(hullEstimate(problem, rootBoxes(), LpTechnique.GCC_COUNT, HullFamily.GCC_COUNT))
                 if (scheduling) admit(timeIndexedEstimate(problem, tuning.relaxation.maxTiHorizon,
@@ -312,7 +307,6 @@ object LpAutoConfig {
             element = base.element || (LpTechnique.ELEMENT in acceptedHulls),
             table = base.table || (LpTechnique.TABLE in acceptedHulls),
             nValue = base.nValue || (LpTechnique.NVALUE in acceptedHulls),
-            regular = base.regular || (LpTechnique.REGULAR in acceptedHulls),
             mdd = base.mdd || (LpTechnique.MDD in acceptedHulls),
             gccCount = base.gccCount || (LpTechnique.GCC_COUNT in acceptedHulls),
             cumulative = base.cumulative || makespanLp,

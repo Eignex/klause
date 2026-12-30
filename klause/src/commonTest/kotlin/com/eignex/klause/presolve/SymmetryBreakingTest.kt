@@ -10,7 +10,6 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
@@ -23,6 +22,7 @@ import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -280,19 +280,12 @@ class SymmetryBreakingTest {
     }
 
     @Test
-    fun `an asymmetric regular should have no value symmetry`() {
+    fun `an asymmetric automaton should have no value symmetry`() {
         val problem = intProblem(
-            Regular(
-                intArrayOf(0),
-                numStates = 1,
-                alphabetSize = 2,
-                transitions = longArrayOf(1, 0),
-                q0 = 1,
-                accepting = intArrayOf(1),
-            ),
+            Automaton.ofTable(1, 2, longArrayOf(1, 0), 1, intArrayOf(1)).toMdd(intArrayOf(0)),
             IntDomain(1, 2),
         )
-        checkSound("regular-asymmetric", problem, expectReduced = false)
+        checkSound("automaton-asymmetric", problem, expectReduced = false)
     }
 
     private fun sourceBroken(problem: Problem): Problem =

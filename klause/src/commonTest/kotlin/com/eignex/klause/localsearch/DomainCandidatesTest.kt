@@ -8,12 +8,12 @@ import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.table.ConflictTable
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.RunsDomain
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Move
 import com.eignex.klause.util.ExecutionControl
@@ -100,15 +100,8 @@ class DomainCandidatesTest {
     }
 
     @Test
-    fun `wide domain regular repair should find an alphabet transition`() {
-        val factor = Regular(
-            seq = intArrayOf(0, 1),
-            numStates = 2,
-            alphabetSize = 2,
-            transitions = longArrayOf(1, 2, 1, 2),
-            q0 = 1,
-            accepting = intArrayOf(2),
-        )
+    fun `wide domain automaton repair should find an alphabet transition`() {
+        val factor = Automaton.ofTable(2, 2, longArrayOf(1, 2, 1, 2), 1, intArrayOf(2)).toMdd(intArrayOf(0, 1))
         val problem = Problem(0, 2, arrayOf(wide, wide), arrayOf(factor))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
         state.assignAndRecompute(500_000_000L, 500_000_000L)

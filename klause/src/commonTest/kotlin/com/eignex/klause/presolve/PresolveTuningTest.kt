@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.table.ConflictTable
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -49,12 +48,9 @@ class PresolveTuningTest {
     }
 
     @Test
-    fun `compact factor expansion should honor compact expansion table cap for conflict tables and sparse regular`() {
+    fun `compact factor expansion should honor compact expansion table cap for conflict tables`() {
         val conflict = ConflictTable(intArrayOf(0, 1), longArrayOf(1, 2), longArrayOf(1, 2))
-        val regular = SparseRegular(
-            intArrayOf(0, 1), 2, intArrayOf(1, 1, 2), longArrayOf(1, 2, 1), intArrayOf(1, 2, 2), 1, intArrayOf(2),
-        )
-        val problem = intProblem(arrayOf(IntDomain(1, 2), IntDomain(1, 2)), conflict, regular).bake()
+        val problem = intProblem(arrayOf(IntDomain(1, 2), IntDomain(1, 2)), conflict).bake()
 
         val capped = assertNotNull(
             PresolveMatrixCodec.loadFinite(
@@ -67,20 +63,12 @@ class PresolveTuningTest {
             ExpansionOutcome.SKIPPED,
             CompactFactorExpansion.expandOnMatrix(capped, 0, conflict, cappedScan),
         )
-        assertEquals(
-            ExpansionOutcome.SKIPPED,
-            CompactFactorExpansion.expandOnMatrix(capped, 1, regular, cappedScan),
-        )
 
         val expanded = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
         val expandedScan = PresolveScan(ExecutionControl.Never)
         assertEquals(
             ExpansionOutcome.EXPANDED,
             CompactFactorExpansion.expandOnMatrix(expanded, 0, conflict, expandedScan),
-        )
-        assertEquals(
-            ExpansionOutcome.EXPANDED,
-            CompactFactorExpansion.expandOnMatrix(expanded, 1, regular, expandedScan),
         )
     }
 

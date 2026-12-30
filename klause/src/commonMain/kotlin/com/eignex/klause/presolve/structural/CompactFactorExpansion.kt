@@ -4,8 +4,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.table.ConflictTable
-import com.eignex.klause.factor.table.Regular
-import com.eignex.klause.factor.table.SparseRegular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
@@ -28,7 +26,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 
-// Budgeted optional lowering of compact XCSP3 factors (BinPacking, ConflictTable, SparseRegular) onto
+// Budgeted optional lowering of compact XCSP3 factors (BinPacking, ConflictTable) onto
 // stronger presolve/search encodings when candidate sizes are narrow. Construction runs off-matrix under
 // PresolveScan so interruption or oversized expansions leave the matrix and source Problem untouched.
 internal object CompactFactorExpansion {
@@ -41,13 +39,11 @@ internal object CompactFactorExpansion {
         factor: Factor,
         scan: PresolveScan,
     ): ExpansionOutcome {
-        val tuning = matrix.tuning
         val expansion = FactorExpansion(matrix, slot, scan, COMPACT_EXPANSION_WORK_WEIGHT)
         val emitted = expansion.emitted
         val status = when (factor) {
             is BinPacking -> buildBinPacking(matrix, factor, emitted, expansion::visit, expansion::freshBool)
             is ConflictTable -> buildConflictTable(matrix, factor, emitted, expansion::visit)
-            is SparseRegular -> buildSparseRegular(factor, tuning.compactExpansionTableCap, emitted, expansion::visit)
             else -> BuildStatus.SKIPPED
         }
         when (status) {
@@ -341,42 +337,6 @@ internal object CompactFactorExpansion {
         val tuples = if (writePos == buffer.size) buffer else buffer.copyOf(writePos)
         val varyingXs = IntArray(varyingCount) { factor.xs[varyingCols[it]] }
         emitted.add(Table(xs = varyingXs, tuples = tuples))
-        return BuildStatus.READY
-    }
-
-    private fun buildSparseRegular(
-        factor: SparseRegular,
-        tableCap: Long,
-        emitted: MutableList<Factor>,
-        visit: () -> Boolean,
-    ): BuildStatus {
-        var maxSym = 0L
-        for (k in factor.symbols.indices) {
-            if (!visit()) return BuildStatus.INTERRUPTED
-            val sym = factor.symbols[k]
-            if (sym < 1L || sym > tableCap) return BuildStatus.SKIPPED
-            if (sym > maxSym) maxSym = sym
-        }
-        val alphabetSize = maxSym.toInt()
-        if (alphabetSize <= 0) return BuildStatus.SKIPPED
-        val tableCells = factor.numStates.toLong() * alphabetSize.toLong()
-        if (tableCells > tableCap) return BuildStatus.SKIPPED
-        val table = LongArray(tableCells.toInt())
-        for (k in factor.symbols.indices) {
-            if (!visit()) return BuildStatus.INTERRUPTED
-            val cell = (factor.srcStates[k] - 1) * alphabetSize + (factor.symbols[k].toInt() - 1)
-            table[cell] = factor.dstStates[k].toLong()
-        }
-        emitted.add(
-            Regular(
-                seq = factor.seq,
-                numStates = factor.numStates,
-                alphabetSize = alphabetSize,
-                transitions = table,
-                q0 = factor.q0,
-                accepting = factor.accepting,
-            ),
-        )
         return BuildStatus.READY
     }
 }

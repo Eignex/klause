@@ -11,7 +11,6 @@ internal const val TABLE_JUMP_ATTEMPT_STRIDE: Int = 4
 
 // Repairs offered for one violated factor, and the array positions searched for another index; emission stops once
 // reached.
-internal const val SPARSE_REGULAR_MAX_REPAIR_MOVES: Int = 4
 internal const val ELEMENT_MAX_EXTRA_REPAIRS: Int = 2
 internal const val ELEMENT_MAX_EXTRA_POSITIONS: Int = 32
 
@@ -27,4 +26,3 @@ internal const val TABLE_MAX_BITSET_SPAN: Long = 1L shl 24
 // Largest scratch arrays that a state keeps between calls; larger scratch is allocated transiently.
 internal const val TABLE_RETAINED_COLUMNS: Int = 4096
 internal const val TABLE_RETAINED_WORDS: Int = 65536
-internal const val SPARSE_REGULAR_MAX_RETAINED: Int = 1 shl 16

@@ -64,7 +64,7 @@ from a decomposition.
 | Array selection | One fraction per position; the result is the weighted average of the entries |
 | Cumulative | If the model has a variable for the finishing time: the energy of the tasks (duration times demand) must fit under the capacity up to then |
 | Circuit | One arc enters and one leaves each stop; closed subtours are cut off when they appear |
-| Regular | A unit of flow through the automaton, one layer per position in the sequence |
+| Automaton | A unit of flow through the states, one layer per position in the sequence |
 | Product | Four planes that enclose `a * b` over the current bounds |
 
 These rows describe the constraint from the outside and may be loose. Leaving a row out

@@ -9,7 +9,7 @@ internal data class LpRelaxationTuning(
     // Per-hull auxiliary LP column budgets. LpAutoConfig's size guard shares them, so it estimates each enabled hull
     // against the same thresholds the builders skip at (leaving enforcement to CP). Compact single-layer hulls
     // (Table, NValue, GlobalCardinality, Element, Circuit) use hullCompactMaxColumns; layered and time-indexed hulls
-    // (Regular, Mdd, time-indexed Cumulative) use hullExpandedMaxColumns.
+    // (Mdd, time-indexed Cumulative) use hullExpandedMaxColumns.
     val hullCompactMaxColumns: Int = 1024,
     val hullExpandedMaxColumns: Int = 4096,
 

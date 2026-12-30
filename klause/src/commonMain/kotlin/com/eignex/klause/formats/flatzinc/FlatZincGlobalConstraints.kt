@@ -13,10 +13,10 @@ import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.scheduling.BoxPacking
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
-import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.lowering.Automaton
 import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
@@ -87,7 +87,7 @@ internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
         if (q0 !in accepting) postFalseFactor()
         return
     }
-    factors.add(Regular(seq, numStates, numSymbols, transitions, q0, accepting))
+    factors.add(Automaton.ofTable(numStates, numSymbols, transitions, q0, accepting).toMdd(seq))
 }
 
 private fun FlatZincCompiler.validateRegularDfa(numStates: Int, numSymbols: Int, transitionCount: Int, q0: Int) {
