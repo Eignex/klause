@@ -708,4 +708,30 @@ class FlatLearnedClauseStoreTest {
         assertIs<ComponentResult.Consistent>(store.propagate(10_000, verifyTernary, verifyTernary.trail))
         assertEquals(listOf(10_002), verifyTernary.impliedLiterals)
     }
+
+    @Test
+    fun `unassignedPermanentLiteral should resume intra-clause scan after cancellation`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val count = 1024
+        val lits = IntArray(count) { it * 2 }
+        val id = store.add(lits, lbd = 0)
+        assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+
+        val host = TrailWatchHost()
+        for (i in 0 until count - 1) {
+            host.assignLiteral(i * 2 + 1)
+        }
+        host.trail.enter(SearchDecision.Bool(lits.last()))
+        host.assignLiteral(lits.last())
+
+        var result = FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED
+        var rounds = 0
+        while (result == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED && rounds < 64) {
+            var checks = 0
+            result = store.unassignedPermanentLiteral(host, cancelled = { ++checks > 4 })
+            rounds++
+        }
+        assertEquals(FlatLearnedClauseStore.PERMANENT_SCAN_NONE, result)
+    }
 }
