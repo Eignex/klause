@@ -187,7 +187,12 @@ class PreparedSourcePlan private constructor(
     val objective: LinearObjective? get() = operation.objective
 
     /** Original rational linear objective, independent of a private working objective column. */
-    val sourceLinearObjective: LinearSourceObjective? get() = (originalSource as? LinearSourceProblem)?.objective
+    val sourceLinearObjective: LinearSourceObjective?
+        get() = when (val source = originalSource) {
+            is LinearSourceProblem -> source.objective
+            is QuadraticSourceProblem -> source.linearized.objective
+            else -> null
+        }
 
     internal val workingLinearObjective: LinearObjective?
         get() = operation.workingLinearObjective ?: operation.objective

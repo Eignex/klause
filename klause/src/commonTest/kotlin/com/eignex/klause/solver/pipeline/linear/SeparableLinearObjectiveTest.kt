@@ -97,7 +97,7 @@ class SeparableLinearObjectiveTest {
                     maximize = false,
                 )
                 val view = assertNotNull(invocation.linearSource).view
-                assertEquals(6, view.model.numFactors)
+                assertEquals(if (exact) 10 else 6, view.model.numFactors)
                 assertEquals(4, view.model.numRealVars)
                 val layout = FactorProjectionProviders.Default.prepare(view.model)
                     .independentLayout(ExecutionControl.Never)
@@ -309,7 +309,7 @@ class SeparableLinearObjectiveTest {
             val outcome = assertNotNull(result.linearSource)
             assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
             assertApproxOrExact(BigFraction.ofLong(8), assertNotNull(outcome.incumbent?.objective), exact)
-            assertEquals(2, componentStats(result)?.blocks)
+            assertEquals(if (exact) 5 else 2, componentStats(result)?.blocks)
         }
     }
 
@@ -338,8 +338,10 @@ class SeparableLinearObjectiveTest {
 
     @Test
     fun `exact rational coefficients whose lcm overflows Long stay decoupled per block`() {
-        val p1 = bigIntOf(1_000_000_000_003L)
-        val p2 = bigIntOf(1_000_000_000_007L)
+        val p1 = bigIntOf(3_037_000_507L)
+        val p2 = bigIntOf(3_037_000_513L)
+        val c1 = BigFraction.of(p1 + BIG_ONE, p1)
+        val c2 = BigFraction.of(p2 + BIG_ONE, p2)
         val source = LinearSourceProblem(
             variables = listOf(
                 sourceVariable("x", false, 0L),
@@ -357,8 +359,8 @@ class SeparableLinearObjectiveTest {
             ),
             objective = LinearSourceObjective(
                 listOf(
-                    LinearSourceTerm(0, SemanticRational.of(BIG_ONE, p1)),
-                    LinearSourceTerm(2, SemanticRational.of(BIG_ONE, p2)),
+                    LinearSourceTerm(0, SemanticRational.of(c1.num, c1.den)),
+                    LinearSourceTerm(2, SemanticRational.of(c2.num, c2.den)),
                 ),
             ),
             semantics = SourceSemantics(SourceFormat.LP, feasibilityTolerance = SourceTolerance()).resolve(),
@@ -374,8 +376,7 @@ class SeparableLinearObjectiveTest {
 
         val outcome = assertNotNull(result.linearSource)
         assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
-        val expected = BigFraction.of(BIG_ONE, p1) + BigFraction.of(BIG_ONE, p2)
-        assertEquals(expected, outcome.incumbent?.objective)
+        assertEquals(c1 + c2, outcome.incumbent?.objective)
         assertEquals(2, componentStats(result)?.blocks)
     }
 
