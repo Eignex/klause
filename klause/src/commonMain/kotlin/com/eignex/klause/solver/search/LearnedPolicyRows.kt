@@ -75,14 +75,17 @@ internal open class LearnedPolicyRows(
                 allocationWork(pageAt(index), (size and PAGE_MASK) + 1)
         }
 
+    // Match the dense columns' reservation only within the page that receives this row.
+    private fun appendSlots(capacityHint: Int): Int =
+        (capacityHint - (size and PAGE_MASK.inv())).coerceIn((size and PAGE_MASK) + 1, PAGE_SIZE)
+
     // The next admission's growth at one unit a row slot or table entry, 0 when its page has room.
-    val growthWork: Long
-        get() {
-            val index = size ushr PAGE_SHIFT
-            val held = pageAt(index)?.capacity ?: 0
-            val required = (size and PAGE_MASK) + 1
-            return tableWork(index) + if (required <= held) 0 else held + pageCapacityFor(required)
-        }
+    fun growthWork(capacityHint: Int): Long {
+        val index = size ushr PAGE_SHIFT
+        val held = pageAt(index)?.capacity ?: 0
+        val required = appendSlots(capacityHint)
+        return tableWork(index) + if (required <= held) 0 else held + pageCapacityFor(required)
+    }
 
     private fun pageFor(index: Int, required: Int, allocated: (Long) -> Unit): Page {
         val page = pageAt(index)
@@ -164,9 +167,17 @@ internal open class LearnedPolicyRows(
         return old
     }
 
-    fun add(stage: Int, lbd: Int, permanent: Boolean, origin: Int, admission: Long, value: Any?) {
+    fun add(
+        stage: Int,
+        lbd: Int,
+        permanent: Boolean,
+        origin: Int,
+        admission: Long,
+        value: Any?,
+        capacityHint: Int = 0,
+    ) {
         val slot = size and PAGE_MASK
-        val page = pageFor(size ushr PAGE_SHIFT, slot + 1) {}
+        val page = pageFor(size ushr PAGE_SHIFT, appendSlots(capacityHint)) {}
         page.retained = page.retained or (1 shl slot)
         if (stage != 0) page.values[slot * columns + LearnedRowColumn.STAGES] = stage
         page.values[slot * columns + LearnedRowColumn.LBD] = lbd

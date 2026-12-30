@@ -269,13 +269,13 @@ internal class FlatLearnedClauseStore(
         } else {
             val held = markBits.size
             val grown = if (id < held) held else maxOf(id + 1, held * 2)
-            meter?.charge(rows.growthWork + if (grown == held) 0L else (held.toLong() + grown) * DENSE_SLOTS)
+            meter?.charge(rows.growthWork(grown) + if (grown == held) 0L else (held.toLong() + grown) * DENSE_SLOTS)
             if (grown != held) {
                 markBits = markBits.copyOf(grown)
                 reasonCounts = reasonCounts.copyOf(grown)
                 watchPositions = watchPositions.copyOf(2 * grown)
             }
-            rows.add(0, lbd, permanent, OWN_ORIGIN, nextSerial++, null)
+            rows.add(0, lbd, permanent, OWN_ORIGIN, nextSerial++, null, capacityHint = grown)
         }
         clauses.addAt(id, literals)
 
