@@ -6828,14 +6828,6 @@ final class com.eignex.klause.backtrack/BacktrackSolver : com.eignex.klause.engi
     final object Companion // com.eignex.klause.backtrack/BacktrackSolver.Companion|null[0]
 }
 
-    constructor <init>(kotlin/Long) // com.eignex.klause.solver.resources/NodeBudget.<init>|<init>(kotlin.Long){}[0]
-
-    final val limit // com.eignex.klause.solver.resources/NodeBudget.limit|{}limit[0]
-        final fun <get-limit>(): kotlin/Long // com.eignex.klause.solver.resources/NodeBudget.limit.<get-limit>|<get-limit>(){}[0]
-    final val spent // com.eignex.klause.solver.resources/NodeBudget.spent|{}spent[0]
-        final fun <get-spent>(): kotlin/Long // com.eignex.klause.solver.resources/NodeBudget.spent.<get-spent>|<get-spent>(){}[0]
-
-    final fun exhausted(): kotlin/Boolean // com.eignex.klause.solver.resources/NodeBudget.exhausted|exhausted(){}[0]
 final class com.eignex.klause.backtrack/SearchTier { // com.eignex.klause.backtrack/SearchTier|null[0]
     constructor <init>(kotlin/IntArray, kotlin/IntArray, com.eignex.klause.backtrack/TierVarSelect, com.eignex.klause.backtrack.selector/ValueSelector) // com.eignex.klause.backtrack/SearchTier.<init>|<init>(kotlin.IntArray;kotlin.IntArray;com.eignex.klause.backtrack.TierVarSelect;com.eignex.klause.backtrack.selector.ValueSelector){}[0]
 

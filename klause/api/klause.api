@@ -254,10 +254,6 @@ public final class com/eignex/klause/backtrack/BacktrackSolver : com/eignex/klau
 public final class com/eignex/klause/backtrack/BacktrackSolver$Companion {
 }
 
-	public fun <init> (J)V
-	public final fun exhausted ()Z
-	public final fun getLimit ()J
-	public final fun getSpent ()J
 public final class com/eignex/klause/backtrack/SearchHintsKt {
 	public static final fun toBacktrackParams (Lcom/eignex/klause/ir/SearchHints;II)Lcom/eignex/klause/backtrack/BacktrackParams;
 }
