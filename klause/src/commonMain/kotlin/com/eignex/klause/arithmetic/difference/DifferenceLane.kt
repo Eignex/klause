@@ -106,6 +106,16 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
     // Raises the limit to the negated reduced weight when that is higher.
     abstract fun raiseLimit(): Boolean
 
+    // Raises the limit saved on `paths` to the negated reduced weight when that is higher.
+    fun raiseLimitInto(paths: DifferencePathScratch): Boolean =
+        reducedEps != Long.MIN_VALUE && raiseLimitValueInto(paths)
+
+    // Restores the lane's active pruning limit from `paths`.
+    fun restoreLimitFrom(paths: DifferencePathScratch) {
+        limitEps = paths.limitEps
+        restoreLimitValueFrom(paths)
+    }
+
     // Compare the difference in the lane's own unit, using the bound at the source disequality index.
     abstract fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean
 
@@ -139,6 +149,8 @@ internal sealed class DifferenceLane(protected var strict: BooleanArray, val pot
     protected abstract fun shiftFits(node: Int, paths: DifferencePathScratch): Boolean
     protected abstract fun shiftValue(node: Int, paths: DifferencePathScratch, accounting: WorkMeter?)
     protected abstract fun recenterValues(): Boolean
+    protected abstract fun raiseLimitValueInto(paths: DifferencePathScratch): Boolean
+    protected abstract fun restoreLimitValueFrom(paths: DifferencePathScratch)
 
     private fun weightEps(edge: Int): Long = if (strict[edge]) -1L else 0L
 
@@ -173,6 +185,19 @@ internal class LongDifferenceLane(
             limitEps = -reducedEps
         }
         return true
+    }
+
+    override fun raiseLimitValueInto(paths: DifferencePathScratch): Boolean {
+        if (reduced == Long.MIN_VALUE) return false
+        if (isLess(paths.longLimit.compareTo(-reduced), paths.limitEps, -reducedEps)) {
+            paths.longLimit = -reduced
+            paths.limitEps = -reducedEps
+        }
+        return true
+    }
+
+    override fun restoreLimitValueFrom(paths: DifferencePathScratch) {
+        limit = paths.longLimit
     }
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean {
@@ -304,6 +329,19 @@ internal class ExactDifferenceLane(
             limitEps = -reducedEps
         }
         return true
+    }
+
+    override fun raiseLimitValueInto(paths: DifferencePathScratch): Boolean {
+        val negated = reduced.negated()
+        if (isLess(paths.exactLimit.compareTo(negated), paths.limitEps, -reducedEps)) {
+            paths.exactLimit = negated
+            paths.limitEps = -reducedEps
+        }
+        return true
+    }
+
+    override fun restoreLimitValueFrom(paths: DifferencePathScratch) {
+        limit = paths.exactLimit
     }
 
     override fun matchesDisequalityBound(from: Int, to: Int, index: Int): Boolean =
