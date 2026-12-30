@@ -556,30 +556,12 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
 
     // Each entry on a row of nonzero weight, with that weight and whether the coefficient's double is its exact value.
     private inline fun forEachWeighted(column: Int, weights: DoubleArray, action: (Double, Double, Boolean) -> Unit) {
-        val view = dv
-        if (view != null && !view.inexactCoefficients) {
-            val start = view.colPtr[column]
-            val end = view.colPtr[column + 1]
-            val rowIdx = view.rowIdx
-            val colVal = view.colVal
-            val exact = source
-            for (k in start until end) {
-                val weight = weights[rowIdx[k]]
-                if (weight == 0.0) continue
-                val value = colVal[k]
-                if (exact != null && (value == Double.MAX_VALUE || value == -Double.MAX_VALUE)) {
-                    val entry = exact.columnEntries(column)[k - start].number
-                    action(weight, entry.approximation, entry.isExactDouble())
-                } else {
-                    action(weight, value, value.isFinite())
-                }
-            }
-        } else if (source != null) {
+        if (source != null) {
             for (entry in source.columnEntries(column)) {
                 val weight = weights[entry.row]
                 if (weight != 0.0) action(weight, entry.number.approximation, entry.number.isExactDouble())
             }
-        } else if (view == null) {
+        } else if (model.doubleView == null) {
             model.forEachInColumn(column) { row, a ->
                 if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.isExactDouble())
             }
