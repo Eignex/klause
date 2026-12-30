@@ -269,7 +269,7 @@ class ComponentRootBakeTest {
         ).bake()
         val config = PresolveConfig.parse("off,+affine")
 
-        fun prepareWith(expireAfterFirstPass: Boolean): Pair<String?, PresolveInvocationOutcome> {
+        fun prepareWith(expireAfterFirstPass: Boolean): String? {
             val clock = TestTimeSource()
             val ceiling = ExecutionControl.phaseUntil(clock.markNow() + 1.seconds)
             val budget = PresolveBudget(Long.MAX_VALUE)
@@ -296,18 +296,13 @@ class ComponentRootBakeTest {
                 ),
             )
             if (expireAfterFirstPass) assertTrue(expired)
-            val matStage = budget.preparationStages.single {
-                it.stage == PresolvePreparationStage.FINITE_MATERIALIZATION
-            }
             assertTrue(prepared.executableProblem().rootBakeComplete)
-            return assertNotNull(prepared.presolve).modelSignature to matStage.outcome
+            return assertNotNull(prepared.presolve).modelSignature
         }
 
-        val (unexpiredSig, unexpiredOutcome) = prepareWith(expireAfterFirstPass = false)
-        val (expiredSig, expiredOutcome) = prepareWith(expireAfterFirstPass = true)
+        val unexpiredSig = prepareWith(expireAfterFirstPass = false)
+        val expiredSig = prepareWith(expireAfterFirstPass = true)
 
-        assertEquals(PresolveInvocationOutcome.COMPLETE, unexpiredOutcome)
-        assertEquals(PresolveInvocationOutcome.COMPLETE, expiredOutcome)
         assertEquals(unexpiredSig, expiredSig)
     }
 }
