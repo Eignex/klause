@@ -200,54 +200,12 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             }
         }
         if (uipCount != 1) return clause
-        if (state.problem.numIntVars > 0) return binaryMinimizeMixed(clause, uip)
-        if (Lit.variable(uip) >= state.numBoolVars) return clause
-
-        val universeSize = graph.universeSize()
-        val m = ensureMarks(universeSize)
-        for (i in 0 until clause.size) {
-            val lit = clause[i]
-            val v = Lit.variable(lit)
-            if (v < universeSize) m[v] = if (Lit.isPositive(lit)) BIN_POS else BIN_NEG
-        }
-        var dropped = 0
-        try {
-            state.forEachBinaryPartner(uip) { x ->
-                val neg = x xor 1 // ¬x
-                val v = Lit.variable(neg)
-                if (neg != uip && v < universeSize) {
-                    val expected = if (Lit.isPositive(neg)) BIN_POS else BIN_NEG
-                    if (m[v] == expected) {
-                        m[v] = BIN_DROP
-                        dropped++
-                    }
-                }
-            }
-            if (dropped == 0) return clause
-            val out = IntArrayList(clause.size - dropped)
-            for (i in 0 until clause.size) {
-                val lit = clause[i]
-                val v = Lit.variable(lit)
-                // A var appears once in a clause, so the marked var is exactly the removable literal.
-                if (lit == uip || v >= universeSize || m[v] != BIN_DROP) out.add(lit)
-            }
-            return out
-        } finally {
-            for (i in 0 until clause.size) {
-                val v = Lit.variable(clause[i])
-                if (v < universeSize) m[v] = 0
-            }
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun binaryMinimizeMixed(clause: IntArrayList, uip: Int): IntArrayList {
         val universeSize = graph.universeSize()
         val numBoolVars = state.numBoolVars
         val atoms = state.atoms
         val atomCount = atoms.intVar.size
         val m = ensureMarks(universeSize)
-        indexIntClauseLiterals(clause)
+        if (state.problem.numIntVars > 0) indexIntClauseLiterals(clause)
         for (i in 0 until clause.size) {
             val lit = clause[i]
             val v = Lit.variable(lit)
