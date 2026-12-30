@@ -100,22 +100,38 @@ class SmtLibEvalTest {
     @Test
     fun `parameterized boolean definitions forming a deep diamond should stay linear`() {
         val depth = 26
-        fun script(extra: String = "") = buildString {
+        val script = buildString {
             appendLine("(declare-const b Bool)")
             appendLine("(define-fun f0 ((x Bool)) Bool (not x))")
             for (i in 1..depth) appendLine("(define-fun f$i ((x Bool)) Bool (and (f${i - 1} x) (f${i - 1} x)))")
             appendLine("(assert (f$depth b))")
-            if (extra.isNotEmpty()) appendLine(extra)
         }
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
 
-        val satSource = admitSmt(script(), cancellation = control)
-        val unsatSource = admitSmt(script("(assert b)"), cancellation = control)
+        val source = admitSmt(script, cancellation = control)
 
         assertTrue(work < 50_000L)
-        assertIs<OpenTheoryResult.Sat>(satSource.solveSource())
-        assertIs<OpenTheoryResult.Unsat>(unsatSource.solveSource())
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
+    }
+
+    @Test
+    fun `parameterized boolean definitions forming an unsatisfiable diamond should stay linear`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(declare-const b Bool)")
+            appendLine("(define-fun f0 ((x Bool)) Bool (not x))")
+            for (i in 1..depth) appendLine("(define-fun f$i ((x Bool)) Bool (and (f${i - 1} x) (f${i - 1} x)))")
+            appendLine("(assert (f$depth b))")
+            appendLine("(assert b)")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val source = admitSmt(script, cancellation = control)
+
+        assertTrue(work < 50_000L)
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test

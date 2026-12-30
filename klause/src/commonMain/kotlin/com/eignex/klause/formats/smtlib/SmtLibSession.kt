@@ -660,7 +660,7 @@ class SmtLibSession private constructor(
             syncedAbstractCount = current.syncAbstractValues(syncedAbstractCount, sessionScope::modelValue)
         } else {
             sessionScope.clearModelValues()
-            current.abstractValues().forEach(sessionScope::modelValue)
+            current.abstractValues().forEach { (name, sort) -> sessionScope.modelValue(name, sort) }
         }
     }
 

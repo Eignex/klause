@@ -313,7 +313,7 @@ private class InterpretedRecursionModel(
     override fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int =
         if (checked is IncrementalAbstractModel) checked.syncAbstractValues(synced, accept)
         else {
-            checked.abstractValues().forEach(accept)
+            checked.abstractValues().forEach { (name, sort) -> accept(name, sort) }
             0
         }
 

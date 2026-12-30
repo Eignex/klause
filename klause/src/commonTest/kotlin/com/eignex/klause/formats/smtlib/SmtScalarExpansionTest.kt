@@ -80,13 +80,17 @@ class SmtScalarExpansionTest {
     }
 
     @Test
-    fun `repeated calls with unused partial logarithm arguments should retain domain guards`() {
+    fun `repeated calls with unused partial logarithm arguments should reject undefined domains`() {
         assertSolves<OpenTheoryResult.Unsat>(
             """
                 (define-fun first ((a Real) (b Real)) Real a)
                 (assert (= (first 1.0 (log (- 1.0))) (first 1.0 (log (- 1.0)))))
             """.trimIndent(),
         )
+    }
+
+    @Test
+    fun `repeated guarded calls with unused partial logarithm arguments should stay satisfiable`() {
         assertSolves<OpenTheoryResult.Sat>(
             """
                 (define-fun first ((a Real) (b Real)) Real a)

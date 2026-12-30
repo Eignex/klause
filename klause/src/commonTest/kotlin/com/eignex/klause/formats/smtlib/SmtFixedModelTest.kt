@@ -440,6 +440,13 @@ class SmtFixedModelTest {
         assertFailsWith<UnsupportedSmtException> {
             model.evaluate(SExpr.Atom("plus_one"))
         }
+    }
+
+    @Test
+    fun `failed queries with named definitions should not leak into later evaluations`() {
+        val parsed = admitSmt("(declare-const x Int) (assert (= x 4))")
+        val model = parsed.reconstructSessionModel(Sample(booleanArrayOf(), longArrayOf(4L)))
+
         assertFailsWith<UnsupportedSmtException> {
             model.evaluate(SExprReader("(and (! true :named broken_lbl) 1)").readAll().single())
         }
