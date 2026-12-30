@@ -54,6 +54,16 @@ internal fun simplexHarrisTolerance(tolerance: Double = SIMPLEX_TOLERANCE): Doub
 // the allowance on their own; larger bounds fall back to exact per-column drift.
 internal const val CARRIED_PRICE_FAST_DRIFT_BUDGET_SHARE: Double = 1.0 / 512.0
 
+// Binary64 rounding factor `> 1 / (1 - u) + MIN_NORMAL` bounding `max(|v|, |change|) / max(1, |v - change|)` by
+// `(1 + |change|) * CARRIED_PRICE_FAST_DRIFT_SAFETY` and propagating `maxAbs` across fast carried updates.
+internal const val CARRIED_PRICE_FAST_DRIFT_SAFETY: Double = 1.0 + 4.0 * UNIT_ROUNDOFF
+
+// Binary64 overflow guard for fast carried-price updates: `maxAbs + maxChange <= Double.MAX_VALUE / 4` keeps
+// `value - change` finite without per-column finiteness checks, and `refresh()` zeros stale slots once prior
+// cached values exceed a quarter of this ceiling so uncached slots touched by dense AXPY never drift to Inf.
+internal const val CARRIED_PRICE_MAX_FAST_VALUE: Double = Double.MAX_VALUE * 0.25
+internal const val CARRIED_PRICE_MAX_RETAINED_VALUE: Double = CARRIED_PRICE_MAX_FAST_VALUE * 0.25
+
 // Minimum relative pivot ratio in triangular crash basis construction: fixed-node MIP/LP A/B over 1e-9..1e-4
 // tied verdicts and objectives with 1e-7 giving the lowest total LP work.
 internal const val DEFAULT_MIN_CRASH_PIVOT_RATIO: Double = 1e-7
@@ -106,6 +116,12 @@ internal const val NEGLIGIBLE_DUAL: Double = 1e-15
 // four orders of magnitude below the dual eligibility and pivot acceptance floor.
 internal fun dualPivotRowAbsoluteDropLimit(tolerance: Double, supportCount: Int): Double =
     1e-4 * tolerance / maxOf(1, supportCount)
+
+// Binary64 summation-rounding inflation for the dual pivot-row entry bound `max_j |ρ·A_j|`: summing `k` row
+// contributions in binary64 can under-round the bound and over-round a column entry by `γ_k ≈ k·u` each, so
+// `1 + 4·k·u` strictly covers `(1 + γ_k) / (1 - γ_k)` for every `Int` support count.
+internal fun dualPivotEntryBound(rawBound: Double, supportCount: Int): Double =
+    rawBound * (1.0 + 4.0 * maxOf(1, supportCount) * UNIT_ROUNDOFF)
 
 // Per-column cancellation noise floor for a multi-term dual pivot row entry `ρ·A_j`: a sum of `terms >= 2`
 // binary64 products carries summation rounding `(terms + 4) * UNIT_ROUNDOFF` and basis-solve roundoff

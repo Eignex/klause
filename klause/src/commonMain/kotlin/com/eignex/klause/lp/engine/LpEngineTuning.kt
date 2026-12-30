@@ -18,6 +18,8 @@ internal const val DUAL_BFRT_PARTITION_CUTOFF: Int = 16
 
 // Cached-column fraction threshold (`cachedCount * divisor >= numVars`) above which a dense carried-price
 // update scans the contiguous `values` array branchlessly instead of walking the compact `cachedCols` list.
+// Follows the 4-wide binary64 vector width (25% occupancy, matching `IndexedVector`'s dense-norm crossover),
+// where sequential branchless AXPY breaks even with scalar indirect loads; validated in multi-seed LP/MIP A/B.
 internal const val CARRIED_PRICE_DENSE_SCAN_DIVISOR: Int = 4
 
 // Bound-flipping ratio test fallback guards against adversarial pivot orders: a partition that removes less

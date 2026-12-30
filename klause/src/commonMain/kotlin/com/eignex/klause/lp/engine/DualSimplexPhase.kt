@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.SparseSlices
-import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
@@ -675,7 +674,7 @@ internal class DualSimplexPhase(
             if (!rawBound.isFinite()) {
                 Double.POSITIVE_INFINITY
             } else {
-                rawBound * (1.0 + PIVOT_ENTRY_BOUND_ROUNDING_FACTOR * maxOf(1, pivotRow.count) * UNIT_ROUNDOFF)
+                dualPivotEntryBound(rawBound, pivotRow.count)
             }
         }
         work.add(rowEntries)
@@ -1609,7 +1608,6 @@ internal class DualSimplexPhase(
 
     private companion object {
         const val DENSE_PIVOT_ROW: Int = -1
-        const val PIVOT_ENTRY_BOUND_ROUNDING_FACTOR: Double = 4.0
         const val GOLDEN_GAMMA: Long = -7046029254386353131L
         const val MIX_MULTIPLIER_1: Long = -4658895280553007687L
         const val MIX_MULTIPLIER_2: Long = -7723592293110705685L

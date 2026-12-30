@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.GenerationMarks
-import com.eignex.klause.util.UNIT_ROUNDOFF
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
@@ -112,9 +111,9 @@ internal class DualReducedCostPricing(
 
         val maxChange = absStep * rowEntryBound
         val maxChangeFinite = maxChange.isFinite()
-        val fastColumnDrift = (1.0 + maxChange) * FAST_DRIFT_SAFETY * ROUNDING_MARGIN
+        val fastColumnDrift = (1.0 + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY * ROUNDING_MARGIN
         val fastColumnOk = maxChangeFinite &&
-            cache.maxAbs + maxChange <= MAX_FAST_CACHED_VALUE &&
+            cache.maxAbs + maxChange <= CARRIED_PRICE_MAX_FAST_VALUE &&
             fastColumnDrift.isFinite() &&
             fastColumnDrift <= maxOf(maxDualDrift, remainingAfterBase * CARRIED_PRICE_FAST_DRIFT_BUDGET_SHARE) &&
             baseDrift + maxOf(fastColumnDrift, maxDualDrift) <= remainingDrift
@@ -173,7 +172,7 @@ internal class DualReducedCostPricing(
         }
         if (fastColumnOk && baseDrift + maxBasicLeak + maxOf(fastColumnDrift, maxDualDrift) <= remainingDrift) {
             updateDenseFast(cache, entries, step)
-            cache.recordMaxAbs((cache.maxAbs + maxChange) * FAST_DRIFT_SAFETY)
+            cache.recordMaxAbs((cache.maxAbs + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY)
             lastColumnDrift = fastColumnDrift
             return true
         }
@@ -222,7 +221,7 @@ internal class DualReducedCostPricing(
                 return false
             }
             if (splitWalk && cache.cachedCount > 0) updateCachedSparseFast(cache, entries, epochs, epoch, step)
-            if (cache.cachedCount > 0) cache.recordMaxAbs((cache.maxAbs + maxChange) * FAST_DRIFT_SAFETY)
+            if (cache.cachedCount > 0) cache.recordMaxAbs((cache.maxAbs + maxChange) * CARRIED_PRICE_FAST_DRIFT_SAFETY)
             lastBasicLeak = maxBasicLeak
             lastColumnDrift = colDrift
             return true
@@ -518,7 +517,7 @@ internal class DualReducedCostPricing(
         fun refresh() {
             fresh.clear()
             cachedCount = 0
-            if (dirtyNonFinite || maxAbs > MAX_RETAINED_CACHED_VALUE) {
+            if (dirtyNonFinite || maxAbs > CARRIED_PRICE_MAX_RETAINED_VALUE) {
                 values.fill(0.0)
                 dirtyNonFinite = false
             }
@@ -553,18 +552,5 @@ internal class DualReducedCostPricing(
         fun markDirtyNonFinite() {
             dirtyNonFinite = true
         }
-    }
-
-    private companion object {
-        // Binary64 rounding factor `> 1 / (1 - u) + MIN_NORMAL` bounding `max(|v|, |change|) / max(1, |v - change|)`
-        // by `(1 + |change|) * FAST_DRIFT_SAFETY` and propagating `maxAbs` across fast updates.
-        const val FAST_DRIFT_SAFETY: Double = 1.0 + 4.0 * UNIT_ROUNDOFF
-
-        // Binary64 overflow guard: `maxAbs + maxChange <= Double.MAX_VALUE / 4` guarantees `v - change` stays finite.
-        const val MAX_FAST_CACHED_VALUE: Double = Double.MAX_VALUE * 0.25
-
-        // Zero stale slots on `refresh()` if prior cached values exceeded `MAX_FAST_CACHED_VALUE / 4` so uncached
-        // slots touched by dense AXPY cannot accumulate into non-finite values across epochs.
-        const val MAX_RETAINED_CACHED_VALUE: Double = MAX_FAST_CACHED_VALUE * 0.25
     }
 }

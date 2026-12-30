@@ -112,131 +112,152 @@ class DualReducedCostPricingTest {
     }
 
     @Test
-    fun `sparse carried pricing updates touched cached columns in single and split walks`() {
-        for (splitWalk in listOf(false, true)) {
-            val n = 16
-            val m = 2
-            val costs = DoubleArray(n + m) { col -> if (col < n) (col + 4).toDouble() else 0.0 }
-            val harness = pricingHarness(
-                costs = costs,
-                duals = doubleArrayOf(1.0, 1.0),
-                basicVars = intArrayOf(n, n + 1),
-                columnDots = { y, col -> if (col < n) y[0] + y[1] else y[col - n] },
-            )
-            harness.pricing.prepare(carry = true)
-            assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-            assertEquals(3.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-            assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-
-            // When splitWalk is true, touch 8 columns (> m + cachedCount = 2 + 2 = 4) so the split walk runs.
-            val touchedPairs = mutableListOf(0 to 2.0, 1 to 1.5, n to 1.0)
-            if (splitWalk) {
-                for (col in 4 until 9) touchedPairs.add(col to 0.5)
-            }
-            val touched = harness.setSparsePivotRow(epoch = 1, entries = touchedPairs)
-            val row = indexedRow(m, 0 to 1.0)
-            harness.pricing.advance(
-                row = row,
-                rowNorm = 1.0,
-                rowEntryBound = 2.0,
-                epoch = 1,
-                touched = touched,
-                entering = 0,
-                leavingRow = 0,
-                leaving = n,
-                spikePivot = 2.0,
-            )
-            harness.applyBasisSwap(leavingRow = 0, leaving = n, entering = 0)
-
-            assertTrue(harness.pricing.carried, "splitWalk=$splitWalk")
-            // step = 2.0 / 2.0 = 1.0, y' = [2.0, 1.0].
-            assertContentEquals(doubleArrayOf(2.0, 1.0), harness.duals)
-            val missesBefore = harness.dotCalls
-            // Column 1 was touched (3.0 - 1.0 * 1.5 = 1.5); column 2 was untouched (stays 4.0).
-            assertEquals(1.5, harness.pricing.price(harness.numerical, 1), 1e-12)
-            assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
-            assertEquals(-1.0, harness.pricing.price(harness.numerical, n), 1e-12)
-            assertEquals(missesBefore, harness.dotCalls)
-        }
+    fun `sparse carried pricing updates touched cached columns in single walk`() {
+        assertSparseCarriedPricing(splitWalk = false)
     }
 
     @Test
-    fun `exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
-        for (dense in listOf(true, false)) {
-            val harness = pricingHarness(
-                costs = doubleArrayOf(5.0, 9.0, 12.0, 0.0, 0.0),
-                duals = doubleArrayOf(1.0, 1.0),
-                basicVars = intArrayOf(3, 4),
-                columnDots = { y, col -> if (col < 3) y[0] + y[1] else y[col - 3] },
-            )
-            harness.pricing.prepare(carry = true)
-            assertEquals(3.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-            assertEquals(7.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+    fun `sparse carried pricing updates touched cached columns in split walk`() {
+        assertSparseCarriedPricing(splitWalk = true)
+    }
 
-            val touched = if (dense) {
-                harness.setDensePivotRow(doubleArrayOf(1.5, 2.0, 0.0, 1.0, 0.0))
-                -1
-            } else {
-                harness.setSparsePivotRow(epoch = 1, entries = listOf(0 to 1.5, 1 to 2.0, 3 to 1.0))
-            }
-            val row = indexedRow(2, 0 to 1.0)
-            harness.pricing.advance(
-                row = row,
-                rowNorm = 1.0,
-                rowEntryBound = Double.POSITIVE_INFINITY,
-                epoch = if (dense) 0 else 1,
-                touched = touched,
-                entering = 0,
-                leavingRow = 0,
-                leaving = 3,
-                spikePivot = 1.5,
-            )
-            harness.applyBasisSwap(leavingRow = 0, leaving = 3, entering = 0)
+    private fun assertSparseCarriedPricing(splitWalk: Boolean) {
+        val n = 16
+        val m = 2
+        val costs = DoubleArray(n + m) { col -> if (col < n) (col + 4).toDouble() else 0.0 }
+        val harness = pricingHarness(
+            costs = costs,
+            duals = doubleArrayOf(1.0, 1.0),
+            basicVars = intArrayOf(n, n + 1),
+            columnDots = { y, col -> if (col < n) y[0] + y[1] else y[col - n] },
+        )
+        harness.pricing.prepare(carry = true)
+        assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
+        assertEquals(3.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+        assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
 
-            assertTrue(harness.pricing.carried, "dense=$dense")
-            // step = 3.0 / 1.5 = 2.0, y' = [3.0, 1.0], d'_1 = 7.0 - 2.0 * 2.0 = 3.0.
-            assertContentEquals(doubleArrayOf(3.0, 1.0), harness.duals)
-            assertEquals(3.0, harness.pricing.price(harness.numerical, 1), 1e-12)
-            assertEquals(-2.0, harness.pricing.price(harness.numerical, 3), 1e-12)
+        // When splitWalk is true, touch 8 columns (> m + cachedCount = 2 + 2 = 4) so the split walk runs.
+        val touchedPairs = mutableListOf(0 to 2.0, 1 to 1.5, n to 1.0)
+        if (splitWalk) {
+            for (col in 4 until 9) touchedPairs.add(col to 0.5)
         }
+        val touched = harness.setSparsePivotRow(epoch = 1, entries = touchedPairs)
+        val row = indexedRow(m, 0 to 1.0)
+        harness.pricing.advance(
+            row = row,
+            rowNorm = 1.0,
+            rowEntryBound = 2.0,
+            epoch = 1,
+            touched = touched,
+            entering = 0,
+            leavingRow = 0,
+            leaving = n,
+            spikePivot = 2.0,
+        )
+        harness.applyBasisSwap(leavingRow = 0, leaving = n, entering = 0)
+
+        assertTrue(harness.pricing.carried)
+        // step = 2.0 / 2.0 = 1.0, y' = [2.0, 1.0].
+        assertContentEquals(doubleArrayOf(2.0, 1.0), harness.duals)
+        val missesBefore = harness.dotCalls
+        // Column 1 was touched (3.0 - 1.0 * 1.5 = 1.5); column 2 was untouched (stays 4.0).
+        assertEquals(1.5, harness.pricing.price(harness.numerical, 1), 1e-12)
+        assertEquals(4.0, harness.pricing.price(harness.numerical, 2), 1e-12)
+        assertEquals(-1.0, harness.pricing.price(harness.numerical, n), 1e-12)
+        assertEquals(missesBefore, harness.dotCalls)
     }
 
     @Test
-    fun `basic column leakage above drift allowance clears carried state without mutating duals`() {
-        for (dense in listOf(true, false)) {
-            val harness = pricingHarness(
-                costs = doubleArrayOf(5.0, 9.0, 0.0, 0.0),
-                duals = doubleArrayOf(1.0, 2.0),
-                basicVars = intArrayOf(2, 3),
-                columnDots = { y, col -> if (col < 2) y[0] + y[1] else y[col - 2] },
-            )
-            harness.pricing.prepare(carry = true)
-            assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
-            assertEquals(6.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+    fun `dense exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
+        assertExactDriftFallback(dense = true)
+    }
 
-            // Basic column 3 (non-leaving) carries 1e-3 leakage, well above 10 * 1e-7 = 1e-6.
-            val touched = if (dense) {
-                harness.setDensePivotRow(doubleArrayOf(1.0, 1.0, 1.0, 1e-3))
-                -1
-            } else {
-                harness.setSparsePivotRow(epoch = 1, entries = listOf(0 to 1.0, 1 to 1.0, 2 to 1.0, 3 to 1e-3))
-            }
-            val row = indexedRow(2, 0 to 1.0)
-            harness.pricing.advance(
-                row = row,
-                rowNorm = 1.0,
-                rowEntryBound = 1.0,
-                epoch = if (dense) 0 else 1,
-                touched = touched,
-                entering = 0,
-                leavingRow = 0,
-                leaving = 2,
-                spikePivot = 1.0,
-            )
+    @Test
+    fun `sparse exact drift fallback updates prices when pivot entry bound exceeds fast budget share`() {
+        assertExactDriftFallback(dense = false)
+    }
 
-            assertFalse(harness.pricing.carried, "dense=$dense")
-            assertContentEquals(doubleArrayOf(1.0, 2.0), harness.duals)
+    private fun assertExactDriftFallback(dense: Boolean) {
+        val harness = pricingHarness(
+            costs = doubleArrayOf(5.0, 9.0, 12.0, 0.0, 0.0),
+            duals = doubleArrayOf(1.0, 1.0),
+            basicVars = intArrayOf(3, 4),
+            columnDots = { y, col -> if (col < 3) y[0] + y[1] else y[col - 3] },
+        )
+        harness.pricing.prepare(carry = true)
+        assertEquals(3.0, harness.pricing.price(harness.numerical, 0), 1e-12)
+        assertEquals(7.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+
+        val touched = if (dense) {
+            harness.setDensePivotRow(doubleArrayOf(1.5, 2.0, 0.0, 1.0, 0.0))
+            -1
+        } else {
+            harness.setSparsePivotRow(epoch = 1, entries = listOf(0 to 1.5, 1 to 2.0, 3 to 1.0))
         }
+        val row = indexedRow(2, 0 to 1.0)
+        harness.pricing.advance(
+            row = row,
+            rowNorm = 1.0,
+            rowEntryBound = Double.POSITIVE_INFINITY,
+            epoch = if (dense) 0 else 1,
+            touched = touched,
+            entering = 0,
+            leavingRow = 0,
+            leaving = 3,
+            spikePivot = 1.5,
+        )
+        harness.applyBasisSwap(leavingRow = 0, leaving = 3, entering = 0)
+
+        assertTrue(harness.pricing.carried)
+        // step = 3.0 / 1.5 = 2.0, y' = [3.0, 1.0], d'_1 = 7.0 - 2.0 * 2.0 = 3.0.
+        assertContentEquals(doubleArrayOf(3.0, 1.0), harness.duals)
+        assertEquals(3.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+        assertEquals(-2.0, harness.pricing.price(harness.numerical, 3), 1e-12)
+    }
+
+    @Test
+    fun `dense basic column leakage above drift allowance clears carried state without mutating duals`() {
+        assertBasicLeakageClearsState(dense = true)
+    }
+
+    @Test
+    fun `sparse basic column leakage above drift allowance clears carried state without mutating duals`() {
+        assertBasicLeakageClearsState(dense = false)
+    }
+
+    private fun assertBasicLeakageClearsState(dense: Boolean) {
+        val harness = pricingHarness(
+            costs = doubleArrayOf(5.0, 9.0, 0.0, 0.0),
+            duals = doubleArrayOf(1.0, 2.0),
+            basicVars = intArrayOf(2, 3),
+            columnDots = { y, col -> if (col < 2) y[0] + y[1] else y[col - 2] },
+        )
+        harness.pricing.prepare(carry = true)
+        assertEquals(2.0, harness.pricing.price(harness.numerical, 0), 1e-12)
+        assertEquals(6.0, harness.pricing.price(harness.numerical, 1), 1e-12)
+
+        // Basic column 3 (non-leaving) carries 1e-3 leakage, well above 10 * 1e-7 = 1e-6.
+        val touched = if (dense) {
+            harness.setDensePivotRow(doubleArrayOf(1.0, 1.0, 1.0, 1e-3))
+            -1
+        } else {
+            harness.setSparsePivotRow(epoch = 1, entries = listOf(0 to 1.0, 1 to 1.0, 2 to 1.0, 3 to 1e-3))
+        }
+        val row = indexedRow(2, 0 to 1.0)
+        harness.pricing.advance(
+            row = row,
+            rowNorm = 1.0,
+            rowEntryBound = 1.0,
+            epoch = if (dense) 0 else 1,
+            touched = touched,
+            entering = 0,
+            leavingRow = 0,
+            leaving = 2,
+            spikePivot = 1.0,
+        )
+
+        assertFalse(harness.pricing.carried)
+        assertContentEquals(doubleArrayOf(1.0, 2.0), harness.duals)
     }
 
     @Test
