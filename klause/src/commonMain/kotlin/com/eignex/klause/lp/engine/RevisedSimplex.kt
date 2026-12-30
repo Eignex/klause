@@ -1618,6 +1618,7 @@ internal class RevisedSimplex(
             progress.dualStallPressure = 0
             progress.dualEpochSteps = 0L
             progress.dualEscalations = 0
+            progress.dualNumericalRecoveryTried = false
             progress.primalDegenerate = 0
             return numericalSolve(progress, block, false, reset = false)
         }

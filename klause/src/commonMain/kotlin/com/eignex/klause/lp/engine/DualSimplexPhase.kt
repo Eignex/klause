@@ -50,6 +50,7 @@ internal class DualSimplexPhase(
     private var smallPivotSeen = false
     private var smallPivotCapacity = 0.0
     private var smallPivotDualStepCeiling = Double.POSITIVE_INFINITY
+    private var pivotRowDropFloor = 0.0
     var dualFeasibilityUncertain: Boolean = false
         private set
     var infeasibleRow: Int = -1
@@ -267,7 +268,8 @@ internal class DualSimplexPhase(
             )
             if (touchedCount >= 0) epoch++
             if (!collectEligibleEntering(
-                    model, numerical, touchedCount, belowLower, enforced, feasibilityOnly, fixedColumns,
+                    model, numerical, pivotRow, rowMaxAbs, touchedCount, belowLower, enforced, feasibilityOnly,
+                    fixedColumns,
                 )
             ) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
@@ -311,21 +313,7 @@ internal class DualSimplexPhase(
                 val needsRecovery = !progress.dualNumericalRecoveryTried && operations.updateCount > 0 &&
                     (worst <= recoveryViolationLimit || !operations.pivotalRowResidualAcceptable(r))
                 if (needsRecovery) {
-                    progress.dualNumericalRecoveryTried = true
-                    if (cancellation()) {
-                        return stop(
-                            LpFloatTermination.CANCELLED,
-                            model.exactState == null,
-                        )
-                    }
-                    if (control.workExhausted()) {
-                        return stop(LpFloatTermination.WORK, true)
-                    }
-                    when (operations.recoverNumerically()) {
-                        SimplexBasisRefactor.UNCHANGED -> Unit
-                        SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
-                        SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
-                    }
+                    tryNumericalRecovery(model, progress)?.let { return it }
                     reducedPricing.clear()
                     progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
@@ -348,6 +336,12 @@ internal class DualSimplexPhase(
                 }
                 // A coefficient can be unsafe to pivot on yet still repair the violation.
                 if (smallPivotSeen && smallPivotCanRepair(model, numerical, elig, worst)) {
+                    if (!progress.dualNumericalRecoveryTried && operations.updateCount > 0) {
+                        tryNumericalRecovery(model, progress)?.let { return it }
+                        reducedPricing.clear()
+                        progress.dualIterations--
+                        continue
+                    }
                     return DualPhaseResult.NUMERICAL_FAILURE
                 }
                 infeasibleRow = r
@@ -371,6 +365,12 @@ internal class DualSimplexPhase(
                             return DualPhaseResult.PRIMAL_HANDOFF
                         }
                         artificialBounds.drop(model, finiteLower, finiteUpper)
+                        reducedPricing.clear()
+                        progress.dualIterations--
+                        continue
+                    }
+                    if (!progress.dualNumericalRecoveryTried && operations.updateCount > 0) {
+                        tryNumericalRecovery(model, progress)?.let { return it }
                         reducedPricing.clear()
                         progress.dualIterations--
                         continue
@@ -617,6 +617,7 @@ internal class DualSimplexPhase(
         } else {
             minOf(maxContribution * NEGLIGIBLE_DUAL, dualPivotRowAbsoluteDropLimit(tolerance, pivotRow.count))
         }
+        pivotRowDropFloor = dropFloor
         var rowEntries = 0L
         pivotRow.forEachStored { i, rhoI ->
             if (dropFloor == 0.0 || abs(rhoI) * rowMaxAbs[i] > dropFloor) {
@@ -659,6 +660,8 @@ internal class DualSimplexPhase(
     private fun collectEligibleEntering(
         model: LpModel,
         numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        rowMaxAbs: DoubleArray,
         touchedCount: Int,
         belowLower: Boolean,
         enforced: BooleanArray?,
@@ -673,7 +676,7 @@ internal class DualSimplexPhase(
             val numVars = model.numVars
             for (j in 0 until numVars) {
                 if (!visitEnteringCandidate(
-                        j, model, numerical, belowLower, enforced, feasibilityOnly, fixedColumns,
+                        j, model, numerical, pivotRow, rowMaxAbs, belowLower, enforced, feasibilityOnly, fixedColumns,
                     )
                 ) return@profiled false
             }
@@ -681,7 +684,7 @@ internal class DualSimplexPhase(
             for (t in 0 until touchedCount) {
                 val j = touchedColumns[t]
                 if (!visitEnteringCandidate(
-                        j, model, numerical, belowLower, enforced, feasibilityOnly, fixedColumns,
+                        j, model, numerical, pivotRow, rowMaxAbs, belowLower, enforced, feasibilityOnly, fixedColumns,
                     )
                 ) return@profiled false
             }
@@ -695,6 +698,8 @@ internal class DualSimplexPhase(
         j: Int,
         model: LpModel,
         numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        rowMaxAbs: DoubleArray,
         belowLower: Boolean,
         enforced: BooleanArray?,
         feasibilityOnly: Boolean,
@@ -717,6 +722,7 @@ internal class DualSimplexPhase(
         if (!free && (a < 0.0) != needsNegative) return true
         val magnitude = abs(a)
         if (magnitude < tolerance) {
+            if (isPivotRowCancellationNoise(j, numerical, pivotRow, rowMaxAbs, magnitude)) return true
             return recordSmallPivot(j, model, numerical, magnitude, atLower, free, feasibilityOnly)
         }
         progressTrace?.let { it.pricedColumns++ }
@@ -733,6 +739,54 @@ internal class DualSimplexPhase(
         enteringRatios[j] = ratio
         eligibleColumns.add(j)
         return true
+    }
+
+    @Suppress("ReturnCount")
+    private fun tryNumericalRecovery(model: LpModel, progress: SolveProgress): DualPhaseResult? {
+        progress.dualNumericalRecoveryTried = true
+        if (cancellation()) {
+            return stop(
+                LpFloatTermination.CANCELLED,
+                model.exactState == null,
+            )
+        }
+        if (control.workExhausted()) {
+            return stop(LpFloatTermination.WORK, true)
+        }
+        return when (operations.recoverNumerically()) {
+            SimplexBasisRefactor.UNCHANGED -> null
+            SimplexBasisRefactor.BASIS_CHANGED -> DualPhaseResult.RESTART
+            SimplexBasisRefactor.FAILED -> DualPhaseResult.FAILED
+        }
+    }
+
+    // Distinguishes multi-term floating-point cancellation noise in `ρ·A_j` from a genuine small pivot.
+    // Single-term structural columns and logicals cannot cancel and are never discarded here.
+    @Suppress("ReturnCount")
+    private fun isPivotRowCancellationNoise(
+        column: Int,
+        numerical: LpScalingView,
+        pivotRow: IndexedVector,
+        rowMaxAbs: DoubleArray,
+        magnitude: Double,
+    ): Boolean {
+        if (column >= numerical.n) return false
+        operations.chargeColumn(column)
+        var sumAbs = 0.0
+        var terms = 0
+        val dropFloor = pivotRowDropFloor
+        numerical.forEachInColumn(column) { row, coeff ->
+            val rho = pivotRow[row]
+            if (rho != 0.0 && (dropFloor == 0.0 || abs(rho) * rowMaxAbs[row] > dropFloor)) {
+                val product = abs(rho * coeff)
+                if (!product.isFinite()) return false
+                sumAbs += product
+                terms++
+            }
+        }
+        if (terms < 2 || !sumAbs.isFinite() || sumAbs == 0.0) return false
+        val noiseLimit = dualPivotColumnCancellationNoise(terms, sumAbs)
+        return noiseLimit.isFinite() && magnitude <= noiseLimit
     }
 
     // Tracks a repairing-direction column skipped because `|a| < tolerance`: its bound span may still
