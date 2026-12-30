@@ -89,6 +89,7 @@ internal class DualReducedCostPricing(
 
         work.add((if (touched < 0) status.size else touched).toLong() + 2L * row.count)
         var maxBasicLeak = 0.0
+        var scaledBasicLeak = 0.0
         var maxColumnDrift = 0.0
         val cacheValues = cache.values
         forEachPivotEntry(touched) { column, entry ->
@@ -97,8 +98,10 @@ internal class DualReducedCostPricing(
                 if (!change.isFinite()) return clear()
                 if (status[column] == VarStatus.BASIC) {
                     val absChange = abs(change)
-                    if (absChange > maxBasicLeak * stepScale) {
+                    if (absChange > scaledBasicLeak) {
                         maxBasicLeak = absChange / stepScale
+                        // Preserve the rounded comparison after division, even when it differs from absChange.
+                        scaledBasicLeak = maxBasicLeak * stepScale
                         if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
                     }
                 } else if (cache.contains(column)) {
