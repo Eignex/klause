@@ -369,7 +369,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             val raw = state.intDomains[vars[owner]].min
             val reason = ownerReason(owner)
             for (i in vars.indices) {
-                state.finiteWork.check()
+                state.checkFiniteWork()
                 if (i == owner) continue
                 val source = translatedSourceOrNull(raw, owner, i, shifts) ?: continue
                 if (source !in state.intDomains[vars[i]]) continue

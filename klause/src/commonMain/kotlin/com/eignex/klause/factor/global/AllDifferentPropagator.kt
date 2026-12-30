@@ -176,7 +176,7 @@ internal class AllDifferentPropagator(
             if (value in exceptValues) continue
             val reason = reasonFor(owner)
             for (i in active.indices) {
-                state.finiteWork.check()
+                state.checkFiniteWork()
                 if (i == row) continue
                 val target = active[i]
                 val domain = state.intDomains[target]
