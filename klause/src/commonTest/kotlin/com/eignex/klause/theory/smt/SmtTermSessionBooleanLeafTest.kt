@@ -13,6 +13,19 @@ import kotlin.test.assertTrue
 
 class SmtTermSessionBooleanLeafTest {
     @Test
+    fun `a saved model should keep its Boolean assignment after an opposite assumption`() {
+        SmtTermSession().use { smt ->
+            val flag = smt.declareConst("flag", SmtTermSort.Bool)
+            val opposite = smt.not(flag)
+            val first = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(flag)))
+
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat(assumptions = listOf(opposite)))
+
+            assertTrue(first.model.boolValue(flag))
+        }
+    }
+
+    @Test
     fun `checking already equal Boolean nodes should stop mid scan and allow a retry`() {
         val cc = CongruenceClosureComponent()
         val domain = SmtTermSession.BoolDomainComponent(cc)
