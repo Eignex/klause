@@ -124,9 +124,10 @@ class SmtTermSession internal constructor(
         if (queryWorkLimit > 0L) queryWorkUsed += units
     }
 
+    private val sessionMeter = if (hasParentAccounting) workMeter else null
+
     private val combinedControl = object : ExecutionControl() {
-        override val accounting: WorkMeter?
-            get() = if (hasParentAccounting || hasQueryAccounting || queryWorkLimit > 0L) workMeter else null
+        override var accounting: WorkMeter? = sessionMeter
 
         override val workScheduled: Boolean
             get() = cancellation.workScheduled || (hasQueryStop && queryStop.workScheduled)
@@ -1895,6 +1896,7 @@ class SmtTermSession internal constructor(
             hasDistinctQueryStop = false
             hasQueryAccounting = false
             queryWorkLimit = 0L
+            combinedControl.accounting = sessionMeter
             queryWorkUsed = 0L
         }
 
@@ -1945,6 +1947,7 @@ class SmtTermSession internal constructor(
                 controls.workLimit > 0L -> controls.workLimit
                 else -> probe.workLimit
             }
+            combinedControl.accounting = if (hasQueryAccounting || queryWorkLimit > 0L) workMeter else sessionMeter
             queryWorkUsed = 0L
             nonlinear.beginQuery(probe.maxRefinements, pauseBeforeDecision)
             lazyBv.beginQuery()
