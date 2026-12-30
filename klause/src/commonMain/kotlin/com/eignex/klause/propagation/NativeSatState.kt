@@ -1309,7 +1309,8 @@ internal class NativeSatState(
         if (grant > 0L) state.work += watches.trimAfterFalseSweep(lit, grant)
     }
 
-    private fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
+    @Suppress("NOTHING_TO_INLINE") // Keep borrowed truth-page reads inside the posting and replacement loops.
+    private inline fun watchTruth(lit: Int, truthPage: ByteArray?): Int {
         val variable = Lit.variable(lit)
         return (if (truthPage == null) boolTruth[variable] else truthPage[variable]).toInt()
     }
