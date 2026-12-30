@@ -4,6 +4,7 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -24,6 +25,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -246,5 +248,174 @@ class PolynomialBlockExecutionTest {
         )
 
         assertIs<OpenTheoryResult.Sat>(result)
+    }
+
+    @Test
+    fun `many disconnected trivial and batched Boolean blocks should join with a polynomial witness`() {
+        val trivialCount = 300
+        val batchedCount = 200
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 2))")
+            appendLine("(assert (> x 0))")
+            for (i in 0 until trivialCount) {
+                appendLine("(declare-const t${i}a Bool) (declare-const t${i}b Bool)")
+                appendLine("(assert (or t${i}a (not t${i}b)))")
+            }
+            for (i in 0 until batchedCount) {
+                appendLine("(declare-const m${i}a Bool) (declare-const m${i}b Bool)")
+                appendLine("(assert (or m${i}a m${i}b))")
+                appendLine("(assert (or (not m${i}a) (not m${i}b)))")
+            }
+            appendLine("(check-sat)")
+        }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val execution = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
+        val x = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("x")))
+        assertTrue(x.lowerBound >= BigFraction.ZERO && x.upperBound > BigFraction.ZERO)
+        assertTrue(x.lowerBound * x.lowerBound <= BigFraction.ofLong(2))
+        assertTrue(x.upperBound * x.upperBound >= BigFraction.ofLong(2))
+        for (i in 0 until trivialCount) {
+            val a = assignment.boolValue(parsed.boolVarNames.getValue("t${i}a"))
+            val b = assignment.boolValue(parsed.boolVarNames.getValue("t${i}b"))
+            assertTrue(a || !b)
+        }
+        for (i in 0 until batchedCount) {
+            val a = assignment.boolValue(parsed.boolVarNames.getValue("m${i}a"))
+            val b = assignment.boolValue(parsed.boolVarNames.getValue("m${i}b"))
+            assertTrue(a xor b)
+        }
+    }
+
+    @Test
+    fun `an unsatisfiable batched Boolean block beside many trivial and polynomial blocks should refute`() {
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 4))")
+            for (i in 0 until 200) {
+                appendLine("(declare-const t$i Bool) (declare-const u$i Bool)")
+                appendLine("(assert (or t$i u$i))")
+            }
+            for (i in 0 until 50) {
+                appendLine("(declare-const p$i Bool) (declare-const q$i Bool)")
+                appendLine("(assert (or p$i q$i))")
+                appendLine("(assert (or (not p$i) (not q$i)))")
+            }
+            appendLine("(declare-const c0 Bool) (declare-const c1 Bool)")
+            appendLine("(assert (or c0 c1))")
+            appendLine("(assert (or (not c0) c1))")
+            appendLine("(assert (or c0 (not c1)))")
+            appendLine("(assert (or (not c0) (not c1)))")
+            appendLine("(check-sat)")
+        }
+
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val result = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `an unsatisfiable trivial clause block beside many trivial and polynomial blocks should refute`() {
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 4))")
+            for (i in 0 until 200) {
+                appendLine("(declare-const t$i Bool) (declare-const u$i Bool)")
+                appendLine("(assert (or t$i u$i))")
+            }
+            appendLine("(declare-const bad Bool)")
+            appendLine("(assert bad)")
+            appendLine("(assert (not bad))")
+            appendLine("(check-sat)")
+        }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val result = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(result)
+    }
+
+    @Test
+    fun `many disconnected bounded integer blocks beside a polynomial block should produce a valid witness`() {
+        val intBlocks = 120
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 9))")
+            appendLine("(assert (< x 0))")
+            for (i in 0 until intBlocks) {
+                appendLine("(declare-const k$i Int)")
+                appendLine("(assert (>= k$i 0)) (assert (<= k$i 2))")
+                appendLine("(assert (not (= k$i 0))) (assert (not (= k$i 2)))")
+            }
+            appendLine("(check-sat)")
+        }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+
+        val execution = assertPolynomial(
+            SourceSetup.execute(SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE)),
+        )
+
+        val assignment = assertIs<OpenTheoryResult.Sat>(execution).assignment
+        val x = assertNotNull(assignment.algebraicRealValue(parsed.realVarNames.getValue("x")))
+        assertEquals(0, AlgebraicArithmetic().compare(x, AlgebraicArithmetic().rational(BigFraction.ofLong(-3))))
+        for (i in 0 until intBlocks) {
+            assertEquals("1", assignment.intValue(parsed.intVarNames.getValue("k$i")))
+        }
+    }
+
+    @Test
+    fun `cancellation should stop execution while resolving many disconnected trivial Boolean blocks`() {
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(assert (= (* x x) 4))")
+            for (i in 0 until 1_500) {
+                appendLine("(declare-const b${i}a Bool) (declare-const b${i}b Bool)")
+                appendLine("(assert (or b${i}a b${i}b))")
+            }
+            appendLine("(check-sat)")
+        }
+        val parsed = admitSmt(script)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(parsed.source, ExecutionOperation.SATISFY, FiniteEngine.BACKTRACK),
+        )
+        var polls = 0
+        val cancelEarly = ExecutionControl { ++polls > 3 }
+
+        val result = assertPolynomial(
+            SourceSetup.execute(
+                SourceExecutionRequest(
+                    invocation,
+                    polynomial = PolynomialTheoryParams(cancellation = cancelEarly),
+                    presolveConfig = PresolveConfig.NONE,
+                ),
+            ),
+        )
+
+        val unknown = assertIs<OpenTheoryResult.Unknown>(result)
+        assertEquals(TerminationReason.Cancelled, unknown.reason)
+        assertFalse(unknown.stats.run.timedOut)
     }
 }
