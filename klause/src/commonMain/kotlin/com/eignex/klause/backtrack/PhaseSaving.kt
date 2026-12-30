@@ -48,26 +48,14 @@ internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, privat
     private var conflictsSinceRephase = 0L
 
     // Returns the preferred Boolean polarity for `v` without allocating a Sequence, or null when no phase applies.
-    fun preferredBool(v: Int, rng: Random? = null): Boolean? {
-        val savedFirst = denseBoolPhase?.phaseAt(v) ?: boolPhase?.phaseAt(v)
-        val solution = solutionBools
-        val solutionFirst: Long? = if (solution != null && hasSolution && v < solution.size) {
-            if (solution[v]) 1L else 0L
-        } else {
-            null
-        }
-        // Each source falls back to the saved phase when its array isn't populated, so a disabled feature is a
-        // no-op.
-        val preferred: Long? = when (rephaseMode) {
-            RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
-            RephaseMode.TARGET -> (denseBoolTarget?.phaseAt(v) ?: boolTarget?.phaseAt(v)) ?: savedFirst
-            RephaseMode.SAVED -> savedFirst
-            RephaseMode.TRUE -> 1L
-            RephaseMode.FALSE -> 0L
-            RephaseMode.RANDOM -> if ((rng ?: Random.Default).nextBoolean()) 1L else 0L
-        }
-        return preferred?.let { it != 0L }
-    }
+    fun preferredBool(v: Int, rng: Random? = null): Boolean? = when (rephaseMode) {
+        RephaseMode.SOLUTION -> solutionBools?.getOrNull(v)
+        RephaseMode.TARGET -> phaseAt(denseBoolTarget, boolTarget, v)
+        RephaseMode.SAVED -> null
+        RephaseMode.TRUE -> true
+        RephaseMode.FALSE -> false
+        RephaseMode.RANDOM -> (rng ?: Random.Default).nextBoolean()
+    } ?: phaseAt(denseBoolPhase, boolPhase, v)
 
     // Polarity for an active integer conflict literal (`BOUND`: true = `x <= threshold`, false = `x >= threshold + 1`;
     // `EQ`: true = `x == threshold`, false = `x != threshold`), following rephasing and solution phasing when active.
@@ -186,14 +174,9 @@ internal class PhaseSaving(private var numBoolVars: Int, numIntVars: Int, privat
 
     private fun encodePhase(value: Boolean): Byte = if (value) 2 else 1
 
-    private fun ByteArray.phaseAt(variable: Int): Long? {
-        val code = this[variable].toInt()
-        return if (code == 0) null else (code - 1).toLong()
-    }
-
-    private fun PagedByteColumn.phaseAt(variable: Int): Long? {
-        val code = this[variable].toInt()
-        return if (code == 0) null else (code - 1).toLong()
+    private fun phaseAt(dense: ByteArray?, paged: PagedByteColumn?, variable: Int): Boolean? {
+        val code = dense?.get(variable) ?: paged?.get(variable) ?: return null
+        return if (code == 0.toByte()) null else code == 2.toByte()
     }
 
     // A mode change takes effect on the next fresh descent: rephasing only reorders which polarity a new
