@@ -215,6 +215,40 @@ class RevisedSimplexCyclingTest {
     }
 
     @Test
+    fun `dual stall threshold cap should perturb earlier on larger degenerate bases without losing optimality`() {
+        val lp = degenerateSetPartitioning(rows = 60, cols = 200, width = 4, seed = 1L)
+        val uncapped = LpEngineTuning.DEFAULT.copy(dualStallMaxThreshold = 2 * lp.m)
+
+        val cappedPivots: Int
+        val cappedBound: BigFraction?
+        RevisedSimplex(lp, tuning = LpEngineTuning.DEFAULT).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = verifyExactBasis(lp, result.basis)
+            assertTrue(certified.complementary)
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            cappedPivots = solver.lastPivots
+            cappedBound = certified.bound?.value
+        }
+
+        val uncappedPivots: Int
+        val uncappedBound: BigFraction?
+        RevisedSimplex(lp, tuning = uncapped).use { solver ->
+            val result = assertNotNull(solver.solve())
+            val certified = verifyExactBasis(lp, result.basis)
+            assertTrue(certified.complementary)
+            assertTrue(solver.lastNumericalMetrics.dualPerturbations >= 1)
+            uncappedPivots = solver.lastPivots
+            uncappedBound = certified.bound?.value
+        }
+
+        assertEquals(uncappedBound, cappedBound)
+        assertTrue(
+            cappedPivots < uncappedPivots,
+            "capped stall threshold ($cappedPivots pivots) should beat uncapped ($uncappedPivots pivots)",
+        )
+    }
+
+    @Test
     fun `dual ratio ordering should prioritize a slightly dual infeasible column over a positive ratio column`() {
         val lp = singleRealRowLp(doubleArrayOf(1e-6, 1.0), Relation.GE, 1.0) {
             addRealVar(0.0, 2_000_000.0, cost = -8e-8)

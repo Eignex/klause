@@ -337,6 +337,7 @@ private val LP_ENGINE_FIELDS = listOf<TuningField<LpEngineTuning>>(
     intTuningField("bland-stall-base", min = 0) { t, v -> t.copy(blandStallBase = v) },
     intTuningField("primal-refresh-interval", min = 1) { t, v -> t.copy(primalRefreshInterval = v) },
     intTuningField("dual-stall-threshold", min = 1) { t, v -> t.copy(dualStallThreshold = v) },
+    intTuningField("dual-stall-max-threshold", min = 1) { t, v -> t.copy(dualStallMaxThreshold = v) },
     intTuningField("dual-stall-relief", min = 0) { t, v -> t.copy(dualStallRelief = v) },
     intTuningField("theory-sample-limit", min = 1) { t, v -> t.copy(theorySampleLimit = v) },
     doubleTuningField("devex-weight-threshold", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
