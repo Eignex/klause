@@ -427,17 +427,18 @@ private class LpRetirementPolicy(
         initializationCancelled: Boolean,
         turnInterrupted: Boolean,
     ): ArmRetirement? {
-        val productive = recordLpProgress(arm, claim, stats, progress)
+        val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
+        val productive = recordLpProgress(arm, claim, stats, progress) ||
+            (reserved && progress.ordinaryReward > 0.0)
         if (productive) {
             unproductiveSegments[arm] = 0
             return null
         }
-        if (!canRetireUnproductive(arm, claim, progress, charge, failed, initializationCancelled, turnInterrupted)) {
+        if (!canRetireUnproductive(arm, claim, charge, failed, initializationCancelled, turnInterrupted)) {
             return null
         }
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
-        val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
         val threshold = if (reserved) LP_RESERVED_UNPRODUCTIVE_SEGMENTS else LP_UNPRODUCTIVE_SEGMENTS
         return if (!claim.initialProbe && unproductiveSegments[arm] >= threshold) {
             ArmRetirement(arm, "lp-unproductive")
@@ -505,20 +506,15 @@ private class LpRetirementPolicy(
     private fun canRetireUnproductive(
         arm: Int,
         claim: PortfolioClaim,
-        progress: PortfolioProgress,
         charge: Long,
         failed: Boolean,
         initializationCancelled: Boolean,
         turnInterrupted: Boolean,
-    ): Boolean {
-        val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
-        return !dedicated &&
-            (!reserved || progress.ordinaryReward == 0.0) &&
-            settings.profile?.realColumns != true &&
-            !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
-            !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
-            charge > 0L
-    }
+    ): Boolean = !dedicated &&
+        settings.profile?.realColumns != true &&
+        !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
+        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
+        charge > 0L
 
     private fun hasNodeLpEffect(stats: SolveStats): Boolean {
         val lp = stats.lp

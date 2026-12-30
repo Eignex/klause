@@ -29,7 +29,6 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.Mutex
-import com.eignex.util.concurrent.withLock
 
 /**
  * One configured engine instance in a [Portfolio]: a [Session] with the base params it runs under, erased behind

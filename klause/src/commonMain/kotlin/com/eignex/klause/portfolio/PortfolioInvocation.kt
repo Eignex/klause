@@ -113,24 +113,35 @@ internal class PortfolioInvocation(
     private val objectiveBound: (() -> SourceEvidence?)? = null,
     policy: (List<PortfolioWorker>) -> PortfolioInvocationPolicy = { PortfolioInvocationPolicy() },
 ) : PortfolioExecutor {
-    init {
-        require(factories.isNotEmpty()) { "portfolio invocation requires admitted arm factories" }
-    }
     private val factories = factories.toList()
+    private val primaryFactories = this.factories.filter { it.descriptor?.standbyForLp != true }
+    private val standbyFactories = this.factories.filter { it.descriptor?.standbyForLp == true }
     private val preparationStages = preparationStages.toMap()
     private val started = TimeSource.Monotonic.markNow()
-    private val activeFactoryCount = factories.count { it.descriptor?.standbyForLp != true }.coerceAtLeast(1)
+
+    init {
+        require(factories.isNotEmpty()) { "portfolio invocation requires admitted arm factories" }
+        require(primaryFactories.isNotEmpty()) { "portfolio invocation requires non-standby arm factories" }
+    }
+
+    private val primarySlotCount = maxOf(primaryFactories.size, controls.parallelism)
+    private val totalSlotCount = primarySlotCount + standbyFactories.size
+
+    private fun factoryFor(slotIndex: Int): PortfolioArmFactory = if (slotIndex < primarySlotCount) {
+        primaryFactories[slotIndex % primaryFactories.size]
+    } else {
+        standbyFactories[slotIndex - primarySlotCount]
+    }
+
     val resources = PortfolioInvocationResources(
-        maxOf(factories.size, controls.parallelism), minOf(activeFactoryCount, controls.parallelism),
+        totalSlotCount, controls.parallelism,
         controls.workerSeed, controls.cancellation, controls.nodeBudget,
-        (0 until maxOf(factories.size, controls.parallelism)).filter {
-            factories[it % factories.size].family == ArmFamily.Backtrack
-        }.toSet(),
+        (0 until totalSlotCount).filter { factoryFor(it).family == ArmFamily.Backtrack }.toSet(),
     )
     private val workers = ArrayList<PortfolioWorker>()
     private val portfolio: Portfolio = try {
         for (slot in resources.slots) {
-            val factory = this.factories[slot.index % this.factories.size]
+            val factory = factoryFor(slot.index)
             val descriptor = factory.descriptor
             fun materialized(): PortfolioWorker {
                 val construction = TimeSource.Monotonic.markNow()

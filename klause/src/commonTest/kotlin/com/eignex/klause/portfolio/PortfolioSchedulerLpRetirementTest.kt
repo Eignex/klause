@@ -273,6 +273,26 @@ class PortfolioSchedulerLpRetirementTest {
                 assertEquals(0, last.retirement?.arm)
             }
         }
+        // Intermittent reward must reset the reserved arm's unproductive streak rather than only pausing it.
+        val intermittent = schedulerFor(
+            listOf(
+                SchedulingArm(
+                    ArmFamily.Backtrack,
+                    setOf(Signal.RootFixings),
+                    backtrackArm = BacktrackArm.LpDefault,
+                ),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+            ),
+            minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0),
+        )
+        repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(intermittent, stalled, newSearch = turn == 0).retirement)
+        }
+        assertNull(runTurn(intermittent, stalled, newSearch = false, creditSignal = Signal.RootFixings).retirement)
+        repeat(LP_RESERVED_UNPRODUCTIVE_SEGMENTS - 1) {
+            assertNull(runTurn(intermittent, stalled, newSearch = false).retirement)
+        }
+        assertEquals(0, runTurn(intermittent, stalled, newSearch = false).retirement?.arm)
     }
 
     @Test
