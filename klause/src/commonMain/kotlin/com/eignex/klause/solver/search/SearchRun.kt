@@ -1003,12 +1003,14 @@ interface SearchBranchAttemptObserver : SearchRunObserver {
 }
 
 // A backjump can discard the sibling without visiting it. Only the preferred literal needs to survive.
-internal class BooleanAlternatives(private val preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
+internal class BooleanAlternatives(preferred: Int) : AbstractList<SearchDecision.Bool>(), RandomAccess {
+    val first = SearchDecision.Bool(preferred)
     override val size: Int get() = 2
 
-    override fun get(index: Int): SearchDecision.Bool {
-        if (index !in indices) throw IndexOutOfBoundsException("Boolean alternative $index")
-        return SearchDecision.Bool(preferred xor index)
+    override fun get(index: Int): SearchDecision.Bool = when (index) {
+        0 -> first
+        1 -> SearchDecision.Bool(first.literal xor 1)
+        else -> throw IndexOutOfBoundsException("Boolean alternative $index")
     }
 }
 

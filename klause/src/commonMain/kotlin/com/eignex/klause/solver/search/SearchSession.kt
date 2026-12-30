@@ -254,6 +254,8 @@ class SearchSession(
         if (inLeafCheck) leafStateChanged = true
     }
 
+    private var lemmaChoices = emptyArray<BooleanAlternatives?>()
+
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
         val literal = learning.unassignedPermanentLiteral(trail, cancellationRequested)
         if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
@@ -266,8 +268,22 @@ class SearchSession(
         return if (positive != null && negative != null) {
             listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
         } else {
-            BooleanAlternatives(literal)
+            booleanLemmaChoices(literal)
         }
+    }
+
+    // Restarts revisit the same literal at different depths. Keep only the last polarity
+    // per variable and never grow the table beyond the dense trail for a sparse literal.
+    private fun booleanLemmaChoices(literal: Int): BooleanAlternatives {
+        val variable = literal ushr 1
+        if (variable >= lemmaChoices.size) {
+            val capacity = trail.denseAssignmentsOrNull()?.size ?: 0
+            if (variable >= capacity) return BooleanAlternatives(literal)
+            lemmaChoices = lemmaChoices.copyOf(capacity)
+        }
+        val choices = lemmaChoices[variable]
+        if (choices != null && choices.first.literal == literal) return choices
+        return BooleanAlternatives(literal).also { lemmaChoices[variable] = it }
     }
 
     override fun atomLiteral(decision: SearchDecision): Int? = if (atoms == null) {
@@ -1171,6 +1187,7 @@ class SearchSession(
     internal fun releaseLearning() {
         clauseExchange?.onClose()
         learning.release()
+        lemmaChoices = emptyArray()
         trail.releaseLearning()
         conflictAnalyzer.release()
     }
