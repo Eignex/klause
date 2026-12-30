@@ -23,7 +23,7 @@ import com.eignex.klause.solver.search.AssumptionQuery
 import com.eignex.klause.solver.search.AssumptionSearchResult
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.EmaSearchRestart
+import com.eignex.klause.solver.search.SearchRestartPolicy
 import com.eignex.klause.solver.search.HeuristicBooleanBranching
 import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchAtomRegistry
@@ -1936,7 +1936,7 @@ class SmtTermSession internal constructor(
             query = search.openAssumptionQuery(
                 assumptions = activeLiterals(),
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = createRestartPolicy()),
                 booleanBranching = branching,
                 observer = observer,
                 decisionBudget = decisionBudget,
@@ -2197,7 +2197,7 @@ class SmtTermSession internal constructor(
             val verdict = search.solveWithAssumptions(
                 assumptions = probe,
                 numBoolVars = 0,
-                params = SearchSolveParams(maxDecisions = maxDecisions, restart = EmaSearchRestart()),
+                params = SearchSolveParams(maxDecisions = maxDecisions, restart = createRestartPolicy()),
                 booleanBranching = branching,
                 observer = branching,
                 decisionBudget = decisionBudget,
@@ -2213,6 +2213,19 @@ class SmtTermSession internal constructor(
             }
         }
         return IntArray(current.size) { current[it] }
+    }
+
+    private fun createRestartPolicy(): SearchRestartPolicy {
+        val clauseGrowth = if (learnedClauseLimit > 0) {
+            minOf(learnedClauseLimit, SmtTuning.LEARNED_CLAUSE_LIMIT)
+        } else {
+            SmtTuning.LEARNED_CLAUSE_LIMIT
+        }
+        return SmtSearchRestart(
+            decisionBase = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
+            clauseGrowthLimit = clauseGrowth,
+            clauseCount = { search.learnedClauseCount },
+        )
     }
 
     private fun throwIfInterrupted() {

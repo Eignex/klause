@@ -85,6 +85,14 @@ internal object SmtTuning {
     const val LEARNED_CLAUSE_LIMIT: Int = 4_096
 
     /**
+     * Luby decision-count base for low-conflict restarts in [SmtTermSession]. When lazy theory
+     * leaf checks emit clauses with few CDCL conflicts, conflict-driven EMA restarts rarely fire;
+     * matching [LEARNED_CLAUSE_LIMIT] bounds long conflict-free stretches while Luby growth
+     * preserves completeness on deep satisfiable plunges.
+     */
+    const val LOW_CONFLICT_RESTART_DECISIONS: Long = LEARNED_CLAUSE_LIMIT.toLong()
+
+    /**
      * Maximum permanent literals emitted during a single bit-vector arrangement check in
      * [BitVectorDomainComponent]. Covers roughly two full 256-bit bit-blasted equalities, sixteen
      * 256-bit point-refutation clauses, or hundreds of narrow-word equalities per leaf check while

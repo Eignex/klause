@@ -30,25 +30,37 @@ internal data class SmtDatatypeOperator(val instance: SmtDatatypeInstance,
 
 internal class SmtDatatypes(private val cancellation: ExecutionControl,
     private val checkpoint: ((Long) -> Unit)? = null) {
+    private class IndexedOperator(
+        val definition: SmtDatatypeDefinition,
+        val constructor: Int,
+        val selector: Int?,
+    )
+
     private val definitions = LinkedHashMap<String, SmtDatatypeDefinition>()
     private val groups = HashMap<String, Set<String>>()
+    private val operatorIndex = HashMap<String, IndexedOperator>()
     val names: Set<String> get() = definitions.keys
-    val operatorNames: Set<String> get() = definitions.values.flatMap { definition ->
-        definition.constructors.flatMap { constructor ->
-            listOf(smtSymbol(constructor.name)) + constructor.fields.map { smtSymbol(it.name) }
-        }
-    }.toSet()
+    val operatorNames: Set<String> get() = operatorIndex.keys
 
     fun snapshot(cancellation: ExecutionControl, checkpoint: ((Long) -> Unit)? = null): SmtDatatypes =
         SmtDatatypes(cancellation, checkpoint).also {
             it.definitions.putAll(definitions)
             it.groups.putAll(groups)
+            it.operatorIndex.putAll(operatorIndex)
         }
 
     fun removeDeclared(names: Collection<String>) {
         for (name in names) {
-            definitions.remove(name)
+            val removed = definitions.remove(name)
             groups.remove(name)
+            if (removed != null) {
+                for (constructor in removed.constructors) {
+                    operatorIndex.remove(smtSymbol(constructor.name))
+                    for (field in constructor.fields) {
+                        operatorIndex.remove(smtSymbol(field.name))
+                    }
+                }
+            }
         }
     }
 
@@ -87,7 +99,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         val group = headers.map { smtSymbol(it.first) }.toSet()
         if (group.size != headers.size || group.any { it in definitions }) smtUnsupported("duplicate datatype sort")
         val declared = ArrayList<SmtDatatypeDefinition>()
-        val operators = operatorNames.toMutableSet()
+        val newOperators = HashSet<String>()
         for ((index, header) in headers.withIndex()) {
             step()
             val body = bodies[index] as? SExpr.SList ?: smtUnsupported("invalid datatype body")
@@ -116,16 +128,22 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                 step()
                 val ctor = expression as? SExpr.SList ?: smtUnsupported("invalid datatype constructor")
                 val name = ctor.headText ?: smtUnsupported("missing datatype constructor name")
-                if (!constructorNames.add(smtSymbol(name))) smtUnsupported("duplicate datatype constructor")
-                if (!operators.add(smtSymbol(name))) smtUnsupported("duplicate datatype function symbol")
+                val canonicalConstructor = smtSymbol(name)
+                if (!constructorNames.add(canonicalConstructor)) smtUnsupported("duplicate datatype constructor")
+                if (canonicalConstructor in operatorIndex || !newOperators.add(canonicalConstructor)) {
+                    smtUnsupported("duplicate datatype function symbol")
+                }
                 val selectorNames = HashSet<String>()
                 val fields = ctor.items.drop(1).map { fieldExpression ->
                     step()
                     val field = fieldExpression as? SExpr.SList ?: smtUnsupported("invalid datatype selector")
                     field.polynomialSize(2)
                     val selector = (field.items[0] as? SExpr.Atom)?.text ?: smtUnsupported("invalid selector name")
-                    if (!selectorNames.add(smtSymbol(selector))) smtUnsupported("duplicate constructor selector")
-                    if (!operators.add(smtSymbol(selector))) smtUnsupported("duplicate datatype function symbol")
+                    val canonicalSelector = smtSymbol(selector)
+                    if (!selectorNames.add(canonicalSelector)) smtUnsupported("duplicate constructor selector")
+                    if (canonicalSelector in operatorIndex || !newOperators.add(canonicalSelector)) {
+                        smtUnsupported("duplicate datatype function symbol")
+                    }
                     val sort = parseSort(field.items[1], parameterSubstitutions)
                     if (sort.children().asReversed().any { smtSortContainsAnyNamed(it, group, ::step) }) {
                         smtUnsupported("recursive datatype occurs below a field sort head")
@@ -159,6 +177,12 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val name = smtSymbol(definition.name)
             definitions[name] = definition
             groups[name] = group
+            for ((constructorIndex, constructor) in definition.constructors.withIndex()) {
+                operatorIndex[smtSymbol(constructor.name)] = IndexedOperator(definition, constructorIndex, null)
+                for ((selectorIndex, field) in constructor.fields.withIndex()) {
+                    operatorIndex[smtSymbol(field.name)] = IndexedOperator(definition, constructorIndex, selectorIndex)
+                }
+            }
         }
     }
 
@@ -310,17 +334,12 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
 
     // The sort a constructor builds when its name alone determines it, which parameters of the datatype prevent.
     fun monomorphicSort(constructor: String): SmtSort? {
-        val definition = definitions.values.firstOrNull { definition ->
-            definition.constructors.any { smtSymbol(it.name) == constructor }
-        }
-        return definition?.takeIf { it.parameters.isEmpty() }?.let { SmtSort.Uninterpreted(it.name) }
+        val entry = operatorIndex[constructor] ?: return null
+        if (entry.selector != null || entry.definition.parameters.isNotEmpty()) return null
+        return SmtSort.Uninterpreted(entry.definition.name)
     }
 
-    fun hasOperator(name: String): Boolean = definitions.values.any { definition ->
-        definition.constructors.any { constructor ->
-            smtSymbol(constructor.name) == name || constructor.fields.any { smtSymbol(it.name) == name }
-        }
-    }
+    fun hasOperator(name: String): Boolean = name in operatorIndex
 
     fun cases(sort: SmtSort, expression: SExpr): List<SmtDatatypeCase> {
         val instance = instance(sort) ?: smtUnsupported("match expects a datatype scrutinee")
@@ -360,48 +379,59 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         return result
     }
 
+    @Suppress("ReturnCount")
     fun resolve(name: String, arguments: List<SmtSort>, qualification: SmtSort? = null,
         tester: Boolean = false): SmtDatatypeOperator? {
-        val candidates = ArrayList<SmtDatatypeOperator>()
-        for (definition in definitions.values) {
-            for ((constructorIndex, constructor) in definition.constructors.withIndex()) {
-                step()
-                val isConstructor = smtSymbol(constructor.name) == name
-                val selectors = if (tester) emptyList() else constructor.fields.indices.filter {
-                    smtSymbol(constructor.fields[it].name) == name
-                }
-                if (!isConstructor && selectors.isEmpty()) continue
-                val choices: List<Int?> = if (isConstructor) listOf(null) else selectors
-                for (selector in choices) {
-                    val substitutions = HashMap<String, SmtSort>()
-                    val resultTemplate = SmtSort.Uninterpreted(definition.name,
-                        definition.parameters.map { SmtSort.Uninterpreted(it) })
-                    val parameterTemplates = if (tester || selector != null) listOf(resultTemplate)
-                    else constructor.fields.map { it.sort }
-                    if (parameterTemplates.size != arguments.size) continue
-                    val outputTemplate = when {
-                        tester -> SmtSort.Bool
-                        selector != null -> constructor.fields[selector].sort
-                        else -> resultTemplate
-                    }
-                    if (qualification != null && !unify(outputTemplate, qualification,
-                            definition.parameters.toSet(), substitutions, false)) continue
-                    if (!parameterTemplates.indices.all {
-                            unify(parameterTemplates[it], arguments[it], definition.parameters.toSet(), substitutions)
-                        }) continue
-                    if (definition.parameters.any { it !in substitutions }) continue
-                    val sort = substituteSmtSort(resultTemplate, substitutions, ::step)
-                    val instance = instance(sort) ?: continue
-                    val operator = SmtDatatypeOperator(instance, constructorIndex, selector, tester)
-                    if (qualification == null || operator.result == qualification) candidates += operator
-                }
+        step()
+        val entry = operatorIndex[name] ?: return null
+        val selector = entry.selector
+        if (tester && selector != null) return null
+        val definition = entry.definition
+        val constructor = definition.constructors[entry.constructor]
+        val expectedArity = if (tester || selector != null) 1 else constructor.fields.size
+        if (expectedArity != arguments.size) return null
+        val resultTemplate = SmtSort.Uninterpreted(
+            definition.name,
+            if (definition.parameters.isEmpty()) emptyList()
+            else definition.parameters.map { SmtSort.Uninterpreted(it) },
+        )
+        val outputTemplate = when {
+            tester -> SmtSort.Bool
+            selector != null -> constructor.fields[selector].sort
+            else -> resultTemplate
+        }
+        val parameters = if (definition.parameters.isEmpty()) emptySet() else definition.parameters.toSet()
+        val substitutions = if (definition.parameters.isEmpty()) null else HashMap<String, SmtSort>()
+        if (qualification != null && !unify(outputTemplate, qualification, parameters, substitutions, false)) {
+            return null
+        }
+        if (tester || selector != null) {
+            if (!unify(resultTemplate, arguments[0], parameters, substitutions)) return null
+        } else {
+            for (index in constructor.fields.indices) {
+                if (!unify(constructor.fields[index].sort, arguments[index], parameters, substitutions)) return null
             }
         }
-        return candidates.distinct().singleOrNull()
+        if (substitutions != null && definition.parameters.any { it !in substitutions }) return null
+        val sort = if (substitutions == null) {
+            resultTemplate
+        } else {
+            substituteSmtSort(resultTemplate, substitutions, ::step)
+        }
+        val instance = instance(sort) ?: return null
+        val operator = SmtDatatypeOperator(instance, entry.constructor, selector, tester)
+        return if (qualification == null || operator.result == qualification) operator else null
     }
 
+    @Suppress("ReturnCount")
     private fun unify(template: SmtSort, actual: SmtSort, parameters: Set<String>,
-        substitutions: MutableMap<String, SmtSort>, promotion: Boolean = true): Boolean {
+        substitutions: MutableMap<String, SmtSort>?, promotion: Boolean = true): Boolean {
+        if (parameters.isEmpty() &&
+            (template == actual || (promotion && template == SmtSort.Real && actual == SmtSort.Int))
+        ) {
+            step()
+            return true
+        }
         val work = ArrayDeque<Triple<SmtSort, SmtSort, Boolean>>()
         work.addLast(Triple(template, actual, promotion))
         while (work.isNotEmpty()) {
@@ -409,13 +439,14 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val (first, second, promote) = work.removeLast()
             if (first is SmtSort.Uninterpreted && first.arguments.isEmpty() &&
                 smtSymbol(first.name) in parameters) {
+                val bindings = checkNotNull(substitutions)
                 val name = smtSymbol(first.name)
-                val previous = substitutions[name]
+                val previous = bindings[name]
                 when {
-                    previous == null -> substitutions[name] = second
+                    previous == null -> bindings[name] = second
                     previous == second -> Unit
                     promote && previous == SmtSort.Real && second == SmtSort.Int -> Unit
-                    promote && previous == SmtSort.Int && second == SmtSort.Real -> substitutions[name] = second
+                    promote && previous == SmtSort.Int && second == SmtSort.Real -> bindings[name] = second
                     else -> return false
                 }
             } else when {

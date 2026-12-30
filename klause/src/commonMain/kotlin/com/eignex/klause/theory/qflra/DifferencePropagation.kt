@@ -332,8 +332,10 @@ internal class DifferencePropagation private constructor(
         return when (val result = engine.activateEdge(edge, level, stop)) {
             DifferenceActivation.Consistent.AlreadyActive,
             DifferenceActivation.Consistent.Implied -> null
-            DifferenceActivation.Consistent.Slack -> {
-                // A slack edge can shorten a path for a guard but cannot force an equality.
+            DifferenceActivation.Consistent.Slack,
+            DifferenceActivation.Consistent.OrderedTight -> {
+                // Neither a slack edge nor an order-preserving tight edge can create a zero-reduced
+                // cycle or force a new equality, though either can shorten a path for guard sweeps.
                 if (edge !in entailedEdges) changed = true
                 null
             }
