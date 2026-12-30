@@ -517,8 +517,10 @@ private class CompactScan(val interruptible: Boolean) {
     var loOverflow = false
     var hiOverflow = false
     var productOverflow = false
-    var maxTermWidth = 0L
-    var termWidthOverflow = false
+    // Ordered Long endpoints span at most ULong.MAX_VALUE. The widest span also records overflow.
+    private var widest = 0uL
+    val maxTermWidth: Long get() = widest.toLong()
+    val termWidthOverflow: Boolean get() = maxTermWidth < 0L
     var enforcing = false
     var next = 0
     var feasibility: OverflowActivity? = null
@@ -570,12 +572,9 @@ private class CompactScan(val interruptible: Boolean) {
             val b = c * max
             val lo = if (a <= b) a else b
             val hi = if (a <= b) b else a
-            if (!termWidthOverflow) {
-                termWidthOverflow = subOverflows(hi, lo)
-                if (!termWidthOverflow && hi - lo > maxTermWidth) maxTermWidth = hi - lo
-            }
-            loOverflow = loOverflow || addOverflows(sumLo, lo)
-            hiOverflow = hiOverflow || addOverflows(sumHi, hi)
+            widest = maxOf(widest, (hi - lo).toULong())
+            loOverflow = loOverflow or addOverflows(sumLo, lo)
+            hiOverflow = hiOverflow or addOverflows(sumHi, hi)
             sumLo += lo
             sumHi += hi
         }
