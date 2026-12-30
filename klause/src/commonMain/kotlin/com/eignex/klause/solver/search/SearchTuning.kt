@@ -49,6 +49,10 @@ internal const val DEFAULT_MID_LBD: Int = 6
 // bucket.
 internal const val MAX_TRACKED_LBD: Int = 64
 
+// Distinct multi-band decision levels scanned linearly in one 64-byte L1 cache line before spilling to an in-place
+// sort on the reusable scratchpad when scoring a learned clause's LBD.
+internal const val LEARNED_LBD_LINEAR_SCAN_LIMIT: Int = 16
+
 // Minimum retired slots before compacting the flat learned-clause pool and watch lists at a restart boundary when
 // retired slots exceed live clauses. Skipped when the restart's reclamation budget is insufficient and retried later.
 internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024
