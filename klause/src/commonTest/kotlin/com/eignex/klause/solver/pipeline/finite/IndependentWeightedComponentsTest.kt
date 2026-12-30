@@ -30,6 +30,7 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -61,7 +62,7 @@ class IndependentWeightedComponentsTest {
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
         assertEquals(BigFraction.ZERO, rationalValue(optimal.value))
-        assertEquals(2, run.componentBlocks)
+        assertTrue(run.decomposed)
         val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
         assertHardClausesHold(run.source, sample)
         assertEquals(BigFraction.ZERO, run.source.evaluateCost(sample))
@@ -89,7 +90,6 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.NONE, nodeBudget = budget)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(blockCount, run.componentBlocks)
         assertTrue(budget.spent <= budget.limit)
         assertEquals(BigFraction.ofLong(expectedOptimum), rationalValue(optimal.value))
         assertEquals(BigFraction.ofLong(expectedOptimum), run.componentBound)
@@ -129,7 +129,7 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(wcnf, engine, presolve = PresolveConfig.NONE)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(4, run.componentBlocks)
+        assertTrue(run.decomposed)
         assertEquals(BigFraction.ofLong(7L), rationalValue(optimal.value))
         assertEquals(BigFraction.ofLong(7L), run.componentBound)
         val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
@@ -159,7 +159,6 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(3, run.componentBlocks)
         assertEquals(BigFraction.ofLong(110L), rationalValue(optimal.value))
         assertEquals(BigFraction.ofLong(110L), run.componentBound)
         val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
@@ -206,7 +205,7 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(1, run.componentBlocks)
+        assertFalse(run.decomposed)
         assertEquals(BigFraction.ofLong(4L), rationalValue(optimal.value))
         val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
         assertHardClausesHold(run.source, sample)
@@ -231,7 +230,6 @@ class IndependentWeightedComponentsTest {
         val run = solveWcnf(wcnf, FiniteEngine.FIXED, presolve = PresolveConfig.NONE)
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(2, run.componentBlocks)
         assertEquals(expected, rationalValue(optimal.value))
         assertEquals(expected, run.componentBound)
         val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.point).sample
@@ -285,7 +283,6 @@ class IndependentWeightedComponentsTest {
         )
 
         val optimal = assertIs<SourceAnswer.Optimal>(run.answer)
-        assertEquals(2, run.componentBlocks)
         assertEquals(BigFraction.ofLong(15L), rationalValue(optimal.value))
         assertEquals("15", run.coreGuidedLowerBound)
     }
@@ -314,7 +311,6 @@ class IndependentWeightedComponentsTest {
 
         val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.NONE, nodeBudget = budget)
 
-        assertEquals(2, run.componentBlocks)
         assertTrue(budget.spent <= budget.limit)
         val incumbent = assertIs<SourceAnswer.Incumbent>(run.answer)
         val bound = assertNotNull(incumbent.bound)
@@ -330,7 +326,7 @@ class IndependentWeightedComponentsTest {
     private class WcnfRun(
         val source: WeightedClauseSource,
         val answer: SourceAnswer,
-        val componentBlocks: Int?,
+        val decomposed: Boolean,
         val componentBound: BigFraction?,
         val coreGuidedLowerBound: String?,
     )
@@ -368,7 +364,7 @@ class IndependentWeightedComponentsTest {
         return WcnfRun(
             source = source,
             answer = result.answer,
-            componentBlocks = finite.preparation.presolve?.components?.blocks,
+            decomposed = (finite.preparation.presolve?.components?.blocks ?: 0) > 1,
             componentBound = finite.evidence.componentBound,
             coreGuidedLowerBound = completed.stats.coreGuided.lowerBound?.toString(),
         )

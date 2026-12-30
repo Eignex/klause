@@ -57,6 +57,7 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
@@ -882,9 +883,12 @@ private fun prepareWeightedActiveBlocks(
         when {
             group.bools.all { root.boolValueOrNull(it) != null } -> fixedGroups.add(group)
             group.factors.isEmpty() && group.bools.size == 1 -> singleVarSoftGroups.add(group)
-            isOptimisticallyZeroCost(problem, weighted, root, group, polarity, optimisticValues) ->
-                optimisticGroups.add(group)
-            else -> activeGroups.add(group)
+            else -> {
+                val optimistic = isOptimisticallyZeroCost(
+                    problem, weighted, root, group, polarity, optimisticValues, stop,
+                ) ?: return PreparedActiveBlocks.Interrupted
+                if (optimistic) optimisticGroups.add(group) else activeGroups.add(group)
+            }
         }
     }
     if (fixedGroups.isNotEmpty()) {
@@ -897,9 +901,10 @@ private fun prepareWeightedActiveBlocks(
             when (checked) {
                 is BatchCheck.Accepted -> {
                     joined.add(checked.projection, checked.sample)
-                    bound += evaluateSoftClausesExact(weighted, merged.softClauses) {
+                    val fixedSoftCost = evaluateSoftClausesExact(weighted, merged.softClauses, stop) {
                         root.boolValueOrNull(it) ?: false
-                    }
+                    } ?: return PreparedActiveBlocks.Interrupted
+                    bound += fixedSoftCost
                     recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, fixedGroups.size)
                 }
                 BatchCheck.Rejected -> return PreparedActiveBlocks.Refuted
@@ -909,8 +914,12 @@ private fun prepareWeightedActiveBlocks(
                 }
             }
         } else {
+            if (stop.stoppedAfter(merged.bools.size.toLong())) return PreparedActiveBlocks.Interrupted
             for (v in merged.bools) joined.setBool(v, requireNotNull(root.boolValueOrNull(v)))
-            bound += evaluateSoftClausesExact(weighted, merged.softClauses) { requireNotNull(root.boolValueOrNull(it)) }
+            val fixedSoftCost = evaluateSoftClausesExact(weighted, merged.softClauses, stop) {
+                requireNotNull(root.boolValueOrNull(it))
+            } ?: return PreparedActiveBlocks.Interrupted
+            bound += fixedSoftCost
             recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, fixedGroups.size)
         }
     }
@@ -929,6 +938,7 @@ private fun prepareWeightedActiveBlocks(
                 activeGroups.addAll(optimisticGroups)
             }
         } else {
+            if (stop.stoppedAfter(merged.bools.size.toLong())) return PreparedActiveBlocks.Interrupted
             for (v in merged.bools) joined.setBool(v, optimisticValues[v])
             recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, optimisticGroups.size)
         }
@@ -936,13 +946,16 @@ private fun prepareWeightedActiveBlocks(
     for (group in singleVarSoftGroups) {
         if (stop()) return PreparedActiveBlocks.Interrupted
         val variable = group.bools[0]
-        val costFalse = evaluateSoftClausesExact(weighted, group.softClauses) { false }
-        val costTrue = evaluateSoftClausesExact(weighted, group.softClauses) { true }
+        val costFalse = evaluateSoftClausesExact(weighted, group.softClauses, stop) { false }
+            ?: return PreparedActiveBlocks.Interrupted
+        val costTrue = evaluateSoftClausesExact(weighted, group.softClauses, stop) { true }
+            ?: return PreparedActiveBlocks.Interrupted
         val bestValue = costTrue < costFalse
         joined.setBool(variable, bestValue)
         bound += if (bestValue) costTrue else costFalse
         recordBatchOutcome(FiniteSolveVerdict.OPTIMAL.name, 1)
     }
+    if (stop.stoppedAfter(groupLayout.unusedBools.size.toLong())) return PreparedActiveBlocks.Interrupted
     for (id in groupLayout.unusedBools) joined.setBool(id, root.boolValueOrNull(id) ?: false)
     val compacted = compactGroups(
         activeGroups,
@@ -977,43 +990,59 @@ private fun isOptimisticallyZeroCost(
     group: WeightedGroupCoordinates,
     polarity: ByteArray,
     values: BooleanArray,
-): Boolean {
+    stop: ExecutionControl,
+): Boolean? = ScanMeter(stop).use { scan ->
     for (fi in group.factors) {
         val factor = problem.factors[fi]
-        if (factor !is Clause) return false
+        if (factor !is Clause) return false.takeIf { scan.check() }
         if (factor.tautological) continue
-        for (lit in factor.literals) {
+        val lits = factor.literals
+        if (!scan.visit(1L + lits.size)) return null
+        for (lit in lits) {
             val bit = if (Lit.isPositive(lit)) SEEN_POSITIVE else SEEN_NEGATIVE
             polarity[Lit.variable(lit)] = (polarity[Lit.variable(lit)].toInt() or bit).toByte()
         }
     }
     for (s in group.softClauses) {
-        for (lit in weighted.softLiterals[s]) {
+        val lits = weighted.softLiterals[s]
+        if (!scan.visit(1L + lits.size)) return null
+        for (lit in lits) {
             val bit = if (Lit.isPositive(lit)) SEEN_POSITIVE else SEEN_NEGATIVE
             polarity[Lit.variable(lit)] = (polarity[Lit.variable(lit)].toInt() or bit).toByte()
         }
     }
+    if (!scan.visit(group.bools.size.toLong())) return null
     for (v in group.bools) {
         if (root.boolValueOrNull(v) == null) values[v] = polarity[v].toInt() == SEEN_POSITIVE
     }
     for (fi in group.factors) {
         val clause = problem.factors[fi] as Clause
-        if (!clause.tautological && clause.literals.none { Lit.evaluate(it, values[Lit.variable(it)]) }) return false
+        val lits = clause.literals
+        if (!scan.visit(1L + lits.size)) return null
+        if (!clause.tautological && lits.none { Lit.evaluate(it, values[Lit.variable(it)]) }) {
+            return false.takeIf { scan.check() }
+        }
     }
     for (s in group.softClauses) {
-        if (weighted.softLiterals[s].none { Lit.evaluate(it, values[Lit.variable(it)]) }) return false
+        val lits = weighted.softLiterals[s]
+        if (!scan.visit(1L + lits.size)) return null
+        if (lits.none { Lit.evaluate(it, values[Lit.variable(it)]) }) {
+            return false.takeIf { scan.check() }
+        }
     }
-    return true
+    true.takeIf { scan.check() }
 }
 
 private inline fun evaluateSoftClausesExact(
     weighted: WeightedClauseSource,
     softClauses: IntArray,
+    stop: ExecutionControl,
     valueOf: (Int) -> Boolean,
-): BigFraction {
+): BigFraction? = ScanMeter(stop).use { scan ->
     val sum = ExactIntSum()
     for (s in softClauses) {
         val lits = weighted.softLiterals[s]
+        if (!scan.visit(1L + lits.size)) return null
         var satisfied = false
         for (lit in lits) {
             if (Lit.evaluate(lit, valueOf(Lit.variable(lit)))) {
@@ -1023,7 +1052,7 @@ private inline fun evaluateSoftClausesExact(
         }
         if (!satisfied) sum.addDelta(weighted.softWeights[s], 0, 1)
     }
-    return sum.toFraction()
+    sum.toFraction().takeIf { scan.check() }
 }
 
 private fun trivialComponentLowerBound(
