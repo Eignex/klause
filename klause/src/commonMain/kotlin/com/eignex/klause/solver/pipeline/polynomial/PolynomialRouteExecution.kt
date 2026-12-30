@@ -86,14 +86,22 @@ internal fun executePolynomialRoute(
             ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || engine == FiniteEngine.MIXED) &&
                 (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
         val prepared = if (!hasAssumptions) {
-            val protection = objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+            val exactProtection = objective?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
+            val protection = exactProtection ?: objective?.let {
+                LinearObjective(
+                    boolWeights = LongArray(model.numBoolVars) { 1L },
+                    intCoefficients = LongArray(model.numIntVars) { 1L },
+                    realCoefficients = it.realCoefficientValues,
+                )
+            }
             original.prepareSource(
                 presolveConfig ?: PresolveConfig.DEFAULT,
                 protection,
                 presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
                 invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
                 presolveBudget,
-                solutionSetSensitive = hasHiddenDiscreteQuadraticOperands(invocation.linearSource),
+                solutionSetSensitive = hasHiddenDiscreteQuadraticOperands(invocation.linearSource) ||
+                    (objective != null && exactProtection == null),
             )
         } else {
             PreparedSource.unchanged(model, presolveBudget)
@@ -120,12 +128,19 @@ internal fun executePolynomialRoute(
         }
     }
     val source = if (invocation.canonicalPolynomial) {
-        val protection = if (quadratic == null) {
-            affine?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+        val exactProtection = if (quadratic == null) {
+            affine?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
         } else {
-            // A nonlinear objective has no coefficient sign for dual fixing.
-            LinearObjective(boolWeights = LongArray(model.numBoolVars) { 1L },
-                intCoefficients = LongArray(model.numIntVars) { 1L })
+            null
+        }
+        val protection = when {
+            exactProtection != null -> exactProtection
+            quadratic != null || affine != null -> LinearObjective(
+                boolWeights = LongArray(model.numBoolVars) { 1L },
+                intCoefficients = LongArray(model.numIntVars) { 1L },
+                realCoefficients = affine?.realCoefficientValues ?: DoubleArray(0),
+            )
+            else -> null
         }
         original.prepareSource(
             presolveConfig ?: PresolveConfig.DEFAULT,
@@ -133,7 +148,7 @@ internal fun executePolynomialRoute(
             presolveCancellation.includingStop(params.cancellation).includingStop(params.timeout),
             invocation.cancellation.includingStop(params.cancellation).includingStop(params.timeout),
             presolveBudget,
-            solutionSetSensitive = quadratic != null,
+            solutionSetSensitive = quadratic != null || (affine != null && exactProtection == null),
         )
     } else null
     if (source?.infeasible == true) return PolynomialRouteExecution.Refuted(source.stats)

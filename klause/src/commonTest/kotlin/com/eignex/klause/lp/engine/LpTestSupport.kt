@@ -195,8 +195,11 @@ internal open class DecoratedLpEngineFactory(private val others: LpEngineFactory
         isolated: IntArray,
         numericalDeductions: Boolean,
         feasibilityTolerance: Double,
+        queryAllowance: LpFloatAllowance?,
     ): RetainedComponentLpSolverCapability = componentSolver {
-        others.newComponentSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+        others.newComponentSolver(
+            model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, queryAllowance,
+        )
     }
 
     final override fun newTableauSolver(

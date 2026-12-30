@@ -8,8 +8,10 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.NumericalRounding
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class ModelCutSeparatorTest {
@@ -102,5 +104,67 @@ class ModelCutSeparatorTest {
             val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
             assertTrue(lhs <= cut.rhs + 1e-6)
         }
+    }
+
+    @Test
+    fun `numerical MIR should not cut off an integer point when a scaled coefficient is near zero`() {
+        val d = 1L shl 55
+        val w = 1L shl 42
+        val model = ExactLpModel(
+            matrix = listOf(
+                listOf(ExactLpEntry(0, ExactLpNumber.of(-1L))),
+                listOf(ExactLpEntry(0, ExactLpNumber.of(d))),
+            ),
+            rhs = listOf(ExactLpNumber.of(d - w)),
+            columns = listOf(
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(w)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(
+                        lower = ExactLpSide(ExactLpNumber.of(0L)),
+                        upper = ExactLpSide(ExactLpNumber.of(2L)),
+                    ),
+                    integral = true,
+                ),
+                ExactLpColumn(
+                    ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))),
+                    integral = false,
+                ),
+            ),
+            rows = listOf(ExactLpRow(global = true)),
+            objective = ExactLpObjective(listOf(ExactLpNumber.of(1L), ExactLpNumber.of(-1L), ExactLpNumber.of(0L))),
+        )
+        val primal = doubleArrayOf(0.0, 1.0 - w.toDouble() / d.toDouble())
+
+        val cuts = ModelCutSeparator.separate(
+            exactModel = model,
+            lpModel = null,
+            basis = null,
+            primal = primal,
+            numericalMode = true,
+            globalBoundsOnly = true,
+        )
+
+        val feasible = doubleArrayOf(w.toDouble(), 1.0)
+        for (cut in cuts) {
+            val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * feasible[cut.columns[it]] }
+            assertTrue(lhs <= cut.rhs + 1e-9, "cut violated feasible integer point: lhs=$lhs rhs=${cut.rhs}")
+        }
+    }
+
+    @Test
+    fun `numerical MIR rounding should round outward when a negative coefficient is close to zero`() {
+        val d = (1L shl 55).toDouble()
+        val w = (1L shl 42).toDouble()
+        val rounding = assertNotNull(NumericalRounding.of(1.0 - w / d, maxFloor = 1e9, minFraction = 1e-4))
+
+        val alpha = rounding.round(-1.0 / d, integral = true)
+
+        assertTrue(alpha <= -1.0 / w, "expected alpha <= ${-1.0 / w}, got $alpha")
     }
 }

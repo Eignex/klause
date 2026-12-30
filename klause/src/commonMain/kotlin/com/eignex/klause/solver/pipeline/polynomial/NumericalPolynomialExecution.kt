@@ -317,6 +317,7 @@ private class NumericalPolynomialExecution(
         } else {
             objective
         }
+        val lsObjective = reducedObjective?.let { minimizedSearchObjective(it, invocation.maximizeSourceObjective) }
         val hasRebuilds = prepared.changed && !prepared.rebuild.isEmpty
         val retained = if (hasRebuilds) prepared.mapping.retainedCoordinates(stop) else null
         val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
@@ -381,7 +382,10 @@ private class NumericalPolynomialExecution(
                     if (outcome.accepted) {
                         incumbentLock.withLock { incumbentReduced = rawSample }
                         if (reducedObjective != null) {
-                            walkSeeds?.offer(rawSample, sign * reducedObjective.evaluate(rawSample))
+                            walkSeeds?.offer(
+                                rawSample,
+                                lsObjective?.evaluate(rawSample) ?: (sign * reducedObjective.evaluate(rawSample)),
+                            )
                         }
                         SpatialWitnessOutcome.Accepted(
                             objective = if (objective == null) 0.0 else outcome.objective,
@@ -523,10 +527,16 @@ private class NumericalPolynomialExecution(
                     ).takeIf { it.mayDescend }
                 } else null
                 val factorRays = if (quadraticSource == null && objective != null) {
-                    val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
-                    NumericalSourceRays(model.source, minimized, feasibility, tuning.lp) { id ->
-                        backtrack.assumptions.intValueOrNull(id) != null
-                    }.takeIf { it.mayDescend }
+                    val minimized = if (invocation.maximizeSourceObjective) {
+                        objective.copy(constant = 0L).negatedOrNull()
+                    } else {
+                        objective
+                    }
+                    minimized?.let {
+                        NumericalSourceRays(model.source, it, feasibility, tuning.lp) { id ->
+                            backtrack.assumptions.intValueOrNull(id) != null
+                        }.takeIf { rays -> rays.mayDescend }
+                    }
                 } else null
                 val rayChecker: ((DoubleArray, DoubleArray, ExecutionControl) -> Any?)? = when {
                     logisticRecession != null || quadraticRays != null -> { primal, direction, checkStop ->
@@ -754,10 +764,10 @@ private class NumericalPolynomialExecution(
         // walks keep independent starts and can consult the pool on later restarts.
         val seedOpening = sequentialMixed && hasContinuousSourceCoordinates()
         val lsProblem = buildLocalSearchProblem(reducedSource, presolvedBuild, quadraticSource)
-        val lsObjective = reducedObjective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
+        val lsObjective = reducedObjective?.let { minimizedSearchObjective(it, invocation.maximizeSourceObjective) }
         val lsProviders = preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
         val lsSelection = lsProviders.prepare(lsProblem)
-        val lsSupported = localSearchSupports(
+        val lsSupported = (reducedObjective == null || lsObjective != null) && localSearchSupports(
             LocalSearchModel.open(lsProblem, lsSelection),
             completes = lsProblem.numRealVars > 0,
         )
@@ -1470,3 +1480,10 @@ private fun buildLocalSearchProblem(
     }
     return if (extra.isEmpty()) problem else problem.withAppendedFactors(extra)
 }
+
+private fun minimizedSearchObjective(objective: LinearObjective, maximize: Boolean): LinearObjective? =
+    if (!maximize) {
+        objective
+    } else {
+        objective.negatedOrNull() ?: objective.copy(constant = 0L).negatedOrNull()
+    }

@@ -386,6 +386,7 @@ internal fun newLpSolver(
         factory.withTuning(tuning, numericalDeductions)
     }
     val effectivePricing = pricing.forDeductions(numericalDeductions)
+    val sharedAllowance = if (workLimit > 0L) LpFloatAllowance(workLimit, 0) else null
     if (componentSplit) {
         componentLpSolverOrNull(
             model,
@@ -399,7 +400,7 @@ internal fun newLpSolver(
             },
             { parent, parts, solvers, isolated ->
                 tunedFactory.newComponentSolver(
-                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
+                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, sharedAllowance,
                 )
             },
             maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
@@ -512,6 +513,7 @@ internal fun newRetainedLpSolver(
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): RetainedLpSolver {
     require(model.exactState != null)
+    val sharedAllowance = if (workLimit > 0L) LpFloatAllowance(workLimit, 0) else null
     if (componentSplit) {
         componentLpSolverOrNull(
             model,
@@ -530,7 +532,9 @@ internal fun newRetainedLpSolver(
                 )
             },
             { parent, parts, solvers, isolated ->
-                factory.newComponentSolver(parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance)
+                factory.newComponentSolver(
+                    parent, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, sharedAllowance,
+                )
             },
             maxUnadmittedOwners = tuning.maxUnadmittedComponentOwners,
         )?.let { return it }

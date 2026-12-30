@@ -7,8 +7,6 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,23 +28,28 @@ class CompiledObjectivePairingTest {
     }
 
     @Test
-    fun `negated source coefficients and constants should retain exact signed word overflow`() {
+    fun `negated source coefficients and constants should retain exact negated values`() {
         val source = QuadraticVariable.Real(SourceRealId(0))
-        val native = LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE), constant = Long.MIN_VALUE)
+        val native = LinearObjective(intCoefficients = longArrayOf(-9007199254740993L), constant = -Long.MAX_VALUE)
         val paired = native.paired(CompiledObjectivePairing.capture(
             Any(), emptyList(), listOf(source), emptyList(), native))
 
         val negated = paired.negated()
         val original = assertNotNull(negated.sourcePairing).original(negated)
 
-        val positive = SemanticRational.of(-bigIntOf(Long.MIN_VALUE))
-        assertEquals(QuadraticObjectiveSpec(listOf(QuadraticObjectiveTerm(positive, source)), positive), original)
+        assertEquals(
+            QuadraticObjectiveSpec(
+                listOf(QuadraticObjectiveTerm(SemanticRational.ofLong(9007199254740993L), source)),
+                SemanticRational.ofLong(Long.MAX_VALUE),
+            ),
+            original,
+        )
     }
 
     @Test
     fun `a default copy should preserve an exact transformed objective`() {
         val source = QuadraticVariable.Real(SourceRealId(0))
-        val native = LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE))
+        val native = LinearObjective(intCoefficients = longArrayOf(9007199254740993L))
         val paired = native.paired(CompiledObjectivePairing.capture(
             Any(), emptyList(), listOf(source), emptyList(), native)).negated()
 
@@ -59,7 +62,7 @@ class CompiledObjectivePairingTest {
     @Test
     fun `a replacement coefficient should replace its exact transformed value`() {
         val source = QuadraticVariable.Real(SourceRealId(0))
-        val native = LinearObjective(intCoefficients = longArrayOf(Long.MIN_VALUE))
+        val native = LinearObjective(intCoefficients = longArrayOf(9007199254740993L))
         val paired = native.paired(CompiledObjectivePairing.capture(
             Any(), emptyList(), listOf(source), emptyList(), native)).negated()
 

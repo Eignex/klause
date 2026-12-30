@@ -127,16 +127,26 @@ internal class ComponentLpSolver(
     override fun solvePrimal(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
-        return immediateLpSolve { invoke { s -> s.solvePrimal(null) } }
+        val effective = queryAllowance
+        return immediateLpSolve {
+            invoke(effective) { solver ->
+                if (effective != null && solver is PersistentLpSolver) {
+                    solver.withFloatAllowance(remainingAllowance(effective)) { solver.solvePrimal(null) }
+                } else {
+                    solver.solvePrimal(null)
+                }
+            }
+        }
     }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
+        val effective = allowance ?: queryAllowance
         return immediateLpSolve {
-            invoke(allowance) { solver ->
+            invoke(effective) { solver ->
                 check(solver is RetainedLpSolver)
-                solver.resolveBounds(remainingAllowance(allowance))
+                solver.resolveBounds(remainingAllowance(effective))
             }
         }
     }
@@ -144,15 +154,16 @@ internal class ComponentLpSolver(
     @Suppress("TooGenericExceptionCaught")
     override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> {
         check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
+        val effective = allowance ?: queryAllowance
         return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val reuse = solveStarted
             solveStarted = true
-            invoke(allowance) { child ->
+            invoke(effective) { child ->
                 checkpoint(metrics.workOps)
                 var started = false
                 try {
                     if (child is ResumableLpSolver) {
-                        child.openSolve(remainingAllowance(allowance), retainFundingStop).use { cursor ->
+                        child.openSolve(remainingAllowance(effective), retainFundingStop).use { cursor ->
                             activeChild = child
                             started = true
                             var step = cursor.advance(shouldPause = { shouldPause(currentWork) })
@@ -167,7 +178,9 @@ internal class ComponentLpSolver(
                         started = true
                         if (reuse) {
                             check(child is RetainedLpSolver)
-                            child.resolveBounds(remainingAllowance(allowance))
+                            child.resolveBounds(remainingAllowance(effective))
+                        } else if (effective != null && child is PersistentLpSolver) {
+                            child.withFloatAllowance(remainingAllowance(effective)) { child.solve(null) }
                         } else {
                             child.solve(null)
                         }
