@@ -116,14 +116,17 @@ class DifferenceGuardsTest {
     }
 
     @Test
-    fun `short grants resume shortest path search along a long active chain`() {
-        val length = 256
+    fun `short grants resume shortest path search across a wide active fanout`() {
+        val fanout = 256
+        val targetNode = fanout + 1
         val guard = Lit.make(0, true)
-        val edges = buildList(length + 1) {
-            for (i in 0 until length) {
-                add(RealDifferenceEdge(i, i + 1, BigFraction.ZERO))
+        val edges = buildList(fanout + 2) {
+            // Activated first so it sits at the tail of node 0's active adjacency list behind the fanout edges.
+            add(RealDifferenceEdge(0, targetNode, BigFraction.ZERO))
+            for (i in 1..fanout) {
+                add(RealDifferenceEdge(0, i, BigFraction.ONE))
             }
-            add(RealDifferenceEdge(length, 0, BigFraction.MINUS_ONE, guard = guard))
+            add(RealDifferenceEdge(targetNode, 0, BigFraction.ofLong(-2L), guard = guard))
         }
         val harness = GuardHarness(RealDifferenceFragment(edges), 1)
 
