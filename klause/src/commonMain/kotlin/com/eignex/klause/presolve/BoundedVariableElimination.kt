@@ -35,23 +35,10 @@ internal class BveCandidateOrderState {
         initialized && numBoolVars == matrix.numBoolVars && matrix.changeLog.unchangedSince(stop, bools = true)
 
     fun resetFor(matrix: PresolveMatrix) {
-        val nb = matrix.numBoolVars
+        clear()
         initialized = true
-        numBoolVars = nb
-        nextVar = 0
-        candidates.clear()
-        degrees = IntArray(nb)
-        collectDone = false
-        sortSrc = IntArray(0)
-        sortDst = IntArray(0)
-        sortWidth = 1
-        sortLeft = 0
-        sortMid = 0
-        sortRight = 0
-        sortI = 0
-        sortJ = 0
-        sortK = 0
-        sortInRun = false
+        numBoolVars = matrix.numBoolVars
+        degrees = IntArray(numBoolVars)
         matrix.syncCursor(stop)
     }
 
@@ -246,28 +233,9 @@ internal object BoundedVariableElimination {
         var i = state.sortI
         var j = state.sortJ
         var k = state.sortK
-        while (i < mid && j < right) {
-            dst[k++] = if (degrees[src[i]] <= degrees[src[j]]) src[i++] else src[j++]
-            if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) {
-                state.sortI = i
-                state.sortJ = j
-                state.sortK = k
-                matrix.syncCursor(state.stop)
-                return false
-            }
-        }
-        while (i < mid) {
-            dst[k++] = src[i++]
-            if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) {
-                state.sortI = i
-                state.sortJ = j
-                state.sortK = k
-                matrix.syncCursor(state.stop)
-                return false
-            }
-        }
-        while (j < right) {
-            dst[k++] = src[j++]
+        while (k < right) {
+            val takeLeft = j == right || (i < mid && degrees[src[i]] <= degrees[src[j]])
+            dst[k++] = if (takeLeft) src[i++] else src[j++]
             if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) {
                 state.sortI = i
                 state.sortJ = j

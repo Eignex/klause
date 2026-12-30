@@ -13,6 +13,8 @@ import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.resumeStrongComponents
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -494,75 +496,21 @@ internal object ImplicationGraph {
         return false
     }
 
-    // R. Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1972,
-    // https://doi.org/10.1137/0201010. Iterative so a deep implication chain cannot overflow the native stack.
     private fun stronglyConnectedComponents(adj: Adjacency, work: GraphWork): IntArray? {
         if (!work.check()) return null
-        val n = adj.nodeCount
-        val index = IntArray(n)
-        val low = IntArray(n)
-        val onStack = BooleanArray(n)
-        val component = IntArray(n)
-        val tarjanStack = IntArrayList()
-        var nextIndex = 1
-        var nextComponent = 0
-
-        // Explicit DFS: each frame tracks the node and how far its neighbour list has been walked.
-        val callNode = IntArrayList()
-        val callNeighbour = IntArrayList()
-        for (root in 0 until n) {
-            if (!work.visit()) return null
-            if (index[root] != 0) continue
-            callNode.add(root)
-            callNeighbour.add(0)
-            while (!callNode.isEmpty()) {
-                if (!work.visit()) return null
-                val node = callNode[callNode.size - 1]
-                if (callNeighbour[callNeighbour.size - 1] == 0 && index[node] == 0) {
-                    index[node] = nextIndex
-                    low[node] = nextIndex
-                    nextIndex++
-                    tarjanStack.add(node)
-                    onStack[node] = true
-                }
-                val neighbours = adj.neighbours(node)
-                var ni = callNeighbour[callNeighbour.size - 1]
-                var descended = false
-                while (ni < neighbours.size) {
-                    if (!work.visit()) return null
-                    val next = neighbours[ni]
-                    if (index[next] == 0) {
-                        callNeighbour[callNeighbour.size - 1] = ni + 1
-                        callNode.add(next)
-                        callNeighbour.add(0)
-                        descended = true
-                        break
-                    } else if (onStack[next]) {
-                        if (index[next] < low[node]) low[node] = index[next]
-                    }
-                    ni++
-                }
-                if (descended) continue
-                if (index[node] == low[node]) {
-                    while (true) {
-                        if (!work.visit()) return null
-                        val w = tarjanStack.last()
-                        tarjanStack.removeAtSwap(tarjanStack.size - 1)
-                        onStack[w] = false
-                        component[w] = nextComponent
-                        if (w == node) break
-                    }
-                    nextComponent++
-                }
-                callNode.removeAtSwap(callNode.size - 1)
-                callNeighbour.removeAtSwap(callNeighbour.size - 1)
-                if (!callNode.isEmpty()) {
-                    val parent = callNode[callNode.size - 1]
-                    if (low[node] < low[parent]) low[parent] = low[node]
-                }
-            }
-        }
-        return if (work.check()) component else null
+        val component = IntArray(adj.nodeCount)
+        val count = resumeStrongComponents(
+            adj.nodeCount, StrongComponentScratch(adj.nodeCount), component,
+            stop = { !work.visit() },
+            first = { node ->
+                // Entering, labelling and leaving the node. The walk stops at the next root or edge.
+                repeat(3) { work.visit() }
+                if (adj.neighbours(node).isEmpty()) -1 else 0
+            },
+            next = { node, position -> if (position + 1 < adj.neighbours(node).size) position + 1 else -1 },
+            target = { node, position -> adj.neighbours(node)[position] },
+        )
+        return if (count >= 0 && work.check()) component else null
     }
 
     private class GraphWork(
