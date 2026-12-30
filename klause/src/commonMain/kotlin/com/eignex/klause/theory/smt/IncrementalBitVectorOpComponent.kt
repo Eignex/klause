@@ -15,6 +15,7 @@ import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.rawBoolValue
 import com.eignex.klause.solver.search.rawLiteralTruth
 import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.util.PagedIntColumn
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -66,8 +67,9 @@ internal class IncrementalBitVectorOpComponent(
     private var unblastedCount = 0
 
     // Maps each lazy result Boolean variable to its owning entry index (-1 when none) and bit position.
-    private var producerEntry = EMPTY_INT_ARRAY
-    private var producerBit = EMPTY_INT_ARRAY
+    private val producerEntry = PagedIntColumn(0, default = -1)
+    private val producerBit = PagedIntColumn(0)
+    private var producerCapacity = 0
     private var checkGeneration = 0
     private var leafActive = false
     private val evalStack = IntArrayList()
@@ -686,28 +688,20 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun recordProducerBits(entryIndex: Int, result: IntArray) {
-        var maxVar = -1
-        for (lit in result) {
-            val v = lit ushr 1
-            if (v > maxVar) maxVar = v
-        }
-        if (maxVar >= producerEntry.size) {
-            val doubled = if (producerEntry.size > Int.MAX_VALUE / 2) Int.MAX_VALUE else producerEntry.size * 2
-            val newSize = maxOf(maxVar + 1, doubled)
-            val oldSize = producerEntry.size
-            producerEntry = producerEntry.copyOf(newSize)
-            producerEntry.fill(-1, oldSize, newSize)
-            producerBit = producerBit.copyOf(newSize)
-        }
         for (i in result.indices) {
             val v = result[i] ushr 1
+            if (v >= producerCapacity) {
+                producerCapacity = maxOf(v + 1, producerCapacity * 2)
+                producerEntry.grow(producerCapacity)
+                producerBit.grow(producerCapacity)
+            }
             producerEntry[v] = entryIndex
             producerBit[v] = i
         }
     }
 
     private fun producerEntryOf(variable: Int): Int =
-        if (variable in producerEntry.indices) producerEntry[variable] else -1
+        if (variable in 0 until producerCapacity) producerEntry[variable] else -1
 
     private fun ensureDependencies(
         context: SearchContext,
