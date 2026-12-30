@@ -14,6 +14,9 @@ internal const val CLAUSE_SCAN_POLL_MASK: Int = 0xFF
 // serially and longer sweeps join between batches so the next scan sees the preceding deletions.
 internal const val BCE_CLAUSES_PER_LANE: Int = CLAUSE_SCAN_POLL_MASK + 1
 
+// After the first batch, keep the tail ordered when less than this much work per candidate remains.
+internal const val BCE_BATCH_RESERVE_PER_CLAUSE: Long = 1024L
+
 // Matches ROW_SWEEP_POLL_STRIDE (64 iterations) as a power-of-two mask for symmetry incidence and dirty-cell scans.
 internal const val SYMMETRY_SCAN_POLL_MASK: Int = 0x3F
 

@@ -99,10 +99,10 @@ internal object BlockedClauseElimination {
             if (index < start || index >= end) {
                 val limit = if (index < sweep.resumeAt) sweep.resumeAt else sweep.order.size
                 val lanes = minOf(team.width, (limit - index) / BCE_CLAUSES_PER_LANE)
-                // Near the end of a slice, spend the remaining grant in sweep order.
-                val available = control.admission?.quotaAvailable ?: return null
-                if (end != 0 && available < lanes.toLong() * BCE_CLAUSES_PER_LANE * 1024L) return null
                 if (lanes < 2) return null
+                val available = control.admission?.quotaAvailable ?: return null
+                val reserve = lanes.toLong() * BCE_CLAUSES_PER_LANE * BCE_BATCH_RESERVE_PER_CLAUSE
+                if (end != 0 && available < reserve) return null
                 start = index
                 end = start + lanes * BCE_CLAUSES_PER_LANE
                 deletedLiterals.clear()

@@ -9,6 +9,28 @@ import kotlin.test.assertTrue
 
 class BlockedClauseEliminationParallelTest {
     @Test
+    fun `an early non-tautological resolvent still charges the complete live posting scan`() {
+        val clauses = List(2 * BCE_CLAUSES_PER_LANE) { i ->
+            if (i % 2 == 0) clause(pos(0), pos(1)) else clause(neg(0), pos(2))
+        }
+        val problem = Problem(3, 0, emptyArray(), clauses)
+        fun cost(team: PresolveParallelism?): Long {
+            val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+            val budget = PresolveBudget(Long.MAX_VALUE).also { it.parallelism = team }
+            val result = BlockedClauseElimination.eliminateOnMatrix(
+                matrix, matrix.newCursor(), setOf(1, 2), budget.slice(budget.allowance),
+            )
+            assertFalse(result.interrupted)
+            assertFalse(result.changed)
+            return budget.spent()
+        }
+
+        val team = PresolveParallelism(2)
+        assertEquals(cost(null), cost(team))
+        assertTrue(team.batches > 0)
+    }
+
+    @Test
     fun `deleting an opposite in another lane should unblock a clause and preserve reverse repairs`() {
         val width = BCE_CLAUSES_PER_LANE
         val clauses = buildList {
