@@ -68,10 +68,26 @@ object RootBaker {
     ): BakedProblem {
         val base = problem.baked
         if (base !is PropagationResult.Implied) return problem
+        var fixpointComplete = true
         val extra = observeTier(problem, PresolvePass.PROBE_INT_HOLES, base, cancellation) { initial, token ->
-            BoundedIntegerProbing.bake(problem, initial, config, token, tuning)
+            val outcome = BoundedIntegerProbing.bakeWithStatus(problem, initial, config, token, tuning)
+            fixpointComplete = outcome.complete
+            outcome.result
         }
-        return fold(problem, extra, cancellation)
+        if (extra === problem.baked) return problem
+        // Bounded integer probing propagates every refuted value to fixpoint inside its live session, so folding
+        // `extra` directly into `problem` avoids running a redundant third full-model root bake.
+        return BakedProblem.overSameColumns(
+            base = problem,
+            domains = problem.rootIntDomains(),
+            factors = problem.factors,
+            trustedRootDeductions = extra,
+            trustedRootBakeComplete = extra is PropagationResult.Unsat ||
+                (problem.rootBakeComplete && fixpointComplete),
+            alreadyFolded = extra is PropagationResult.Unsat,
+            impliedFactorMask = problem.impliedFactorMask,
+            cancellation = cancellation,
+        )
     }
 
     private fun fold(

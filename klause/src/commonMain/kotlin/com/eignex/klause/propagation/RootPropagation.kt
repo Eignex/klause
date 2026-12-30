@@ -102,6 +102,7 @@ private sealed interface RootPropagationCapture {
     class Deductions(
         private val pins: BooleanAssignments.RootPins,
         private val integers: PropagationResult.Implied,
+        val cancelled: Boolean,
     ) : RootPropagationCapture {
         fun export(assumptions: Assumptions): PropagationResult.Implied {
             var count = 0
@@ -150,8 +151,11 @@ internal fun PropagationState.rootDeductions(
 private fun PropagationState.captureRootDeductions(
     assumptions: Assumptions,
     cancellation: ExecutionControl,
-): RootPropagationCapture.Deductions =
-    RootPropagationCapture.Deductions(assignments.rootPins(), rootIntDeductions(assumptions, cancellation))
+): RootPropagationCapture.Deductions {
+    val cancelledBeforeExport = runCancelled || cancellation()
+    val integers = rootIntDeductions(assumptions, cancellation)
+    return RootPropagationCapture.Deductions(assignments.rootPins(), integers, cancelledBeforeExport || cancellation())
+}
 
 private fun PropagationState.rootIntDeductions(
     assumptions: Assumptions,
@@ -289,12 +293,20 @@ private fun isAssumedHole(assumptions: Assumptions, variable: Int, value: Long):
     return false
 }
 
+internal class RootBakeOutcome(val result: PropagationResult, val complete: Boolean)
+
 // Propagates the model under presolve or parent-root deductions, keeping both seeded and implied facts.
 internal fun rootBake(
     problem: Problem,
     seedDeductions: PropagationResult,
     cancellation: ExecutionControl,
-): PropagationResult {
+): PropagationResult = rootBakeOutcome(problem, seedDeductions, cancellation).result
+
+internal fun rootBakeOutcome(
+    problem: Problem,
+    seedDeductions: PropagationResult,
+    cancellation: ExecutionControl,
+): RootBakeOutcome {
     val seed = seedDeductions as? PropagationResult.Implied
     val assumptions = if (seed == null || seed === PropagationResult.Implied.EMPTY) {
         Assumptions.None
@@ -310,12 +322,16 @@ internal fun rootBake(
             skipExpensiveBake = true,
         )
     ) {
-        null -> seedDeductions
+        null -> RootBakeOutcome(seedDeductions, complete = false)
 
-        is RootPropagationCapture.Conflict ->
-            if (capture.result.conflictLevels.isEmpty()) capture.result else PropagationResult.Unsat()
+        is RootPropagationCapture.Conflict -> RootBakeOutcome(
+            if (capture.result.conflictLevels.isEmpty()) capture.result else PropagationResult.Unsat(),
+            complete = true,
+        )
 
-        is RootPropagationCapture.Deductions ->
-            if (seedDeductions is PropagationResult.Unsat) seedDeductions else capture.export(Assumptions.None)
+        is RootPropagationCapture.Deductions -> RootBakeOutcome(
+            if (seedDeductions is PropagationResult.Unsat) seedDeductions else capture.export(Assumptions.None),
+            complete = !capture.cancelled,
+        )
     }
 }

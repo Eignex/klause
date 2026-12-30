@@ -11,6 +11,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.saturatedMul
 
 // Marks the focal variable in a port signature; above any dense colour id while fitting inside packed Term and Lit
 // ranges so factors that re-encode ids during remapStructuralHash never overflow.
@@ -497,7 +498,7 @@ internal class RefinementPartition private constructor(
         val dirtySigs = arrayOfNulls<RefineKey>(d)
         for (i in 0 until d) {
             val w = dirty[i]
-            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits[w])
+            cancellation.charge(1L + saturatedMul(SYMMETRY_PORT_HASH_WORK_WEIGHT, incidence.visits[w]))
             if (cancellation()) return RefineStatus.CANCELLED
             dirtySigs[i] = portSignature(w, cid)
         }
@@ -506,7 +507,7 @@ internal class RefinementPartition private constructor(
             null
         } else {
             val uClean = findCleanVertex(oldStart, len)
-            cancellation.charge(1L + SYMMETRY_KEY_WORK_WEIGHT * incidence.visits[uClean])
+            cancellation.charge(1L + saturatedMul(SYMMETRY_PORT_HASH_WORK_WEIGHT, incidence.visits[uClean]))
             if (cancellation()) return RefineStatus.CANCELLED
             val sig = portSignature(uClean, cid)
             var anyDifferent = false

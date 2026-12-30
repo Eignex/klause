@@ -6,7 +6,9 @@ import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RootBakeOutcome
 import com.eignex.klause.propagation.RootWorkAccounting
+import com.eignex.klause.propagation.bakedWithTrustedRoot
 import com.eignex.klause.propagation.rootDeductions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -18,42 +20,91 @@ internal object BoundedIntegerProbing {
         config: BakeConfig,
         cancellation: ExecutionControl,
         tuning: PresolveTuning = PresolveTuning.DEFAULT,
-    ): PropagationResult {
-        if (problem.numIntVars == 0) return base
+    ): PropagationResult = bakeWithStatus(problem, base, config, cancellation, tuning).result
+
+    @Suppress("ReturnCount")
+    fun bakeWithStatus(
+        problem: BakedProblem,
+        base: PropagationResult.Implied,
+        config: BakeConfig,
+        cancellation: ExecutionControl,
+        tuning: PresolveTuning = PresolveTuning.DEFAULT,
+    ): RootBakeOutcome {
+        if (problem.numIntVars == 0) return RootBakeOutcome(base, complete = true)
         if (config.probeTotalBudget == 0 || config.probeBudgetPerVar == 0) {
             cancellation.interruptPresolveInvocation()
-            return base
+            return RootBakeOutcome(base, complete = true)
         }
-        val budget = cancellation.presolveBudget() ?: return base
+        val budget = cancellation.presolveBudget() ?: return RootBakeOutcome(base, complete = true)
         val token = cancellation or budget.slice(budget.remaining() / tuning.integerProbeBudgetDivisor)
-        if (token()) return base
+        if (token()) return RootBakeOutcome(base, complete = true)
+        return when (val projection = ComponentRootBake.projectUnfixedIntComponents(problem, base, token)) {
+            ProbeComponentProjection.NoneToProbe -> RootBakeOutcome(base, complete = true)
+            ProbeComponentProjection.WholeModel -> bakeDirect(problem, base, config, budget, token, tuning)
+            is ProbeComponentProjection.Subset -> {
+                val sub = projection.projected
+                val subBase = ComponentRootBake.projectProbeSeed(
+                    base, sub.bools, sub.ints, problem.numBoolVars, problem.numIntVars,
+                )
+                val subBaked = sub.problem.bakedWithTrustedRoot(
+                    domains = Array(sub.ints.size) { problem.rootIntDomain(sub.ints[it]) },
+                    deductions = subBase,
+                    complete = problem.rootBakeComplete,
+                    refuted = false,
+                    alreadyFolded = true,
+                    cancellation = token,
+                )
+                val subOutcome = bakeDirect(subBaked, subBase, config, budget, token, tuning)
+                if (subOutcome.result === subBase) {
+                    RootBakeOutcome(base, complete = subOutcome.complete)
+                } else {
+                    RootBakeOutcome(
+                        ComponentRootBake.liftProbeResult(subOutcome.result, base, sub.bools, sub.ints),
+                        complete = subOutcome.complete,
+                    )
+                }
+            }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+    private fun bakeDirect(
+        problem: BakedProblem,
+        base: PropagationResult.Implied,
+        config: BakeConfig,
+        budget: PresolveBudget,
+        token: ExecutionControl,
+        tuning: PresolveTuning,
+    ): RootBakeOutcome {
         if (!budget.admitsRootConstruction(problem, token)) {
             token.interruptPresolveInvocation()
-            return base
+            return RootBakeOutcome(base, complete = true)
         }
         val state = PropagationState(PropagationProblem(problem), base.toAssumptions(), nativeSat = true)
         state.cancelFloor = 0
         val accounting = RootWorkAccounting(token, state)
         return try {
-            if (!state.seeded) return PropagationResult.Unsat()
+            if (!state.seeded) return RootBakeOutcome(PropagationResult.Unsat(), complete = true)
             val queue = state.beginRootFixpoint()
             while (queue.hasNext()) {
                 queue.next()
-                if (accounting()) return base
+                if (accounting()) return RootBakeOutcome(base, complete = true)
             }
             while (state.rootFixpointPending) {
-                if (accounting()) return base
+                if (accounting()) return RootBakeOutcome(base, complete = true)
                 val conflict = state.advanceRootFixpoint(accounting)
-                if (conflict != null) return PropagationResult.Unsat()
+                if (conflict != null) return RootBakeOutcome(PropagationResult.Unsat(), complete = true)
             }
-            if (state.runCancelled || accounting()) return base
+            if (state.runCancelled || accounting()) return RootBakeOutcome(base, complete = true)
             val session = PropagationSession.prepared(state, accounting, null)
-            val result = ProbeRun(problem, base, config, session, accounting, tuning).run()
-            if (result is PropagationResult.Unsat) return result
+            val run = ProbeRun(problem, base, config, session, accounting, tuning)
+            val result = run.run()
+            if (result is PropagationResult.Unsat) return RootBakeOutcome(result, complete = true)
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
             val extra = state.rootDeductions(base.toAssumptions(), accounting)
-            if (extra.isEmpty && extra.deductions.isEmpty) result
+            val merged = if (extra.isEmpty && extra.deductions.isEmpty) result
             else (result as PropagationResult.Implied).merge(extra)
+            RootBakeOutcome(merged, complete = !session.fixpointCancelled && !accounting())
         } finally {
             accounting.flush()
         }
