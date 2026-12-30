@@ -1321,7 +1321,7 @@ internal class ResumableMinimize(
         override val provedRootBound: Double get() = this@ResumableMinimize.provedRootBound
 
         override fun noteProvedRootBound(bound: Double) {
-            if (bound > provedRootBound) provedRootBound = bound
+            if (bound > this@ResumableMinimize.provedRootBound) this@ResumableMinimize.provedRootBound = bound
         }
 
         override fun acceptPrimalProposal(

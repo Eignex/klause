@@ -6,6 +6,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -97,9 +98,10 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         val context = fixture.context.copy(onQuery = { queries++ })
         val sink = SolveStatsSink("cancelled-leaf")
 
-        CpSatisfactionTraversal(fixture.problem, params, sink, context, slice = TraversalSlice(
-            pauses = { !cancelled }, beforeBranch = { false }, remainingLpWork = { 1L },
-        )).use { traversal ->
+        CpSatisfactionTraversal(fixture.problem, params, sink, LpBacktrackRelaxationProvider(context),
+            slice = TraversalSlice(
+                pauses = { !cancelled }, beforeBranch = { false }, remainingLpWork = { 1L },
+            )).use { traversal ->
             assertNull(traversal.next())
             assertEquals(1, queries)
             cancelled = true
@@ -116,9 +118,10 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         val fixture = UnresolvedRealLeafFixture(false)
         val params = fixture.params.copy(toleranceCheck = if (tolerant) ({ true }) else null)
 
-        CpSatisfactionTraversal(fixture.problem, params, null, fixture.context, slice = TraversalSlice(
-            pauses = { true }, beforeBranch = { false }, remainingLpWork = { 1L },
-        )).use { traversal ->
+        CpSatisfactionTraversal(fixture.problem, params, null, LpBacktrackRelaxationProvider(fixture.context),
+            slice = TraversalSlice(
+                pauses = { true }, beforeBranch = { false }, remainingLpWork = { 1L },
+            )).use { traversal ->
             assertNull(traversal.next())
             assertTrue(fixture.persistentOpened > 0)
             assertEquals(0, fixture.persistentClosed)
