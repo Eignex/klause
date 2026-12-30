@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.admitsPresolveComponentProof
@@ -21,7 +22,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.LpHarvestReport
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage

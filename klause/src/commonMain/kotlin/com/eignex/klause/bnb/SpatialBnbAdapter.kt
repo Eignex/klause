@@ -44,6 +44,7 @@ import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason

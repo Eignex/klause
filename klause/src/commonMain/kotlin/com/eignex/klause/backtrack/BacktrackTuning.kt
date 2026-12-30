@@ -1,17 +1,6 @@
 package com.eignex.klause.backtrack
 
-// Fixed non-heuristic backtracking constants: cross-engine work-unit calibrations, per-operation work charges,
-// and initial growing-table capacity.
-
-// Converts simplex and node-LP work to approximate CP-node cost for slice accounting.
-internal const val LP_WORK_PER_NODE: Long = 600L
-
-// Converts component theory work (such as exact polynomial arithmetic) to approximate CP-node cost for slice
-// accounting; follows [LP_WORK_PER_NODE] so complete and local-search polynomial arms price work at the same rate.
-internal const val THEORY_WORK_PER_NODE: Long = LP_WORK_PER_NODE
-
-// Converts propagation visits to approximate CP-node cost without changing slice sizes.
-internal const val PROPAGATION_WORK_PER_NODE: Long = 4_000L
+// Fixed non-heuristic backtracking constants: per-operation work charges and initial growing-table capacity.
 
 // Root learned retirement work charged per capture.
 internal const val RETIREMENT_CAPTURE_WORK: Long = 2L

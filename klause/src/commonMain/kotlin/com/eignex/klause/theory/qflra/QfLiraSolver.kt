@@ -35,6 +35,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.lp.satisfiesSourceRows
+import com.eignex.klause.lp.toStats
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
@@ -323,7 +324,7 @@ class ExactLiraSearchComponent internal constructor(
                 override fun observeContinuation(metrics: ExactContinuationMetrics) {
                     chargeRelaxation(metrics.work)
                     primaryLpObserver?.observeContinuation(metrics)
-                    smtStats?.observeContinuation(metrics)
+                    smtStats?.observeContinuation(metrics.toStats())
                 }
                 override fun observeContinuationRejection(key: String, count: Long) {
                     primaryLpObserver?.observeContinuationRejection(key, count)

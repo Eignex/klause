@@ -257,8 +257,8 @@ Read `klause-bench/README.md` before benchmarking. In short:
   swappable, so widening it is the thing to refuse.
 - The vocabulary every engine shares lies below the engines, in this order: `util`, `stats` (counters and
   telemetry snapshots), `ir`, `solution` (values and assumptions), `evidence` (the proof kernel), `result`
-  (verdicts). Each imports only packages before it in the list, except that `stats` also reads
-  `simplex.exact` and `lp.engine`, and `evidence` reads `arithmetic`. `engine` holds the contracts search
+  (verdicts). Each imports only packages before it in the list, except that `evidence` reads `arithmetic`.
+  `engine` holds the contracts search
   engines implement and the events they emit; beyond that vocabulary it imports only `solver.objective`,
   `solver.search`, `propagation` and, for default counting, `count`. None of these packages imports
   `solver`, `solver.pipeline` or an input format.

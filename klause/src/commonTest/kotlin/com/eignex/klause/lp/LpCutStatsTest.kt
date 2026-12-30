@@ -1,5 +1,6 @@
-package com.eignex.klause.stats
+package com.eignex.klause.lp
 
+import com.eignex.klause.stats.NO_MAX
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

@@ -4,6 +4,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.lp
+import com.eignex.klause.lp.lpOrNull
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.CpSearchComponent
@@ -284,7 +286,7 @@ internal class CpSatisfactionTraversal(
 
     fun rootFixedVariableCount(): Int = cp.session.rootFixedVariableCount()
 
-    fun lpWork(): Long = lpResources.sumOf { it.totalSolveWork() } + (activeSink?.lp?.standaloneWork ?: 0L)
+    fun lpWork(): Long = lpResources.sumOf { it.totalSolveWork() } + (activeSink?.lpOrNull?.standaloneWork ?: 0L)
 
     val initializationCancelled: Boolean get() = cp.session.fixpointCancelled || rootInitializationInterrupted
 

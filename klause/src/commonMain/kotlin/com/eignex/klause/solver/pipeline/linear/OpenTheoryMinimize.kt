@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.asFraction
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.statesOneBranch
 import com.eignex.klause.presolve.OpenPresolveResult

@@ -3,6 +3,7 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.compactRelaxationSupported
 import com.eignex.klause.lp.engine.LpEngineTuning
@@ -22,7 +23,6 @@ import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet

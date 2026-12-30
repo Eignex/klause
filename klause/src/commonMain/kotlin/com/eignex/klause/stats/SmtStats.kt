@@ -1,6 +1,5 @@
 package com.eignex.klause.stats
 
-import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
 
@@ -151,8 +150,8 @@ internal class SmtStatsSink {
 
     private var continuation = LpContinuationStats()
 
-    fun observeContinuation(metrics: ExactContinuationMetrics) {
-        continuation = continuation.mergedWith(metrics.toStats())
+    fun observeContinuation(delta: LpContinuationStats) {
+        continuation = continuation.mergedWith(delta)
     }
 
     fun observeContinuationRejection(key: String, count: Long) {

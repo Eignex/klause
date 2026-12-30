@@ -1,7 +1,6 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
@@ -10,6 +9,7 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation

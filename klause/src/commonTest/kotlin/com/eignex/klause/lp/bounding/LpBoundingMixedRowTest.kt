@@ -16,6 +16,7 @@ import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.persistentEngineFactory
+import com.eignex.klause.lp.lp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow

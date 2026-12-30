@@ -39,6 +39,7 @@ import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.nodeDualCertificate
 import com.eignex.klause.lp.engine.numericalRefutationRay
 import com.eignex.klause.lp.engine.observeLpClaim
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.CutSourceWork
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled

@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.LpComponentAdmission
 import com.eignex.klause.lp.engine.LpComponentEditDecline
 import com.eignex.klause.lp.engine.LpComponentShape
 import com.eignex.klause.lp.engine.simplexWorkspaceWork
+import com.eignex.klause.lp.lp
 
 internal fun componentReuseMergeWork(): Long = simplexWorkspaceWork(0, 0)
 

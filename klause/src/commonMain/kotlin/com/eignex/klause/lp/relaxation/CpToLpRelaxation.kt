@@ -22,6 +22,7 @@ import com.eignex.klause.lp.ExactRelaxationBuilder
 import com.eignex.klause.lp.HullFlags
 import com.eignex.klause.lp.LinearLpProjection
 import com.eignex.klause.lp.LpAuxiliaryColumn
+import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.NumericalLinearRange
 import com.eignex.klause.lp.NumericalLinearRow
@@ -48,7 +49,6 @@ import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.LpStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray

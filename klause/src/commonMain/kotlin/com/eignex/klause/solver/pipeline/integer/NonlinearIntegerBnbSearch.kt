@@ -8,7 +8,6 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
-import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchColumns
@@ -37,6 +36,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
+import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats

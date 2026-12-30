@@ -24,6 +24,7 @@ import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
@@ -40,6 +41,11 @@ import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
+import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
+import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.THEORY_WORK_PER_NODE
+import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
