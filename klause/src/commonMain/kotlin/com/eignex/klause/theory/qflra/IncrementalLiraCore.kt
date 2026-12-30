@@ -1385,6 +1385,10 @@ internal class IncrementalLiraCore(
             SmtTermSlot(intern(ordered, declaredFixed + fixed))
         }
         val term = slot.term
+        if (term.ordered.isEmpty()) {
+            val direction = if (term.offset > comparison.bound) LinearOp.GE else LinearOp.LE
+            return DerivedDisequalitySide(direction, term.premise(SearchAtomPremise.All(emptyList())))
+        }
         val column = resolveExistingColumn(slot, state) ?: return null
         val threshold = term.bound(comparison.bound)
         for (sourceUpper in listOf(true, false)) {
