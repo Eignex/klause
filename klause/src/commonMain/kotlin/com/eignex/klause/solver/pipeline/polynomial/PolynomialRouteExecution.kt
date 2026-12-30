@@ -17,6 +17,7 @@ import com.eignex.klause.solver.execution.containingCancellation
 import com.eignex.klause.solver.execution.placesOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
@@ -75,17 +76,13 @@ internal fun executePolynomialRoute(
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
+    val engine = invocation.request.engine
+    val hasAssumptions = params.strategy.hasExecutionAssumptions(engine)
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val objective = invocation.workingLinearObjective
         if (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null) {
             return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
         }
-        val engine = invocation.request.engine
-        val backtrackAssumptions = params.strategy.backtrack.withAssumptions(params.strategy.assumptions).assumptions
-        val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
-        val hasAssumptions = !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
-            ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || engine == FiniteEngine.MIXED) &&
-                (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
         val prepared = if (!hasAssumptions) {
             val exactProtection = objective?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
             val protection = exactProtection ?: objective?.let {
@@ -128,7 +125,7 @@ internal fun executePolynomialRoute(
                 PolynomialRouteExecution.NumericalOptimization(numerical.execution, stats)
         }
     }
-    val source = if (invocation.canonicalPolynomial) {
+    val source = if (invocation.canonicalPolynomial && !hasAssumptions) {
         val exactProtection = if (quadratic == null) {
             affine?.let { if (invocation.maximizeSourceObjective) it.negatedOrNull() else it }
         } else {
@@ -158,7 +155,6 @@ internal fun executePolynomialRoute(
             ?: return PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, source.stats)
     }
     val arms = if (source == null) sourceArms else sourceArms.beside(source, params)
-    val engine = invocation.request.engine
     val sense = if (invocation.maximizeSourceObjective) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
@@ -197,6 +193,14 @@ internal fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation
     cancellation = invocation.containingCancellation(cancellation),
     timeout = timeout.includingStop(invocation.containingDeadline(timeout)),
 )
+
+private fun PolynomialStrategyParams.hasExecutionAssumptions(engine: FiniteEngine): Boolean {
+    val backtrackAssumptions = backtrack.withAssumptions(assumptions).assumptions
+    val lsAssumptions = localSearch.withAssumptions(assumptions).assumptions
+    return !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
+        ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS || engine == FiniteEngine.MIXED) &&
+            (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
+}
 
 private fun hasHiddenDiscreteQuadraticOperands(source: PreparedLinearSource?): Boolean {
     val quadratic = source?.quadratic ?: return false

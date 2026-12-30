@@ -8,6 +8,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -18,6 +19,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.floorDiv
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
@@ -196,10 +198,12 @@ internal class SourceRebuilds(
 
     val touchesReals: Boolean get() = steps.any { it is RebuildStep.RealAffineValue }
 
-    // Lifts a reduced recession direction asymptotically through linear and clamped elimination steps.
-    // Real elimination steps run strictly in binary64 (no exact rational arithmetic in numerical mode);
-    // one-sided clamps zero out movement into the finite bound, two-sided finite bounds require zero
-    // movement along the ray, and Boolean-comparison steps reject rays that move their tested integer.
+    // Lifts a reduced recession direction asymptotically through linear and clamped elimination steps,
+    // scaling the lifted ray by the least common denominator of its integer entries so every integer
+    // column takes a whole step. Real elimination steps run strictly in binary64 (no exact rational
+    // arithmetic in numerical mode); one-sided clamps zero out movement into the finite bound, two-sided
+    // finite bounds require zero movement along the ray, and Boolean-comparison steps reject rays that
+    // move their tested integer.
     fun liftDirection(
         realDirection: List<BigFraction>,
         intDirection: List<BigFraction> = emptyList(),
@@ -273,8 +277,25 @@ internal class SourceRebuilds(
                 is RebuildStep.CopyLiteral, is RebuildStep.SatisfyClauses, is RebuildStep.RepairClause -> Unit
             }
         }
+        return clearIntegerDenominators(reals, ints, numSourceReals, numSourceInts)
+    }
+
+    private fun clearIntegerDenominators(
+        reals: DoubleArray,
+        ints: Array<BigFraction>,
+        numSourceReals: Int,
+        numSourceInts: Int,
+    ): Pair<List<BigFraction>, List<BigFraction>>? {
+        var scale = BIG_ONE
+        for (i in 0 until numSourceInts) {
+            val den = ints[i].den
+            if (den != BIG_ONE) scale = scale.lcm(den)
+        }
         val liftedReals = List(numSourceReals) { i -> BigFraction.ofDouble(reals[i]) ?: return null }
-        return liftedReals to List(numSourceInts) { ints[it] }
+        val liftedInts = List(numSourceInts) { ints[it] }
+        if (scale == BIG_ONE) return liftedReals to liftedInts
+        val factor = BigFraction.ofInteger(scale)
+        return liftedReals.map { it * factor } to liftedInts.map { it * factor }
     }
 
     private fun quotientDirection(
