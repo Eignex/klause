@@ -18,6 +18,7 @@ import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Mdd
 import com.eignex.klause.factor.table.Regular
@@ -36,7 +37,6 @@ import com.eignex.klause.lp.relaxation.CumulativeRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.TimeIndexedWindowAccumulator
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
-import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE

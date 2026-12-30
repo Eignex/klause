@@ -944,6 +944,20 @@ internal class NativeSatState(
             recordConflict(h)
             return false
         }
+        noteUnitLevel(h, falseWatchLevel, curLevel)
+        return true
+    }
+
+    // Both watches have been evaluated and the replacement scan cannot assign a literal.
+    private fun pinWatchUnit(h: Int, unitLit: Int, falseWatchLevel: Int) {
+        state.currentFactor = h
+        val curLevel = state.levelToDecisionVar.size
+        state.currentLevel = curLevel
+        state.pinFreshBool(Lit.variable(unitLit), Lit.isPositive(unitLit), null)
+        noteUnitLevel(h, falseWatchLevel, curLevel)
+    }
+
+    private fun noteUnitLevel(h: Int, falseWatchLevel: Int, curLevel: Int) {
         if (h >= baseCount && falseWatchLevel < curLevel) {
             val index = h - baseCount
             if (!policy.hasStage(index, LearnedRowStage.MISMATCHED_LEVEL_PIN)) {
@@ -951,7 +965,6 @@ internal class NativeSatState(
                 mismatchedLevelLearnedPins++
             }
         }
-        return true
     }
 
     internal fun onRootPinRetracted(fid: Int) {
@@ -1176,10 +1189,7 @@ internal class NativeSatState(
                         recordConflict(h)
                         return false
                     }
-                    if (!pinUnit(h, blocker, falseLitLevel)) {
-                        if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
-                        return false
-                    }
+                    pinWatchUnit(h, blocker, falseLitLevel)
                     reasons.recordBinaryAntecedent(Lit.variable(blocker), falseLit)
                     wi++
                     continue
@@ -1260,12 +1270,7 @@ internal class NativeSatState(
                         state.work += watchRemovalWork(falseLit, wi)
                         removeWatchAt(falseLit, wi)
                     } else {
-                        work += watches.removalWork(falseLit) + 4L + watches.prefixWriteWork(falseLit, wi)
-                        val last = listSize - 1
-                        val tail = flat?.get(last)
-                            ?: watches.scanSplitPosting(falseLit, last, sourceStart, sourceCapacity)
-                        watches[falseLit, wi] = tail
-                        watches.removeLast(falseLit)
+                        work += watches.swapRemoveScanned(falseLit, wi, listSize, sourceCapacity, flat)
                     }
                     listSize--
                     addWatch(newLit, h, otherLit, pendingWork = work)
@@ -1279,10 +1284,7 @@ internal class NativeSatState(
                     recordConflict(h)
                     return false
                 }
-                if (!pinUnit(h, otherLit, falseLitLevel)) {
-                    if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
-                    return false
-                }
+                pinWatchUnit(h, otherLit, falseLitLevel)
                 wi++
                 if (pollable && pollLeft <= chunkStart - chunk) break
             }

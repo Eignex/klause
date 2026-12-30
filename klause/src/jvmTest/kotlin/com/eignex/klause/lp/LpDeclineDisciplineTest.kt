@@ -18,7 +18,7 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundedLpEngineProblem
 import com.eignex.klause.lp.bounding.boundingEngine
-import com.eignex.klause.lp.bounding.redundantConstraints
+import com.eignex.klause.lp.bounding.redundantConstraintReductions
 import com.eignex.klause.lp.bounding.rootLpBoundsNoBake
 import com.eignex.klause.lp.bounding.rootLpInfeasibleNoBake
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
@@ -446,8 +446,10 @@ class LpDeclineDisciplineTest {
         val problem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 4), IntDomain(0, 4))
         val harness = harness()
 
-        val declined = engine(problem, unitObjective, harness).redundantConstraints(ExecutionControl.Never)
-        val accepted = productionEngine(problem, unitObjective).redundantConstraints(ExecutionControl.Never)
+        val declined = engine(problem, unitObjective, harness)
+            .redundantConstraintReductions(ExecutionControl.Never).droppedIndices.toIntArray().sorted()
+        val accepted = productionEngine(problem, unitObjective)
+            .redundantConstraintReductions(ExecutionControl.Never).droppedIndices.toIntArray().sorted()
 
         assertEquals(emptyList(), declined)
         assertEquals(listOf(0), accepted)

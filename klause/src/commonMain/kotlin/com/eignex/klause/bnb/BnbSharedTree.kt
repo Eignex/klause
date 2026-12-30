@@ -20,14 +20,6 @@ internal sealed interface BnbClaimResult {
     data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
 }
 
-internal data class ParallelBnbResult(
-    val terminal: BnbTerminal,
-    val stats: BnbStats,
-    val workerStats: List<BnbStats>,
-    val globalDualBound: Double,
-    val globalExactDualBound: BigFraction?,
-)
-
 // Structural LP column-layout identity for sharing one `BnbSharedTree` safely across parallel workers.
 // Two adapters may steal nodes from the same tree only when every column index refers to the same variable,
 // polarity, and arithmetic mode.

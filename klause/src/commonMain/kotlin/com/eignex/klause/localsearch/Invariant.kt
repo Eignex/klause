@@ -82,13 +82,6 @@ interface Invariant {
      */
     val providesImplicitNeighbourhood: Boolean get() = false
 
-    /**
-     * Overwrites this factor's own variables with a satisfying configuration, leaving vars frozen by
-     * [LocalSearchState.assumptions] untouched. False when it cannot seed feasibly; those vars then keep their
-     * random values.
-     */
-    fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = false
-
     /** True iff [updateBoolBreakMakeForFlip] maintains this factor's share of [LocalSearchState.boolBreakCount] and
      *  [LocalSearchState.boolMakeCount], replacing the engine's O(arity²) recount per flip. */
     val maintainsBreakMakeIncrementally: Boolean get() = false

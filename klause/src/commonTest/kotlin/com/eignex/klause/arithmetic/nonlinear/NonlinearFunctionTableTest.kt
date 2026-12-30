@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs

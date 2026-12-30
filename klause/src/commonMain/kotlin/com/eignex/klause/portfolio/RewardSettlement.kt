@@ -121,7 +121,9 @@ internal class RewardSettlement(
         initializationCancelled: Boolean,
     ) {
         val arm = claim.arm
-        val timed = timedObservable && workers[arm].family.observable
+        // Weight every arm in the same unit that `settle` scores its rate in: elapsed nanos in timed mixed runs,
+        // work units otherwise, so fast complete arms are not penalized more heavily per second than slow peers.
+        val timed = timedObservable
         val full = if (timed) claim.fullSliceMillis.milliseconds.inWholeNanoseconds else claim.fullSliceWork
         val spent = if (timed) progress.nanos else paidWork
         // An atomic overshoot must not wipe peer history or bury this arm in failures.

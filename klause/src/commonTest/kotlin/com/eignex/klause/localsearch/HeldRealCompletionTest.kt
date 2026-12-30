@@ -10,6 +10,8 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -18,7 +20,9 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HeldRealCompletionTest {
     @Test
@@ -204,6 +208,60 @@ class HeldRealCompletionTest {
         val completion = HeldRealCompletion(problem, intArrayOf(0)).complete(candidate, ExecutionControl.Never)
 
         assertEquals(listOf(0.5, 0.0), assertIs<Completion.Witness>(completion).sample.reals.toList())
+    }
+
+    @Test
+    fun `repeated nearestTo calls should reuse retained LP solver state`() {
+        val problem = reals(2, row(1.0, 0.0, LinearOp.GE, 4.0), row(1.0, 1.0, LinearOp.LE, 10.0))
+        val factory = RecordingLpEngineFactory()
+        var queries = 0
+        val context = LpSolveContext(engineFactory = factory, onQuery = { queries++ })
+
+        HeldRealCompletion(problem, { intArrayOf(0, 1) }, lpContext = context).use { completion ->
+            val first = assertIs<Completion.Witness>(completion.nearest(point(3.0, 5.0), ExecutionControl.Never))
+            val buildsAfterFirst = factory.calls.size
+            val queriesAfterFirst = queries
+            val second = assertIs<Completion.Witness>(completion.nearest(point(2.0, 4.0), ExecutionControl.Never))
+
+            assertEquals(listOf(4.0, 5.0), first.sample.reals.toList())
+            assertEquals(listOf(4.0, 4.0), second.sample.reals.toList())
+            assertTrue(buildsAfterFirst > 0)
+            assertEquals(buildsAfterFirst, factory.calls.size)
+            assertTrue(queries > queriesAfterFirst)
+        }
+    }
+
+    @Test
+    fun `numerical nearestTo refutation should report refuting rows`() {
+        val base = reals(
+            1,
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 12.0),
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 10.0),
+        )
+        val tolerant = Problem(
+            base.numBoolVars, base.numIntVars, arrayOf(IntDomain(0, 1)), base.factors,
+            numRealVars = 1, realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(10.0),
+            semantics = tolerantReals(emptyArray(), doubleArrayOf(), doubleArrayOf()).semantics,
+        )
+
+        val result = HeldRealCompletion(tolerant, intArrayOf(0)).use {
+            it.nearest(point(1.0), ExecutionControl.Never)
+        }
+
+        val refuted = assertIs<Completion.Refuted>(result)
+        assertTrue(0 in refuted.factors, "expected factor 0 in ${refuted.factors.toList()}")
+    }
+
+    @Test
+    fun `held completion should support resumable openCompletion`() {
+        val problem = reals(2, row(1.0, 0.0, LinearOp.GE, 4.0), row(1.0, 1.0, LinearOp.LE, 10.0))
+
+        HeldRealCompletion(problem, intArrayOf(0, 1)).use { completion ->
+            val cursor = assertNotNull(completion.openCompletion(point(3.0, 5.0), ExecutionControl.Never))
+            val result = cursor.complete()
+
+            assertEquals(listOf(4.0, 5.0), assertIs<Completion.Witness>(result).sample.reals.toList())
+        }
     }
 
     private fun power(exponent: Int): Factor =

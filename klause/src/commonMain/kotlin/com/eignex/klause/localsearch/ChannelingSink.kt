@@ -16,6 +16,7 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
     private var parts: ArrayList<Move>? = null
     private var extraPins: IntHashSet? = null
     private var indicatorFlips: IntHashSet? = null
+    private var hasDirectFlips = false
 
     /** True iff [intVar] is already claimed, so a contributor must not change it. */
     fun isPinned(intVar: Int): Boolean = intVar == this.intVar || extraPins?.contains(intVar) == true
@@ -29,6 +30,11 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
 
     /** Append [move] as a part of the synthesized compound. */
     fun add(move: Move) {
+        if (move is Move.BoolFlip) hasDirectFlips = true
+        append(move)
+    }
+
+    private fun append(move: Move) {
         val moves = parts ?: ArrayList<Move>(CHANNELING_SINK_INITIAL_PARTS).also {
             it.add(Move.IntSet(intVar, newValue))
             parts = it
@@ -38,24 +44,29 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
 
     internal fun addIndicatorFlip(boolVar: Int) {
         val indicators = indicatorFlips ?: IntHashSet().also { indicatorFlips = it }
-        if (indicators.add(boolVar)) add(Move.BoolFlip(boolVar))
+        if (indicators.add(boolVar)) append(Move.BoolFlip(boolVar))
     }
 
     internal fun carryBinaryChannels(state: LocalSearchState, eligibility: MoveSink) {
         val moves = parts ?: return
-        if (moves.none { it is Move.BoolFlip }) return
-        val flipped = IntHashSet()
-        for (part in moves) {
-            if (part is Move.BoolFlip && !flipped.add(part.varId)) flipped.remove(part.varId)
-        }
-        val visited = IntHashSet()
+        if (!hasDirectFlips && indicatorFlips == null) return
+        // Indicator flips are unique. Direct contributions can repeat or cancel an indicator.
+        val remaining = if (hasDirectFlips) oddFlips(moves) else null
         val initialSize = moves.size
         for (i in 0 until initialSize) {
             val part = moves[i] as? Move.BoolFlip ?: continue
             val boolVar = part.varId
-            if (boolVar !in flipped || !visited.add(boolVar) || !eligibility.allowsBool(boolVar)) continue
+            if (remaining?.remove(boolVar) == false || !eligibility.allowsBool(boolVar)) continue
             carryBinaryChannels(state, boolVar, eligibility)
         }
+    }
+
+    private fun oddFlips(moves: List<Move>): IntHashSet {
+        val flipped = IntHashSet()
+        for (part in moves) {
+            if (part is Move.BoolFlip && !flipped.add(part.varId)) flipped.remove(part.varId)
+        }
+        return flipped
     }
 
     private fun carryBinaryChannels(state: LocalSearchState, boolVar: Int, eligibility: MoveSink) {

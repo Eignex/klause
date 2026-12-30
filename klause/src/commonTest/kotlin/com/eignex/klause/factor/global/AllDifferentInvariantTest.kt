@@ -23,22 +23,6 @@ import kotlin.test.assertTrue
 class AllDifferentInvariantTest {
 
     @Test
-    fun `sparse matching should seed domains spanning the signed word range`() {
-        val problem = Problem(0, 3, arrayOf(
-            IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
-            IntDomain(Long.MIN_VALUE, Long.MIN_VALUE),
-            IntDomain(Long.MIN_VALUE + 1, Long.MAX_VALUE),
-        ), arrayOf(AllDifferent(intArrayOf(0, 1, 2))))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-
-        assertEquals(Long.MIN_VALUE, state.assignment.intValue(1))
-        assertEquals(0L, state.cost)
-    }
-
-    @Test
     fun `wide excepted moves should grade repeated nonzero values and ignore repeated zeroes`() {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3000000000) },
             arrayOf(AllDifferent(intArrayOf(0, 1, 2), exceptSet = longArrayOf(0))))
@@ -63,18 +47,6 @@ class AllDifferentInvariantTest {
 
         assertTrue(sink.list.isNotEmpty())
         for (move in sink.list) assertEquals(-1L, state.netDelta(move))
-    }
-
-    @Test
-    fun `matching seed should succeed where first-fit greedy fails on tight domains`() {
-        val problem = intProblem(
-            AllDifferent(intArrayOf(0, 1, 2)),
-            IntDomain(0, 2), IntDomain(0, 0), IntDomain(1, 2),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-        assertEquals(0L, state.cost)
     }
 
     @Test

@@ -127,16 +127,26 @@ internal class ComponentLpSolver(
     override fun solvePrimal(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
-        return immediateLpSolve { invoke { s -> s.solvePrimal(null) } }
+        val effective = queryAllowance
+        return immediateLpSolve {
+            invoke(effective) { solver ->
+                if (effective != null && solver is PersistentLpSolver) {
+                    solver.withFloatAllowance(remainingAllowance(effective)) { solver.solvePrimal(null) }
+                } else {
+                    solver.solvePrimal(null)
+                }
+            }
+        }
     }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
+        val effective = allowance ?: queryAllowance
         return immediateLpSolve {
-            invoke(allowance) { solver ->
+            invoke(effective) { solver ->
                 check(solver is RetainedLpSolver)
-                solver.resolveBounds(remainingAllowance(allowance))
+                solver.resolveBounds(remainingAllowance(effective))
             }
         }
     }
@@ -144,15 +154,16 @@ internal class ComponentLpSolver(
     @Suppress("TooGenericExceptionCaught")
     override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> {
         check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
+        val effective = allowance ?: queryAllowance
         return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val reuse = solveStarted
             solveStarted = true
-            invoke(allowance) { child ->
+            invoke(effective) { child ->
                 checkpoint(metrics.workOps)
                 var started = false
                 try {
                     if (child is ResumableLpSolver) {
-                        child.openSolve(remainingAllowance(allowance), retainFundingStop).use { cursor ->
+                        child.openSolve(remainingAllowance(effective), retainFundingStop).use { cursor ->
                             activeChild = child
                             started = true
                             var step = cursor.advance(shouldPause = { shouldPause(currentWork) })
@@ -167,7 +178,9 @@ internal class ComponentLpSolver(
                         started = true
                         if (reuse) {
                             check(child is RetainedLpSolver)
-                            child.resolveBounds(remainingAllowance(allowance))
+                            child.resolveBounds(remainingAllowance(effective))
+                        } else if (effective != null && child is PersistentLpSolver) {
+                            child.withFloatAllowance(remainingAllowance(effective)) { child.solve(null) }
                         } else {
                             child.solve(null)
                         }
@@ -721,68 +734,6 @@ internal class ComponentLpSolver(
             lifted[failed.part.rows[row]] = local[row]
         }
         return LpComponentRefutation(lifted, failed.part.cols)
-    }
-
-    override fun partialBoundDuals(cancellation: ExecutionControl): DoubleArray? {
-        if (!currentAuthority() || cancellation()) return null
-        if (lastTermination != LpFloatTermination.WORK && lastTermination != LpFloatTermination.PIVOTS) return null
-        val results = blockResults ?: return null
-        if (results.all { it == null }) return null
-        val duals = DoubleArray(model.m)
-        for (index in parts.indices) {
-            if (cancellation()) return null
-            val result = results[index] ?: continue
-            for (row in result.duals.indices) {
-                if (row % 256 == 0 && cancellation()) return null
-                duals[parts[index].rows[row]] = result.duals[row]
-            }
-        }
-        return duals.takeUnless { cancellation() }
-    }
-
-    override fun partialPrimalGuidance(cancellation: ExecutionControl): LpPrimalGuidance? {
-        val paused = !isClosed && model.exactState != null && activeSolve?.isAdvancing == false
-        if ((!paused && !currentAuthority()) || cancellation()) return null
-        val termination = lastTermination
-        if (!paused && termination != LpFloatTermination.WORK && termination != LpFloatTermination.PIVOTS &&
-            termination != LpFloatTermination.CANCELLED && termination != LpFloatTermination.OPTIMAL_CANDIDATE
-        ) return null
-        val results = blockResults ?: return null
-        val guidance = LpPrimalGuidance(DoubleArray(model.n), BooleanArray(model.n))
-        for (index in parts.indices) {
-            if (cancellation()) return null
-            val result = results[index] ?: continue
-            // Suspended traversal keeps returned child buffers separate from its active numerical iterate.
-            if (paused && (result.exactState !== parts[index].model.exactState ||
-                    solvers[index].solvedExactState !== parts[index].model.exactState)
-            ) continue
-            if (termination == LpFloatTermination.CANCELLED) {
-                val childStop = solvers[index].lastTermination
-                if (childStop != LpFloatTermination.OPTIMAL_CANDIDATE && childStop != LpFloatTermination.WORK &&
-                    childStop != LpFloatTermination.PIVOTS
-                ) continue
-            }
-            if (!copyPrimalGuidance(parts[index], result, guidance, cancellation)) return null
-        }
-        return guidance.takeIf { it.known.any { known -> known } && !cancellation() }
-    }
-
-    private fun copyPrimalGuidance(
-        part: LpNeighborhood,
-        result: FloatLpResult,
-        guidance: LpPrimalGuidance,
-        cancellation: ExecutionControl,
-    ): Boolean {
-        if (result.primal.size != part.cols.size) return true
-        for (column in result.primal.indices) {
-            if (column % 256 == 0 && cancellation()) return false
-            val value = result.primal[column]
-            if (value.isFinite()) {
-                guidance.coordinates[part.cols[column]] = value
-                guidance.known[part.cols[column]] = true
-            }
-        }
-        return true
     }
 
     override fun nodeDeductions(

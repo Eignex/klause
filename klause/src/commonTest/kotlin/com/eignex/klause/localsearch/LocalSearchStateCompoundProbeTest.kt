@@ -71,8 +71,6 @@ class LocalSearchStateCompoundProbeTest {
             val step = state.step
             val touched = state.tabu.lastTouched.copyOf()
             val counts = state.tabu.touchCount.copyOf()
-            val boolConf = state.boolConfChange.copyOf()
-            val intConf = state.intConfChange.copyOf()
             val breaks = state.boolBreakCount.copyOf()
             val makes = state.boolMakeCount.copyOf()
             var polls = 0
@@ -83,8 +81,6 @@ class LocalSearchStateCompoundProbeTest {
                 assertEquals(step, state.step)
                 assertContentEquals(touched, state.tabu.lastTouched)
                 assertContentEquals(counts, state.tabu.touchCount)
-                assertContentEquals(boolConf, state.boolConfChange)
-                assertContentEquals(intConf, state.intConfChange)
                 ++polls == boundary
             }) {
                 probing = true

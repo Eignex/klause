@@ -1,10 +1,10 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational

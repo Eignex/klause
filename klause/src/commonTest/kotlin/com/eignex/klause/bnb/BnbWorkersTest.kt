@@ -6,7 +6,6 @@ import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
@@ -112,28 +111,5 @@ class BnbWorkersTest {
                 assertEquals(1L, closed.load(1))
             }
         }
-    }
-
-    @Test
-    fun `failed child closes every open adapter without returning a proof`() {
-        val failure = IllegalStateException("node evaluation failed")
-        val closed = mutableSetOf<Int>()
-        val observed = assertFailsWith<IllegalStateException> {
-            BnbEngine.runParallel(2) { index ->
-                object : BnbTheoryAdapter, AutoCloseable {
-                    override val integralObjective = false
-                    override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
-                    override fun evaluateNode(
-                        node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?,
-                    ): BnbNodeEvaluation = throw failure
-
-                    override fun close() {
-                        closed.add(index)
-                    }
-                }
-            }
-        }
-        assertSame(failure, observed)
-        assertEquals(setOf(0, 1), closed)
     }
 }

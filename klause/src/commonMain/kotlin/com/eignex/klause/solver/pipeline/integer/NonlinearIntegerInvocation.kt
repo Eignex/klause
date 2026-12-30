@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.integer
 
+import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
@@ -331,7 +332,11 @@ internal class NonlinearIntegerInvocation(
         val built = buildNonlinearIntegerLocalSearchModel(
             source, pins, integerCenters(lifetime), guideStop = lifetime, guideWork = meter,
         )
-        val completion = built.sourceCompletion(source.boolCount, { it }, { neighborhoodQueries }) { condition, slice ->
+        val completion = built.sourceCompletion(
+            source.boolCount,
+            { it },
+            { LeafRealCompletion.movesFor(native.workSpent.toDouble()) },
+        ) { condition, slice ->
             checkCondition(condition, slice, shared)
         }
         return SymbolicSatisfaction(

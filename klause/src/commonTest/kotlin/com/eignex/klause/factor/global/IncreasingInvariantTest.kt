@@ -6,13 +6,10 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move.Compound
 import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class IncreasingInvariantTest {
@@ -46,17 +43,6 @@ class IncreasingInvariantTest {
     }
 
     @Test
-    fun `strict seeding should refuse a successor beyond the signed word maximum`() {
-        val problem = intProblem(
-            Increasing(intArrayOf(0, 1), strict = true),
-            IntDomain(Long.MAX_VALUE, Long.MAX_VALUE), IntDomain(-1, 1),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0))
-
-        assertFalse(state.factors[0].seedFeasible(state, 0))
-    }
-
-    @Test
     fun `repair should offer local snaps and a cascading compound`() {
         val state = stateWith(strict = false, values = intArrayOf(5, 1, 3))
         val sink = MoveSink()
@@ -84,19 +70,5 @@ class IncreasingInvariantTest {
             compounds.any { it.parts == listOf(IntSet(1, 6), IntSet(2, 6)) },
             "expected the raising cascade to land on 6, past the hole at 5, in $compounds",
         )
-    }
-
-    @Test
-    fun `seedFeasible should round a chain value up past a hole`() {
-        val problem = intProblem(
-            Increasing(intArrayOf(0, 1), strict = true),
-            IntDomain(0, 9), IntDomain(0, 9).excludeValue(5),
-        )
-        val state = LocalSearchState(problem.bake(), Random(0), Assumptions(ints = mapOf(0 to 4L)))
-        state.assignment.setInt(0, 4)
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-
-        assertEquals(6L, state.assignment.intValue(1))
     }
 }

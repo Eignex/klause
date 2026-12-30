@@ -59,13 +59,8 @@ internal data class LpBoundingTuning(
     // pass per FTRAN/BTRAN.
     val gatedUpdateLimit: Int = 400,
 
-    // Retained root LP: exceeding work, factor-entry, factor-work, preparation-work, or guidance-byte caps declines or
-    // stops retained root LP guidance/repair while CP search continues; rootProgressCheckWork stops handoff deferral
-    // when remaining root work is no larger.
-    val sparseLpMaxWork: Long = 150_000_000L,
-    val sparseLpMaxFactorEntries: Long = 2_000_000L,
-    val sparseLpMaxFactorWork: Long = 8_000_000L,
-    val sparseLpMaxPreparationWork: Long = 8_000_000L,
+    // Root primal guidance and handoff: exceeding rootPrimalGuidanceBytes declines retained primal guidance;
+    // rootProgressCheckWork stops handoff deferral when remaining root work is no larger.
     val rootPrimalGuidanceBytes: Long = 1024L * 1024L,
     val rootProgressCheckWork: Long = 16L,
 
@@ -79,9 +74,6 @@ internal data class LpBoundingTuning(
 
     // Initial row-activation batch floor; additional violated rows activate in subsequent passes.
     val minRowGenerationBatch: Int = 16,
-
-    // Proof-row index byte cap; exceeding skips the cached proof-row index and keeps unindexed fallback.
-    val maxProofRowBytes: Long = 64L * 1024 * 1024,
 
     // Default unique nogoods retained by LpNogoodPool; once full, further LP nogoods are dropped while search stays
     // complete.
@@ -133,16 +125,11 @@ internal data class LpBoundingTuning(
         }
         require(workBudgetShrinkScale >= 1) { "workBudgetShrinkScale must be >= 1" }
         require(gatedUpdateLimit >= 1) { "gatedUpdateLimit must be >= 1" }
-        require(sparseLpMaxWork >= 0L) { "sparseLpMaxWork must be >= 0" }
-        require(sparseLpMaxFactorEntries >= 0L) { "sparseLpMaxFactorEntries must be >= 0" }
-        require(sparseLpMaxFactorWork >= 0L) { "sparseLpMaxFactorWork must be >= 0" }
-        require(sparseLpMaxPreparationWork >= 0L) { "sparseLpMaxPreparationWork must be >= 0" }
         require(rootPrimalGuidanceBytes >= 0L) { "rootPrimalGuidanceBytes must be >= 0" }
         require(rootProgressCheckWork >= 0L) { "rootProgressCheckWork must be >= 0" }
         require(gomoryCutsPerRound >= 0) { "gomoryCutsPerRound must be >= 0" }
         require(searchCutRounds >= 0) { "searchCutRounds must be >= 0" }
         require(minRowGenerationBatch >= 1) { "minRowGenerationBatch must be >= 1" }
-        require(maxProofRowBytes >= 0L) { "maxProofRowBytes must be >= 0" }
         require(lpNogoodPoolDefaultCap >= 0) { "lpNogoodPoolDefaultCap must be >= 0" }
         require(shaveMaxIters >= 0) { "shaveMaxIters must be >= 0" }
         require(obbtMaxVars >= 0) { "obbtMaxVars must be >= 0" }

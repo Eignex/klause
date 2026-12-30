@@ -224,52 +224,6 @@ internal class RegularInvariant(
             true
         }
     }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        val n = seq.size
-        val fwd = Array(n + 1) { BooleanArray(numStates + 1) }
-        fwd[0][q0] = true
-        for (i in 0 until n) {
-            for (q in 1..numStates) {
-                if (!fwd[i][q]) continue
-                for (s in 1..alphabetSize) {
-                    if (!regularSymbolAllowed(state, seq, i, s)) continue
-                    val nq = regularDelta(transitions, numStates, alphabetSize, q, s.toLong())
-                    if (nq != 0) fwd[i + 1][nq] = true
-                }
-            }
-        }
-        var target = -1
-        for (q in accepting) {
-            if (q in 1..numStates && fwd[n][q]) {
-                target = q
-                break
-            }
-        }
-        if (target == -1) return false
-        val chosen = IntArray(n)
-        var t = target
-        for (i in n - 1 downTo 0) {
-            var fq = -1
-            var fs = -1
-            outer@ for (q in 1..numStates) {
-                if (!fwd[i][q]) continue
-                for (s in 1..alphabetSize) {
-                    if (!regularSymbolAllowed(state, seq, i, s)) continue
-                    if (regularDelta(transitions, numStates, alphabetSize, q, s.toLong()) == t) {
-                        fq = q
-                        fs = s
-                        break@outer
-                    }
-                }
-            }
-            if (fq == -1) return false
-            chosen[i] = fs
-            t = fq
-        }
-        for (i in 0 until n) state.seedInt(seq[i], chosen[i].toLong())
-        return true
-    }
 }
 
 internal fun buildAcceptingSet(accepting: IntArray): IntHashSet {
@@ -299,15 +253,6 @@ internal fun regularAccepts(
         if (q == 0) return false
     }
     return q in acceptingSet
-}
-
-internal fun regularSymbolAllowed(state: LocalSearchState, seq: IntArray, i: Int, s: Int): Boolean {
-    val v = seq[i]
-    return if (state.assumptions.isFrozenInt(v)) {
-        state.assignment.intValue(v) == s.toLong()
-    } else {
-        s.toLong() in state.rootDomains[v]
-    }
 }
 
 // Kept so a single-symbol move recombines one column in O(Q·Σ) instead of resweeping the DP.

@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.nl
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
@@ -9,6 +8,7 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SourceRealId

@@ -67,7 +67,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.source.ExecutionOption
-import com.eignex.klause.solver.source.ExecutionOptionScope
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
@@ -496,19 +495,12 @@ private sealed class PreparedPortfolioExecution {
 }
 
 private fun preparePortfolioExecution(request: FiniteExecutionRequest): PreparedPortfolioExecution {
-    val requestedBooleanTasks = request.executionOptions.bound[ExecutionOption.booleanProofTasks]
-    val booleanTaskScope = !request.optimize &&
-        (request.engine == FiniteEngine.MIXED || request.engine == FiniteEngine.BACKTRACK)
-    if (requestedBooleanTasks == true && !booleanTaskScope) {
-        pipelineConfigError("boolean-proof-tasks requires finite satisfaction")
-    }
-    val booleanProofTasks = if (booleanTaskScope) requestedBooleanTasks else false
     val plan = FinitePipeline.planPortfolio(
         PortfolioPlanRequest(
             engine = request.engine,
             optimize = request.optimize,
             cores = request.cores,
-            executionOptions = request.executionOptions.without(ExecutionOptionScope.PORTFOLIO_PROOF),
+            executionOptions = request.executionOptions,
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
             lpCeiling = request.lpConfig,
@@ -596,7 +588,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
                 )
             }
         },
-        booleanProofTasks = booleanProofTasks,
         weightedSource = request.preparedPlan.weightedClauses,
         scorer = request.scorer,
         tuning = request.executionOptions.tuning,

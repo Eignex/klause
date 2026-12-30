@@ -19,7 +19,7 @@ internal data class RealBox(
 ) : OperandBox<RealBox> {
     override val isEmpty: Boolean get() = lower.isNaN() || upper.isNaN() || lower > upper
     override val isBounded: Boolean get() = !isEmpty && lower.isFinite() && upper.isFinite()
-    override val isPoint: Boolean get() = !isEmpty && lower == upper && lower.isFinite()
+    override val isPoint: Boolean get() = lower == upper && lower.isFinite()
     override val isZero: Boolean get() = lower == 0.0 && upper == 0.0
     override val containsZero: Boolean get() = 0.0 in this
     override val isPositive: Boolean get() = !isEmpty && lower > 0.0
@@ -70,7 +70,7 @@ internal data class RealBox(
 
     fun timesOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
-        if ((isPoint && lower == 0.0) || (other.isPoint && other.lower == 0.0)) return ZERO
+        if (isZero || other.isZero) return ZERO
         return overCorners(other, ::productLower, ::productUpper)
     }
 
@@ -79,7 +79,13 @@ internal data class RealBox(
         other: RealBox,
         down: (Double, Double) -> Double,
         up: (Double, Double) -> Double,
-    ): RealBox = RealBox(
+    ): RealBox = if (lower == upper || other.lower == other.upper) {
+        // A fixed operand leaves only the two diagonal pairs distinct.
+        RealBox(
+            minOf(down(lower, other.lower), down(upper, other.upper)),
+            maxOf(up(lower, other.lower), up(upper, other.upper)),
+        )
+    } else RealBox(
         minOf(
             down(lower, other.lower), down(lower, other.upper), down(upper, other.lower), down(upper, other.upper),
         ),

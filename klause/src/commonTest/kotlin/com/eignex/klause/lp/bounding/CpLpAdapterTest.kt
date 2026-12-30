@@ -426,15 +426,10 @@ class CpLpAdapterTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1L), realCoefficients = doubleArrayOf(0.5))
         boundingEngine(problem, objective, SolveStatsSink(backend = "mixed-open-int")).use { engine ->
             val relaxer = assertNotNull(engine.lpRelaxer)
-            val root = assertNotNull(engine.sourceRootRelaxation(relaxer, emptyList(), ExecutionControl.Never))
-            val xCol = root.intColOf[0]
-            val rootExact = assertNotNull(root.model.exactState).model
-            assertNull(rootExact.column(xCol).bounds.upper)
-            assertEquals(BigFraction.ZERO, assertNotNull(rootExact.column(xCol).bounds.lower).number.value)
-
             val cp = CpSearchComponent(PropagationSession(problem))
             val shared = engine.initializedSearch(cp)
             val node0 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
+            val xCol = node0.intColOf[0]
             val obj0Init = assertNotNull(
                 engine.solveNode(node0.model, null, ExecutionControl.Never)?.second,
             ).objective

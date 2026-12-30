@@ -89,12 +89,6 @@ class PairSwap(
         ): Move.Compound? {
             if (u == w) return null
             if (state.assumptions.isFrozenInt(u) || state.assumptions.isFrozenInt(w)) return null
-            if (checkOwner) {
-                // Owned by an implicitly-solved global: only that global may move it (a blind swap
-                // would break the constraint it was seeded feasible into).
-                val owners = state.seeding.ownerInt
-                if (owners != null && (owners[u] >= 0 || owners[w] >= 0)) return null
-            }
             val du = state.rootDomains[u]
             val dw = state.rootDomains[w]
             // Same-shaped domains only (swaps target permutation/assignment structure over one value

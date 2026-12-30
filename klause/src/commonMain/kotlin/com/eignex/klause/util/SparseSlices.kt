@@ -27,13 +27,15 @@ internal object SparseSlices {
         var total = touchedCount
         for (k in 0 until count) {
             val index = indices[indexOffset + k]
-            if (marks[index] != epoch) {
-                accumulator[index] = 0.0
+            val previous = if (marks[index] == epoch) {
+                accumulator[index]
+            } else {
                 marks[index] = epoch
                 touched[touchedOffset + total] = index
                 total++
+                0.0
             }
-            accumulator[index] += alpha * values[valueOffset + k]
+            accumulator[index] = previous + alpha * values[valueOffset + k]
         }
         return total
     }

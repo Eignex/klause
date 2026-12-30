@@ -40,7 +40,7 @@ class PortfolioScoredObjectiveTest {
     )).bake()
 
     private val linearOnly = setOf(
-        "bt/core-guided", "bt/lp-lbtree", "bt/objective-guided",
+        "bt/core-guided", "bt/objective-guided",
         "ls/probsat/plain", "ls/probsat-bandit/fixed", "ls/fjump/fixed",
     )
 
@@ -205,6 +205,7 @@ class PortfolioScoredObjectiveTest {
         val complete = PortfolioScenario.sequential(Kind.COP, EngineMix.BACKTRACK, arms = 1)
         val scenarios = listOf(
             local.copy(lsPool = listOf { LocalSearchCatalog.byLabel("probsat/plain") }),
+            local.copy(lsPool = listOf { LocalSearchCatalog.byLabel("fjump/fixed") }),
             complete.copy(btPool = listOf { BacktrackCatalog.byLabel("core-guided") }),
             complete.copy(btPool = listOf { BacktrackCatalog.byLabel("objective-guided") }),
         )
@@ -214,19 +215,6 @@ class PortfolioScoredObjectiveTest {
                 PortfolioBuilder.build(grid, scenario, Objective(::productScore))
             }
         }
-        assertFailsWith<PipelineConfigException> {
-            PortfolioBuilder.buildExplicit(grid, listOf("fjump/fixed"), 0, Kind.COP,
-                objective = Objective(::productScore))
-        }
-    }
-
-    @Test
-    fun `an explicit pool of every local search arm should leave out the linear ones`() {
-        val workers = PortfolioBuilder.buildExplicit(grid, listOf("all"), 1, Kind.COP,
-            objective = Objective(::productScore))
-
-        assertTrue(workers.any { it.label == "ls/cbls/fixed" } && workers.none { it.label in linearOnly })
-        workers.forEach { it.close() }
     }
 
     @Test

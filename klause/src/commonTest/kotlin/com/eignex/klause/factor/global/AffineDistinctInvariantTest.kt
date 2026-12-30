@@ -8,7 +8,6 @@ import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
-import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -40,45 +39,6 @@ class AffineDistinctInvariantTest {
             for (i in 0..3) state.assignment.setInt(i, i.toLong())
             state.recompute()
         }
-    }
-
-    @Test
-    fun `owned affine collision repairs should preserve the seeded distinctness`() {
-        val factor = translatedDistinct(0, -1, 0, 0)
-        val source = intProblem(Array(4) { IntDomain(0, 3) }, AllDifferent(intArrayOf(0, 1, 2, 3)), factor)
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(3))
-        state.seedImplicitFeasible()
-        state.recompute()
-        val sink = state.moveSink
-        sink.proposer = 1
-
-        state.factors[1].proposeRepairMoves(state, 1, sink)
-
-        assertTrue(sink.list.any { state.netDelta(it) < 0 })
-        assertEquals(1, sink.proposer)
-        for (move in sink.list) {
-            val delta = state.netDelta(move)
-            state.apply(move)
-            assertEquals(4, (0..3).map { state.assignment.intValue(it) }.toSet().size)
-            assertEquals(1L + delta, state.cost)
-            state.seedImplicitFeasible()
-            state.recompute()
-        }
-    }
-
-    @Test
-    fun `owned affine collision repairs should honor frozen coordinates`() {
-        val factor = translatedDistinct(0, -1)
-        val source = intProblem(Array(2) { IntDomain(0, 1) }, AllDifferent(intArrayOf(0, 1)), factor)
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(3), Assumptions.None.withInt(0, 0))
-        state.seedImplicitFeasible()
-        state.recompute()
-        state.moveSink.proposer = 1
-
-        state.factors[1].proposeRepairMoves(state, 1, state.moveSink)
-
-        assertTrue(state.moveSink.list.isEmpty())
-        assertEquals(1, state.moveSink.proposer)
     }
 
     @Test

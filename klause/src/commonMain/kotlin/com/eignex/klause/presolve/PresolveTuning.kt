@@ -26,6 +26,16 @@ internal const val DEFAULT_PASS_WORK_WEIGHT: Long = 10L
 internal const val ROOT_CONSTRUCTION_WEIGHT: Long = 53L
 internal const val ROOT_PROPAGATION_WEIGHT: Long = 53L
 
+// One-shot level-0 clausal unit propagation visit weight, in simplex-operation units: flat array watch
+// scanning without reasons, learned-clause storage or backtracking runs ~13x faster per visit than full
+// CP propagator construction/firing.
+internal const val CLAUSAL_ROOT_BCP_WORK_WEIGHT: Long = 4L
+
+// Maximum active-factor share (percent) for projecting a non-clausal subset of components into a temporary
+// sub-problem for root baking, materialization or probing. Above this threshold, copying and remapping nearly
+// every factor costs more than baking in place; exceeding it falls back directly to the whole-model path.
+internal const val COMPONENT_PROJECTION_MAX_ACTIVE_PERCENT: Long = 75L
+
 // At-most-one clique merging, in simplex-operation units. The match weight is per factor visited and per
 // literal compared against a candidate clique.
 internal const val AMO_MATCH_WORK_WEIGHT: Long = 5L
@@ -36,9 +46,13 @@ internal const val AMO_COLLECT_WORK_PER_SLOT: Long = 96L
 // Dominated variables safety scan work weight.
 internal const val DOMINANCE_SAFETY_VISIT_WORK: Long = 8L
 
-// Hashing or rebuilding one structural-key word, in simplex-operation units; refinement rounds measure 7k to
-// 15k words per millisecond.
+// Rebuilding one full structural-key word during verification, in simplex-operation units; full rekeying
+// measures 7k to 15k words per millisecond.
 internal const val SYMMETRY_KEY_WORK_WEIGHT: Long = 24L
+
+// Folding one incident factor-key word through `remapStructuralHash` inside `portSignature`, in
+// simplex-operation units; hashing avoids Factor and StructuralKey allocation and runs ~6x faster per word.
+internal const val SYMMETRY_PORT_HASH_WORK_WEIGHT: Long = 4L
 
 // Reading an equality row or converting one coefficient to exact form, in simplex-operation units.
 internal const val EQUALITY_ROW_READ_WORK_WEIGHT: Long = 45L

@@ -356,12 +356,10 @@ internal data class BnbConfig(
     val maxProbeCandidates: Int = 8,
     val probeLookahead: Int = 3,
     // Tree exploration limits: exceeding plungeLimit ends a plunge and returns to best-bound selection unless
-    // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes; a
-    // positive restartNodeInterval ends the current plunge after that many processed nodes.
+    // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes.
     val plungeLimit: Int = 16,
     val preIncumbentPlungeLimit: Int = plungeLimit,
     val preserveInitialPlunge: Boolean = false,
-    val restartNodeInterval: Long = 0L,
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,
     val maxOpenNodes: Int = 1_000_000,

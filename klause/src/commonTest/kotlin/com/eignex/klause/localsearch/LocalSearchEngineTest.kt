@@ -344,7 +344,6 @@ class LocalSearchEngineTest {
                     greedyRepairOnRestart = false,
                     definitionalSweep = DefinitionalSweep.infer(problem),
                     perMoveInvariants = true,
-                    seedImplicitOnRestart = true,
                 )
                 val budget = NodeBudget(10L)
                 val warm = WarmState().also {

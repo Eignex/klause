@@ -1,4 +1,4 @@
-package com.eignex.klause.lp.relaxation
+package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
@@ -12,6 +12,10 @@ import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
+
+// Relaxations per harvested makespan link. A FIFO pass relaxes each link at most once per round and a chain
+// of k links settles within k rounds; stopping early leaves smaller but still valid makespan offsets.
+internal const val DEFAULT_MAKESPAN_LINK_ROUNDS: Long = 64L
 
 // Links w ≥ v + c read off actual rows: two-variable Linear rows with a (+1, −1) coefficient pair and
 // ArrayMinMax(max) result ≥ operand (c = 0). Nothing is inferred from names or domains, so a missing row
@@ -89,7 +93,7 @@ internal class MakespanLinks {
     // stops a positive cycle, which only an infeasible model has; overflowing offsets are not recorded.
     suspend fun SequenceScope<Unit>.offsetsTo(
         target: Int,
-        linkRounds: Long = LpRelaxationTuning.DEFAULT.makespanLinkRounds,
+        linkRounds: Long = DEFAULT_MAKESPAN_LINK_ROUNDS,
     ): MutableIntLongMap {
         val best = MutableIntLongMap()
         best.put(target, 0L)

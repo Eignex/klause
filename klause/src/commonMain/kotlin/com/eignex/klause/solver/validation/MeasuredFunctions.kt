@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.MeasuredReal
 
 // The value of a function at measured arguments, or null outside its domain. The table gives the domain and an outward

@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.BoolFoldDefinition
 import com.eignex.klause.ir.Factor
@@ -267,35 +266,6 @@ class SourceDrivenStrategyTest {
         Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.GE, 3),
         Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
     )
-
-    @Test
-    fun `configuration checking should drop config-unchanged candidates`() {
-        // A source emitting one move on var 0 and one on var 1; CC blocks var 0, so the pick is var 1.
-        val twoMoves = object : MoveSource {
-            override val id = MoveSourceId("test:two-int-moves")
-            override val phase = Phase.Any
-            override val pool = Pool.NoiseEligible
-            override fun generate(state: LocalSearchState, sink: MoveSink) {
-                sink.addIntSet(0, 1)
-                sink.addIntSet(1, 1)
-            }
-        }
-        val problem = intColumns(IntDomain(0, 3), IntDomain(0, 3))
-        val strategy = SourceDrivenStrategy(
-            listOf(ConfiguredSource(twoMoves)),
-            configurationChecking = true,
-            feasibleDescent = FeasibleDescent.RatchetAsConstraint,
-        )
-        val state = LocalSearchState(problem.bake(), Random(7))
-        state.recompute()
-        state.intConfChange[0] = false // var 0 CC-blocked
-        state.intConfChange[1] = true
-        val m = strategy.pickMove(state)
-        assertTrue(m is Move.IntSet && m.varId == 1, "CC must drop the var-0 (unchanged) move, leaving var 1; got $m")
-
-        state.intConfChange[1] = false
-        assertNotNull(strategy.pickMove(state))
-    }
 
     @Test
     fun `driver should cool the schedule temperature for a metropolis acceptance`() {

@@ -249,15 +249,6 @@ class PortfolioLanesTest {
     }
 
     @Test
-    fun `the selector-switch arm should wire a fresh restart-switching portfolio per worker`() {
-        val arm = BacktrackWorkerConfig.byLabel("selector-switch")
-        val a = arm.recipe.build(1L, null)
-        val b = arm.recipe.build(2L, null)
-        assertEquals(100L, a.lubyRestartBase)
-        assertTrue(a.variableSelector !== b.variableSelector)
-    }
-
-    @Test
     fun `lp ceiling should cap and toggle the portfolio arms`() {
         fun lpConfigs(ceiling: LpConfig): List<LpConfig?> =
             BacktrackWorkerConfig.diverse(Kind.COP, count = 6, lpCeiling = ceiling)
@@ -383,11 +374,9 @@ class PortfolioLanesTest {
         val problem = pigeonhole(pigeons = 4, holes = 3)
         Portfolio.thompson(
             lanes = 4,
-            workers = PortfolioBuilder.buildExplicit(
+            workers = PortfolioBuilder.build(
                 problem.bake(),
-                emptyList(),
-                backtrackWorkers = 1,
-                kind = Kind.CSP,
+                PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
             ),
         ).use { p ->
             assertTrue(p.workers.any { it.label.startsWith("bt/") })
@@ -399,11 +388,9 @@ class PortfolioLanesTest {
     fun `three backtrack workers should cycle through the complete configs and solve`() {
         Portfolio.thompson(
             lanes = 4,
-            workers = PortfolioBuilder.buildExplicit(
+            workers = PortfolioBuilder.build(
                 exactlyOneOver(5).bake(),
-                emptyList(),
-                backtrackWorkers = 3,
-                kind = Kind.CSP,
+                PortfolioScenario(cores = 1, arms = 3, kind = Kind.CSP, engine = EngineMix.BACKTRACK),
             ),
         ).use { p ->
             assertEquals(3, p.workers.count { it.label.startsWith("bt/") })

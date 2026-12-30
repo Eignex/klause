@@ -1,5 +1,7 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.solver.search.SearchRestartPolicy
+
 // LBD-adaptive restarts (Audemard and Simon, "Predicting Learnt Clauses Quality in Modern SAT Solvers",
 // IJCAI 2009, https://www.ijcai.org/Proceedings/09/Papers/074.pdf; trail blocking from "Refining Restarts
 // Strategies for SAT and UNSAT", CP 2012, https://doi.org/10.1007/978-3-642-33558-7_11). Restart when the
@@ -12,7 +14,7 @@ internal class GlucoseRestart(
     trailWindow: Int = 5000,
     private val restartMargin: Double = 0.8,
     private val blockingFactor: Double = 1.4,
-) : RestartDetector {
+) : SearchRestartPolicy {
     init {
         require(lbdWindow > 0) { "lbdWindow must be positive, got $lbdWindow" }
         require(trailWindow > 0) { "trailWindow must be positive, got $trailWindow" }
@@ -24,8 +26,13 @@ internal class GlucoseRestart(
     private val recentTrail = RecentWindow(trailWindow)
     private var globalLbdSum = 0L
     private var conflicts = 0L
+    private var restartRequested = false
 
-    override fun recordConflict(lbd: Int, trailSize: Int): Boolean {
+    override fun beginRun() {
+        restartRequested = false
+    }
+
+    override fun recordConflict(lbd: Int, trailSize: Int) {
         conflicts++
         globalLbdSum += lbd
         recentLbd.push(lbd)
@@ -36,17 +43,23 @@ internal class GlucoseRestart(
         if (recentTrail.isFull && trailSize.toDouble() > blockingFactor * recentTrail.mean) {
             recentTrail.clear()
             recentLbd.clear()
-            return false
+            return
         }
 
         if (recentLbd.isFull) {
             val globalAvg = globalLbdSum.toDouble() / conflicts
             if (recentLbd.mean * restartMargin > globalAvg) {
                 recentLbd.clear()
-                return true
+                restartRequested = true
             }
         }
-        return false
+    }
+
+    // No per-run budget: restarts fire on learned-clause quality.
+    override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
+
+    override fun onRestart() {
+        restartRequested = false
     }
 }
 

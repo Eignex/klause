@@ -152,7 +152,7 @@ class CumulativeInvariantStartMoveTest {
 
     @Test
     fun `start swaps should require two admissible searched coordinates`() {
-        for (protection in listOf("domain", "pin", "owner", "definition")) {
+        for (protection in listOf("domain", "pin", "definition")) {
             for (protected in 0..1) {
                 val factors = arrayListOf<Factor>(
                     Cumulative(
@@ -180,7 +180,6 @@ class CumulativeInvariantStartMoveTest {
                     Assumptions.None
                 }
                 val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
-                if (protection == "owner") state.moveSink.setOwners(IntArray(6) { if (it == protected) 7 else -1 })
                 if (protection == "definition") {
                     state.invariants = assertNotNull(DefinitionalSweep.infer(factors.toTypedArray(), 6)).network(6, 0)
                 }

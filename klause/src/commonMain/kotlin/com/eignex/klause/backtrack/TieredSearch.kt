@@ -3,8 +3,8 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.WrappedIntLiterals
 import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
-import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
 import com.eignex.klause.backtrack.selector.boolOccurrenceCount
 import com.eignex.klause.backtrack.selector.firstOpenVariable
 import com.eignex.klause.backtrack.selector.forEachFactorVariable
@@ -96,15 +96,32 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
-    private val fallbackLiterals: IntConflictLiteralSelector? = fallback.asIntConflictLiteralSelector()
     private val hasDomWdegTier = tiers.any { it.varSelect == TierVarSelect.DomWdeg }
     private var problemRef: Problem? = null
     private var boolWeights: LongArray? = null
     private var intWeights: LongArray? = null
     private val pendingBumps = if (hasDomWdegTier) IntArrayList(8) else null
 
-    internal val supportsIntConflictLiterals: Boolean
-        get() = fallbackLiterals?.supportsIntConflictLiterals == true
+    internal val intLiterals: IntConflictLiteralSelector = object : WrappedIntLiterals(fallback) {
+        override fun pickBranch(
+            session: PropagationSession,
+            rng: Random,
+            allowIntLiterals: Boolean,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): IntBranchChoice? = pickInTiers(session, rng)?.let(out::setVariable)
+            ?: super.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+
+        override fun onConflictWithLiterals(
+            varRef: VarRef?,
+            conflict: BranchingConflict,
+            unsat: PropagationResult.Unsat?,
+            intLiterals: IntConflictLiteralBuffer?,
+        ) {
+            if (varRef != null && unsat != null) recordDomWdegConflict(unsat)
+            super.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+        }
+    }
 
     override fun fresh(): TieredVariableSelector {
         val freshFallback = fallback.fresh()
@@ -114,37 +131,11 @@ class TieredVariableSelector(
 
     override fun onSessionCreated(session: PropagationSession) = fallback.onSessionCreated(session)
 
-    internal fun onSessionAttached(session: PropagationSession) {
-        fallbackLiterals?.onSessionAttached(session)
-    }
+    override fun pick(session: PropagationSession, rng: Random): VarRef? =
+        pickInTiers(session, rng) ?: fallback.pick(session, rng)
 
-    override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        for (tier in tiers) {
-            pickInTier(tier, session, rng)?.let { return it }
-        }
-        return fallback.pick(session, rng)
-    }
-
-    internal fun pickBranch(
-        session: PropagationSession,
-        rng: Random,
-        allowIntLiterals: Boolean,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): IntBranchChoice? {
-        for (tier in tiers) {
-            pickInTier(tier, session, rng)?.let { return out.setVariable(it) }
-        }
-        return fallbackLiterals?.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
-            ?: fallback.pick(session, rng)?.let(out::setVariable)
-    }
-
-    internal fun pickOpenIntLiteralForVar(
-        session: PropagationSession,
-        varId: Int,
-        out: IntBranchChoice,
-        openPredicate: IntLiteralOpenPredicate,
-    ): Boolean = fallbackLiterals?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) ?: false
+    private fun pickInTiers(session: PropagationSession, rng: Random): VarRef? =
+        tiers.firstNotNullOfOrNull { pickInTier(it, session, rng) }
 
     private fun pickInTier(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? =
         when (tier.varSelect) {
@@ -250,25 +241,6 @@ class TieredVariableSelector(
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
         recordDomWdegConflict(unsat)
         fallback.onConflict(varRef, unsat)
-    }
-
-    internal fun onConflictWithLiterals(
-        varRef: VarRef?,
-        conflict: BranchingConflict,
-        unsat: PropagationResult.Unsat?,
-        intLiterals: IntConflictLiteralBuffer?,
-    ) {
-        if (varRef != null && unsat != null) recordDomWdegConflict(unsat)
-        val litFallback = fallbackLiterals
-        when {
-            litFallback != null -> litFallback.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
-            varRef != null && unsat != null -> fallback.onConflict(varRef, unsat)
-            else -> fallback.onConflict(varRef, conflict)
-        }
-    }
-
-    internal fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
-        fallbackLiterals?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
     }
 
     private fun recordDomWdegConflict(unsat: PropagationResult.Unsat) {

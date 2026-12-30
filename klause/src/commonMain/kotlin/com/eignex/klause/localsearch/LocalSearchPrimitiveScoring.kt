@@ -165,31 +165,21 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
     return sum
 }
 
-internal fun LocalSearchState.confChangedAt(sink: MoveSink, index: Int): Boolean =
-    sink.compoundOrNullAt(index)?.parts?.all { confChanged(MoveSink.keyOf(it)) } ?: confChanged(sink.keyAt(index))
-
-private fun LocalSearchState.confChanged(key: Long): Boolean = when {
-    MoveSink.isIntSet(key) -> intConfChange[MoveSink.varOf(key)]
-    MoveSink.isRealSet(key) -> true
-    else -> boolConfChange[MoveSink.varOf(key)]
-}
-
 internal fun TabuFilter.filterSink(
     state: LocalSearchState,
     sink: MoveSink,
-    input: IntArrayList,
     output: IntArrayList,
 ) {
     output.clear()
+    val n = sink.size
     if (tenure > 0) {
-        for (i in 0 until input.size) {
-            val idx = input[i]
-            if (!state.tabu.isTabooAt(sink, idx, tenure) || aspiration.admitsTabuAt(state, sink, idx)) {
-                output.add(idx)
-            }
+        for (i in 0 until n) {
+            if (!state.tabu.isTabooAt(sink, i, tenure) || aspiration.admitsTabuAt(state, sink, i)) output.add(i)
         }
     }
-    if (output.size == 0) output.addAll(input)
+    if (output.size == 0) {
+        for (i in 0 until n) output.add(i)
+    }
 }
 
 private fun AspirationCriterion.admitsTabuAt(state: LocalSearchState, sink: MoveSink, index: Int): Boolean =

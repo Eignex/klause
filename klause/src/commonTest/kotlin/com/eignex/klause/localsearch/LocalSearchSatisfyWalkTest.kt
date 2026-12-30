@@ -151,4 +151,29 @@ class LocalSearchSatisfyWalkTest {
 
         assertTrue(bounded > 0 && bounded < polls(false))
     }
+
+    @Test
+    fun `zero feedback refutations should back off exponentially instead of spinning`() {
+        val problem = boolProblem(2)
+        fun refutationCalls(maxFlips: Long): Pair<SolveResult, Int> {
+            var calls = 0
+            val search = LocalSearchEngine(
+                LocalSearchModel.open(problem),
+                completion = CandidateCompletion { _, _ ->
+                    calls++
+                    Completion.Refuted(work = 1L)
+                },
+            )
+            return search.solve(LocalSearchParams(randomSeed = 0L, maxFlips = maxFlips), null) to calls
+        }
+
+        val (shortResult, shortCalls) = refutationCalls(maxFlips = 256L)
+        val (longResult, longCalls) = refutationCalls(maxFlips = 4_096L)
+
+        assertIs<SolveResult.Unknown>(shortResult)
+        assertIs<SolveResult.Unknown>(longResult)
+        assertTrue(shortCalls > 0)
+        assertTrue(longCalls >= shortCalls)
+        assertTrue(longCalls < shortCalls * 4, "shortCalls=$shortCalls longCalls=$longCalls")
+    }
 }

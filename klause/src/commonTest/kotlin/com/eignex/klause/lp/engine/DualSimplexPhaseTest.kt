@@ -602,6 +602,47 @@ class DualSimplexPhaseTest {
         }
     }
 
+    @Test
+    fun `numerical dual solve should decline infeasibility when a small pivot can restore feasibility`() {
+        val model = smallPivotModel(yCost = 1.0, yUpper = 0.25)
+
+        val result = solveAndCertify(
+            model,
+            context = LpSolveContext.finite(numerical = true),
+            floatAccept = { true },
+            acceptFloatInfeasibility = true,
+        )
+
+        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+        assertNull(result.floatInfeasibility)
+    }
+
+    @Test
+    fun `numerical dual solve should decline optimality when a small pivot blocks the dual step`() {
+        val scale = (1L shl 26).toDouble()
+        val model = smallPivotModel(yCost = 8.0 * scale, yUpper = 2.0)
+
+        val numerical = solveAndCertify(
+            model,
+            context = LpSolveContext.finite(numerical = true),
+            floatAccept = { true },
+            acceptFloatInfeasibility = true,
+        )
+
+        assertEquals(LpVerdict.INDETERMINATE, numerical.verdict)
+        assertNull(numerical.floatOptimum)
+    }
+
+    private fun smallPivotModel(yCost: Double, yUpper: Double): LpModel {
+        val scale = (1L shl 26).toDouble()
+        return LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0 * scale, cost = 1.0)
+            val y = addRealVar(0.0, yUpper, cost = yCost)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 / scale, 1.0), Relation.GE, 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 2.0 * scale)
+        }.build(Sense.MINIMIZE)
+    }
+
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)

@@ -259,7 +259,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         state.currentLevel = level
         val stores = reasons.storesAntecedents
         val reason = if (level == 0 || !stores) null else state.nativePbReason(rowId, termIdx, excess)
-        check(state.pinBool(Lit.variable(lit), Lit.isPositive(lit), reason))
+        state.pinFreshBool(Lit.variable(lit), Lit.isPositive(lit), reason)
     }
 
     private fun recordConflict(rowId: Int, row: Row, excess: Long): Boolean {

@@ -223,21 +223,5 @@ internal class SmtRecordedDatatypeValues(
         error("$start does not hold itself")
     }
 
-    private fun depthOf(value: SmtValue): Int {
-        val pending = arrayListOf(value)
-        while (pending.isNotEmpty()) {
-            val next = pending.last()
-            val unknown = next.parts().filter { it.hasParts && IdentityKey(it) !in depths }
-            if (unknown.isNotEmpty()) {
-                pending += unknown
-                continue
-            }
-            pending.removeAt(pending.lastIndex)
-            val inside = next.parts().maxOfOrNull { depths[IdentityKey(it)] ?: 0 } ?: 0
-            depths[IdentityKey(next)] = if (next is SmtValue.Application) 1 + inside else inside
-        }
-        return depths.getValue(IdentityKey(value))
-    }
-
-    private val SmtValue.hasParts: Boolean get() = this is SmtValue.Application || this is SmtValue.Array
+    private fun depthOf(value: SmtValue): Int = datatypeValueDepth(value, depths) { values.checkpoint() }
 }

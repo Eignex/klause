@@ -82,7 +82,7 @@ class NValueClauseCompletionTest {
 
     @Test
     fun `class absorption should reassign a recipient through its maintained result domain`() {
-        for (protection in listOf("none", "pin", "owner", "domain")) {
+        for (protection in listOf("none", "pin", "domain")) {
             val p = intProblem(
                 arrayOf(
                     IntDomain(2, 3), IntDomain(0, 2),
@@ -104,10 +104,6 @@ class NValueClauseCompletionTest {
                 9,
                 0,
             )
-            if (protection == "owner") {
-                state.moveSink.setOwners(IntArray(9) { if (it == 2) 1 else -1 })
-                state.moveSink.proposer = 0
-            }
             state.assignAndRecompute(3, 2, 0, 1, 4, 3, 5, 5, 4)
             assertEquals(0L, state.cost)
             val coordinator = NValueClauseCompletion(state, state.moveSink, intArrayOf(1, 2, 3), 0)

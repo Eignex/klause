@@ -33,15 +33,6 @@ class SymmetricAllDifferentInvariantTest {
     }
 
     @Test
-    fun `seeding should construct the identity beyond the largest int`() {
-        val offset = Int.MAX_VALUE.toLong()
-        val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        assertEquals(listOf(offset, offset + 1), (0..1).map { state.assignment.intValue(it) })
-    }
-
-    @Test
     fun `repair should propose a mirror beyond the largest int`() {
         val offset = Int.MAX_VALUE.toLong()
         val state = LocalSearchState(LocalSearchModel.open(problem(size = 2, offset = Int.MAX_VALUE)), Random(0))

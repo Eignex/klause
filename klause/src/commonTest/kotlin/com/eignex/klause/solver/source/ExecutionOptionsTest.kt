@@ -231,7 +231,7 @@ class ExecutionOptionsTest {
                 ExecutionOption.seed(7L),
                 ExecutionOption.luby(17L),
                 ExecutionOption.dryRunSolver(true),
-                ExecutionOption.variableSelector(VarSelectorKind.LINUCB),
+                ExecutionOption.variableSelector(VarSelectorKind.VSIDS),
             ),
             randomSeed = 99L, cancellation = ExecutionControl.Never, nodeBudget = null, solveBudgetMillis = null,
             lpConfig = LpConfig.OFF, onEvent = null,

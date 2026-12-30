@@ -15,6 +15,9 @@ import com.eignex.klause.portfolio.SharedPools
 import com.eignex.klause.portfolio.SharedVarBounds
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.materializeAlone
+import com.eignex.klause.presolve.lpHarvestReporting
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
@@ -28,6 +31,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -46,7 +50,8 @@ class LpShavingTest {
         val engine = boundingEngine(
             p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
         )
-        assertEquals(listOf(0), engine.redundantConstraints(ExecutionControl.Never))
+        assertEquals(listOf(0), engine.redundantConstraintReductions(ExecutionControl.Never)
+            .droppedIndices.toIntArray().sorted())
     }
 
     @Test
@@ -58,7 +63,28 @@ class LpShavingTest {
         val engine = boundingEngine(
             p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
         )
-        assertEquals(emptyList(), engine.redundantConstraints(ExecutionControl.Never))
+        assertEquals(emptyList(), engine.redundantConstraintReductions(ExecutionControl.Never)
+            .droppedIndices.toIntArray().sorted())
+    }
+
+    @Test
+    fun `harvest should keep a necessary row when a coefficient is Long MIN_VALUE`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(-1L, 0L), IntDomain(0L, 2L)),
+            Linear(longArrayOf(Long.MIN_VALUE, -(1L shl 62)), intArrayOf(0, 1), LinearOp.LE, 0L),
+        ).bake()
+
+        val harvested = lpHarvestReporting(
+            problem,
+            LinearObjective(),
+            LpPlan(bounding = true, variableShaving = true),
+        )
+
+        assertEquals(0, harvested.report.constraintsRemoved)
+        val session = PropagationSession(harvested.problem)
+        val accepted = session.implyIntAtMost(0, -1L) !is PropagationResult.Unsat &&
+            session.implyIntAtMost(1, 0L) !is PropagationResult.Unsat
+        assertFalse(accepted)
     }
 
     @Test

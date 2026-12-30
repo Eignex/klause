@@ -56,32 +56,13 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         invariants = net
     }
 
-    private var ownerInt: IntArray? = null
-
-    /**
-     * Installs the implicit-solving owner map ([ImplicitSeeding.ownerInt]): an int move on an owned variable is
-     * dropped unless [proposer] is its owner, so generic sources never break an implicitly solved global. Null
-     * disables ownership.
-     */
-    fun setOwners(owners: IntArray?) {
-        ownerInt = owners
-    }
-
     internal fun setRestrictions(state: LocalSearchState) {
         setAssumptions(state.assumptions)
         setInvariants(state.invariants)
-        setOwners(state.seeding.ownerInt)
     }
 
-    /** The factor proposing into this sink, so its moves on variables it owns survive the owner filter, or
-     *  [NO_PROPOSER]. */
+    /** The factor proposing into this sink, or [NO_PROPOSER]. */
     var proposer: Int = NO_PROPOSER
-
-    private fun ownedByOther(varId: Int): Boolean {
-        val owners = ownerInt ?: return false
-        val owner = owners[varId]
-        return owner >= 0 && owner != proposer
-    }
 
     internal fun allowsBool(varId: Int): Boolean =
         !assumptions.isFrozenBool(varId) && invariants?.isDefinedBool(varId) != true
@@ -89,10 +70,9 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     internal fun allowsDefinedBool(varId: Int): Boolean = !assumptions.isFrozenBool(varId)
 
     internal fun allowsInt(varId: Int): Boolean =
-        !assumptions.isFrozenInt(varId) && invariants?.isDefinedInt(varId) != true && !ownedByOther(varId)
+        !assumptions.isFrozenInt(varId) && invariants?.isDefinedInt(varId) != true
 
-    internal fun allowsDefinedInt(varId: Int): Boolean =
-        !assumptions.isFrozenInt(varId) && !ownedByOther(varId)
+    internal fun allowsDefinedInt(varId: Int): Boolean = !assumptions.isFrozenInt(varId)
 
     /** Queue a Boolean-flip move on [varId]. */
     fun addBoolFlip(varId: Int) {
@@ -175,12 +155,11 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
 
     // Propagation recomputes defined vars, so parts targeting them are dropped individually.
     private fun withoutRedundantParts(parts: List<Move>): List<Move> {
-        val net = invariants
-        if (net == null && ownerInt == null) return parts
+        val net = invariants ?: return parts
         return parts.filter { p ->
             when (p) {
-                is Move.BoolFlip -> net?.isDefinedBool(p.varId) != true
-                is Move.IntSet -> net?.isDefinedInt(p.varId) != true && !ownedByOther(p.varId)
+                is Move.BoolFlip -> !net.isDefinedBool(p.varId)
+                is Move.IntSet -> !net.isDefinedInt(p.varId)
                 is Move.RealSet, is Move.Compound -> true
             }
         }

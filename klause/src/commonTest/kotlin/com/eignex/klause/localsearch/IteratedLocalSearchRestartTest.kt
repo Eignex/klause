@@ -134,7 +134,7 @@ class IteratedLocalSearchRestartTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L, 2L, 3L, 4L, 5L, 6L))
 
-        val result = LocalSearchSolver(problem.bake(), restartPolicy = policy, seedImplicitOnRestart = true)
+        val result = LocalSearchSolver(problem.bake(), restartPolicy = policy)
             .minimize(objective, LocalSearchParams(maxFlips = 200L, randomSeed = 1L))
 
         assertNotNull(result.assignment)

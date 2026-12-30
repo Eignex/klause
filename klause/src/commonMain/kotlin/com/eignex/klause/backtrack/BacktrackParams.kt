@@ -78,7 +78,7 @@ data class BacktrackParams(
     val recentWindow: Int = 0,
     /**
      * Luby restart base: when non-null, the search restarts from level 0 after
-     * `lubyN(restartIdx) * lubyRestartBase` decisions. Saved phases and the branch-and-bound bound survive
+     * `luby(restartIdx) * lubyRestartBase` decisions. Saved phases and the branch-and-bound bound survive
      * the restart. Must be positive; `null` (default) disables Luby restarts
      * (M. Luby, A. Sinclair, D. Zuckerman, "Optimal speedup of Las Vegas algorithms", Inf. Process. Lett. 47(4), 1993,
      * https://doi.org/10.1016/0020-0190(93)90029-9).
@@ -92,7 +92,7 @@ data class BacktrackParams(
     val adaptiveRestart: Boolean = false,
     /**
      * The exponential-moving-average variant of [adaptiveRestart]: a fast LBD average against a slow one, with
-     * the same trail-size blocking. See [EmaRestart]. Takes precedence over [adaptiveRestart] and
+     * the same trail-size blocking. Takes precedence over [adaptiveRestart] and
      * [lubyRestartBase]. Disabled by default.
      */
     val emaRestart: Boolean = false,

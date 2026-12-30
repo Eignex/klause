@@ -31,7 +31,7 @@ class TabuFilterTest {
             else sink.addPrimitive(MoveSink.keyOf(move), MoveSink.operandOf(move))
         }
         val output = IntArrayList()
-        filterSink(state, sink, IntArrayList().apply { for (i in moves.indices) add(i) }, output)
+        filterSink(state, sink, output)
         return List(output.size) { sink.moveAt(output[it]) }
     }
 

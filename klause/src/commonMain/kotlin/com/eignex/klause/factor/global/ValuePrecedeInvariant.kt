@@ -5,7 +5,6 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 
 internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, private val xs: IntArray) :
@@ -55,19 +54,6 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
             sink.addChannelingIntSet(state, xs[i], pick ?: return@attemptMoves false)
             true
         }
-    }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in xs.indices) {
-            val v = xs[i]
-            if (state.assumptions.isFrozenInt(v)) {
-                if (state.assignment.intValue(v) == t) return false
-                continue
-            }
-            val pick = state.rootDomains[v].firstCandidate(state) { it != t }
-            state.assignment.setInt(v, pick ?: return false)
-        }
-        return true
     }
 
     // The occurrences of `t` before the first `s`.

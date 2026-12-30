@@ -3,6 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -103,6 +104,39 @@ private fun Problem.bakeSelected(
         booleanLayout = sourceLayout,
     )
 }
+
+@Suppress("LongParameterList")
+internal fun Problem.bakedWithTrustedRoot(
+    domains: Array<IntDomain>,
+    deductions: PropagationResult,
+    complete: Boolean,
+    refuted: Boolean = deductions is PropagationResult.Unsat,
+    alreadyFolded: Boolean = true,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    selection: PreparedFactorProjections? = null,
+): BakedProblem = BakedProblem(
+    settings = this.settings,
+    semantics = this.semantics,
+    numBoolVars = numBoolVars,
+    numIntVars = numIntVars,
+    intDomains = domains,
+    factors = factors,
+    cancellation = cancellation,
+    alreadyFolded = alreadyFolded,
+    impliedFactorMask = impliedFactorMask,
+    hasSymmetryBreaking = hasSymmetryBreaking,
+    numRealVars = numRealVars,
+    realLower = realLower,
+    realUpper = realUpper,
+    modelBounds = intBounds,
+    rootDomainRefutation = refuted,
+    trustedRootDeductions = deductions,
+    trustedRootBakeComplete = complete,
+    projectionProviders = selection?.providers,
+    projectionSelection = selection?.let { it::projectedOnSameFactors },
+    skipFactorValidation = true,
+    booleanLayout = sourceLayout,
+)
 
 private fun Problem.quiescentNativeRoot(cancellation: ExecutionControl): PropagationResult? {
     if (!isClausal() || factors.any { (it as Clause).literals.size < 2 }) return null

@@ -1,5 +1,7 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -24,6 +26,7 @@ import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -31,6 +34,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -99,9 +103,67 @@ class SymmetryBreakingTest {
 
         val chains = Presolver.run(problem, symConfig).problem.factors.filterIsInstance<ValuePrecedeChain>()
 
-        assertEquals(1, chains.size)
-        assertEquals(listOf(0L, 2L, 4L), chains.single().values.toList())
-        assertTrue(chains.single().xs.contentEquals(intArrayOf(0, 1)))
+        assertEquals(2, chains.size)
+        val byValues = chains.associateBy { it.values.toList() }
+        assertTrue(byValues.getValue(listOf(0L, 2L, 4L)).xs.contentEquals(intArrayOf(0, 1, 2)))
+        assertTrue(byValues.getValue(listOf(1L, 3L)).xs.contentEquals(intArrayOf(2)))
+    }
+
+    @Test
+    fun `combining variable and value symmetry breaking should preserve satisfiability when wider columns exist`() {
+        // Variables: a,b in 1..3 (0,1), c,d in 1..2 (2,3), e,f in 3..4 (4,5).
+        val pairs = arrayOf(
+            intArrayOf(0, 2),
+            intArrayOf(1, 3),
+            intArrayOf(2, 3),
+            intArrayOf(4, 5),
+            intArrayOf(0, 4),
+            intArrayOf(0, 5),
+            intArrayOf(1, 4),
+            intArrayOf(1, 5),
+        )
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(1, 3),
+                IntDomain(1, 3),
+                IntDomain(1, 2),
+                IntDomain(1, 2),
+                IntDomain(3, 4),
+                IntDomain(3, 4),
+            ),
+            *Array(pairs.size) { AllDifferent(pairs[it]) },
+        ).bake()
+
+        val presolved = Presolver.run(problem, symConfig)
+        val solved = BacktrackSolver(presolved.problem).solve(BacktrackParams(randomSeed = 0L))
+        assertIs<SolveResult.Sat>(solved)
+        val lifted = presolved.reconstruct(solved.assignment)
+        for (pair in pairs) {
+            assertTrue(lifted.ints[pair[0]] != lifted.ints[pair[1]])
+        }
+        assertTrue(countFeasible(presolved.problem) in 1 until countFeasible(problem))
+    }
+
+    @Test
+    fun `value orbit wider than containing sequence should not cap columns that admit outside values`() {
+        val tuples = longArrayOf(
+            10L, 1L, 10L, 2L, 10L, 3L, 10L, 4L,
+            1L, 10L, 2L, 10L, 3L, 10L, 4L, 10L,
+        )
+        val domain = IntDomain(1L, 10L)
+            .excludeValue(5L).excludeValue(6L).excludeValue(7L).excludeValue(8L).excludeValue(9L)
+        val problem = intProblem(
+            arrayOf(domain, domain),
+            Table(intArrayOf(0, 1), tuples),
+        ).bake()
+
+        val presolved = Presolver.run(problem, symConfig)
+        val solved = BacktrackSolver(presolved.problem).solve(BacktrackParams(randomSeed = 0L))
+        assertIs<SolveResult.Sat>(solved)
+        val lifted = presolved.reconstruct(solved.assignment)
+        val valid = (lifted.ints[0] == 10L && lifted.ints[1] in 1L..4L) ||
+            (lifted.ints[1] == 10L && lifted.ints[0] in 1L..4L)
+        assertTrue(valid)
     }
 
     @Test

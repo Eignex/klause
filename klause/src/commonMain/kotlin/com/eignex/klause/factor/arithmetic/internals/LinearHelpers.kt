@@ -208,7 +208,7 @@ private fun citeBound(state: PropagationState, v: Int, lower: Boolean, seen: Int
     val d = state.intDomains[v]
     val root = state.rootDomains[v]
     if (if (lower) d.min <= root.min else d.max >= root.max) return
-    val lit = boundLiteralLiftedBy(state, v, lower, if (lower) d.min else d.max, step = 0L)
+    val lit = boundLiteralLiftedBy(state, v, lower, if (lower) d.min else d.max, step = 0UL)
     if (seen.add(lit)) out.add(lit)
 }
 
@@ -414,7 +414,7 @@ private fun liftedAntecedents(
         out.add(extraLit)
         seen.add(extraLit)
     }
-    var remaining = slack
+    var remaining = slack.coerceAtLeast(0L).toULong()
     for (k in 0 until cited.size) {
         state.work++
         val j = cited[order?.get(k) ?: k]
@@ -423,9 +423,11 @@ private fun liftedAntecedents(
         val citeMin = if (useLo) c > 0 else c < 0
         val b = bound[j]
         val orig = state.rootDomains[v]
-        val room = if (citeMin) b - orig.min else orig.max - b
-        val step = if (remaining > 0 && lift[j]) minOf(remaining / abs(c), room) else 0L
-        remaining -= step * abs(c)
+        // `citedTerms` guarantees `b` is strictly tighter than its root bound, so the unsigned gap is exact.
+        val room = if (citeMin) b.toULong() - orig.min.toULong() else orig.max.toULong() - b.toULong()
+        val magnitude = if (c >= 0L) c.toULong() else 0UL - c.toULong()
+        val step = if (remaining > 0UL && lift[j]) minOf(remaining / magnitude, room) else 0UL
+        remaining -= step * magnitude
         if (step == room) continue
         val lit = boundLiteralLiftedBy(state, v, citeMin, b, step)
         if (seen.add(lit)) out.add(lit)
@@ -461,11 +463,11 @@ private fun citedTerms(
     }
 }
 
-private fun boundLiteralLiftedBy(state: PropagationState, v: Int, citeMin: Boolean, b: Long, step: Long): Int =
+private fun boundLiteralLiftedBy(state: PropagationState, v: Int, citeMin: Boolean, b: Long, step: ULong): Int =
     if (citeMin) {
-        Lit.make(state.atomVarGe(v, b - step), false)
+        Lit.make(state.atomVarGe(v, (b.toULong() - step).toLong()), false)
     } else {
-        Lit.make(state.atomVarLe(v, b + step), false)
+        Lit.make(state.atomVarLe(v, (b.toULong() + step).toLong()), false)
     }
 
 private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: Int): Boolean {
@@ -510,15 +512,24 @@ private class CompactProgress : Trailed {
     }
 }
 
-private class CompactScan(val interruptible: Boolean) {
+internal interface CompactLinearRange {
+    val sumLo: Long
+    val sumHi: Long
+    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray?
+}
+
+private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
     private var scanned = 0
-    var sumLo = 0L
-    var sumHi = 0L
+    override var sumLo = 0L
+    override var sumHi = 0L
     var loOverflow = false
     var hiOverflow = false
     var productOverflow = false
-    var maxTermWidth = 0L
-    var termWidthOverflow = false
+
+    // Ordered Long endpoints span at most ULong.MAX_VALUE. The widest span also records overflow.
+    private var widest = 0uL
+    val maxTermWidth: Long get() = widest.toLong()
+    val termWidthOverflow: Boolean get() = maxTermWidth < 0L
     var enforcing = false
     var next = 0
     var feasibility: OverflowActivity? = null
@@ -570,12 +581,9 @@ private class CompactScan(val interruptible: Boolean) {
             val b = c * max
             val lo = if (a <= b) a else b
             val hi = if (a <= b) b else a
-            if (!termWidthOverflow) {
-                termWidthOverflow = subOverflows(hi, lo)
-                if (!termWidthOverflow && hi - lo > maxTermWidth) maxTermWidth = hi - lo
-            }
-            loOverflow = loOverflow || addOverflows(sumLo, lo)
-            hiOverflow = hiOverflow || addOverflows(sumHi, hi)
+            widest = maxOf(widest, (hi - lo).toULong())
+            loOverflow = loOverflow or addOverflows(sumLo, lo)
+            hiOverflow = hiOverflow or addOverflows(sumHi, hi)
             sumLo += lo
             sumHi += hi
         }
@@ -595,7 +603,7 @@ private class CompactScan(val interruptible: Boolean) {
         return true
     }
 
-    fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
+    override fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray? {
         if (state.currentLevel == 0 && !state.undoLogging) return null
         if (!interruptible) return state.composeIntVarAtomAntecedents(vars)
         val pending = reason ?: ExclusionReason(
@@ -750,8 +758,7 @@ internal fun propagateIndicatedCompactLinear(
     vars: IntArray,
     factorId: Int,
     resumable: Boolean,
-    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
-    onUnsettled: () -> Boolean?,
+    indicator: IndicatedLinearPropagator,
     effectiveOp: LinearOp?,
     effectiveBound: Long,
     complementOverflow: Boolean,
@@ -765,8 +772,8 @@ internal fun propagateIndicatedCompactLinear(
     return try {
         scan.sum(state, coeffs, vars)
         val settled = if (!scan.enforcing) {
-            settleOrStartIndicatedCompact(
-                state, vars, scan, onRange, onUnsettled, effectiveOp, complementOverflow,
+            scan.settleOrStartIndicatedCompact(
+                state, factorId, coeffs, indicator, effectiveOp, complementOverflow,
             )
         } else {
             null
@@ -794,27 +801,22 @@ internal fun propagateIndicatedCompactLinear(
 }
 
 @Suppress("LongParameterList")
-private fun settleOrStartIndicatedCompact(
+private fun CompactScan.settleOrStartIndicatedCompact(
     state: PropagationState,
-    vars: IntArray,
-    scan: CompactScan,
-    onRange: (lo: Long, hi: Long, allBoundsReason: () -> IntArray?) -> Boolean?,
-    onUnsettled: () -> Boolean?,
+    factorId: Int,
+    coeffs: LongArray,
+    indicator: IndicatedLinearPropagator,
     effectiveOp: LinearOp?,
     complementOverflow: Boolean,
 ): Boolean? {
-    val rangeSettled = if (!scan.productOverflow && !scan.loOverflow && !scan.hiOverflow) {
-        onRange(scan.sumLo, scan.sumHi) { scan.collectAllBoundsReason(state, vars) }
-    } else {
-        null
-    }
-    val decided = rangeSettled ?: onUnsettled()
+    val range = if (productOverflow || loOverflow || hiOverflow) null else this
+    val decided = indicator.settleCompact(state, factorId, coeffs, range)
     return when {
         decided != null -> decided
         effectiveOp == null -> true
         complementOverflow -> false
         else -> {
-            scan.enforcing = true
+            enforcing = true
             null
         }
     }

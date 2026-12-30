@@ -462,4 +462,30 @@ class PortfolioBuilderTest {
         assertEquals(2L, sample.intValue(0))
         assertEquals("2/3", sample.exactReals?.single().toString())
     }
+
+    @Test
+    fun `multi core mixed pools should defer heuristic hints until a heuristic factory materializes`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
+        var views = 0
+        val scenario = PortfolioScenario.parallel(4, Kind.COP)
+
+        val factories = PortfolioBuilder.factories(
+            problem,
+            scenario,
+            objective = null,
+            lsObjective = null,
+            definitionalSweep = null,
+            onEvent = null,
+            profile = problemProfileOf(problem, true),
+            sourceHints = {
+                views++
+                null
+            },
+        )
+
+        assertEquals(0, views)
+        val heuristic = factories.first { it.family != ArmFamily.Backtrack }
+        heuristic.materialize(0, 0L, null).close()
+        assertEquals(1, views)
+    }
 }

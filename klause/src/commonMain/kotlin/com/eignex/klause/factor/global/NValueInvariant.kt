@@ -5,15 +5,12 @@ import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.saturatedDistance
 
@@ -228,35 +225,6 @@ internal class NValueInvariant(
             true
         }
         eliminationMoves.propose(state, factorId, s.distinctCount, sink)
-    }
-
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        for (i in xs.indices) {
-            if (!presentNvInvFn(state, i)) continue
-            if (state.assumptions.isFrozenInt(xs[i])) continue
-            state.assignment.setInt(xs[i], state.rootDomains[xs[i]].min)
-        }
-        val distinct = distinctValues(state)
-        val nDom = state.rootDomains[n]
-        val target = when (mode) {
-            NValue.Mode.Eq -> distinct.toLong()
-            NValue.Mode.AtLeast -> nDom.floorOrNull(distinct.toLong()) ?: return false
-            NValue.Mode.AtMost -> nDom.ceilingOrNull(distinct.toLong()) ?: return false
-        }
-        if (state.assumptions.isFrozenInt(n)) return nvDegree(distinct, state.assignment.intValue(n)) == 0L
-        if (target !in nDom) return false
-        state.assignment.setInt(n, target)
-        if (xs.none { it == n }) return true
-        return nvDegree(distinctValues(state), target) == 0L
-    }
-
-    private fun distinctValues(state: LocalSearchState): Int {
-        val seen = LongHashSet()
-        for (i in xs.indices) {
-            val value = state.assignment.intValue(xs[i])
-            if (presentNvInvFn(state, i) && value !in exceptValues) seen.add(value)
-        }
-        return seen.size
     }
 
     fun nvDegree(distinct: Int, nVal: Long): Long = nValueDistance(mode, distinct.toLong(), nVal)

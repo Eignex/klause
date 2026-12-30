@@ -244,7 +244,6 @@ class LocalSearchEngineRestartTest {
                     LocalSearchModel.open(problem),
                     strategy = tracedWalk(trace),
                     restartPolicy = policy,
-                    seedImplicitOnRestart = true,
                 )
 
                 search.resumableSolve(LocalSearchParams(maxFlips = 12L, randomSeed = 7L)).use { handle ->
@@ -358,35 +357,5 @@ class LocalSearchEngineRestartTest {
 
         assertTrue(anchors.size > 1)
         assertTrue(anchors.drop(1).all { it?.bools?.single() == true })
-    }
-
-    @Test
-    fun `implicit restart seeding should preserve anchored restarts and still seed unanchored ones`() {
-        val problem = intProblem(
-            Array(4) { IntDomain(0, 3) },
-            AllDifferent(intArrayOf(0, 1, 2, 3)),
-        )
-        val model = LocalSearchModel.open(problem)
-        val probe = LocalSearchState(model, kotlin.random.Random(1))
-        probe.randomizeAssignment()
-        probe.seedImplicitFeasible()
-        val anchor = Sample(BooleanArray(0), LongArray(4) { probe.assignment.intValue(3 - it) })
-
-        val adaptive = AdaptivePerturbationRestart(maxFlipsBeforeRestart = 10, perturbationStrength = 0)
-        val adaptiveEngine = LocalSearchEngine(model, restartPolicy = adaptive, seedImplicitOnRestart = true)
-        val adaptiveState = LocalSearchState(model, kotlin.random.Random(1))
-        adaptiveState.assignAndRecompute(0, 0, 0, 0)
-        adaptiveEngine.restarts.restart(adaptiveState, bestSoFar = anchor)
-        assertEquals(anchor.ints.toList(), (0..3).map { adaptiveState.assignment.intValue(it) })
-        adaptiveEngine.restarts.restart(adaptiveState, bestSoFar = null)
-        assertEquals(0L, adaptiveState.cost)
-
-        val ils = IteratedLocalSearchRestart(maxFlipsBeforeRestart = 10, initialPerturbationStrength = 0)
-        val ilsEngine = LocalSearchEngine(model, restartPolicy = ils, seedImplicitOnRestart = true)
-        val ilsState = LocalSearchState(model, kotlin.random.Random(1))
-        ilsState.assignAndRecompute(0, 0, 0, 0)
-        ils.onLocalOptimum(ilsState, anchor, 1.0)
-        ilsEngine.restarts.restart(ilsState, bestSoFar = null)
-        assertEquals(anchor.ints.toList(), (0..3).map { ilsState.assignment.intValue(it) })
     }
 }

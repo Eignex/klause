@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
+import com.eignex.klause.util.postOrder
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -271,32 +272,16 @@ internal fun datatypeValueDepth(
     root: SmtValue,
     depths: MutableMap<IdentityKey, Int> = HashMap(),
     step: () -> Unit,
-): Int {
-    val work = ArrayDeque<SmtValue>()
-    work.addLast(root)
-    while (work.isNotEmpty()) {
-        step()
-        val node = work.last()
-        val key = IdentityKey(node)
-        if (key in depths) {
-            work.removeLast()
-            continue
-        }
-        val children = if (node is SmtValue.Application || node is SmtValue.Array) node.parts() else emptyList()
-        var missing = false
-        for (child in children) {
-            if (IdentityKey(child) !in depths) {
-                work.addLast(child)
-                missing = true
-            }
-        }
-        if (missing) continue
-        work.removeLast()
-        val inside = children.maxOfOrNull { depths.getValue(IdentityKey(it)) } ?: 0
-        if (node is SmtValue.Application && inside == Int.MAX_VALUE) throw SmtSourceCheckingUnavailable()
-        depths[key] = if (node is SmtValue.Application) inside + 1 else inside
-    }
-    return depths.getValue(IdentityKey(root))
+): Int = depths.postOrder(
+    root,
+    ::IdentityKey,
+    step,
+    { if (it is SmtValue.Application || it is SmtValue.Array) it.parts() else emptyList() },
+) { node, insides ->
+    val inside = insides.maxOrNull() ?: 0
+    if (node !is SmtValue.Application) return@postOrder inside
+    if (inside == Int.MAX_VALUE) throw SmtSourceCheckingUnavailable()
+    inside + 1
 }
 
 internal fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =

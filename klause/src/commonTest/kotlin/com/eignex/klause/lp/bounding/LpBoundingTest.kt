@@ -104,24 +104,22 @@ class LpBoundingTest : RuntimeInitializedTest() {
 
     @Test
     fun `automatic component points supply value ordering after the first incumbent`() {
-        for ((ownership, hasIncumbent) in listOf(false to false, false to true, true to false)) {
-            val expected = if (ownership) 1 else 0
+        for (hasIncumbent in listOf(false, true)) {
             val problem = Problem(0, 2, Array(2) { IntDomain(0, 5) },
                 List(128) { Linear(intArrayOf(1), intArrayOf(it % 2), LinearOp.GE, 1) })
             val sink = SolveStatsSink("component-point-hints")
             val hints = RecordedHints()
             LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1)),
-                LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false,
-                    componentOwnership = ownership)), sink).use { engine ->
+                LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false)), sink).use { engine ->
                 if (hasIncumbent) assertFalse(engine.componentGuidanceEvidence.permitsPoint(false, true) { _, _, _ -> })
                 engine.hasComponentHintIncumbent = { hasIncumbent }
                 val outcome = engine.safePrune(PropagationSession(problem), 1000.0, sink, hints = hints)
 
                 assertFalse(outcome.prune)
                 assertNotNull(outcome.basis)
-                assertEquals(expected, hints.points.size)
-                assertEquals(expected, hints.objectives.size)
-                assertEquals(if (!ownership && hasIncumbent) 1 else 0, hints.componentPoints)
+                assertEquals(0, hints.points.size)
+                assertEquals(0, hints.objectives.size)
+                assertEquals(if (hasIncumbent) 1 else 0, hints.componentPoints)
             }
         }
     }

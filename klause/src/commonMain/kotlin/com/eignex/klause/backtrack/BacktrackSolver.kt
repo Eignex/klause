@@ -273,9 +273,6 @@ class BacktrackSolver internal constructor(
         }
     }
 
-    internal fun openBooleanProof(params: BacktrackParams): BooleanSatisfactionRepair =
-        BooleanSatisfactionRepair(this, params)
-
     override fun describe(params: BacktrackParams): String {
         val lp = params.lpConfig?.let { "config" }
             ?: if (params.lpPlan.bounding) "bounding${if (params.lpPlan.variableShaving) "+shave" else ""}" else "off"

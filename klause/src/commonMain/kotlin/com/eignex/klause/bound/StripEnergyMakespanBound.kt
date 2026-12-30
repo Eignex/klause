@@ -1,13 +1,13 @@
 package com.eignex.klause.bound
 
 import com.eignex.klause.factor.scheduling.Cumulative
+import com.eignex.klause.factor.scheduling.DEFAULT_MAKESPAN_LINK_ROUNDS
 import com.eignex.klause.factor.scheduling.Diffn
+import com.eignex.klause.factor.scheduling.SchedulingView
+import com.eignex.klause.factor.scheduling.energeticRhs
+import com.eignex.klause.factor.scheduling.prepareMakespanLinks
+import com.eignex.klause.factor.scheduling.prepareSchedulingViews
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.relaxation.LpRelaxationTuning
-import com.eignex.klause.lp.relaxation.SchedulingView
-import com.eignex.klause.lp.relaxation.energeticRhs
-import com.eignex.klause.lp.relaxation.prepareMakespanLinks
-import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
@@ -34,7 +34,7 @@ internal class StripEnergyMakespanBound(
     private val problem: Problem,
     val objectiveVar: Int,
     deferred: Boolean = false,
-    private val makespanLinkRounds: Long = LpRelaxationTuning.DEFAULT.makespanLinkRounds,
+    private val makespanLinkRounds: Long = DEFAULT_MAKESPAN_LINK_ROUNDS,
 ) {
 
     private class Strip(

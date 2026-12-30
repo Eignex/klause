@@ -713,10 +713,8 @@ internal class RevisedSimplex(
                         n,
                         model.basisBoundStates(numericalMode),
                         status,
-                        model.takeUnless { numericalMode },
                         cancellation,
                         control,
-                        numericalMode = numericalMode,
                     )
                 } finally {
                     work.add(control.spentWork)
@@ -1885,8 +1883,11 @@ internal class RevisedSimplex(
                         pauseNumerical(progress.iterations)
                         CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
                     }
-                    perturbed || progress.dualCarriedPricingUsed ->
-                        finishCarriedDual(beta, progress, enforced, allowStoppedBound = !perturbed)
+                    perturbed || progress.dualCarriedPricingUsed || dualPhase.dualFeasibilityUncertain ->
+                        finishCarriedDual(
+                            beta, progress, enforced,
+                            allowStoppedBound = !perturbed && !dualPhase.dualFeasibilityUncertain,
+                        )
                     else -> finishOptimal(beta, progress, enforced)
                 }
             }
@@ -1924,7 +1925,9 @@ internal class RevisedSimplex(
             }
             DualPhaseResult.STOPPED -> {
                 val reason = checkNotNull(dualPhase.termination)
-                val bounded = if (!feasibilityOnly && dualPhase.publishStoppedBound) {
+                val bounded = if (!feasibilityOnly && dualPhase.publishStoppedBound &&
+                    !dualPhase.dualFeasibilityUncertain
+                ) {
                     boundOnly(beta, refresh = !dualPhase.betaCurrent)
                 } else {
                     null
@@ -2976,7 +2979,7 @@ internal class RevisedSimplex(
             model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
             canRetryUnscaled = allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress),
         )) {
-            PrimalPhaseResult.COMPLETE -> if (model.exactState == null && !primalFeasible(beta)) {
+            PrimalPhaseResult.COMPLETE -> if ((model.exactState == null || numericalMode) && !primalFeasible(beta)) {
                 numericalFailure = true
                 CoreStepOutcome.Done(null)
             } else {
@@ -2994,7 +2997,7 @@ internal class RevisedSimplex(
 
     private suspend fun finishPrimalRecession(beta: DoubleArray): FloatLpResult? {
         val ray = primalPhases.unboundedRay
-        if (model.exactState == null && ray != null) {
+        if ((model.exactState == null || numericalMode) && ray != null) {
             // Dropping tiny rates at finite sides can leave the direction outside the row nullspace.
             if (!primalFeasible(beta) || !recessionFitsRows(ray)) {
                 if (cancellation()) return stopped(LpFloatTermination.CANCELLED)

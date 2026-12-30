@@ -13,7 +13,9 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
+import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
 import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
@@ -26,6 +28,7 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -101,9 +104,15 @@ internal class NumericalIntegerLocalSearch(
         onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     ): OpenTheoryExecution {
         fun directed(value: BigFraction) = if (maximize) value.negated() else value
-        val minimized = if (maximize) objective.negated() else objective
+        val minimized = if (maximize) objective.copy(constant = 0L).negatedOrNull() else objective
+        if (minimized == null) {
+            return OpenTheoryExecution.Optimize(
+                OpenTheoryOptimum.Bounded(null, null, TerminationReason.Unsupported, SolveStats.EMPTY),
+                OpenEvidence(),
+            ).withSourceSemantics(source.semantics)
+        }
         return walk.optimize(minimized, onAccepted, { SourceValue.Rational(directed(it)) }) { sample ->
-            if (quadratic == null) minimized.evaluateExact(sample)
+            if (quadratic == null) directed(objective.evaluateExact(sample))
             else quadratic.evaluateExact(original(sample), controls.cancellation)?.let(::directed)
         }.withSourceSemantics(source.semantics)
     }

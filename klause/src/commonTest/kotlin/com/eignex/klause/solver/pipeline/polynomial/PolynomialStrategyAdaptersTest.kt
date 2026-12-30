@@ -624,6 +624,54 @@ class PolynomialStrategyAdaptersTest {
         assertEquals(BigFraction.ZERO, snapRational(0.0))
     }
 
+    @Test
+    fun `local search should use real column guidance on disjunctive models with explicit Booleans`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) " +
+                "(assert (or (and b (= (* x x) (- 1))) (and (not b) (= (* x x) 9)))) " +
+                "(assert (> x 0))",
+        ).realSource().pipelineRequest()
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(request.resolvedModel(), Assumptions.None))
+        assertTrue(lowered.model.problem.numBoolVars >= 1)
+        assertTrue(lowered.model.problem.numRealVars >= 1)
+
+        val sat = assertIs<OpenTheoryResult.Sat>(
+            OpenTheoryPipeline.execute(request, seededParams(maxFlips = 200), FiniteEngine.LOCAL_SEARCH).result,
+        )
+
+        val arithmetic = AlgebraicArithmetic()
+        val x = assertNotNull(sat.assignment.algebraicRealValue(0))
+        assertEquals(false, sat.assignment.boolValue(0))
+        assertEquals(0, arithmetic.compare(x, arithmetic.rational(BigFraction.ofLong(3))))
+    }
+
+    @Test
+    fun `polynomial real completion should report refuting factors and cache discrete conflict cores`() {
+        val request = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) " +
+                "(assert (or (and b (= (* x x) (- 1))) (and (not b) (= (* x x) 4))))",
+        ).realSource().pipelineRequest()
+        val shared = request.resolvedModel()
+        val lowered = assertNotNull(buildPolynomialRealLocalSearchModel(shared, Assumptions.None))
+        val pointCheck = FinitePointCheck(shared.finite.bake(), shared.finiteEnforcingFactors)
+        shared.service.invocation().use { invocation ->
+            val completion = polynomialRealCompletion(
+                shared, invocation, pointCheck, Assumptions.None, shared.finiteEnforcingFactors,
+                ExecutionControl.Never, lsProblem = lowered.model.problem,
+            ) { it }
+            val bad = Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(2.0))
+
+            val first = assertIs<Completion.Refuted>(completion.complete(bad, ExecutionControl.Never))
+            val workAfterFirst = invocation.stats.workSpent
+            val secondBad = Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(5.0))
+            val second = assertIs<Completion.Refuted>(completion.complete(secondBad, ExecutionControl.Never))
+
+            assertTrue(first.factors.isNotEmpty())
+            assertEquals(workAfterFirst, invocation.stats.workSpent)
+            assertTrue(second.factors.isEmpty())
+        }
+    }
+
     // The real column is one and equals its product with the first integer column, which must therefore be one.
     private fun unitProduct(vararg domains: IntDomain) = realProblem(
         Product.mixed(0, 0, 0),

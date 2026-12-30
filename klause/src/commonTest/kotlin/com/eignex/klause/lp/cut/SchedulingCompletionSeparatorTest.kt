@@ -68,7 +68,7 @@ class SchedulingCompletionSeparatorTest {
             Cumulative.unary(intArrayOf(3, 4), longArrayOf(2, 2)),
         ), openIntHi = booleanArrayOf(false, false, true, false, false))
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0, 1, 1))
-        val plan = LpPlan(bounding = true, cuts = true, componentOwnership = true, gomory = false, mir = false)
+        val plan = LpPlan(bounding = true, cuts = true, gomory = false, mir = false)
         LpEngine(problem, objective, LpParams(lpPlan = plan),
             SolveStatsSink("open-scheduling-root-bound")).use { engine ->
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))
@@ -95,7 +95,7 @@ class SchedulingCompletionSeparatorTest {
             openIntHi = BooleanArray(7) { it == 2 })
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 0, 1, 1, 1, 1),
             realCoefficients = doubleArrayOf(1.0))
-        val plan = LpPlan(componentOwnership = true)
+        val plan = LpPlan()
         LpEngine(problem, objective, LpParams(lpPlan = plan, lpConfig = LpConfig.AGGRESSIVE),
             SolveStatsSink("open-mixed-scheduling-root-bound")).use { engine ->
             val relaxer = assertNotNull(engine.harvestRootRelaxation(ExecutionControl.Never))

@@ -16,7 +16,6 @@ import com.eignex.klause.lp.relaxation.LpRetainedCuts
 import com.eignex.klause.lp.relaxation.LpRetainedSources
 import com.eignex.klause.lp.relaxation.LpSourceEdit
 import com.eignex.klause.lp.relaxation.RelaxationDomains
-import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.authoritativeWithTemplates
 import com.eignex.klause.lp.relaxation.withModel
@@ -38,7 +37,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
     private var shared: SearchContext? = null
     private var feasibility = false
     private var persistentState = false
-    private var sourceRoot = false
     private var sourceRelaxer: CpToLpRelaxation? = null
     private var sources: LpRetainedSources? = null
     private var usesFixedBase = false
@@ -89,23 +87,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (!persistentState) engine.propagator.reset()
     }
 
-    // The source-root probe asserts no search restriction; live adoption checks every changed bound.
-    fun retainRootProbe(probe: PropagationSession?): Boolean {
-        val target = sharedNative ?: return false
-        val sameSource = if (probe == null) sourceRoot && native == null
-        else native === probe && probe.problem === engine.problem && probe.decisionLevel == 0
-        if (!engine.retainedRootEnabled || !sameSource || !persistentState ||
-            target.problem !== engine.problem || target.decisionLevel != 0 || shared?.decisionLevel != 0 ||
-            engine.propagator.state?.depth != 0
-        ) return false
-        native = target
-        sourceRoot = false
-        return true
-    }
-
     fun localModel() {
         persistentState = false
-        sourceRoot = false
         usesFixedBase = false
         currentModel = null
         sourceRelaxer = null
@@ -150,40 +133,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         currentModel = rebound.model
         persistentState = true
         return rebound
-    }
-
-    fun isSourceRoot(base: LpRelaxation): Boolean {
-        val state = engine.propagator.state ?: return false
-        return sourceRoot && native == null && currentModel === base.model && state.depth == 0 &&
-            base.model.exactState === state
-    }
-
-    fun sourceRootRelaxation(base: LpRelaxation, cancellation: ExecutionControl): LpRelaxation? {
-        reset()
-        if (!install(base, cancellation) || cancellation()) return null
-        val model = requireNotNull(engine.propagator.state).ownerWorkingModel() ?: return null
-        sourceRoot = true
-        return publish(base.withModel(model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork)))
-    }
-
-    fun sourceRootRelaxation(relaxer: CpToLpRelaxation, cancellation: ExecutionControl): LpRelaxation? {
-        reset()
-        sourceRelaxer = relaxer
-        val retained = LpRetainedSources(engine.problem, relaxer).also { sources = it }
-        val core = engine.propagator
-        if (!core.install(retained, LpRetainedSources.emptyModel())) return null
-        val domains = RootDomains(engine.problem)
-        val edit = retained.prepareCharged(domains, cancellation) ?: return null
-        if (cancellation() || !core.editSources(edit) { _, _ -> SearchAtomPremise.Unavailable } || cancellation()) {
-            return null
-        }
-        sourceRoot = true
-        return publish(retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork))
-    }
-
-    fun sourceRootCuts(base: LpRelaxation, selected: List<Cut>, cancellation: ExecutionControl): LpRelaxation? {
-        if (!sourceRoot || native != null || currentModel !== base.model) return null
-        return applyCuts(base, base.sourceMap ?: return null, selected, null, cancellation)
     }
 
     fun relaxation(relaxer: CpToLpRelaxation, session: PropagationSession): LpRelaxation? {
@@ -256,7 +205,6 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             cuts = newCuts()
             fixedColumnBounds = null
             native = session
-            sourceRoot = false
         }
         val core = engine.propagator
         if (!persistentState) core.reset()

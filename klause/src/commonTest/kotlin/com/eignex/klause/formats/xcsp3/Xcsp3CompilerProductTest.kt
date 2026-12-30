@@ -178,7 +178,7 @@ class Xcsp3CompilerProductTest {
 
     @Test
     fun `literal product moves should respect output domains pins and implicit owners`() {
-        for (protection in listOf("domain", "pin", "owner", "channel pin", "Boolean pin")) {
+        for (protection in listOf("domain", "pin", "channel pin", "Boolean pin")) {
             val upper = if (protection == "domain") 2 else 3
             val parsed = Xcsp3.parse(
                 """<instance><variables><var id="choice">0..2</var><var id="duration">0..$upper</var>
@@ -200,9 +200,6 @@ class Xcsp3CompilerProductTest {
             pins.forEachBool { id, value -> state.assignment.setBool(id, value) }
             state.assignment.setInt(0, 1L)
             if (protection == "pin") state.assignment.setInt(1, 1L)
-            if (protection == "owner") {
-                state.moveSink.setOwners(IntArray(problem.numIntVars) { if (it == 1) 7 else -1 })
-            }
             sweep.sweepPinned(state.assignment, state.rootDomains, problem.factors, pins)
             state.recompute()
             val before = state.cost

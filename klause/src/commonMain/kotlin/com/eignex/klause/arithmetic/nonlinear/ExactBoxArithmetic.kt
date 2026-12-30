@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.transcendental.atanRelaxation
 import com.eignex.klause.arithmetic.transcendental.expRelaxation
 import com.eignex.klause.arithmetic.transcendental.logRelaxation
 import com.eignex.klause.arithmetic.transcendental.trigRelaxation
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 

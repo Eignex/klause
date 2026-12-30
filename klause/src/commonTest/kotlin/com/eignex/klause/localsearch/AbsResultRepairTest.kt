@@ -53,7 +53,7 @@ class AbsResultRepairTest {
     }
 
     @Test
-    fun `absolute value repairs should preserve holes frozen inputs and implicit owners`() {
+    fun `absolute value repairs should preserve holes and frozen inputs`() {
         val source = intProblem(Abs(0, 1), IntDomain(-3, 3).excludeValue(2), IntDomain(0, 3))
         val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
         state.invariants = assertNotNull(DefinitionalSweep.infer(source)).network(2, 0)
@@ -63,10 +63,6 @@ class AbsResultRepairTest {
         assertEquals(listOf(Move.IntSet(0, -2)), sink.list)
         sink.clear()
         sink.setAssumptions(Assumptions(ints = mapOf(0 to 3L)))
-        sink.addChannelingIntSet(state, 1, 2)
-        assertTrue(sink.list.isEmpty())
-        sink.setAssumptions(Assumptions.None)
-        sink.setOwners(intArrayOf(7, -1))
         sink.addChannelingIntSet(state, 1, 2)
         assertTrue(sink.list.isEmpty())
     }

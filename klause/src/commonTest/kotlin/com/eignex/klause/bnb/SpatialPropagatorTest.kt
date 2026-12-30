@@ -1,7 +1,7 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.ir.NonlinearOperator
 import kotlin.test.Test
 import kotlin.test.assertIs
 

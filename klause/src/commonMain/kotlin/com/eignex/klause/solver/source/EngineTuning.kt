@@ -291,8 +291,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },
         intTuningField("lp-guidance-max-candidates", min = 0) { t, v -> t.copy(lpGuidanceMaxCandidates = v) },
-        longTuningField("lb-tree-budget", min = 0L) { t, v -> t.copy(lbTreeBudget = v) },
-        longTuningField("root-crash-work-limit", min = 1L) { t, v -> t.copy(rootCrashWorkLimit = v) },
         intTuningField("directional-history-max-depth", min = 0) { t, v -> t.copy(directionalHistoryMaxDepth = v) },
         longTuningField("checked-history-work-share", min = 1L) { t, v -> t.copy(checkedHistoryWorkShare = v) },
         longTuningField("checked-history-min-work", min = 0L) { t, v -> t.copy(checkedHistoryMinWork = v) },
@@ -303,12 +301,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
             t.copy(pumpAssemblyMaxStorageUnits = v)
         },
         longTuningField("pump-component-storage-bytes", min = 0L) { t, v -> t.copy(pumpComponentStorageBytes = v) },
-        doubleTuningField("regression-prop-squash", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(regressionPropSquash = v)
-        },
-        doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(regressionActivityDecay = v)
-        },
     ) + BACKTRACK_PARAM_FIELDS.map { field ->
         TuningField<BacktrackTuning>(field.key) { engine, raw ->
             val edit = field.edit(engine, raw)
@@ -321,7 +313,9 @@ internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSche
     engine = "portfolio",
     fields = listOf(
         longTuningField("slice-work", min = 1L) { t, v -> t.copy(sliceWork = v) },
-        longTuningField("slice-max-work", min = 1L) { t, v -> t.copy(maxSliceWork = v) },
+        longTuningField("slice-max-work", min = 1L) { t, v ->
+            t.copy(maxSliceWork = v, explicitMaxSliceWork = true)
+        },
         doubleTuningField("slice-growth", min = 1.0) { t, v -> t.copy(sliceGrowth = v) },
         doubleTuningField("phase-retention", min = 0.0, max = 1.0) { t, v -> t.copy(phaseRetention = v) },
         intTuningField("reseed-stale-threshold", min = 0) { t, v -> t.copy(reseedStaleThreshold = v) },
@@ -415,16 +409,11 @@ private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
     },
     intTuningField("work-budget-shrink-scale", min = 1) { t, v -> t.copy(workBudgetShrinkScale = v) },
     intTuningField("gated-update-limit", min = 1) { t, v -> t.copy(gatedUpdateLimit = v) },
-    longTuningField("sparse-lp-max-work", min = 0L) { t, v -> t.copy(sparseLpMaxWork = v) },
-    longTuningField("sparse-lp-max-factor-entries", min = 0L) { t, v -> t.copy(sparseLpMaxFactorEntries = v) },
-    longTuningField("sparse-lp-max-factor-work", min = 0L) { t, v -> t.copy(sparseLpMaxFactorWork = v) },
-    longTuningField("sparse-lp-max-preparation-work", min = 0L) { t, v -> t.copy(sparseLpMaxPreparationWork = v) },
     longTuningField("root-primal-guidance-bytes", min = 0L) { t, v -> t.copy(rootPrimalGuidanceBytes = v) },
     longTuningField("root-progress-check-work", min = 0L) { t, v -> t.copy(rootProgressCheckWork = v) },
     intTuningField("gomory-cuts-per-round", min = 0) { t, v -> t.copy(gomoryCutsPerRound = v) },
     intTuningField("search-cut-rounds", min = 0) { t, v -> t.copy(searchCutRounds = v) },
     intTuningField("min-row-generation-batch", min = 1) { t, v -> t.copy(minRowGenerationBatch = v) },
-    longTuningField("max-proof-row-bytes", min = 0L) { t, v -> t.copy(maxProofRowBytes = v) },
     intTuningField("lp-nogood-pool-default-cap", min = 0) { t, v -> t.copy(lpNogoodPoolDefaultCap = v) },
     intTuningField("shave-max-iters", min = 0) { t, v -> t.copy(shaveMaxIters = v) },
     intTuningField("obbt-max-vars", min = 0) { t, v -> t.copy(obbtMaxVars = v) },

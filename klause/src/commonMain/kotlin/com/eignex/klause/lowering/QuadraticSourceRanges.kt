@@ -1,13 +1,13 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
-import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.ir.LinearSourceVariable
+import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceLogisticFunction
+import com.eignex.klause.ir.toNonlinearOperator
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.finiteFloatInterval

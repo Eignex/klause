@@ -26,9 +26,13 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.PolynomialConflictCore
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
@@ -84,30 +88,48 @@ internal fun snapRational(value: Double, maxDenominator: Long = QFNRA_LS_SNAP_MA
     return BigFraction.of(bigIntOf(if (neg) -bestP else bestP), bigIntOf(bestQ))
 }
 
-// Lowers the constraints of a model without discrete variables into a local search guide, so that the engine's
-// continuous polish descends over real coordinates before a point is snapped for the exact check. Null when the model
-// has discrete variables or gives the search no real constraint.
-internal fun buildPolynomialRealLocalSearchModel(shared: SharedPolynomialModel): SymbolicLocalSearchModel? {
+// Lowers the polynomial constraints of a real or mixed discrete-real model into a local search guide so that
+// continuous polish descends over real coordinates alongside discrete choices before snapping for the exact check.
+// Null when the model has no real variables or gives the search no real constraint.
+internal fun buildPolynomialRealLocalSearchModel(
+    shared: SharedPolynomialModel,
+    assumptions: Assumptions = Assumptions.None,
+): SymbolicLocalSearchModel? {
     val source = shared.source
-    if (source.numBoolVars > 0 || source.numIntVars > 0 || source.numRealVars == 0) return null
-    val columns = SourceColumns(emptyList(), source.realLower.indices.toList(), PolynomialCondition()) { null }
+    if (source.numRealVars == 0) return null
+    val intCoords = List(source.numIntVars) { shared.integerColumns[it] ?: -(it + 1) }
+    val columns = SourceColumns(intCoords, source.realLower.indices.toList(), PolynomialCondition()) { null }
+    for (id in 0 until source.numIntVars) {
+        columns.intLowers[id] = if (source.intBounds.hasLower(id)) source.intBounds.lower(id) else null
+        columns.intUppers[id] = if (source.intBounds.hasUpper(id)) source.intBounds.upper(id) else null
+    }
     for (id in 0 until source.numRealVars) {
         columns.realLowers[id] = source.realLower[id]
         columns.realUppers[id] = source.realUpper[id]
     }
-    val guide = PolynomialRealGuide(columns)
+    val variables = HashMap<Int, GuideForm>(source.numRealVars + shared.integerColumns.size).apply {
+        for (id in 0 until source.numRealVars) put(id, column(Term.ofRealVar(id)))
+        for ((intId, coord) in shared.integerColumns) put(coord, column(Term.ofIntVar(intId)))
+    }
+    val guide = PolynomialRealGuide(columns, source.numBoolVars, variables)
     guide.lower(shared.service.formula)
     if (guide.factors.none { it.variables.reals.isNotEmpty() }) return null
     val problem = columns.problem(guide.boolCount, shared.finite.factors.toList() + guide.factors, source.semantics)
     val lsModel = LocalSearchModel.open(problem)
     if (!localSearchSupports(lsModel, completes = true)) return null
-    val bools = BooleanArray(guide.boolCount)
+    val bools = BooleanArray(guide.boolCount) { id ->
+        if (id < source.numBoolVars) assumptions.boolValueOrNull(id) ?: false else false
+    }
+    val ints = LongArray(source.numIntVars) { id ->
+        lsModel.domains[id].clamp(assumptions.intValueOrNull(id) ?: 0L)
+    }
     return SymbolicLocalSearchModel(
         model = lsModel,
-        initialAssignment = Sample(bools, LongArray(0), columns.realSeed(bools, LongArray(0), guide.realSteps)),
+        initialAssignment = Sample(bools, ints, columns.realSeed(bools, ints, guide.realSteps)),
         wideIntPins = emptyMap(),
-        sourceIntCount = 0,
+        sourceIntCount = source.numIntVars,
         sourceRealCount = source.numRealVars,
+        updateAuxReals = { sample, reals -> for (step in guide.realSteps) step(sample, reals) },
     )
 }
 
@@ -136,6 +158,95 @@ private fun snapRealCoordinates(source: Problem, candidate: Sample): SnappedReal
     return SnappedRealPoint(snapped, lowerBounds, upperBounds)
 }
 
+// Cached sound conflict core over discrete Boolean and integer pins, allowing later candidates that repeat
+// the same conflicting discrete choices to skip redundant exact CAD queries.
+internal class RefutedDiscreteCore(
+    private val bools: Map<Int, Boolean>,
+    private val lower: Map<Int, BigFraction>,
+    private val upper: Map<Int, BigFraction>,
+) {
+    fun matches(condition: PolynomialCondition): Boolean {
+        for ((id, value) in bools) if (condition.bools[id] != value) return false
+        for ((col, bound) in lower) {
+            val candidate = condition.lower[col] ?: return false
+            if (candidate < bound) return false
+        }
+        for ((col, bound) in upper) {
+            val candidate = condition.upper[col] ?: return false
+            if (candidate > bound) return false
+        }
+        return true
+    }
+
+    fun matches(boolValues: BooleanArray, intPins: Map<Int, BigFraction>): Boolean {
+        for ((id, value) in bools) if (id !in boolValues.indices || boolValues[id] != value) return false
+        for ((col, bound) in lower) {
+            val candidate = intPins[col] ?: return false
+            if (candidate < bound) return false
+        }
+        for ((col, bound) in upper) {
+            val candidate = intPins[col] ?: return false
+            if (candidate > bound) return false
+        }
+        return true
+    }
+
+    companion object {
+        fun of(condition: PolynomialCondition, core: PolynomialConflictCore): RefutedDiscreteCore =
+            RefutedDiscreteCore(
+                bools = buildMap(core.bools.size) {
+                    for (id in core.bools) condition.bools[id]?.let { put(id, it) }
+                },
+                lower = buildMap(core.lower.size) {
+                    for (col in core.lower) condition.lower[col]?.let { put(col, it) }
+                },
+                upper = buildMap(core.upper.size) {
+                    for (col in core.upper) condition.upper[col]?.let { put(col, it) }
+                },
+            )
+    }
+}
+
+internal fun recordBoundedCore(cache: ArrayDeque<RefutedDiscreteCore>, core: RefutedDiscreteCore) {
+    if (cache.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) cache.removeFirst()
+    cache.addLast(core)
+}
+
+internal fun conflictCoreFactors(
+    problem: Problem,
+    integerColumns: Map<Int, Int>,
+    core: PolynomialConflictCore?,
+    includeReals: Boolean,
+): IntArray {
+    if (core == null) return emptyIntArray()
+    val conflictBools = IntHashSet()
+    for (b in core.bools) conflictBools.add(b)
+    val coordToInt = if (integerColumns.isEmpty()) emptyMap() else {
+        HashMap<Int, Int>(integerColumns.size).apply {
+            for ((intId, col) in integerColumns) put(col, intId)
+        }
+    }
+    val conflictInts = IntHashSet()
+    val conflictReals = IntHashSet()
+    fun recordCoord(col: Int) {
+        val intId = coordToInt[col]
+        if (intId != null) conflictInts.add(intId)
+        else if (includeReals && col in 0 until problem.numRealVars) conflictReals.add(col)
+    }
+    for (col in core.lower) recordCoord(col)
+    for (col in core.upper) recordCoord(col)
+    if (conflictBools.isEmpty() && conflictInts.isEmpty() && conflictReals.isEmpty()) return emptyIntArray()
+    val matched = IntArrayList()
+    for (id in problem.factors.indices) {
+        val factor = problem.factors[id]
+        val touchesBool = !conflictBools.isEmpty() && factor.boolVars.any { it in conflictBools }
+        val touchesInt = !conflictInts.isEmpty() && factor.intVars.any { it in conflictInts }
+        val touchesReal = !conflictReals.isEmpty() && factor.variables.reals.any { it in conflictReals }
+        if (touchesBool || touchesInt || touchesReal) matched.add(id)
+    }
+    return matched.toIntArray()
+}
+
 // Completes a real-column local-search candidate against exact `QfNra`: tries a continued-fraction rational
 // point first, then a narrow isolating rational box around the candidate so irrational algebraic roots can be
 // certified without a global decomposition.
@@ -148,9 +259,11 @@ internal fun polynomialRealCompletion(
     enforcingFactors: Set<Int>,
     lifetimeStop: ExecutionControl,
     initialBoxWork: Long = QFNRA_LS_BOX_WORK_INITIAL,
+    lsProblem: Problem? = null,
     certified: (Sample) -> Sample,
 ): CandidateCompletion {
     var boxWorkAllowance = initialBoxWork.coerceAtLeast(1L)
+    val refutedCores = ArrayDeque<RefutedDiscreteCore>()
     return CandidateCompletion { candidate, stop ->
         val activeStop = lifetimeStop or stop
         val source = shared.source
@@ -165,6 +278,9 @@ internal fun polynomialRealCompletion(
         }
         val boolPins = (0 until source.numBoolVars).associateWith { bools[it] }
         val intPins = shared.integerColumns.map { (id, column) -> column to BigFraction.ofLong(ints[id]) }.toMap()
+        if (!activeStop() && refutedCores.any { it.matches(bools, intPins) }) {
+            return@CandidateCompletion Completion.Refuted(emptyIntArray(), work = 1L)
+        }
         val workBefore = invocation.stats.workSpent
         val pointPins = LinkedHashMap<Int, BigFraction>(intPins.size + source.numRealVars).apply {
             putAll(intPins)
@@ -185,13 +301,27 @@ internal fun polynomialRealCompletion(
         val boxStartWork = invocation.stats.workSpent
         val boxLimit = boxWorkAllowance
         val boxStop = activeStop or ExecutionControl { invocation.stats.workSpent - boxStartWork >= boxLimit }
-        when (val boxQuery = invocation.check(isolatingBoxCondition(boolPins, intPins, snappedPoint), boxStop)) {
+        val boxCondition = isolatingBoxCondition(boolPins, intPins, snappedPoint)
+        when (val boxQuery = invocation.check(boxCondition, boxStop, collectConflictCore = true)) {
             is QfNraResult.Satisfiable -> buildRealWitness(
                 shared, candidate, bools, ints, boxQuery, invocation.stats.workSpent - workBefore, certified,
             )
-            is QfNraResult.Unsatisfiable -> Completion.Refuted(
-                work = completionMoves(invocation.stats.workSpent - workBefore),
-            )
+            is QfNraResult.Unsatisfiable -> {
+                val core = boxQuery.conflictCore
+                if (core != null &&
+                    core.lower.none { it in 0 until source.numRealVars } &&
+                    core.upper.none { it in 0 until source.numRealVars }
+                ) {
+                    recordBoundedCore(refutedCores, RefutedDiscreteCore.of(boxCondition, core))
+                }
+                val factors = lsProblem?.let {
+                    conflictCoreFactors(it, shared.integerColumns, core, includeReals = true)
+                } ?: emptyIntArray()
+                Completion.Refuted(
+                    factors = factors,
+                    work = completionMoves(invocation.stats.workSpent - workBefore),
+                )
+            }
             is QfNraResult.Unknown -> {
                 if (!activeStop() && invocation.stats.workSpent - boxStartWork >= boxLimit) {
                     boxWorkAllowance = minOf(boxWorkAllowance, Long.MAX_VALUE / 2L) * 2L
@@ -239,7 +369,7 @@ private fun checkDiscretePart(
     if (enforcingFactors.isEmpty() && assumptions.isEmpty && assumptions.deductions.isEmpty) return null
     val discreteSample = Sample(bools, ints, DoubleArray(source.numRealVars))
     return when (pointCheck.check(Candidate(discreteSample, Unit), stop, assumptions)) {
-        is Verification.Rejected -> Completion.Refuted(work = 1)
+        is Verification.Rejected -> Completion.Refuted(enforcingFactors.toIntArray(), work = 1)
         is Verification.Indeterminate -> Completion.Undecided(work = 1)
         is Verification.Accepted -> null
     }
@@ -276,16 +406,16 @@ private fun relationToLinearOp(relation: PolynomialRelation): LinearOp? = when (
 // The formula as a relaxed guide: an atom or subformula is only implied by its guard, disequalities are left out and
 // strict rows are closed, so every exact solution keeps violation zero and exact completion enforces the rest.
 @Suppress("TooManyFunctions")
-private class PolynomialRealGuide(columns: SourceColumns) {
+private class PolynomialRealGuide(
+    columns: SourceColumns,
+    initialBoolCount: Int,
+    variables: MutableMap<Int, GuideForm>,
+) {
     val factors = ArrayList<Factor>()
     val realSteps = ArrayList<(Sample, DoubleArray) -> Unit>()
-    var boolCount = 0
+    var boolCount = initialBoolCount
         private set
-    private val forms = PolynomialGuideTerms(
-        columns, factors, realSteps,
-        columns.realLowers.indices.associateWithTo(HashMap<Int, GuideForm>()) { column(Term.ofRealVar(it)) },
-        step = {}, relaxed = true,
-    )
+    private val forms = PolynomialGuideTerms(columns, factors, realSteps, variables, step = {}, relaxed = true)
 
     private data class VisitKey(val formula: PolynomialRealFormula, val negated: Boolean, val guard: Int)
 

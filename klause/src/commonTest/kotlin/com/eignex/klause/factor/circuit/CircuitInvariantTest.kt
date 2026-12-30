@@ -11,7 +11,6 @@ import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class CircuitInvariantTest {
 
@@ -138,21 +137,5 @@ class CircuitInvariantTest {
             assertEquals(oracle.cost, state.cost, "step=$index cost mismatch")
             assertEquals(oracle.cost - before, predicted.toLong(), "step=$index delta mismatch")
         }
-    }
-
-    @Test
-    fun `circuit seedFeasible should find a valid tour when canonical 0 to n cycle is forbidden`() {
-        val n = 5
-        // Forbid i -> (i + 1) % n for every node; i -> (i + 2) % n forms a valid 5-cycle.
-        val domains = Array(n) { i ->
-            val forbidden = ((i + 1) % n).toLong()
-            IntDomain(0, (n - 1).toLong()).excludeValue(i.toLong()).excludeValue(forbidden)
-        }
-        val problem = intProblem(Circuit(succ = IntArray(n) { it }), *domains).bake()
-        val state = LocalSearchState(problem, Random(7))
-
-        assertTrue(state.factors[0].seedFeasible(state, 0))
-        state.recompute()
-        assertEquals(0L, state.cost)
     }
 }

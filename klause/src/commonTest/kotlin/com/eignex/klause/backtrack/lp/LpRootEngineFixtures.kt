@@ -17,8 +17,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 internal val probePlan = LpPlan(bounding = true, probe = true)
-internal val componentProbePlan = probePlan.copy(componentOwnership = true)
-internal val uncutProbePlan = componentProbePlan.copy(rootCutHarvest = false)
+internal val uncutProbePlan = probePlan.copy(rootCutHarvest = false)
 
 internal fun coveredPair() =
     intProblem(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1), IntDomain(0, 1), IntDomain(0, 1))

@@ -42,13 +42,39 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
 ) = with(engine) {
     val state = newMinimizeState(guide, params, effectiveAssumptions, warm, checkpoint, timing, scorer)
     val scored = state.scoredGuide
-    val weighted = state.weightedScoring
     val holding = if (scored != null && completesByDefault(scorer)) {
         HeldRealCompletion(problem, scored::heldReals, model.selection ?: problem.selectedFactorProjections())
     } else null
+    try {
+        runMinimizeLoop(
+            engine, state, holding, objective, params, effectiveAssumptions, warm, sink,
+            checkpoint, onFinished, timing, scorer,
+        )
+    } finally {
+        holding?.close()
+    }
+}
+
+@Suppress("LongParameterList")
+private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
+    engine: LocalSearchEngine,
+    state: LocalSearchState,
+    holding: HeldRealCompletion?,
+    objective: Objective,
+    params: LocalSearchParams,
+    effectiveAssumptions: Assumptions,
+    warm: WarmState?,
+    sink: SolveStatsSink,
+    checkpoint: LocalSearchCheckpoint?,
+    onFinished: () -> Unit,
+    timing: LocalSearchPhaseTimer?,
+    scorer: ObjectiveScorer?,
+) = with(engine) {
+    val scored = state.scoredGuide
+    val weighted = state.weightedScoring
     val completer: CandidateCompletion? = holding ?: completion
     // An infeasible start was never graded, so nothing is lost by moving its coordinates.
-    val startCompleter = holding?.let { CandidateCompletion(it::nearest) } ?: completion
+    val startCompleter = holding?.nearestCompletion() ?: completion
     val progress = LocalSearchProgress(state, params, null, sink, checkpoint)
     // An objective whose sum can pass the 64-bit range is scored from snapshots, which sum it exactly; the live
     // assignment's Long evaluation would wrap.

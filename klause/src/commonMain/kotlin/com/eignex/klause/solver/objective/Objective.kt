@@ -303,11 +303,14 @@ class LinearObjective private constructor(
             it.capturedBinaryIntegerSource = capturedBinaryIntegerSource
         }
 
-    /** This objective with every coefficient and the constant negated: minimizing it maximizes this one. */
+    /**
+     * This objective with every coefficient and the constant negated: minimizing it maximizes this one.
+     * Throws [ArithmeticException] when any discrete coefficient or the constant is [Long.MIN_VALUE].
+     */
     fun negated(): LinearObjective = LinearObjective(
-        boolWeights = LongArray(boolWeightValues.size) { -boolWeightValues[it] },
-        intCoefficients = LongArray(intCoefficientValues.size) { -intCoefficientValues[it] },
-        constant = -constant,
+        boolWeights = LongArray(boolWeightValues.size) { negateObjectiveLong(boolWeightValues[it]) },
+        intCoefficients = LongArray(intCoefficientValues.size) { negateObjectiveLong(intCoefficientValues[it]) },
+        constant = negateObjectiveLong(constant),
         realCoefficients = DoubleArray(realCoefficientValues.size) { -realCoefficientValues[it] },
     ).also {
         it.inBooleanLayout(booleanLayout, sourceCost?.let { cost -> { sample -> cost(sample).negated() } })
@@ -316,6 +319,16 @@ class LinearObjective private constructor(
             BinaryIntegerObjectiveSource(source.problem, source.objective.negated())
         }
     }
+
+    internal fun negatedOrNull(): LinearObjective? =
+        if (constant == Long.MIN_VALUE ||
+            boolWeightValues.any { it == Long.MIN_VALUE } ||
+            intCoefficientValues.any { it == Long.MIN_VALUE }
+        ) {
+            null
+        } else {
+            negated()
+        }
 
     /** Exact integer objective value of [sample]; lower is better. Throws on 64-bit overflow. */
     fun evaluateLong(sample: Sample): Long =
@@ -445,6 +458,13 @@ fun LinearObjectiveSpec.toLinearObjective(): LinearObjective = LinearObjective(t
 
 private fun BigInt.toObjectiveLong(): Long =
     if (fitsLong()) toLongExact() else throw ArithmeticException("objective value $this exceeds 64-bit integer range")
+
+private fun negateObjectiveLong(value: Long): Long =
+    if (value == Long.MIN_VALUE) {
+        throw ArithmeticException("objective coefficient $value cannot be negated in 64-bit integer range")
+    } else {
+        -value
+    }
 
 // A product of two 31-bit values cannot leave the 64-bit range.
 private fun fitsHalf(v: Long): Boolean = v in -HALF_RANGE..HALF_RANGE

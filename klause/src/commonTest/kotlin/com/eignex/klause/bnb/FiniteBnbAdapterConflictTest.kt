@@ -412,7 +412,6 @@ class FiniteBnbAdapterConflictTest {
                 config = BnbConfig(
                     branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
                     rootCutRounds = false,
-                    restartNodeInterval = 0L,
                 ),
             )
             // Slice 1 processes root (dual bound -4.0) and splits on x0 into x0 <= 0 and x0 >= 1.

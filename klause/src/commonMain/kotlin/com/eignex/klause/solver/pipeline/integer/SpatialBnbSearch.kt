@@ -291,13 +291,11 @@ private fun searchNumericalNonlinearInteger(
                 if (sample == null) SpatialWitnessOutcome.Rejected else guarded { checkSource(sample, checkStop) }
             }
             val rays = goal?.let {
-                NumericalSourceRays(
-                    working,
-                    if (it.maximize) it.objective.negated() else it.objective,
-                    tol,
-                    tuning.lp,
-                ) { id ->
-                    backtrack.assumptions.intValueOrNull(id) != null
+                val minimized = if (it.maximize) it.objective.copy(constant = 0L).negatedOrNull() else it.objective
+                minimized?.let { obj ->
+                    NumericalSourceRays(working, obj, tol, tuning.lp) { id ->
+                        backtrack.assumptions.intValueOrNull(id) != null
+                    }
                 }
             }?.takeIf { it.mayDescend }
             // The relaxation's own ray need not follow a product, so one is sought from the node's rounded point.
