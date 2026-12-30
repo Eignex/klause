@@ -46,6 +46,7 @@ internal class RealLeafCompletion(
     private val pausable = request.pausable
     private val sliceExpired = request.sliceExpired
     private val runEndToken = request.runEndToken
+
     // Read at each use: it is absent while an exact objective bound is supplied.
     private val toleranceCheck = request.toleranceCheck
 
