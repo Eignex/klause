@@ -10,14 +10,13 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CongruenceClosureTest {
-    private val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
-
     private fun explainChainWork(length: Int): Long {
         val cc = CongruenceClosure()
         val terms = IntArray(length + 1) { cc.addConstant() }
         for (i in 0 until length) {
             cc.enqueueEquality(terms[i], terms[i + 1], Lit.make(i, true))
         }
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
         assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
         var work = 0L
         for (i in 0 until length) {
@@ -53,6 +52,7 @@ class CongruenceClosureTest {
         val l2 = Lit.make(2, true)
         val l3 = Lit.make(3, true)
         val l4 = Lit.make(4, true)
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
 
         cc.enqueueEquality(a, b, l0)
         cc.enqueueEquality(b, c, l1)
@@ -78,16 +78,8 @@ class CongruenceClosureTest {
         assertEquals(setOf(l0 xor 1, l1 xor 1, l4 xor 1), assertNotNull(cc.explainEquality(fa, fd)).toSet())
     }
 
-    private class MultiHopFixture(
-        val cc: CongruenceClosure,
-        val fg01: Int,
-        val fg23: Int,
-        val f0: Int,
-        val f7: Int,
-        val lits: IntArray,
-    )
-
-    private fun buildMultiHopFixture(): MultiHopFixture {
+    @Test
+    fun `multi hop congruence explanation deduplicates premises and preserves order across frame reuse`() {
         val cc = CongruenceClosure()
         val f = cc.addConstant()
         val g = cc.addConstant()
@@ -102,46 +94,56 @@ class CongruenceClosureTest {
         val fg23 = cc.addApp(f, g23)
         val f0 = cc.addApp(f, chain[0])
         val f7 = cc.addApp(f, chain[7])
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
         assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
-        return MultiHopFixture(cc, fg01, fg23, f0, f7, lits)
-    }
 
-    @Test
-    fun `multi hop congruence explanation deduplicates premises and preserves order across frame reuse`() {
-        val fixture = buildMultiHopFixture()
-
-        val smallBefore = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
-        assertEquals(setOf(fixture.lits[0] xor 1, fixture.lits[1] xor 1, fixture.lits[2] xor 1), smallBefore.toSet())
+        val smallBefore = assertNotNull(cc.explainEquality(fg01, fg23))
+        assertEquals(setOf(lits[0] xor 1, lits[1] xor 1, lits[2] xor 1), smallBefore.toSet())
         assertEquals(3, smallBefore.size)
 
-        val large = assertNotNull(fixture.cc.explainEquality(fixture.f0, fixture.f7))
-        assertEquals(fixture.lits.map { it xor 1 }.toSet(), large.toSet())
-        assertEquals(fixture.lits.size, large.size)
+        val large = assertNotNull(cc.explainEquality(f0, f7))
+        assertEquals(lits.map { it xor 1 }.toSet(), large.toSet())
+        assertEquals(lits.size, large.size)
 
-        val smallAfter = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
+        val smallAfter = assertNotNull(cc.explainEquality(fg01, fg23))
         assertContentEquals(smallBefore, smallAfter)
     }
 
     @Test
     fun `extra literal appends at end when absent from equality premises`() {
-        val fixture = buildMultiHopFixture()
-        val base = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
+        val cc = CongruenceClosure()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val l0 = Lit.make(0, true)
+        val l1 = Lit.make(1, true)
         val extra = Lit.make(99, true)
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
+        cc.enqueueEquality(a, b, l0)
+        cc.enqueueEquality(b, c, l1)
+        assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
+        val base = assertNotNull(cc.explainEquality(a, c))
 
-        val explained = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23, extraLiteral = extra))
+        val explained = assertNotNull(cc.explainEquality(a, c, extraLiteral = extra))
 
         assertContentEquals(base + extra, explained)
     }
 
     @Test
     fun `extra literal is not duplicated when already present in equality premises`() {
-        val fixture = buildMultiHopFixture()
-        val base = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
-        val existingPremise = fixture.lits[1] xor 1
+        val cc = CongruenceClosure()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val c = cc.addConstant()
+        val l0 = Lit.make(0, true)
+        val l1 = Lit.make(1, true)
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
+        cc.enqueueEquality(a, b, l0)
+        cc.enqueueEquality(b, c, l1)
+        assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
+        val base = assertNotNull(cc.explainEquality(a, c))
 
-        val explained = assertNotNull(
-            fixture.cc.explainEquality(fixture.fg01, fixture.fg23, extraLiteral = existingPremise),
-        )
+        val explained = assertNotNull(cc.explainEquality(a, c, extraLiteral = l1 xor 1))
 
         assertContentEquals(base, explained)
     }
@@ -177,6 +179,7 @@ class CongruenceClosureTest {
         val fb3 = cc.addApp(f, b[3])
         val fc0 = cc.addApp(g, c[0])
         val fc2 = cc.addApp(g, c[2])
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
         assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
 
         val expectedOuter = assertNotNull(cc.explainEquality(fa0, fa3))
@@ -222,6 +225,7 @@ class CongruenceClosureTest {
         val l0 = Lit.make(0, true)
         val l1 = Lit.make(1, true)
         val l2 = Lit.make(2, true)
+        val complete = CongruenceClosure.MergeHandler { _, _ -> CongruenceClosure.MergeResult.Complete }
         cc.enqueueEquality(a, b, l0)
         cc.enqueueEquality(b, c, l1)
         cc.enqueueEquality(c, d, l2)
