@@ -27,7 +27,6 @@ internal open class MinimumRowActivity(
 
     private val priorTerm = IntArrayList()
     private val priorBound = LongArrayList()
-    private val priorMinimum = LongArrayList()
 
     // Whether no bound of the row can tighten at [bound] with the summed activity.
     fun slackCovers(bound: Long): Boolean {
@@ -69,27 +68,29 @@ internal open class MinimumRowActivity(
         val previous = seen[term]
         if (previous == bound) return false
         log(term, previous)
-        seen[term] = bound
-        minimum += coeffs[term] * (bound - previous)
+        changeBound(term, previous, bound)
         return true
+    }
+
+    // Undo runs in reverse order, so the current bound is the one installed by the matching move.
+    private fun changeBound(term: Int, previous: Long, bound: Long) {
+        minimum += coeffs[term] * (bound - previous)
+        seen[term] = bound
     }
 
     private fun log(term: Int, bound: Long) {
         if (!state.undoLogging) return
         priorTerm.add(term)
         priorBound.add(bound)
-        priorMinimum.add(minimum)
         state.logReversible(this)
     }
 
     final override fun restore() {
         val last = priorTerm.size - 1
         val term = priorTerm[last]
-        if (term == SYNC) synced = false else seen[term] = priorBound[last]
-        minimum = priorMinimum[last]
+        if (term == SYNC) synced = false else changeBound(term, seen[term], priorBound[last])
         priorTerm.truncateTo(last)
         priorBound.truncateTo(last)
-        priorMinimum.truncateTo(last)
     }
 
     companion object {
