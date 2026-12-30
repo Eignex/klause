@@ -843,7 +843,7 @@ internal class DivModCompactTable(
                 val vid = tupleValId[base + c]
                 if (markStamp[vid] != gen) {
                     markStamp[vid] = gen
-                    // Keep every surviving value's watch pointing at a live word so later watch-driven prunes are exact.
+                    // Keep every surviving value's watch on a live word so later watch-driven prunes stay exact.
                     val r = residuePair[vid]
                     if ((tupleAlive[valWordIdx[r]] and valWordMask[r]) == 0L) hasSupport(vid)
                     if (pruneColActive[c]) {
