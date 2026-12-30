@@ -48,7 +48,9 @@ internal data class PortfolioInvocationControls(
 
 // Reserves `share` of the schedule for the backtrack arms of the engines, which divide it evenly.
 internal fun completeShares(workers: List<PortfolioWorker>, share: Double): DoubleArray {
-    val complete = workers.indices.filter { workers[it].family == ArmFamily.Backtrack && !workers[it].leads }
+    val complete = workers.indices.filter {
+        workers[it].family == ArmFamily.Backtrack && !workers[it].leads && !workers[it].standbyForLp
+    }
     if (complete.isEmpty() || share <= 0.0) return doubleArrayOf()
     return DoubleArray(workers.size) { if (it in complete) share / complete.size else 0.0 }
 }
@@ -58,7 +60,7 @@ internal fun completeShares(workers: List<PortfolioWorker>, share: Double): Doub
 internal fun leadingCompleteProbeWeights(workers: List<PortfolioWorker>): IntArray {
     val initial = workers.indices.filter {
         !workers[it].startAfterIncumbent && !workers[it].improvementOnly && !workers[it].auxiliaryProof &&
-            !workers[it].leads
+            !workers[it].leads && !workers[it].standbyForLp
     }
     val leader = initial.firstOrNull {
         workers[it].family == ArmFamily.Backtrack && workers[it].permitsSourceProofs
@@ -117,8 +119,9 @@ internal class PortfolioInvocation(
     private val factories = factories.toList()
     private val preparationStages = preparationStages.toMap()
     private val started = TimeSource.Monotonic.markNow()
+    private val activeFactoryCount = factories.count { it.descriptor?.standbyForLp != true }.coerceAtLeast(1)
     val resources = PortfolioInvocationResources(
-        maxOf(factories.size, controls.parallelism), controls.parallelism,
+        maxOf(factories.size, controls.parallelism), minOf(activeFactoryCount, controls.parallelism),
         controls.workerSeed, controls.cancellation, controls.nodeBudget,
         (0 until maxOf(factories.size, controls.parallelism)).filter {
             factories[it % factories.size].family == ArmFamily.Backtrack
@@ -136,11 +139,12 @@ internal class PortfolioInvocation(
                     it.createdNanos = started.elapsedNow().inWholeNanoseconds
                 }
             }
-            val worker = if (resources.lanes == 1 && descriptor != null) {
-                // Sequential solves defer engine construction until the scheduler actually claims the seat,
-                // avoiding cold compilation and setup work for arms that fast winners never reach.
-                PortfolioWorker.lazy(descriptor) { materialized().also(::requireBound) }
-                    .also { factory.bind(it, preparedPlan) }
+            val worker = if (descriptor != null) {
+                // Defer engine construction until a lane actually claims the seat, avoiding cold compilation,
+                // heuristic hint work on the coordinator thread, and unused standby arm setup.
+                PortfolioWorker.lazy(descriptor, concurrent = resources.lanes > 1) {
+                    materialized().also(::requireBound)
+                }.also { factory.bind(it, preparedPlan) }
             } else {
                 materialized()
             }
@@ -195,7 +199,8 @@ internal class PortfolioInvocation(
 
     val completeSearchAdmitted: Boolean
         get() = workers.any {
-            it.family == ArmFamily.Backtrack && !it.improvementOnly && !it.auxiliaryProof && it.permitsSourceProofs
+            it.family == ArmFamily.Backtrack && !it.improvementOnly && !it.auxiliaryProof &&
+                !it.standbyForLp && it.permitsSourceProofs
         }
 
     private fun requireBound(worker: PortfolioWorker) =

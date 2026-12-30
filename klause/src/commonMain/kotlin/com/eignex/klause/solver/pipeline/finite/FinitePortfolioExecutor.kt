@@ -253,7 +253,8 @@ private fun soloShare(size: Int, arm: Int, share: Double): DoubleArray =
 internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray {
     if (workers.none { it.auxiliaryProof }) return DoubleArray(0)
     val complete = workers.indices.filter {
-        workers[it].family == ArmFamily.Backtrack && !workers[it].auxiliaryProof && !workers[it].improvementOnly
+        workers[it].family == ArmFamily.Backtrack && !workers[it].auxiliaryProof &&
+            !workers[it].improvementOnly && !workers[it].standbyForLp
     }
     if (complete.isEmpty()) return DoubleArray(0)
     val families = workers.map { it.family }.distinct().size

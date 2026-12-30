@@ -1661,6 +1661,7 @@ private fun PortfolioWorker.schedulingArm() = SchedulingArm(
     firstWitnessOnly = firstWitnessOnly,
     startAfterIncumbent = startAfterIncumbent,
     improvementOnly = improvementOnly,
+    standbyForLp = standbyForLp,
     restartingSearch = restartingSearch,
     permitsSourceProofs = permitsSourceProofs,
     acceptsInstructionBudget = acceptsInstructionBudget,

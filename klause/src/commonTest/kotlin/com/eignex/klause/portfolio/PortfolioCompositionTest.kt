@@ -564,4 +564,20 @@ class PortfolioCompositionTest {
         assertEquals(false, pureCdcl.recipe.build(1L, null).pbLearning)
         assertTrue(btArms.any { it.label == "satOptimized" && it.recipe.build(1L, null).pbLearning == null })
     }
+
+    @Test
+    fun `annotated optimization roster with relaxation should attach standby conflictDriven for lp backfill`() {
+        val annotation = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = SmallestDomain,
+            valueSelector = IndomainMin,
+        )
+        val scenario = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertFalse(plan.arms.any { it.label == "conflictDriven" })
+        assertEquals(listOf("conflictDriven"), plan.standbyArms.map { it.label })
+    }
 }

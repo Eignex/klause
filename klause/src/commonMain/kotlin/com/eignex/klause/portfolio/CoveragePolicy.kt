@@ -8,6 +8,7 @@ import kotlin.time.TimeMark
 internal class CoveragePolicy(
     private val roster: SchedulingRoster,
     private val settings: SchedulerSettings,
+    private val isStandbyInactive: (Int) -> Boolean = { false },
 ) {
     private val workers = roster.workers
     private val workScheduled = settings.workScheduled
@@ -16,15 +17,20 @@ internal class CoveragePolicy(
     private val minShares = settings.minShares
     private val preIncumbentShares = settings.preIncumbentShares
     private val reservedLp = minShares.indices.singleOrNull { minShares[it] > 0.0 }?.takeIf {
-        settings.lanes == 1 && preIncumbentShares.isEmpty() && workers[it].backtrackArm == BacktrackArm.LpDefault
+        settings.lanes == 1 && preIncumbentShares.getOrElse(it) { 0.0 } == 0.0 &&
+            workers[it].backtrackArm == BacktrackArm.LpDefault
     }
     private var slowLp = false
+    private var lpSharedUse = false
     private var lending = false
     private var waivedDeficit = 0.0
     private val armNanos = LongArray(workers.size)
     private val activeSince = arrayOfNulls<TimeMark>(workers.size)
     private val armWork = DoubleArray(workers.size)
     private val siblingWork = LongArray(workers.size)
+    private val armRewarded = BooleanArray(workers.size)
+    private val armStaleSegments = IntArray(workers.size)
+    private val bestViolation = DoubleArray(workers.size) { Double.POSITIVE_INFINITY }
 
     // The bounded early trial needs initial coverage once, across incumbent and proof-slice accounting resets.
     private val initialCoreCoverage = LongArray(workers.size)
@@ -35,6 +41,7 @@ internal class CoveragePolicy(
     private var incumbentElapsed: DoubleArray? = null
     private var incompleteEpochElapsed: DoubleArray? = null
     private var incompleteStaleSegments = 0
+    private var pendingObservableArm = -1
     private var pendingIncompleteArm = -1
     private var pendingIncompleteImproved = false
     private var incompleteEpochResetArm = -1
@@ -53,7 +60,7 @@ internal class CoveragePolicy(
     private val armNodeCharges = reservedBudget?.let { LongArray(workers.size) }
     private var totalNodeCharges = 0L
 
-    fun workOf(arm: Int): Double = armWork[arm]
+    fun elapsedOf(arm: Int): Double = elapsedNanos(arm)
 
     fun start(arm: Int) {
         activeSince[arm] = settings.timeSource.markNow()
@@ -89,14 +96,11 @@ internal class CoveragePolicy(
         armWork[arm] += charge
         chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
         val preparationOnly = claim.preparing && work <= 0L
-        pendingIncompleteArm = if (workers[arm].family.observable && canTaperIncomplete() &&
+        val observableEligible = workers[arm].family.observable &&
             arm !in settings.incumbentProbeArms && !failed && !preparationOnly &&
             !claim.turnCapped && claim.fault == null
-        ) {
-            arm
-        } else {
-            -1
-        }
+        pendingObservableArm = if (observableEligible) arm else -1
+        pendingIncompleteArm = if (observableEligible && canTaperIncomplete()) arm else -1
         pendingIncompleteImproved = claim.improved || claim.acceptedIncumbents > 0L
         settings.diagnostics?.onEvent?.invoke(
             PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed),
@@ -106,11 +110,19 @@ internal class CoveragePolicy(
 
     fun incumbentImproved(arm: Int?) {
         leaderImproved = arm != null && workers[arm].leads
+        val firstIncumbent = incumbentElapsed == null
         val snapshot = DoubleArray(workers.size) { elapsedNanos(it) }
         incumbentElapsed = snapshot
-        incompleteEpochElapsed = snapshot
-        incompleteStaleSegments = 0
-        incompleteEpochResetArm = -1
+        if (firstIncumbent) {
+            armRewarded.fill(false)
+            armStaleSegments.fill(0)
+            bestViolation.fill(Double.POSITIVE_INFINITY)
+        }
+        if (firstIncumbent || arm == null || workers[arm].family.observable) {
+            incompleteEpochElapsed = snapshot
+            incompleteStaleSegments = 0
+            incompleteEpochResetArm = -1
+        }
     }
 
     private fun elapsedNanos(arm: Int): Double =
@@ -118,12 +130,22 @@ internal class CoveragePolicy(
             armNanos[arm].toDouble() + (activeSince[arm]?.elapsedNow()?.inWholeNanoseconds ?: 0L)
 
     fun fundedCore(): Int? = if (workScheduled) null else workers.indices.firstOrNull {
-        !roster.retired(it) && workers[it].auxiliaryProof &&
+        !roster.retired(it) && !isStandbyInactive(it) && workers[it].auxiliaryProof &&
             roster[it].coreContinuationGrants > 0L
     }
 
-    fun isCoreCoverageWorker(arm: Int): Boolean = workers[arm].family == ArmFamily.Backtrack &&
+    fun isCoreCoverageWorker(arm: Int): Boolean = !isStandbyInactive(arm) &&
+        workers[arm].family == ArmFamily.Backtrack &&
         !workers[arm].auxiliaryProof && !workers[arm].improvementOnly && !workers[arm].leads
+
+    // A strongly reserved complete proof peer (such as a route complete arm holding > IMPROVEMENT_PROOF_SHARE)
+    // with zero post-incumbent reward already claims most of the run; do not taper neighborhood search further
+    // until it demonstrates bound or incumbent progress.
+    private fun eligibleTaperBeneficiary(arm: Int, requireFree: Boolean): Boolean =
+        !roster.retired(arm) && (!requireFree || !roster.busy(arm)) &&
+            isCoreCoverageWorker(arm) && workers[arm].permitsSourceProofs &&
+            (incumbentElapsed == null || minShares.getOrElse(arm) { 0.0 } <= IMPROVEMENT_PROOF_SHARE ||
+                armRewarded[arm])
 
     // Leaves out the searches a source brings itself while they are ahead of their share, unless nothing else can run.
     // The share is for a search that shows nothing for its turns. One that found the best solution competes by reward.
@@ -143,14 +165,17 @@ internal class CoveragePolicy(
     // tapering applies only when at most one pre-incumbent incomplete arm is live.
     private fun canTaperIncomplete(): Boolean = incumbentElapsed != null ||
         workers.indices.count {
-            !roster.retired(it) && workers[it].family.observable &&
+            !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable &&
                 !workers[it].improvementOnly && !workers[it].startAfterIncumbent
         } <= 1
 
     private fun incompleteShareCap(): Double? {
         if (!canTaperIncomplete()) return null
         val excess = incompleteStaleSegments - INCOMPLETE_TAPER_STALE_SEGMENTS + 1
-        if (excess <= 0 || workers.indices.none { !roster.retired(it) && workers[it].family.observable }) return null
+        if (excess <= 0 || workers.indices.none {
+                !roster.retired(it) && !isStandbyInactive(it) && workers[it].family.observable
+            }
+        ) return null
         val decayed = (1.0 - IMPROVEMENT_PROOF_SHARE) / (1 shl minOf(excess, MAX_TAPER_SHIFT))
         return maxOf(INCOMPLETE_TAPER_MIN_SHARE, decayed)
     }
@@ -158,9 +183,7 @@ internal class CoveragePolicy(
     private fun withinIncompleteShare(eligible: List<Int>): List<Int> {
         val cap = incompleteShareCap() ?: return eligible
         val active = eligible.filter { !roster.retired(it) && !workers[it].auxiliaryProof && !workers[it].leads }
-        val hasCompleteProofPeer = active.any {
-            roster.free(it) && isCoreCoverageWorker(it) && workers[it].permitsSourceProofs
-        }
+        val hasCompleteProofPeer = active.any { eligibleTaperBeneficiary(it, requireFree = true) }
         val baseline = incompleteEpochElapsed
         var total = 0.0
         var incomplete = 0.0
@@ -177,9 +200,7 @@ internal class CoveragePolicy(
         if (!hasCompleteProofPeer || total <= lag || incomplete <= cap * total) return eligible
         val filtered = eligible.filter {
             !workers[it].family.observable || armWork[it] == 0.0 ||
-                it in settings.incumbentProbeArms ||
-                minShares.getOrElse(it) { 0.0 } > 0.0 ||
-                (incumbentElapsed == null && preIncumbentShares.getOrElse(it) { 0.0 } > 0.0)
+                it in settings.incumbentProbeArms
         }
         return if (filtered.any(roster::free)) filtered else eligible
     }
@@ -195,7 +216,9 @@ internal class CoveragePolicy(
     }
 
     fun eligibleArms(improving: Boolean, feasibilityComplete: Boolean): List<Int> {
-        val available = workers.indices.filter { !workers[it].startAfterIncumbent || feasibilityComplete }
+        val available = workers.indices.filter {
+            !isStandbyInactive(it) && (!workers[it].startAfterIncumbent || feasibilityComplete)
+        }
         val first = available.filter { !workers[it].improvementOnly }
         val eligible = if (improving || first.all { roster.retired(it) }) available else first
         val complete = first.filter(::isCoreCoverageWorker)
@@ -212,16 +235,66 @@ internal class CoveragePolicy(
         }
     }
 
-    fun observeLp(arm: Int, lp: LpStats?, reward: Double) {
+    fun observeIdleCredit(arm: Int, credit: Map<String, Double>, reward: Double) {
+        if (reward > 0.0) armRewarded[arm] = true
+        if (arm == reservedLp && (Signal.CutUses.name in credit || Signal.BoundUses.name in credit)) {
+            lpSharedUse = true
+        }
+    }
+
+    fun observeSegment(arm: Int, lp: LpStats?, violation: Double?, reward: Double) {
+        if (reward > 0.0) armRewarded[arm] = true
+        val loweredViolation = if (incumbentElapsed == null && violation != null &&
+            violation.isFinite() && violation < bestViolation[arm]
+        ) {
+            val improved = bestViolation[arm].isFinite()
+            bestViolation[arm] = violation
+            improved
+        } else {
+            false
+        }
+        if (arm == pendingObservableArm) {
+            pendingObservableArm = -1
+            if (pendingIncompleteImproved || reward > 0.0 || loweredViolation) {
+                armStaleSegments[arm] = 0
+            } else if (armStaleSegments[arm] < Int.MAX_VALUE) {
+                armStaleSegments[arm]++
+            }
+        }
         observeIncompleteProgress(arm, reward)
         if (arm != reservedLp || lp == null) return
-        // Engines price LP operations differently. Measure in charged work and allow a probe for startup
-        // before judging how much of a complete peer's first descent each relaxation costs. Require at least
-        // one completed relaxation solve so a multi-segment opening LP is not starved before it finishes.
+        // Engines price LP operations differently. Measure in charged work and allow startup probe work before
+        // judging how much of a complete peer's descent each relaxation costs, including opening solves that
+        // stall past SLOW_LP_OPENING_PROBES without pruning, fixings, shared uses, or reward.
         val solves = lp.solves.sum
         val afterStartup = armWork[arm] - initialProbeWork
-        slowLp = solves > 0.0 && reward == 0.0 && lp.pruned.sum == 0.0 && lp.fixed.sum == 0.0 &&
-            lp.cuts.sum == 0.0 && lp.workOps.sum > 0.0 && afterStartup >= initialProbeWork * solves
+        val lpWork = lp.workOps.sum + lp.rootWorkOps.sum + lp.componentWorkOps.sum + lp.standaloneWorkOps.sum
+        val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
+        val requiredAfterStartup = initialProbeWork * maxOf(solves, SLOW_LP_OPENING_PROBES.toDouble())
+        val hadSharedUse = lpSharedUse
+        lpSharedUse = false
+        slowLp = reward == 0.0 && !hadSharedUse && lp.pruned.sum == 0.0 && fixed == 0.0 &&
+            lpWork > 0.0 && afterStartup >= requiredAfterStartup
+    }
+
+    @Suppress("LongParameterList")
+    fun shouldRetireDedicatedIncomplete(
+        arm: Int,
+        claim: PortfolioClaim,
+        eligibleArms: List<Int>,
+        failed: Boolean,
+        initializationCancelled: Boolean,
+        turnInterrupted: Boolean,
+    ): Boolean {
+        val candidate = settings.lanes > 1 && workers[arm].family.observable &&
+            arm !in settings.incumbentProbeArms && !failed && !initializationCancelled && !turnInterrupted &&
+            claim.fault == null && !claim.improved && claim.acceptedIncumbents == 0L && !claim.preparing &&
+            !(workers[arm].family == ArmFamily.Lns && incumbentElapsed == null) &&
+            armStaleSegments[arm] >= DEDICATED_INCOMPLETE_RETIRE_SEGMENTS
+        if (!candidate) return false
+        val activeArms = eligibleArms.count { !roster.retired(it) && !workers[it].auxiliaryProof }
+        return activeArms <= settings.lanes &&
+            eligibleArms.any { other -> other != arm && eligibleTaperBeneficiary(other, requireFree = false) }
     }
 
     private fun observeIncompleteProgress(arm: Int, reward: Double) {
@@ -265,6 +338,7 @@ internal class CoveragePolicy(
         var deficit = 0.0
         for (arm in eligibleArms) {
             if (!roster.free(arm)) continue
+            if (workers[arm].family.observable && armStaleSegments[arm] >= INCOMPLETE_TAPER_STALE_SEGMENTS) continue
             val share = (if (activeMain) minShares[arm] else 0.0) +
                 (if (activePre) preIncumbentShares[arm] else 0.0)
             if (share <= 0.0) continue
@@ -311,8 +385,12 @@ internal class CoveragePolicy(
             worker.family == ArmFamily.Backtrack && !worker.improvementOnly && worker.permitsSourceProofs
         }.coerceAtLeast(complete.size)
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
-        val proofShare = incompleteShareCap()?.let { maxOf(IMPROVEMENT_PROOF_SHARE, 1.0 - it) }
-            ?: IMPROVEMENT_PROOF_SHARE
+        val canExpandProof = active.any { eligibleTaperBeneficiary(it, requireFree = false) }
+        val proofShare = if (canExpandProof) {
+            incompleteShareCap()?.let { maxOf(IMPROVEMENT_PROOF_SHARE, 1.0 - it) } ?: IMPROVEMENT_PROOF_SHARE
+        } else {
+            IMPROVEMENT_PROOF_SHARE
+        }
         // Retained exhaustive traversal can close a proof without earning a progress signal. Divide the proof
         // share across all active complete proof workers so a lone non-restarting arm cannot monopolize half
         // the run ahead of restarting proof peers.

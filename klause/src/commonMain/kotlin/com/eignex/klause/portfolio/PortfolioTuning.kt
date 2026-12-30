@@ -13,12 +13,18 @@ internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 
 // Consecutive non-improving incomplete-arm (local search and ALNS) segments before tapering their combined share
 // when a free complete proof peer is available. Matches the family evidence half-life (FAMILY_HALF_LIFE = 4) so
-// incomplete arms get full chances before yielding; any improvement or lower violation resets the count, and
+// incomplete arms get full chances before yielding; heuristic improvement or lower violation resets the count, and
 // exceeding it halves the incomplete-arm cap from (1 - IMPROVEMENT_PROOF_SHARE) per additional stale segment down
 // to INCOMPLETE_TAPER_MIN_SHARE so complete proof arms receive the bulk of remaining optimality and UNSAT proof
 // budget without permanently starving heuristics.
 internal const val INCOMPLETE_TAPER_STALE_SEGMENTS: Int = 4
 internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
+
+// Consecutive non-improving, zero-reward, non-violation-reducing completed segments on a multi-core lane with no
+// extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
+// proof peer. Twice DEFAULT_RESEED_STALE_THRESHOLD so the heuristic receives two full reseed cycles before
+// releasing its core to reduce contention on surviving proof search.
+internal const val DEDICATED_INCOMPLETE_RETIRE_SEGMENTS: Int = 6
 
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
@@ -66,6 +72,11 @@ internal const val AUXILIARY_SEARCH_WORK_ALLOWANCES: Int = 12
 internal const val AUXILIARY_SEARCH_TIME_ALLOWANCES: Int = 4
 internal const val AUXILIARY_PREPARATION_ALLOWANCES: Int = 12
 
+// Probe allowances past startup before an unfinished opening LP solve lends its pre-feasibility reservation to a
+// non-LP complete peer (matching the one-probe-per-solve threshold once solves complete). Exceeding it lends the
+// reservation while still giving the LP arm ordinary turns; any pruning, fixing, shared use, or reward restores it.
+internal const val SLOW_LP_OPENING_PROBES: Int = 1
+
 // Completed post-root search segments with node LP passes but zero node LP solves, pivots, cuts, fixes, or prunes
 // before retiring bt/lp-default when a non-LP complete peer is active; exceeding it retires the duplicate arm so
 // surviving peers keep the lane budget while giving multi-segment node LP startup time to prepare.
@@ -76,6 +87,11 @@ internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
 // active non-LP complete peer; exceeding it retires the unproductive arm so surviving peers keep the lane budget
 // while giving LP startup and post-root search multiple segments to prove value.
 internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
+
+// Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
+// (minShares > 0.0, without real columns) alongside an active non-LP complete peer. Twice LP_UNPRODUCTIVE_SEGMENTS
+// so linear MIP LP startup receives extra patience before retiring and releasing its reservation.
+internal const val LP_RESERVED_UNPRODUCTIVE_SEGMENTS: Int = 6
 
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
 internal const val ARM_PRIOR: Double = 1.0
