@@ -488,7 +488,50 @@ class PortfolioSchedulerLpRetirementTest {
     }
 
     @Test
-    fun `retiring an unproductive lp arm should promote a standby complete peer`() {
+    fun `retiring an unproductive lp arm should promote standby only to backfill an underfilled multi core lane`() {
+        for (lanes in listOf(1, 2)) {
+            val retired = BooleanArray(3)
+            val arms = listOf(
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
+                SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+                SchedulingArm(
+                    ArmFamily.Backtrack,
+                    emptySet(),
+                    backtrackArm = BacktrackArm.ConflictDriven,
+                    standbyForLp = true,
+                ),
+            )
+            val snap = Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+            val roster = SchedulingRoster(arms, snap, BooleanArray(arms.size), retired)
+            val settings = SchedulerSettings(limits, TestTimeSource(), lanes = lanes, workScheduled = true,
+                profile = cpProfile)
+            val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
+            val stalled = SolveStats(
+                run = RunStats(backend = "bnb"),
+                search = SearchStats(nodes = SumResult(1.0)),
+                lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
+            )
+
+            assertNull(scheduler.claim(0) { it == 2 })
+
+            repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
+                assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
+            }
+            val exit = runTurn(scheduler, stalled, newSearch = false)
+            assertEquals(0, exit.retirement?.arm)
+            retired[0] = true
+
+            val promoted = scheduler.claim(0) { it == 2 }
+            if (lanes == 1) {
+                assertNull(promoted)
+            } else {
+                assertEquals(2, promoted?.arm)
+            }
+        }
+    }
+
+    @Test
+    fun `promoted standby arm spinning zero work segments should retire`() {
         val retired = BooleanArray(3)
         val arms = listOf(
             SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.LpDefault),
@@ -500,25 +543,80 @@ class PortfolioSchedulerLpRetirementTest {
                 standbyForLp = true,
             ),
         )
-        val scheduler = schedulerFor(arms, retired = retired)
+        val snap = Array(arms.size) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) }
+        val roster = SchedulingRoster(arms, snap, BooleanArray(arms.size), retired)
+        val settings = SchedulerSettings(limits, TestTimeSource(), lanes = 2, workScheduled = true,
+            profile = cpProfile)
+        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
         val stalled = SolveStats(
             run = RunStats(backend = "bnb"),
             search = SearchStats(nodes = SumResult(1.0)),
             lp = LpStats(nodePasses = SumResult(1.0), solves = SumResult(1.0), rootBound = 2.0),
         )
-
-        // Standby arm is excluded while LpDefault is active.
-        assertNull(scheduler.claim(0) { it == 2 })
-
-        repeat(LP_UNPRODUCTIVE_SEGMENTS - 1) { turn ->
-            assertNull(runTurn(scheduler, stalled, newSearch = turn == 0).retirement)
+        repeat(LP_UNPRODUCTIVE_SEGMENTS) { turn ->
+            runTurn(scheduler, stalled, newSearch = turn == 0)
         }
-        val exit = runTurn(scheduler, stalled, newSearch = false)
-        assertEquals(0, exit.retirement?.arm)
         retired[0] = true
 
-        val promoted = checkNotNull(scheduler.claim(0) { it == 2 })
-        assertEquals(2, promoted.arm)
+        repeat(STANDBY_ZERO_WORK_RETIRE_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(scheduler, null, newSearch = turn == 0, arm = 2, work = 0L).retirement)
+        }
+        val spinExit = runTurn(scheduler, null, newSearch = false, arm = 2, work = 0L)
+
+        assertEquals(2, spinExit.retirement?.arm)
+    }
+
+    @Test
+    fun `cp lp arm improving incumbents without lp evidence should retire while lp evidence preserves it`() {
+        for (reserved in listOf(false, true)) {
+            for (hadLpEvidence in listOf(false, true)) {
+                val arms = listOf(
+                    SchedulingArm(
+                        ArmFamily.Backtrack,
+                        setOf(Signal.Improvement, Signal.Glue),
+                        backtrackArm = BacktrackArm.LpDefault,
+                    ),
+                    SchedulingArm(ArmFamily.Backtrack, setOf(Signal.Improvement),
+                        backtrackArm = BacktrackArm.SatOptimized),
+                )
+                val shares = if (reserved) doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0) else doubleArrayOf()
+                val scheduler = schedulerFor(arms, minShares = shares)
+                val threshold = if (reserved) LP_RESERVED_UNPRODUCTIVE_SEGMENTS else LP_UNPRODUCTIVE_SEGMENTS
+                var retiredArm: Int? = null
+                repeat(threshold) { turn ->
+                    val stats = SolveStats(
+                        run = RunStats(backend = "backtrack"),
+                        lp = LpStats(
+                            nodePasses = SumResult((turn + 1).toDouble()),
+                            solves = SumResult((turn + 1) * 10.0),
+                            pruned = SumResult(if (hadLpEvidence) 1.0 else 0.0),
+                            rootBound = 0.0,
+                            nodeRoute = LpRouteSolveStats(pivots = SumResult((turn + 1) * 100.0)),
+                        ),
+                    )
+                    val claim = checkNotNull(scheduler.claim(0) { it == 0 })
+                    claim.improved = true
+                    claim.acceptedIncumbents = 1L
+                    scheduler.credit(0, Signal.Improvement, 1.0)
+                    val settlement = scheduler.settle(
+                        claim,
+                        stats,
+                        newSearch = turn == 0,
+                        work = 10L,
+                        failed = false,
+                        initializationCancelled = false,
+                    )
+                    scheduler.finish(claim, 0L)
+                    if (settlement.retirement != null) retiredArm = settlement.retirement.arm
+                }
+
+                if (hadLpEvidence) {
+                    assertNull(retiredArm, "reserved=$reserved hadLpEvidence=$hadLpEvidence")
+                } else {
+                    assertEquals(0, retiredArm, "reserved=$reserved hadLpEvidence=$hadLpEvidence")
+                }
+            }
+        }
     }
 
     @Test

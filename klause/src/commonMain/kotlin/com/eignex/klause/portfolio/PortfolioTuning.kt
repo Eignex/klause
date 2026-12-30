@@ -20,6 +20,19 @@ internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 internal const val INCOMPLETE_TAPER_STALE_SEGMENTS: Int = 4
 internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
 
+// Pre-incumbent feasibility patience and minimum share floor for incomplete arms that have actively reduced
+// constraint violation while no complete arm has found a solution: twice INCOMPLETE_TAPER_STALE_SEGMENTS before
+// tapering and a 20% floor (instead of INCOMPLETE_TAPER_MIN_SHARE) so near-feasible walks can cross to zero
+// violation while truly stalled walks on UNSAT models still yield the majority of the budget to complete search.
+internal const val INCOMPLETE_PRE_INCUMBENT_PROGRESS_STALE_SEGMENTS: Int = INCOMPLETE_TAPER_STALE_SEGMENTS * 2
+internal const val INCOMPLETE_PRE_INCUMBENT_PROGRESS_MIN_SHARE: Double = 0.20
+
+// Minimum elapsed-time share owed during pre-incumbent feasibility to non-stale observable arms that have actively
+// reduced constraint violation alongside complete peers. Keeps active walks from being starved by complete-search
+// internal rewards while leaving complete search its 50% feasibility coverage; exceeding
+// INCOMPLETE_TAPER_STALE_SEGMENTS non-reducing turns disables this floor.
+internal const val PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE: Double = 0.25
+
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
 // 20 s and took 3.6 % of the time. So a short run leaves the search after its opening, and a long one comes back to it.
@@ -35,11 +48,22 @@ internal const val DEFAULT_MAX_SLICE_WORK: Long = 150_000L
 internal const val DEFAULT_SLICE_GROWTH: Double = 1.5
 internal const val DEFAULT_COMPANION_ACTIVE_MILLIS: Long = 4_000L
 
-// Safety ceiling on work scaled from measured `nanosPerWork` for timed backtrack resumptions without an explicit
-// `maxSliceWork` cap. Reserves three quarters of the signed 64-bit range so `Double`-to-`Long` conversion and
-// downstream cumulative work arithmetic cannot overflow; exceeding it caps only that segment's work allowance,
-// pausing cleanly at the segment boundary to resume on a later turn.
-internal const val MAX_TIMED_BACKTRACK_WORK: Long = Long.MAX_VALUE / 4L
+// Minimum completed non-preparing segments a timed backtrack arm must finish (once the shared work ladder reaches
+// `maxWork`) before scaling work past `maxWork` to cover its offered time slice. Keeps early-phase complete arms on
+// the geometric ladder so fast sibling proofs wake and finish promptly; below it, segments use the ladder's ordinary
+// work allowance.
+internal const val TIMED_BACKTRACK_SCALE_MIN_SEGMENTS: Int = 3
+
+// Ceiling on work scaled from measured `nanosPerWork` for mature timed backtrack resumptions without an explicit
+// `maxSliceWork` cap. Ten times DEFAULT_MAX_SLICE_WORK lets fast proof workers run multi-hundred-millisecond slices
+// without fragmenting while bounding single-segment overshoots from a fast pace sample; exceeding it caps only that
+// segment's work allowance, pausing cleanly at the segment boundary to resume on a later turn.
+internal const val MAX_TIMED_BACKTRACK_WORK: Long = DEFAULT_MAX_SLICE_WORK * 10L
+
+// Consecutive zero-work non-improving completed segments on a promoted standby complete arm before retiring it to
+// prevent near-deadline zero-work spin loops; exceeding it retires the standby arm while primary peers keep the
+// remaining budget.
+internal const val STANDBY_ZERO_WORK_RETIRE_SEGMENTS: Int = 2
 
 // Consecutive non-improving, zero-reward, non-violation-reducing completed segments on a multi-core lane with no
 // extra waiting arms (activeArms <= lanes) before retiring a stalled incomplete arm alongside an active complete
@@ -161,7 +185,11 @@ internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
 // Minimum complete-search schedule floor on open, polynomial, quadratic, and transcendental mixed portfolios:
 // complete search retains 75% of the schedule for proofs and refutations while heuristics share the remaining 25%.
+// When a strongly reserved complete arm has zero post-incumbent reward while an active observable peer is finding
+// improvements, it lends its reservation down to ROUTE_COMPLETE_LENT_SHARE (inverting the 75/25 split) until it
+// earns post-incumbent reward or the heuristic stalls.
 internal const val ROUTE_COMPLETE_SHARE: Double = 0.75
+internal const val ROUTE_COMPLETE_LENT_SHARE: Double = 1.0 - ROUTE_COMPLETE_SHARE
 
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000

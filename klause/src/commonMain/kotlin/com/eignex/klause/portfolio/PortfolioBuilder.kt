@@ -71,7 +71,11 @@ object PortfolioBuilder {
             scorer = scorer,
         )
         val primary = factories.filter { it.descriptor?.standbyForLp != true }
-        val standby = factories.filter { it.descriptor?.standbyForLp == true }
+        val standby = if (scenario.cores > 1) {
+            factories.filter { it.descriptor?.standbyForLp == true }
+        } else {
+            emptyList()
+        }
         val single = scenario.automaticLocalSearch && profile.problemClass == ProblemClass.Continuous &&
             primary.size == 1
         val primaryCount = if (single) 1 else maxOf(primary.size, scenario.cores)
@@ -139,7 +143,7 @@ object PortfolioBuilder {
         }
         val residuals = if (scenario.reportLsResiduals) plan.arms.map { it.withLsResiduals() } else plan.arms
         val configs = if (scenario.reportLsPhaseTimes) residuals.map { it.withLsPhaseTimes() } else residuals
-        val standbyConfigs = plan.standbyArms
+        val standbyConfigs = if (scenario.cores > 1) plan.standbyArms else emptyList()
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
         }

@@ -488,4 +488,24 @@ class PortfolioBuilderTest {
         heuristic.materialize(0, 0L, null).close()
         assertEquals(1, views)
     }
+
+    @Test
+    fun `standby conflictDriven should attach only on multi core pools`() {
+        val annotation = SearchHints(
+            listOf(SearchGroup(intArrayOf(), intArrayOf(0), VariableSelection.InputOrder)),
+        ).toBacktrackParams(0, 1)
+        val single = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
+        val parallel = PortfolioScenario.parallel(4, Kind.COP).copy(annotationArm = annotation)
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val singleFactories = PortfolioBuilder.factories(
+            continuous, single, objective, null, null, null, problemProfileOf(continuous, true),
+        )
+        val parallelFactories = PortfolioBuilder.factories(
+            continuous, parallel, objective, null, null, null, problemProfileOf(continuous, true),
+        )
+
+        assertTrue(singleFactories.none { it.descriptor?.standbyForLp == true })
+        assertTrue(parallelFactories.any { it.descriptor?.standbyForLp == true })
+    }
 }

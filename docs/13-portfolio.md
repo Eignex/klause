@@ -95,9 +95,10 @@ search. Except for pure continuous
 models, the default team has at least six workers, and two more than the core count beyond
 four cores. They take short turns, and each worker pauses at the end of its turn with its
 state intact. Turns start small so everyone gets an early chance, then grow to let searches
-go deeper. Each turn ends when it runs out of time or work; in timed runs, complete-search
-resumption turns scale their work allowance from their measured pace to fill their time
-slice so fast proof workers do not fragment into tiny work-capped segments. When a timed run includes local
+go deeper. Each turn ends when it runs out of time or work; in timed runs, mature non-LP complete-search resumption
+turns scale their work allowance from their measured pace (up to a bounded multiple of the default slice cap) to
+fill their time slice so fast proof workers do not fragment into tiny work-capped segments, while early-phase,
+unproved LP, and spatial branch-and-bound arms stay on the work ladder. When a timed run includes local
 search or neighborhood search, a stalled heuristic turn gets at most the time the
 least-served live peer has had in total, with room for a short probe, while a
 productive turn can use a fraction of the remaining allowance proportional to its
@@ -153,11 +154,16 @@ rewards second:
   consecutive turns without improving the best solution (or, before a first solution with a
   single active heuristic walk, without lowering constraint violation), their combined share
   — including stalled companion arms — tapers geometrically toward a small floor so
-  complete search receives the bulk of remaining optimality and refutation time. Only
-  heuristic progress (an improvement or lower violation from local or neighborhood search)
-  resets the taper, so steady complete-search improvements do not restore stalled
-  heuristics; conversely, a strongly reserved complete proof worker earning zero
-  post-incumbent reward does not taper neighborhood search further.
+  complete search receives the bulk of remaining optimality and refutation time. Before a
+  first solution, a walk that has actively reduced constraint violation keeps a guaranteed
+  feasibility floor while it continues making progress, receives extra patience before
+  tapering, and keeps a higher floor so near-feasible walks are not starved by backtrack
+  internal learning rewards. Only heuristic progress (an improvement or lower violation from
+  local or neighborhood search) resets the taper, so steady complete-search improvements do
+  not restore stalled heuristics; conversely, a strongly reserved complete proof worker
+  earning zero post-incumbent reward does not taper neighborhood search further, and lends
+  its reservation down while an active heuristic is finding improvements until the complete
+  worker earns post-incumbent reward or the heuristic stalls.
 - Whatever remains is assigned by reward.
 
 A heuristic worker that makes no headway for several turns may be restarted from a fresh
@@ -257,7 +263,7 @@ asked for, or when the budget is gone.
 Workers may fail or step aside individually. If one cannot represent the model, hits an
 error, or its linear relaxation produces no bound progress or pruning alongside another
 complete worker, it retires and the others carry on — promoting a standby complete worker
-into the retired LP slot when one is waiting. Where the portfolio checks solutions itself — for
+when retiring the LP lane leaves an idle core on a multi-core run. Where the portfolio checks solutions itself — for
 arithmetic theories, weighted MaxSAT and caller-scored objectives — or when any worker
 fails an evidence or soundness check, that worker is quarantined and its later claims are
 ignored. For ordinary finite models it relies on the worker's own propagation and checks.
