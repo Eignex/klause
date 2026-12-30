@@ -19,6 +19,7 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.cut.CutExchange
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ClauseExchange
 import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.propagation.PROPAGATION_CANCEL_FLOOR
@@ -404,3 +405,12 @@ internal fun BacktrackParams.exchangesOnlyConditionedClauses(): Boolean = compon
     globalVarLowerSupplier == null && globalVarUpperSupplier == null && toleranceCheck == null &&
     cutExchange == null && (clauseExchange == null || clauseExchange is ConditionedClauseExchange) &&
     improvedSolutionSink == null && pooledIncumbents == null
+
+internal fun BacktrackParams.requireClosableGap(problem: BakedProblem) {
+    val source = problem.semantics.effective
+    val envelopeGap = problem.semantics.usesFeasibilityEnvelope && source.optimalityTolerance?.isExact == false
+    require(optimalityGap == null || (source.optimalityTolerance?.isExact != true &&
+        (source.feasibilityTolerance?.isExact != true || envelopeGap))) {
+        "an exact source closes its objective bound exactly"
+    }
+}
