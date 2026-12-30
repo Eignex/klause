@@ -620,7 +620,7 @@ class PresolverTest {
             intArrayOf(2, 0, 1, 3), intArrayOf(2, 1, 3, 0), intArrayOf(2, 3, 0, 1),
             intArrayOf(3, 0, 2, 1), intArrayOf(3, 1, 0, 2), intArrayOf(3, 2, 1, 0),
             intArrayOf(0, 1, 3, 2), intArrayOf(0, 2, 1, 3), intArrayOf(1, 0, 2, 3),
-            intArrayOf(0, 3, 2, 1),
+            intArrayOf(1, 3, 0, 2), intArrayOf(3, 1, 2, 0), intArrayOf(1, 2, 3, 0),
         )
         for (p in perms) {
             add(Clause(IntArray(4) { g -> Lit.make(g * 4 + p[g], true) }))
