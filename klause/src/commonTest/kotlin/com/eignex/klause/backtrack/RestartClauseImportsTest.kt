@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.ExecutionControl
@@ -114,5 +115,33 @@ class RestartClauseImportsTest {
         cancelled = false
         assertEquals(SearchRunDisposition.Continue, imports.advance(shared))
         assertEquals(true, shared.boolValue(variables - 1))
+    }
+
+    @Test
+    fun `pending units retracted to root on a pure Boolean native engine should propagate on restart`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true))),
+        )
+        val native = PropagationSession(problem, nativeSat = true)
+        assertTrue(native.usesNativeSat)
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(cp))
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        native.addLearnedClause(Clause(intArrayOf(Lit.make(1, true))), lbd = 1)
+        shared.popTo(0)
+        assertTrue(native.hasPendingUnits)
+        val imports = RestartClauseImports(cp)
+        val exchange = object : ClauseExchange {
+            override fun onRestart(session: PropagationSession) = Unit
+        }
+
+        imports.exchange(exchange, shared)
+        val disposition = imports.advance(shared)
+
+        assertEquals(SearchRunDisposition.Continue, disposition)
+        assertEquals(true, shared.boolValue(1))
+        assertEquals(true, shared.boolValue(2))
     }
 }

@@ -449,11 +449,15 @@ class CpSearchComponent(
             shared.publishFrom(this, decision, premise)
         }
 
-    internal fun prepareRestartClauseImports(shared: SearchSession): Iterator<ComponentResult?> = sequence {
+    internal fun prepareRestartClauseImports(
+        shared: SearchSession,
+        importUndoBase: Int = session.explanationState.undoTop,
+    ): Iterator<ComponentResult?> = sequence {
         if (session.fixpointCancelled) {
             yield(ComponentResult.Indeterminate)
             return@sequence
         }
+        val fixpointUndoBase = session.explanationState.undoTop
         val fixpoint = session.prepareRestartClauseFixpoint()
         var root: PropagationResult? = null
         while (root == null) {
@@ -471,6 +475,28 @@ class CpSearchComponent(
             return@sequence
         }
         check(root is PropagationResult.Implied)
+        if (importUndoBase < fixpointUndoBase) {
+            val state = session.explanationState
+            var index = importUndoBase
+            while (index < fixpointUndoBase) {
+                if (shared.cancelled()) {
+                    yield(null)
+                    continue
+                }
+                if (state.undoIsBoolAt(index)) {
+                    val variable = state.undoVarAt(index)
+                    if (state.boolAssignedAt(variable)) {
+                        val lit = Lit.make(variable, state.boolValueAt(variable))
+                        val published = shared.publishBoolFrom(this@CpSearchComponent, lit)
+                        if (published != ComponentResult.Consistent) {
+                            yield(published)
+                            return@sequence
+                        }
+                    }
+                }
+                index++
+            }
+        }
         propagationObserver?.invoke(root)
         val cursor = PublicationCursor()
         while (true) {
