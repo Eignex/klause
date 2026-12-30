@@ -145,8 +145,9 @@ internal class MddIncrementalState(
         val d = state.intDomains[seq[i]]
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
             forEachEdge(i, src) { p, dst ->
-                if (edgeMatches(d, transitions[p + 1], recordHi(p))) {
-                    scratch[dst ushr 6] = scratch[dst ushr 6] or (1L shl (dst and 63))
+                val bit = 1L shl (dst and 63)
+                if ((scratch[dst ushr 6] and bit) == 0L && edgeMatches(d, transitions[p + 1], recordHi(p))) {
+                    scratch[dst ushr 6] = scratch[dst ushr 6] or bit
                 }
             }
         }
@@ -154,14 +155,31 @@ internal class MddIncrementalState(
     }
 
     // bwd(i) = { src ∈ fwd(i) : (src,[lo,hi],dst) ∈ layer i, dst ∈ bwd(i+1), [lo,hi] ∩ domain(seq(i)) ≠ ∅ }
-    // Records into `survives`, when given, the symbols that keep position `i` alive, which are exactly the edges
-    // this scan keeps, so the diagram needs no third scan for pruning. `survives` is indexed by `sym - minSym`, so
-    // it can seed the shared root snapshot, and must be pre-zeroed.
-    private fun recomputeBackward(
+    // One edge keeps a state, so each forward state is scanned only up to its first support.
+    private fun recomputeBackward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
+        scratch.fill(0L)
+        val d = state.intDomains[seq[i]]
+        forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+            if (reachesAcceptance(d, i, src)) scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
+        }
+        return writeLayer(bwd, i, scratch)
+    }
+
+    private fun reachesAcceptance(d: IntDomain, i: Int, src: Int): Boolean {
+        forEachEdge(i, src) { p, dst ->
+            if (testBit(bwd, i + 1, dst) && edgeMatches(d, transitions[p + 1], recordHi(p))) return true
+        }
+        return false
+    }
+
+    // The same layer, recording into `survives` the symbols that keep position `i` alive. Those are exactly the
+    // edges this scan keeps, so the diagram needs no third scan for pruning. `survives` is indexed by
+    // `sym - minSym`, so it can seed the shared root snapshot, and must be pre-zeroed.
+    private fun recomputeBackwardSurvivors(
         state: PropagationState,
         i: Int,
         scratch: LongArray,
-        survives: LongArray? = null,
+        survives: LongArray,
     ): Boolean {
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
@@ -180,7 +198,7 @@ internal class MddIncrementalState(
                 val hi = symsHi?.get(k) ?: lo
                 if (src in 0 until numI && testBit(fwd, i, src) && edgeMatches(d, lo, hi)) {
                     scratch[src ushr 6] = scratch[src ushr 6] or (1L shl (src and 63))
-                    if (survives != null) setBitRange(owner, survives, (lo - minSym).toInt(), (hi - minSym).toInt())
+                    setBitRange(owner, survives, (lo - minSym).toInt(), (hi - minSym).toInt())
                 }
                 k++
             }
@@ -263,23 +281,20 @@ internal class MddIncrementalState(
     }
 
     // Visits the clipped domain interval of every edge of layer i on a path from the start to an accepting state.
-    // Returns false once `visit` does; the remaining states are then only charged.
+    // Stops and returns false once `visit` does.
     private inline fun allSupportedIntervals(i: Int, d: IntDomain, visit: (Long, Long) -> Boolean): Boolean {
-        var open = true
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-            if (!open) return@forEachState
             forEachEdge(i, src) { p, dst ->
                 val lo = transitions[p + 1]
                 val hi = recordHi(p)
                 if (testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
                     !visit(maxOf(lo, d.min), minOf(hi, d.max))
                 ) {
-                    open = false
-                    return@forEachState
+                    return false
                 }
             }
         }
-        return open
+        return true
     }
 
     private fun tightenTo(state: PropagationState, i: Int, minSup: Long, maxSup: Long, ant: IntArray?): Boolean {
@@ -299,17 +314,23 @@ internal class MddIncrementalState(
         ant: IntArray?,
     ): Boolean {
         val survives = LongArray((span + 63) ushr 6)
-        allSupportedIntervals(i, d) { lo, hi ->
+        // Values no single-symbol edge has supported yet. At zero the layer has nothing to remove.
+        var unsupported = span - d.holeCount
+        val partial = allSupportedIntervals(i, d) { lo, hi ->
             val first = (lo - d.min).toInt()
             val last = (hi - d.min).toInt()
             if (first == last) {
-                survives[first ushr 6] = survives[first ushr 6] or (1L shl (first and 63))
+                val bit = 1L shl (first and 63)
+                if ((survives[first ushr 6] and bit) == 0L) {
+                    survives[first ushr 6] = survives[first ushr 6] or bit
+                    unsupported--
+                }
             } else {
                 setBitRange(owner, survives, first, last)
             }
-            true
+            unsupported != 0L
         }
-        return pruneFromBitset(state, i, d.min, survives, ant)
+        return !partial || pruneFromBitset(state, i, d.min, survives, ant)
     }
 
     // Wide domains avoid allocating span-sized survivor bitsets by merging the surviving clipped intervals.
@@ -682,7 +703,7 @@ internal class MddIncrementalState(
         if (denseAlphabet) {
             // Apply exclusions after the fused backward sweep so every layer reads the pre-prune domains.
             val survivors = Array(n) { LongArray(symWords.coerceAtLeast(1)) }
-            for (i in n - 1 downTo 0) recomputeBackward(state, i, scratch, survivors[i])
+            for (i in n - 1 downTo 0) recomputeBackwardSurvivors(state, i, scratch, survivors[i])
             valid.set(1)
             snapshotOnly.set(0)
             if (snapshot) {
