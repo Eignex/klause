@@ -11,6 +11,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -109,23 +110,24 @@ internal class LpScopedSolver(
             val EMPTY = ClampingSlackWatch(IntArray(0), BooleanArray(0), BooleanArray(0))
 
             fun capture(source: ExactLpModel, multipliers: List<BigFraction>): ClampingSlackWatch {
-                val rows = ArrayList<Int>()
-                val clampUpper = ArrayList<Boolean>()
-                val sidePresent = ArrayList<Boolean>()
+                val rows = IntArrayList()
                 for (row in multipliers.indices) {
-                    val cmp = multipliers[row].compareTo(source.objective.cost(source.n + row).value)
-                    if (cmp == 0) continue
-                    val upperSide = cmp > 0
-                    val slack = source.effectiveBounds(source.n + row)
-                    rows.add(row)
-                    clampUpper.add(upperSide)
-                    sidePresent.add(if (upperSide) slack.upper != null else slack.lower != null)
+                    if (multipliers[row].compareTo(source.objective.cost(source.n + row).value) != 0) {
+                        rows.add(row)
+                    }
                 }
-                return ClampingSlackWatch(
-                    IntArray(rows.size) { rows[it] },
-                    BooleanArray(rows.size) { clampUpper[it] },
-                    BooleanArray(rows.size) { sidePresent[it] },
-                )
+                if (rows.isEmpty()) return EMPTY
+                val rowArray = rows.toIntArray()
+                val clampUpper = BooleanArray(rowArray.size)
+                val sidePresent = BooleanArray(rowArray.size)
+                for (index in rowArray.indices) {
+                    val row = rowArray[index]
+                    val upperSide = multipliers[row] > source.objective.cost(source.n + row).value
+                    val slack = source.effectiveBounds(source.n + row)
+                    clampUpper[index] = upperSide
+                    sidePresent[index] = if (upperSide) slack.upper != null else slack.lower != null
+                }
+                return ClampingSlackWatch(rowArray, clampUpper, sidePresent)
             }
         }
     }
@@ -221,11 +223,11 @@ internal class LpScopedSolver(
                 }
                 val threshold = MULTIPLIER_SUPPORT_TOLERANCE * largest
                 val supported = BooleanArray(duals.size) { abs(duals[it]) > threshold }
-                val cols = ArrayList<Int>()
+                val cols = IntArrayList()
                 for (j in 0 until source.n) {
                     if (touchesSupportedRow(source, j, supported)) cols.add(j)
                 }
-                return IntArray(cols.size) { cols[it] }
+                return cols.toIntArray()
             }
 
             fun touchesSupportedRow(source: ExactLpModel, column: Int, supported: BooleanArray): Boolean {
