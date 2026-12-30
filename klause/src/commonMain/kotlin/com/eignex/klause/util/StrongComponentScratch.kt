@@ -9,6 +9,41 @@ internal class StrongComponentScratch(val capacity: Int) {
     val tarjanStack = IntArray(capacity)
     val callStack = IntArray(capacity)
     val iterStack = IntArray(capacity)
+    var activeTotal = -1
+        private set
+    var start = 0
+        private set
+    var depth = -1
+        private set
+    var stackTop = 0
+        private set
+    var nextIndex = 0
+        private set
+    var nextScc = 0
+        private set
+
+    fun reset(total: Int) {
+        index.fill(-1, 0, total)
+        onStack.fill(false, 0, total)
+        activeTotal = total
+        start = 0
+        depth = -1
+        stackTop = 0
+        nextIndex = 0
+        nextScc = 0
+    }
+
+    fun clear() {
+        activeTotal = -1
+    }
+
+    fun save(start: Int, depth: Int, stackTop: Int, nextIndex: Int, nextScc: Int) {
+        this.start = start
+        this.depth = depth
+        this.stackTop = stackTop
+        this.nextIndex = nextIndex
+        this.nextScc = nextScc
+    }
 }
 
 // Writes the component of every node below [total] to [sccId], numbered in completion order, and returns the
@@ -45,22 +80,58 @@ internal inline fun labelStrongComponents(
     next: (Int, Int) -> Int,
     target: (Int, Int) -> Int,
 ): Int {
+    scratch.reset(total)
+    return resumeStrongComponents(
+        total, scratch, sccId,
+        stop = { false },
+        root = root,
+        first = first,
+        next = next,
+        target = target,
+    )
+}
+
+// Continues a Tarjan component walk on [scratch], initializing it when inactive and saving traversal cursors
+// whenever [stop] interrupts before a root or edge. Returns the component count on completion, or -1 if paused.
+@Suppress("LongParameterList", "ReturnCount")
+internal inline fun resumeStrongComponents(
+    total: Int,
+    scratch: StrongComponentScratch,
+    sccId: IntArray,
+    stop: () -> Boolean = { false },
+    root: () -> Unit = {},
+    first: (Int) -> Int,
+    next: (Int, Int) -> Int,
+    target: (Int, Int) -> Int,
+): Int {
+    if (scratch.activeTotal != total) scratch.reset(total)
     val index = scratch.index
-    index.fill(-1, 0, total)
     val lowlink = scratch.lowlink
     val onStack = scratch.onStack
-    onStack.fill(false, 0, total)
     val tarjanStack = scratch.tarjanStack
-    var stackTop = 0
-    var nextIndex = 0
-    var nextScc = 0
     val callStack = scratch.callStack
     val iterStack = scratch.iterStack
-    for (start in 0 until total) {
-        if (index[start] != -1) continue
-        root()
-        var depth = -1
-        var entered = start
+    var start = scratch.start
+    var depth = scratch.depth
+    var stackTop = scratch.stackTop
+    var nextIndex = scratch.nextIndex
+    var nextScc = scratch.nextScc
+    var entered = -1
+    while (true) {
+        if (depth < 0) {
+            while (start < total && index[start] != -1) start++
+            if (start >= total) {
+                scratch.clear()
+                return nextScc
+            }
+            if (stop()) {
+                scratch.save(start, depth, stackTop, nextIndex, nextScc)
+                return -1
+            }
+            root()
+            entered = start
+            start++
+        }
         while (true) {
             if (entered >= 0) {
                 depth++
@@ -77,6 +148,11 @@ internal inline fun labelStrongComponents(
             var cursor = iterStack[depth]
             var w = -1
             while (w < 0 && cursor >= 0) {
+                if (stop()) {
+                    iterStack[depth] = cursor
+                    scratch.save(start, depth, stackTop, nextIndex, nextScc)
+                    return -1
+                }
                 w = target(v, cursor)
                 cursor = next(v, cursor)
             }
@@ -104,5 +180,4 @@ internal inline fun labelStrongComponents(
             }
         }
     }
-    return nextScc
 }
