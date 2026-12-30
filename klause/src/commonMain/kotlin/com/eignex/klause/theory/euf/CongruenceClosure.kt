@@ -418,36 +418,38 @@ internal class CongruenceClosure {
         // A work meter callback can re-enter explainEquality during the walk; keep the shared marks exclusive.
         if (lcaInUse) {
             val marks = IntHashSet()
-            return findLowestCommonAncestor(x, y, charge, { marks.add(it) }, { it in marks })
+            return findLowestCommonAncestor(x, y, charge) { marks.add(it) }
         }
         lcaInUse = true
         try {
             lcaMarks.ensureCapacity(nodeCount)
             lcaMarks.clear()
-            return findLowestCommonAncestor(x, y, charge, { lcaMarks.add(it) }, { it in lcaMarks })
+            return findLowestCommonAncestor(x, y, charge) { lcaMarks.add(it) }
         } finally {
             lcaInUse = false
         }
     }
 
+    // Climb both proof paths in lockstep so ancestor discovery visits O(dist(x, lca) + dist(y, lca)) nodes.
     private inline fun findLowestCommonAncestor(
         x: Int,
         y: Int,
         charge: (Long) -> Unit,
-        mark: (Int) -> Unit,
-        isMarked: (Int) -> Boolean,
+        mark: (Int) -> Boolean,
     ): Int {
-        var cursor = x
-        while (cursor >= 0) {
-            charge(1L)
-            mark(cursor)
-            cursor = proofParent[cursor]
-        }
-        cursor = y
-        while (cursor >= 0) {
-            charge(1L)
-            if (isMarked(cursor)) return cursor
-            cursor = proofParent[cursor]
+        var cursorX = x
+        var cursorY = y
+        while (cursorX >= 0 || cursorY >= 0) {
+            if (cursorX >= 0) {
+                charge(1L)
+                if (!mark(cursorX)) return cursorX
+                cursorX = proofParent[cursorX]
+            }
+            if (cursorY >= 0) {
+                charge(1L)
+                if (!mark(cursorY)) return cursorY
+                cursorY = proofParent[cursorY]
+            }
         }
         error("nodes $x and $y are in the same equivalence class without a common proof-forest root")
     }

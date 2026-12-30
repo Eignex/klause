@@ -17,7 +17,7 @@ import com.eignex.util.numbers.signum
 private val HALF = BigFraction.of(1L, 2L)
 
 internal sealed interface DifferenceActivation {
-    enum class Consistent : DifferenceActivation { AlreadyActive, Slack, Tight }
+    enum class Consistent : DifferenceActivation { AlreadyActive, Slack, Implied, Tight }
 
     class Conflict(val cycleEdges: IntArray) : DifferenceActivation
 
@@ -117,7 +117,7 @@ internal class DifferenceEngine private constructor(
         }
         if (result is DifferenceActivation.Consistent) {
             linkActive(edge, level)
-            // A slack edge leaves both the potentials and the zero-reduced graph unchanged.
+            // A slack edge or a tight edge inside one known zero-reduced SCC preserves the component labels.
             if (result == DifferenceActivation.Consistent.Tight) sccValid = false
         }
         return result
@@ -132,7 +132,13 @@ internal class DifferenceEngine private constructor(
         val accounting = stop.accounting
         lane.clear()
         if (!lane.reduce(edge, u, v, accounting)) return null
-        if (lane.reducedIsZero()) return DifferenceActivation.Consistent.Tight
+        if (lane.reducedIsZero()) {
+            return if (sameZeroReducedScc(u, v)) {
+                DifferenceActivation.Consistent.Implied
+            } else {
+                DifferenceActivation.Consistent.Tight
+            }
+        }
         if (!lane.reducedIsNegative()) return DifferenceActivation.Consistent.Slack
         if (!lane.raiseLimit()) return null
         scratch.begin(v, EMPTY_ENDPOINTS, lane.exact, stop)
