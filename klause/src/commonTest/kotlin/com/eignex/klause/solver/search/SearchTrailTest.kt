@@ -113,7 +113,7 @@ class SearchTrailTest {
     }
 
     @Test
-    fun `assertion queue should preserve head cursor across wraparound growth and clear`() {
+    fun `assertion queue should preserve head cursor across wraparound growth`() {
         val queue = SearchAssertionQueue()
         val publisher = object : SearchComponent {}
 
@@ -140,6 +140,12 @@ class SearchTrailTest {
             queue.removeFirst()
         }
         assertTrue(queue.isEmpty())
+    }
+
+    @Test
+    fun `assertion queue should reset grown storage and head cursor on clear`() {
+        val queue = SearchAssertionQueue()
+        val publisher = object : SearchComponent {}
 
         repeat(12) { index ->
             queue.addDecision(SearchDecision.IntAtMost(index, index.toLong()), source = publisher)
