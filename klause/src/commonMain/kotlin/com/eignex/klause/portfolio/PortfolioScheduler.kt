@@ -454,7 +454,10 @@ private class SingleCoreFastStart(
     ) {
         if (!enabled) return
         val arm = claim.arm
-        if (!wasProbed && isProbed) warmedArms++
+        if (!wasProbed && isProbed) {
+            warmedArms++
+            if (active && arm != leader) finish()
+        }
         val stopped = failed || initializationCancelled || claim.fault != null || retiredNow
         if (active && arm == leader) {
             settleLeader(claim, progress, work, charge, stopped || roster.retired(arm))
