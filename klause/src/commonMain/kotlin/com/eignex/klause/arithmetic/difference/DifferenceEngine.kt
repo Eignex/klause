@@ -59,6 +59,17 @@ internal class DifferenceEngine private constructor(
     private val bfsQueue = IntArray(numNodes)
     private val bfsVisited = GenerationMarks(numNodes)
     private val bfsPred = IntArray(numNodes)
+    private var bfsFrom = -1
+    private var bfsTo = -1
+    private var bfsHead = 0
+    private var bfsTail = 0
+    private var bfsNode = -1
+    private var bfsEdge = -1
+    private var bfsFound = false
+    private var cachedPathFrom = -1
+    private var cachedPathTo = -1
+    private var cachedPath: IntArray? = null
+    private var cachedReversePath: IntArray? = null
     private var sccValid = false
     private var sccId: IntArray = EMPTY_INT_ARRAY
     private var components: StrongComponentScratch? = null
@@ -90,6 +101,7 @@ internal class DifferenceEngine private constructor(
         if (!lane.appendEdge(index, bound, strict, system.weightRoom)) {
             lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
             potentialRevision++
+            invalidateBfs()
         }
         return index
     }
@@ -98,6 +110,7 @@ internal class DifferenceEngine private constructor(
         if (!lane.appendDisequality(index, bound, system.weightRoom)) {
             lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
             potentialRevision++
+            invalidateBfs()
         }
     }
 
@@ -114,6 +127,7 @@ internal class DifferenceEngine private constructor(
         if (active[edge]) return DifferenceActivation.Consistent.AlreadyActive
         val result = repair(edge, stop) ?: if (lane.recenter()) {
             potentialRevision++
+            invalidateBfs()
             repair(edge, stop)
         } else {
             null
@@ -122,6 +136,7 @@ internal class DifferenceEngine private constructor(
             lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound)
                 ?: return DifferenceActivation.Abandoned
             potentialRevision++
+            invalidateBfs()
             return activateEdge(edge, level, stop)
         }
         if (result is DifferenceActivation.Consistent) {
@@ -169,6 +184,7 @@ internal class DifferenceEngine private constructor(
         if (completion == DifferencePathCompletion.Abandoned) return DifferenceActivation.Abandoned
         return if (lane.shift(settledNodes, scratch, accounting)) {
             potentialRevision++
+            invalidateBfs()
             DifferenceActivation.Consistent.Tight
         } else {
             null
@@ -186,31 +202,105 @@ internal class DifferenceEngine private constructor(
     @Suppress("ReturnCount")
     fun zeroReducedPath(from: Int, to: Int, stop: ExecutionControl): IntArray? {
         if (from == to) return IntArray(0)
+        if (stop()) return null
+        cachedZeroReducedPath(from, to)?.let { return it }
+        if (bfsFrom != from || bfsTo != to) beginBfs(from, to)
+        if (bfsFound) return finishBfsPath(from, to, stop)
         val accounting = stop.accounting
-        bfsVisited.clear()
-        var head = 0
-        var tail = 0
-        bfsVisited.add(from)
-        bfsPred[from] = -1
-        bfsQueue[tail++] = from
-        while (head < tail) {
-            if (stop()) return null
-            val x = bfsQueue[head++]
-            var e = activeHead[x]
-            while (e >= 0) {
-                accounting?.charge(1)
+        val sameScc = sccValid && sccId[from] == sccId[to]
+        while (bfsNode >= 0 || bfsHead < bfsTail) {
+            if (bfsNode < 0) {
                 if (stop()) return null
-                val y = target[e]
-                if (y !in bfsVisited && lane.isTight(e, x, y, accounting)) {
-                    bfsVisited.add(y)
-                    bfsPred[y] = e
-                    if (y == to) return extractBfsPath(from, to, stop)
-                    bfsQueue[tail++] = y
-                }
-                e = activeNext[e]
+                bfsNode = bfsQueue[bfsHead++]
+                bfsEdge = activeHead[bfsNode]
+            }
+            if (expandBfsNode(to, sameScc, stop, accounting)) {
+                return if (bfsFound) finishBfsPath(from, to, stop) else null
             }
         }
+        clearBfsWalk()
         return null
+    }
+
+    private fun cachedZeroReducedPath(from: Int, to: Int): IntArray? = when {
+        from == cachedPathFrom && to == cachedPathTo -> cachedPath
+        from == cachedPathTo && to == cachedPathFrom -> cachedReversePath
+        else -> null
+    }
+
+    private fun beginBfs(from: Int, to: Int) {
+        bfsVisited.clear()
+        bfsFrom = from
+        bfsTo = to
+        bfsHead = 0
+        bfsTail = 0
+        bfsNode = -1
+        bfsEdge = -1
+        bfsFound = false
+        bfsVisited.add(from)
+        bfsPred[from] = -1
+        bfsQueue[bfsTail++] = from
+    }
+
+    @Suppress("ReturnCount")
+    private fun expandBfsNode(to: Int, sameScc: Boolean, stop: ExecutionControl, accounting: WorkMeter?): Boolean {
+        val x = bfsNode
+        var e = bfsEdge
+        while (e >= 0) {
+            accounting?.charge(1)
+            if (stop()) {
+                bfsEdge = e
+                return true
+            }
+            val edge = e
+            e = activeNext[edge]
+            val y = target[edge]
+            if (y in bfsVisited || (sameScc && sccId[y] != sccId[to])) continue
+            if (!lane.isTight(edge, x, y, accounting)) continue
+            bfsVisited.add(y)
+            bfsPred[y] = edge
+            if (y == to) {
+                bfsEdge = e
+                bfsFound = true
+                return true
+            }
+            bfsQueue[bfsTail++] = y
+        }
+        bfsNode = -1
+        bfsEdge = -1
+        return false
+    }
+
+    private fun finishBfsPath(from: Int, to: Int, stop: ExecutionControl): IntArray? {
+        val path = extractBfsPath(from, to, stop) ?: return null
+        if (cachedPath != null && cachedPathFrom == to && cachedPathTo == from) {
+            cachedReversePath = path
+        } else {
+            cachedPathFrom = from
+            cachedPathTo = to
+            cachedPath = path
+            cachedReversePath = null
+        }
+        clearBfsWalk()
+        return path
+    }
+
+    private fun clearBfsWalk() {
+        bfsFrom = -1
+        bfsTo = -1
+        bfsHead = 0
+        bfsTail = 0
+        bfsNode = -1
+        bfsEdge = -1
+        bfsFound = false
+    }
+
+    private fun invalidateBfs() {
+        clearBfsWalk()
+        cachedPathFrom = -1
+        cachedPathTo = -1
+        cachedPath = null
+        cachedReversePath = null
     }
 
     @Suppress("ReturnCount")
@@ -579,6 +669,7 @@ internal class DifferenceEngine private constructor(
         activeHead[u] = edge
         activeTrail.add(edge)
         activeLevels.add(level)
+        invalidateBfs()
     }
 
     private fun unlinkActive(edge: Int) {
@@ -591,6 +682,7 @@ internal class DifferenceEngine private constructor(
         activeNext[edge] = -1
         active[edge] = false
         potentialRevision++
+        invalidateBfs()
         invalidateScc()
     }
 
