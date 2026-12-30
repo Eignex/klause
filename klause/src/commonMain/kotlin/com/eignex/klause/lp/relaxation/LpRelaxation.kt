@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.forEachValue
@@ -288,8 +287,8 @@ internal fun Problem.hasDirectLinearLeafSupport(): Boolean = factors.all { facto
 
 private fun Linear.hasFiniteRealLinearForm(): Boolean {
     if (isImplied) return true
-    val form = linearForm
-    return (form is LinearForm.Conjunction || form is LinearForm.Disjunction) && form.rows.all { row ->
+    val form = linearForm ?: return false
+    return form.rows.all { row ->
         when (val constants = row.constants) {
             is IntegralConstants -> true
             is RealConstants -> constants.bound.isFinite() &&
