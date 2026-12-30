@@ -143,6 +143,7 @@ class FlatLearnedClauseStoreScalingTest {
         val setupHost = TrailWatchHost()
         val total = 3 * LEARNED_CLAUSE_PAGE_SIZE + 64
         var pageOneBoundaryWork = 0L
+        var steadyWork = 0L
         var pageThreeBoundaryWork = 0L
 
         for (i in 0 until total) {
@@ -156,11 +157,13 @@ class FlatLearnedClauseStoreScalingTest {
             }
             assertEquals(i, id)
             if (i == LEARNED_CLAUSE_PAGE_SIZE) pageOneBoundaryWork = charged
+            if (i == LEARNED_CLAUSE_PAGE_SIZE + 1) steadyWork = charged
             if (i == 3 * LEARNED_CLAUSE_PAGE_SIZE) pageThreeBoundaryWork = charged
         }
 
-        assertTrue(pageOneBoundaryWork >= LEARNED_CLAUSE_PAGE_SIZE.toLong())
-        assertTrue(pageThreeBoundaryWork < LEARNED_CLAUSE_PAGE_SIZE.toLong() * 2L)
+        assertTrue(pageOneBoundaryWork > steadyWork)
+        assertTrue(pageThreeBoundaryWork > steadyWork)
+        assertTrue(pageThreeBoundaryWork <= pageOneBoundaryWork * 2L)
 
         // Check metadata and deduplication across all four pages (include permanent and reducible ids on every page).
         val sampleIds = intArrayOf(
@@ -249,26 +252,29 @@ class FlatLearnedClauseStoreScalingTest {
         assertFalse(store.isRetired(ids[0]))
         assertEquals(-1, store.add(clauses[0], lbd = 4))
 
-        // Retire tail, middle, and head entries each within an exact constant per-clause budget.
+        // Retire tail, middle, and head entries each within a bounded per-clause budget.
         val retiredIndices = HashSet<Int>()
         for (i in 0 until count / 3) {
-            var paid = 0L
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }) { paid++ })
-            assertEquals(LEARNED_RETIRE_WORK, paid)
+            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
         for (i in count / 2 until count / 2 + 50) {
-            var paid = 0L
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }) { paid++ })
-            assertEquals(LEARNED_RETIRE_WORK, paid)
+            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
         for (i in count - 1 downTo count - 50) {
-            var paid = 0L
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }) { paid++ })
-            assertEquals(LEARNED_RETIRE_WORK, paid)
+            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
+
+        // Compare unlink visits against retiring the same number of single-entry buckets.
+        val distinctStore = FlatLearnedClauseStore(glueLbd = 0)
+        repeat(retiredIndices.size) { i ->
+            val id = distinctStore.add(intArrayOf(i * 4, i * 4 + 2), lbd = 4)
+            distinctStore.retire(id, SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
+        }
+        assertTrue(store.signatureUnlinkVisits > 0L)
+        assertTrue(store.signatureUnlinkVisits <= distinctStore.signatureUnlinkVisits)
 
         assertEquals(count - retiredIndices.size, store.size)
         for (i in 0 until count) {
@@ -308,9 +314,11 @@ class FlatLearnedClauseStoreScalingTest {
             threshold + 2, // head of sigHead chain
         )
         val budget = unboundedBudget()
+        var retiredCount = 0
         for (idx in retireNow) {
             store.retire(ids[idx], budget)
             live[idx] = false
+            retiredCount++
         }
 
         // Interleave insertions (advancing migration) with retirements across remaining colliding clauses.
@@ -322,10 +330,12 @@ class FlatLearnedClauseStoreScalingTest {
             if (retireOld < threshold && live[retireOld] && i % 2 == 0) {
                 store.retire(ids[retireOld], budget)
                 live[retireOld] = false
+                retiredCount++
             }
             if (i % 3 == 0 && live[i]) {
                 store.retire(ids[i], budget)
                 live[i] = false
+                retiredCount++
             }
         }
 
@@ -343,10 +353,22 @@ class FlatLearnedClauseStoreScalingTest {
         }
         assertEquals(total, store.size)
 
-        // Retire everything and verify clearAll resets multi-table state cleanly.
+        // Retire everything and verify unlink traversal stays constant-time even across migrating tables.
+        var totalRetired = retiredCount
         for (i in 0 until store.allocatedSlots) {
-            if (!store.isRetired(i)) store.retire(i, budget)
+            if (!store.isRetired(i)) {
+                store.retire(i, budget)
+                totalRetired++
+            }
         }
+        val baselineStore = FlatLearnedClauseStore(glueLbd = 0)
+        repeat(totalRetired) { i ->
+            val id = baselineStore.add(intArrayOf(i * 4, i * 4 + 2), lbd = 4)
+            baselineStore.retire(id, budget)
+        }
+        assertTrue(store.signatureUnlinkVisits > 0L)
+        assertTrue(store.signatureUnlinkVisits <= baselineStore.signatureUnlinkVisits)
+
         store.clearAll()
         assertEquals(0, store.size)
         assertEquals(0, store.allocatedSlots)

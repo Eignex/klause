@@ -183,6 +183,8 @@ internal class FlatLearnedClauseStore(
         private set
     var watchVisits = 0L
         private set
+    var signatureUnlinkVisits = 0L
+        private set
 
     private fun activeMeter(): WorkMeter? = charge ?: meterSource?.invoke()
 
@@ -1216,6 +1218,7 @@ internal class FlatLearnedClauseStore(
     }
 
     private fun unlinkSignature(id: Int) {
+        signatureUnlinkVisits++
         val page = pageOf(id)
         val slot = slotOf(id)
         val prev = page.sigPrev[slot]
