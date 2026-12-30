@@ -121,7 +121,7 @@ class AdaptivePerturbationRestart(val maxFlipsBeforeRestart: Int = 10_000, val p
  */
 class LubyRestart(val unit: Int = 100) : RestartPolicy {
     private val luby = LubyIterator()
-    private var cadence: Int = unit * luby.value
+    private var cadence: Long = unit * luby.value
 
     override fun shouldRestart(stepsSinceLastRestart: Int): Boolean = stepsSinceLastRestart >= cadence
 
