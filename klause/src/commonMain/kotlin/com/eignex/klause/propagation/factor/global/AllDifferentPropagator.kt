@@ -192,7 +192,7 @@ internal class AllDifferentPropagator(
     }
 
     @Suppress("LongParameterList", "ReturnCount")
-    private fun filterTargetAgainstBatch(
+    private inline fun filterTargetAgainstBatch(
         state: PropagationState,
         active: IntArray,
         singles: IntArrayList,

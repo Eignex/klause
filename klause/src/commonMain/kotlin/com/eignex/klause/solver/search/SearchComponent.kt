@@ -557,6 +557,28 @@ interface SearchContext {
 internal fun SearchContext.litTruth(literal: Int): Boolean? =
     boolValue(literal ushr 1)?.let { it == Lit.isPositive(literal) }
 
+// Unboxed value of [variable]: 0 for false, 1 for true, -1 while unassigned.
+internal fun SearchContext.rawBoolValue(variable: Int): Int = if (this is SearchSession) {
+    trail.rawBoolValue(variable)
+} else {
+    when (boolValue(variable)) {
+        true -> 1
+        false -> 0
+        null -> -1
+    }
+}
+
+// Unboxed truth of [literal]: 0 for false, 1 for true, -1 while its variable is unassigned.
+internal fun SearchContext.rawLiteralTruth(literal: Int): Int = if (this is SearchSession) {
+    trail.literalTruth(literal)
+} else {
+    when (litTruth(literal)) {
+        true -> 1
+        false -> 0
+        null -> -1
+    }
+}
+
 /** Mutable model assembly owned by [SearchSession], not by any individual component. */
 interface SearchModel {
     /** Contribute a value of the type associated with [key]; assembly captures its ownership. */

@@ -17,6 +17,7 @@ import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingScrat
 import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingSortScratch
 import com.eignex.klause.propagation.factor.table.TablePropagator
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.util.ContiguousColumnPromotion
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -435,6 +436,7 @@ class PropagationState private constructor(
     internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
 
     internal var holeReasonScratch: ReasonScratch? = null
+    internal var divModReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     // Count of parked compact linear scans so completed fires skip factor and payload lookups.

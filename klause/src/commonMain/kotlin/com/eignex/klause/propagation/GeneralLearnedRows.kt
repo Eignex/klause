@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.LearnedPolicyRows
 import com.eignex.klause.solver.search.ReclamationPreparation
 
 internal class GeneralLearnedRows(
@@ -16,10 +17,11 @@ internal class GeneralLearnedRows(
 
     override operator fun get(index: Int): LearnedPropagator {
         checkIndex(index)
-        return rows.propagator(index) ?: RetiredLearnedPropagator
+        return rows.propagator(index) as LearnedPropagator? ?: RetiredLearnedPropagator
     }
 
-    operator fun set(index: Int, propagator: LearnedPropagator) = rows.setPropagator(index, propagator)
+    operator fun set(index: Int, propagator: LearnedPropagator) =
+        rows.setPropagator(index, propagator.takeUnless { it === RetiredLearnedPropagator })
     operator fun get(index: Int, column: Int): Int = rows[index, column]
     operator fun set(index: Int, column: Int, value: Int) {
         rows[index, column] = value

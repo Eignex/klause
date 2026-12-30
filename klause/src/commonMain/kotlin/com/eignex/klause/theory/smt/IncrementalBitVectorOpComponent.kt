@@ -10,7 +10,10 @@ import com.eignex.klause.solver.search.NonAssertingComponent
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.litTruth
+import com.eignex.klause.solver.search.rawBoolValue
+import com.eignex.klause.solver.search.rawLiteralTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
@@ -44,8 +47,13 @@ import com.eignex.util.numbers.unaryMinus
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
-    private val completeBooleans: () -> BooleanArray?,
+    private val unassignedBoolValue: UnassignedBoolValue? = null,
 ) : SearchComponent, NonAssertingComponent {
+
+    // Completed value of an unassigned Boolean variable not filled by this component.
+    fun interface UnassignedBoolValue {
+        operator fun invoke(variable: Int): Boolean
+    }
 
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
@@ -53,10 +61,14 @@ internal class IncrementalBitVectorOpComponent(
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
     private var rootCheckPending = false
+    private var unblastedCount = 0
 
-    // The assignment on which the last check evaluated the word operations, or null when it had none to evaluate.
-    var completedValues: BooleanArray? = null
-        private set
+    // Maps each lazy result Boolean variable to its owning entry index (-1 when none) and bit position.
+    private var producerEntry = EMPTY_INT_ARRAY
+    private var producerBit = EMPTY_INT_ARRAY
+    private var checkGeneration = 0
+    private var leafActive = false
+    private val evalStack = IntArrayList()
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
     private var context: SearchContext? = null
@@ -88,15 +100,23 @@ internal class IncrementalBitVectorOpComponent(
         entryByKey[key]?.let { return it.result }
         val resultWidth = if (kind.predicate) 1 else canonLhs.size
         val result = IntArray(resultWidth) { allocateLit() }
+        val entryIndex = entries.size
+        val lhsMatch = matchWholeProducer(canonLhs)
+        val rhsMatch = if (canonRhs.isEmpty()) null else matchWholeProducer(canonRhs)
         val entry = LazyOpEntry(
+            index = entryIndex,
             kind = kind,
             lhs = key.lhs,
             rhs = key.rhs,
             condLit = condLit,
             result = result,
+            lhsProducer = lhsMatch,
+            rhsProducer = rhsMatch,
         )
         entries.add(entry)
+        unblastedCount++
         entryByKey[key] = entry
+        recordProducerBits(entryIndex, result)
         if (kind == LazyBvOpKind.MUL && canonLhs.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
             emitAndEquivalence(result[0], canonLhs[0], canonRhs[0], pendingClauses::add)
@@ -120,8 +140,47 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context)
     }
 
+    override fun retract(decisionLevel: Int) {
+        leafActive = false
+    }
+
     fun beginQuery() {
+        leafActive = false
         rootCheckPending = true
+    }
+
+    // Completed value of unassigned [variable] at the latest accepted leaf: 0 for false, 1 for true, or -1.
+    fun completedBoolValue(context: SearchContext, variable: Int): Int {
+        if (!leafActive) return -1
+        val pIdx = producerEntryOf(variable)
+        if (pIdx < 0) return -1
+        val producer = entries[pIdx]
+        if (producer.evalStamp != checkGeneration) {
+            if (producer.blasted) return -1
+            val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+            ensureEvaluated(context, dense, producer, allowCancel = false)
+        }
+        return if (producer.cachedBit(producerBit[variable])) 1 else 0
+    }
+
+    // Overlays all unblasted lazy-op unassigned result bits onto an independent accepted-leaf snapshot.
+    fun applyCompletedValues(context: SearchContext, values: BooleanArray) {
+        if (!leafActive || unblastedCount == 0) return
+        val gen = checkGeneration
+        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        for (entry in entries) {
+            if (entry.blasted && entry.evalStamp != gen) continue
+            if (entry.evalStamp != gen) {
+                ensureEvaluated(context, dense, entry, allowCancel = false)
+            }
+            val result = entry.result
+            for (i in result.indices) {
+                val variable = result[i] ushr 1
+                if (variable < values.size && trailBoolValue(context, dense, variable) < 0) {
+                    values[variable] = entry.cachedBit(i)
+                }
+            }
+        }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -132,14 +191,15 @@ internal class IncrementalBitVectorOpComponent(
         }
         if (!rootCheckPending || context.decisionLevel != 0) return ComponentResult.Consistent
         rootCheckPending = false
+        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
         // At root only a clause whose entire support is fixed can refute the partial assignment.
         for (entry in entries) {
             if (entry.blasted) continue
             context.executionControls.cancellation.charge(entry.lhs.size.toLong())
             if (context.cancelled()) return ComponentResult.Indeterminate
-            if (entry.result.none { context.boolValue(it ushr 1) != null }) continue
-            val clause = mismatch(context, entry, root = true) ?: continue
-            if (clause.all { context.boolValue(it ushr 1) != null }) {
+            if (!hasAssignedBit(context, dense, entry.result)) continue
+            val clause = mismatchRoot(context, dense, entry) ?: continue
+            if (allAssigned(context, dense, clause)) {
                 return ComponentResult.Conflict(SearchExplanation(clause))
             }
         }
@@ -147,23 +207,42 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     override fun check(context: SearchContext): ComponentCheck {
+        leafActive = false
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        completedValues = null
-        if (entries.all { it.blasted }) return ComponentCheck.Feasible
-        // Registration order is topological. Each result is fresh, so a free bit can be filled once
-        // and read by all later operations, including through a complemented wire.
-        completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
+        if (unblastedCount == 0) return ComponentCheck.Feasible
+        // Registration order is topological. Unassigned results are evaluated on demand when a later assigned
+        // operation or an accepted model reads them, avoiding full Boolean completion on rejected leaves.
+        nextGeneration()
+        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        val cancellation = context.executionControls.cancellation
+        val scanStride = PollStride()
+        var pendingScanWork = 0L
         var violated = false
         var blastedThisCheck = false
         // The lemmas wait in the queue, so every operation is judged on the same assignment. The assigned bits of a
         // violated result stay facts for the operations that read them.
         for (entry in entries) {
             if (entry.blasted) continue
-            context.executionControls.cancellation.charge(entry.lhs.size.toLong())
+            if (!hasAssignedBit(context, dense, entry.result)) {
+                val work = entry.result.size.toLong()
+                pendingScanWork += work
+                if (scanStride.due(work)) {
+                    cancellation.charge(pendingScanWork)
+                    pendingScanWork = 0L
+                    if (context.cancelled()) return ComponentCheck.Indeterminate
+                }
+                continue
+            }
+            if (pendingScanWork > 0L) {
+                cancellation.charge(pendingScanWork)
+                pendingScanWork = 0L
+            }
+            if (!ensureDependencies(context, dense, entry)) return ComponentCheck.Indeterminate
+            cancellation.charge(entry.lhs.size.toLong())
             if (context.cancelled()) return ComponentCheck.Indeterminate
-            val clause = mismatch(context, entry, root = false) ?: continue
+            val clause = mismatchLeaf(context, dense, entry) ?: continue
             if (!violated) {
                 if (!context.consumeCheck()) return ComponentCheck.Indeterminate
                 violated = true
@@ -173,41 +252,42 @@ internal class IncrementalBitVectorOpComponent(
                 BlastOutcome.BLASTED -> blastedThisCheck = true
                 BlastOutcome.CANCELLED -> return ComponentCheck.Indeterminate
                 // A guessed input is a premise of the lemma, never a fact on the trail.
-                BlastOutcome.SKIPPED -> if (clause.all { context.litTruth(it) == false }) {
+                BlastOutcome.SKIPPED -> if (isFalsifiedClause(context, dense, clause)) {
                     return ComponentCheck.Infeasible(SearchExplanation(clause))
                 } else {
                     pendingClauses.add(clause)
                 }
             }
         }
-        if (!violated) return ComponentCheck.Feasible
+        if (pendingScanWork > 0L) cancellation.charge(pendingScanWork)
+        if (!violated) {
+            leafActive = true
+            return ComponentCheck.Feasible
+        }
         context.requestPropagation()
         return flushPendingClauses(context).toCheck()
     }
 
-    // The clause that refutes the lowest wrong bit of a result, or null. The free bits take their computed values.
-    private fun mismatch(context: SearchContext, entry: LazyOpEntry, root: Boolean): IntArray? {
+    private fun mismatchRoot(context: SearchContext, dense: LongArray?, entry: LazyOpEntry): IntArray? {
         val lhs = entry.lhs
         val rhs = entry.rhs
         val kind = entry.kind
         val bitwise = kind == LazyBvOpKind.AND || kind == LazyBvOpKind.OR || kind == LazyBvOpKind.XOR
-        val selected = if (kind == LazyBvOpKind.ITE && truth(context, entry.condLit, root)) lhs else rhs
+        val selected = if (kind == LazyBvOpKind.ITE && rootTruth(context, dense, entry.condLit)) lhs else rhs
         val word = !bitwise && kind != LazyBvOpKind.ITE
-        val a = if (word) unsigned(context, lhs, root) else BIG_ZERO
-        val b = if (word && !kind.unary) unsigned(context, rhs, root) else BIG_ZERO
+        val a = if (word) rootUnsigned(context, dense, lhs) else BIG_ZERO
+        val b = if (word && !kind.unary) rootUnsigned(context, dense, rhs) else BIG_ZERO
         val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
         var chunkIndex = -1
         var chunk = 0L
-        var clause: IntArray? = null
         for (i in entry.result.indices) {
-            val literal = entry.result[i]
-            val assigned = context.boolValue(literal ushr 1)
-            if (root && assigned == null) continue
+            val assigned = trailBoolValue(context, dense, entry.result[i] ushr 1)
+            if (assigned < 0) continue
             val bit = when (kind) {
-                LazyBvOpKind.AND -> truth(context, lhs[i], root) && truth(context, rhs[i], root)
-                LazyBvOpKind.OR -> truth(context, lhs[i], root) || truth(context, rhs[i], root)
-                LazyBvOpKind.XOR -> truth(context, lhs[i], root) != truth(context, rhs[i], root)
-                LazyBvOpKind.ITE -> truth(context, selected[i], root)
+                LazyBvOpKind.AND -> rootTruth(context, dense, lhs[i]) && rootTruth(context, dense, rhs[i])
+                LazyBvOpKind.OR -> rootTruth(context, dense, lhs[i]) || rootTruth(context, dense, rhs[i])
+                LazyBvOpKind.XOR -> rootTruth(context, dense, lhs[i]) != rootTruth(context, dense, rhs[i])
+                LazyBvOpKind.ITE -> rootTruth(context, dense, selected[i])
                 else -> {
                     // Root checks can skip unassigned bits, including the first bit of a word.
                     val index = i / Long.SIZE_BITS
@@ -218,13 +298,51 @@ internal class IncrementalBitVectorOpComponent(
                     (chunk ushr (i % Long.SIZE_BITS)) and 1L != 0L
                 }
             }
-            if (assigned == null) {
-                checkNotNull(completedValues)[literal ushr 1] = bit
-            } else if (assigned != bit && clause == null) {
-                clause = buildConflictClause(context, entry, a, b, i, bit, root)
+            if ((assigned == 1) != bit) {
+                return buildConflictClause(context, entry, a, b, i, bit, root = true)
             }
         }
-        return clause
+        return null
+    }
+
+    // Evaluates [entry] at the current leaf generation (assuming dependencies are evaluated) and returns the lowest
+    // wrong bit's conflict clause, or null. All computed bits are retained on [entry] for downstream consumers.
+    private fun mismatchLeaf(context: SearchContext, dense: LongArray?, entry: LazyOpEntry): IntArray? {
+        val kind = entry.kind
+        val a: BigInt
+        val b: BigInt
+        if (kind.isBitwiseOrIte()) {
+            evaluateBitwiseLeaf(context, dense, entry, allUnassigned = false)
+            a = BIG_ZERO
+            b = BIG_ZERO
+        } else {
+            a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
+            b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
+            storeWordResult(entry, evaluateExact(kind, a, b, entry.lhs.size), allUnassigned = false)
+        }
+        val result = entry.result
+        if (result.size <= Long.SIZE_BITS) {
+            val expectedWord = entry.cachedSmallValue
+            for (i in result.indices) {
+                val assigned = trailBoolValue(context, dense, result[i] ushr 1)
+                if (assigned < 0) continue
+                val bit = ((expectedWord ushr i) and 1L) != 0L
+                if ((assigned == 1) != bit) {
+                    return buildConflictClause(context, entry, a, b, i, bit, root = false)
+                }
+            }
+            return null
+        }
+        val words = checkNotNull(entry.cachedLargeWords)
+        for (i in result.indices) {
+            val assigned = trailBoolValue(context, dense, result[i] ushr 1)
+            if (assigned < 0) continue
+            val bit = ((words[i ushr WORD_SHIFT] ushr (i and WORD_MASK)) and 1L) != 0L
+            if ((assigned == 1) != bit) {
+                return buildConflictClause(context, entry, a, b, i, bit, root = false)
+            }
+        }
+        return null
     }
 
     private fun shiftSourceBitIndex(kind: LazyBvOpKind, ub: BigInt, width: Int, targetBit: Int): Int {
@@ -275,17 +393,21 @@ internal class IncrementalBitVectorOpComponent(
         expBit: Boolean,
         root: Boolean,
     ): IntArray = buildSmallConflictClause { add ->
+        val dense = (context as? SearchSession)?.denseBoolAssignmentsOrNull()
+        fun litValue(lit: Int): Boolean =
+            if (root) rootTruth(context, dense, lit) else leafTruth(context, dense, lit)
+
         fun addFalsifiedInputs(bits: IntArray, limit: Int) {
             for (i in 0 until limit) {
                 val lit = bits[i]
-                addFalsifiedLit(lit, truth(context, lit, root), add)
+                addFalsifiedLit(lit, litValue(lit), add)
             }
         }
 
         val width = entry.lhs.size
         when {
             entry.kind == LazyBvOpKind.ITE -> {
-                val condition = truth(context, entry.condLit, root)
+                val condition = litValue(entry.condLit)
                 addFalsifiedLit(entry.condLit, condition, add)
                 val selected = if (condition) entry.lhs else entry.rhs
                 addFalsifiedLit(selected[mismatchBit], expBit, add)
@@ -293,8 +415,8 @@ internal class IncrementalBitVectorOpComponent(
             entry.kind == LazyBvOpKind.AND || entry.kind == LazyBvOpKind.OR || entry.kind == LazyBvOpKind.XOR -> {
                 val left = entry.lhs[mismatchBit]
                 val right = entry.rhs[mismatchBit]
-                val a = truth(context, left, root)
-                val b = truth(context, right, root)
+                val a = litValue(left)
+                val b = litValue(right)
                 val controlling = when (entry.kind) {
                     LazyBvOpKind.AND -> false
                     LazyBvOpKind.OR -> true
@@ -305,13 +427,13 @@ internal class IncrementalBitVectorOpComponent(
             }
             entry.kind == LazyBvOpKind.COMP && !expBit -> {
                 val i = entry.lhs.indices.first {
-                    truth(context, entry.lhs[it], root) != truth(context, entry.rhs[it], root)
+                    litValue(entry.lhs[it]) != litValue(entry.rhs[it])
                 }
-                addFalsifiedLit(entry.lhs[i], truth(context, entry.lhs[i], root), add)
-                addFalsifiedLit(entry.rhs[i], truth(context, entry.rhs[i], root), add)
+                addFalsifiedLit(entry.lhs[i], litValue(entry.lhs[i]), add)
+                addFalsifiedLit(entry.rhs[i], litValue(entry.rhs[i]), add)
             }
             (entry.kind == LazyBvOpKind.REDOR && expBit) || (entry.kind == LazyBvOpKind.REDAND && !expBit) -> {
-                val lit = entry.lhs.first { truth(context, it, root) == expBit }
+                val lit = entry.lhs.first { litValue(it) == expBit }
                 addFalsifiedLit(lit, expBit, add)
             }
             entry.kind == LazyBvOpKind.MUL && ua == BIG_ZERO -> addFalsifiedInputs(entry.lhs, mismatchBit + 1)
@@ -327,7 +449,7 @@ internal class IncrementalBitVectorOpComponent(
                 val srcBit = shiftSourceBitIndex(entry.kind, ub, width, mismatchBit)
                 if (srcBit >= 0) {
                     val lit = entry.lhs[srcBit]
-                    addFalsifiedLit(lit, truth(context, lit, root), add)
+                    addFalsifiedLit(lit, litValue(lit), add)
                 }
             }
             entry.kind == LazyBvOpKind.UDIV && ub == BIG_ZERO -> addFalsifiedInputs(entry.rhs, entry.rhs.size)
@@ -335,7 +457,7 @@ internal class IncrementalBitVectorOpComponent(
                 ub == BIG_ZERO -> {
                 addFalsifiedInputs(entry.rhs, entry.rhs.size)
                 val lhsBit = entry.lhs[mismatchBit]
-                addFalsifiedLit(lhsBit, truth(context, lhsBit, root), add)
+                addFalsifiedLit(lhsBit, litValue(lhsBit), add)
             }
             entry.kind.unary -> addFalsifiedInputs(entry.lhs, entry.lhs.size)
             else -> {
@@ -434,10 +556,17 @@ internal class IncrementalBitVectorOpComponent(
             pending.nextClauseIndex++
             totalBlastedClauses++
         }
-        pending.entry.blasted = true
-        pending.pairedEntry?.blasted = true
+        markBlasted(pending.entry)
+        pending.pairedEntry?.let(::markBlasted)
         pendingBlast = null
         return BlastOutcome.BLASTED
+    }
+
+    private fun markBlasted(entry: LazyOpEntry) {
+        if (!entry.blasted) {
+            entry.blasted = true
+            unblastedCount--
+        }
     }
 
     private fun rollbackPendingBlast(context: SearchContext, pending: PendingBlast): BlastOutcome {
@@ -528,25 +657,368 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun assignedTruth(context: SearchContext, lit: Int): Boolean? {
+    private fun LazyBvOpKind.isBitwiseOrIte(): Boolean =
+        this == LazyBvOpKind.AND || this == LazyBvOpKind.OR || this == LazyBvOpKind.XOR || this == LazyBvOpKind.ITE
+
+    private fun nextGeneration() {
+        if (++checkGeneration == 0) {
+            for (entry in entries) entry.evalStamp = 0
+            checkGeneration = 1
+        }
+    }
+
+    private fun matchWholeProducer(bits: IntArray): ProducerMatch? {
+        if (bits.isEmpty() || bits.size > Long.SIZE_BITS) return null
+        val firstLit = bits[0]
+        val firstVar = firstLit ushr 1
+        val idx = producerEntryOf(firstVar)
+        if (idx < 0) return null
+        val producer = entries[idx]
+        if (producer.result.size != bits.size || producerBit[firstVar] != 0) return null
+        val expectedXor = firstLit xor producer.result[0]
+        if (expectedXor != 0 && expectedXor != 1) return null
+        for (i in 1 until bits.size) {
+            if (bits[i] != (producer.result[i] xor expectedXor)) return null
+        }
+        return ProducerMatch(producer, expectedXor == 1)
+    }
+
+    private fun recordProducerBits(entryIndex: Int, result: IntArray) {
+        var maxVar = -1
+        for (lit in result) {
+            val v = lit ushr 1
+            if (v > maxVar) maxVar = v
+        }
+        if (maxVar >= producerEntry.size) {
+            val doubled = if (producerEntry.size > Int.MAX_VALUE / 2) Int.MAX_VALUE else producerEntry.size * 2
+            val newSize = maxOf(maxVar + 1, doubled)
+            val oldSize = producerEntry.size
+            producerEntry = producerEntry.copyOf(newSize)
+            producerEntry.fill(-1, oldSize, newSize)
+            producerBit = producerBit.copyOf(newSize)
+        }
+        for (i in result.indices) {
+            val v = result[i] ushr 1
+            producerEntry[v] = entryIndex
+            producerBit[v] = i
+        }
+    }
+
+    private fun producerEntryOf(variable: Int): Int =
+        if (variable in producerEntry.indices) producerEntry[variable] else -1
+
+    private fun ensureDependencies(
+        context: SearchContext,
+        dense: LongArray?,
+        entry: LazyOpEntry,
+    ): Boolean {
+        evalStack.clear()
+        pushInputDependencies(context, dense, entry)
+        if (evalStack.isEmpty()) return true
+        return drainEvalStack(context, dense, allowCancel = true)
+    }
+
+    private fun ensureEvaluated(
+        context: SearchContext,
+        dense: LongArray?,
+        target: LazyOpEntry,
+        allowCancel: Boolean,
+    ): Boolean {
+        if (target.evalStamp == checkGeneration) return true
+        evalStack.clear()
+        evalStack.add(target.index)
+        return drainEvalStack(context, dense, allowCancel)
+    }
+
+    private fun drainEvalStack(
+        context: SearchContext,
+        dense: LongArray?,
+        allowCancel: Boolean,
+    ): Boolean {
+        val gen = checkGeneration
+        val cancellation = context.executionControls.cancellation
+        while (!evalStack.isEmpty()) {
+            val token = evalStack.last()
+            evalStack.truncateTo(evalStack.size - 1)
+            val expanded = token < 0
+            val idx = if (expanded) token xor Int.MIN_VALUE else token
+            val entry = entries[idx]
+            if (entry.evalStamp == gen) continue
+            if (expanded) {
+                cancellation.charge(entry.lhs.size.toLong())
+                if (allowCancel && context.cancelled()) {
+                    evalStack.clear()
+                    return false
+                }
+                computeLeafValue(context, dense, entry)
+                continue
+            }
+            evalStack.add(idx or Int.MIN_VALUE)
+            pushInputDependencies(context, dense, entry)
+        }
+        return true
+    }
+
+    private fun pushInputDependencies(
+        context: SearchContext,
+        dense: LongArray?,
+        entry: LazyOpEntry,
+    ) {
+        val gen = checkGeneration
+        val lp = entry.lhsProducer?.entry
+        if (lp != null) {
+            if (!lp.blasted && lp.evalStamp != gen) evalStack.add(lp.index)
+        } else {
+            pushBitDependencies(context, dense, entry.lhs)
+        }
+        val rp = entry.rhsProducer?.entry
+        if (rp != null) {
+            if (!rp.blasted && rp.evalStamp != gen) evalStack.add(rp.index)
+        } else if (entry.rhs.isNotEmpty()) {
+            pushBitDependencies(context, dense, entry.rhs)
+        }
+        if (entry.condLit >= 0 && trailLiteralTruth(context, dense, entry.condLit) < 0) {
+            val pIdx = producerEntryOf(entry.condLit ushr 1)
+            if (pIdx >= 0) {
+                val p = entries[pIdx]
+                if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
+            }
+        }
+    }
+
+    private fun pushBitDependencies(
+        context: SearchContext,
+        dense: LongArray?,
+        bits: IntArray,
+    ) {
+        val gen = checkGeneration
+        for (lit in bits) {
+            if (trailLiteralTruth(context, dense, lit) >= 0) continue
+            val pIdx = producerEntryOf(lit ushr 1)
+            if (pIdx >= 0) {
+                val p = entries[pIdx]
+                if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
+            }
+        }
+    }
+
+    private fun computeLeafValue(context: SearchContext, dense: LongArray?, entry: LazyOpEntry) {
+        val kind = entry.kind
+        if (kind.isBitwiseOrIte()) {
+            evaluateBitwiseLeaf(context, dense, entry, allUnassigned = true)
+            return
+        }
+        val a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
+        val b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
+        storeWordResult(entry, evaluateExact(kind, a, b, entry.lhs.size), allUnassigned = true)
+    }
+
+    private fun evaluateBitwiseLeaf(
+        context: SearchContext,
+        dense: LongArray?,
+        entry: LazyOpEntry,
+        allUnassigned: Boolean,
+    ) {
+        val lhs = entry.lhs
+        val rhs = entry.rhs
+        val kind = entry.kind
+        val width = lhs.size
+        if (width <= Long.SIZE_BITS) {
+            entry.cachedSmallValue = when (kind) {
+                LazyBvOpKind.ITE -> if (leafTruth(context, dense, entry.condLit)) {
+                    leafOperandSmall(context, dense, lhs, entry.lhsProducer)
+                } else {
+                    leafOperandSmall(context, dense, rhs, entry.rhsProducer)
+                }
+                else -> {
+                    val a = leafOperandSmall(context, dense, lhs, entry.lhsProducer)
+                    val b = leafOperandSmall(context, dense, rhs, entry.rhsProducer)
+                    when (kind) {
+                        LazyBvOpKind.AND -> a and b
+                        LazyBvOpKind.OR -> a or b
+                        else -> a xor b
+                    }
+                }
+            }
+            entry.allResultUnassigned = allUnassigned
+            entry.evalStamp = checkGeneration
+            return
+        }
+        val wordCount = (width + WORD_MASK) ushr WORD_SHIFT
+        val words = entry.cachedLargeWords ?: LongArray(wordCount).also { entry.cachedLargeWords = it }
+        val selected = if (kind == LazyBvOpKind.ITE) {
+            if (leafTruth(context, dense, entry.condLit)) lhs else rhs
+        } else {
+            EMPTY_INT_ARRAY
+        }
+        for (w in 0 until wordCount) {
+            val start = w shl WORD_SHIFT
+            val chunkWidth = minOf(Long.SIZE_BITS, width - start)
+            words[w] = when (kind) {
+                LazyBvOpKind.ITE -> packWordLeaf(context, dense, selected, start, chunkWidth)
+                LazyBvOpKind.AND -> packWordLeaf(context, dense, lhs, start, chunkWidth) and
+                    packWordLeaf(context, dense, rhs, start, chunkWidth)
+                LazyBvOpKind.OR -> packWordLeaf(context, dense, lhs, start, chunkWidth) or
+                    packWordLeaf(context, dense, rhs, start, chunkWidth)
+                else -> packWordLeaf(context, dense, lhs, start, chunkWidth) xor
+                    packWordLeaf(context, dense, rhs, start, chunkWidth)
+            }
+        }
+        entry.allResultUnassigned = allUnassigned
+        entry.evalStamp = checkGeneration
+    }
+
+    private fun storeWordResult(entry: LazyOpEntry, expected: BigInt, allUnassigned: Boolean) {
+        val resultWidth = entry.result.size
+        if (resultWidth <= Long.SIZE_BITS) {
+            entry.cachedSmallValue = expected.toLong()
+        } else {
+            val wordCount = (resultWidth + WORD_MASK) ushr WORD_SHIFT
+            val words = entry.cachedLargeWords ?: LongArray(wordCount).also { entry.cachedLargeWords = it }
+            words[0] = expected.toLong()
+            for (w in 1 until wordCount) {
+                words[w] = (expected shr (w shl WORD_SHIFT)).toLong()
+            }
+        }
+        entry.allResultUnassigned = allUnassigned
+        entry.evalStamp = checkGeneration
+    }
+
+    private fun trailBoolValue(context: SearchContext, dense: LongArray?, variable: Int): Int = if (dense != null) {
+        if (variable in dense.indices) {
+            val packed = dense[variable]
+            if (packed < 0L) -1 else (packed and 1L).toInt()
+        } else {
+            -1
+        }
+    } else {
+        context.rawBoolValue(variable)
+    }
+
+    private fun trailLiteralTruth(context: SearchContext, dense: LongArray?, lit: Int): Int = if (dense != null) {
+        val v = lit ushr 1
+        if (v in dense.indices) {
+            val packed = dense[v]
+            if (packed < 0L) -1 else (packed.toInt() xor lit) and 1
+        } else {
+            -1
+        }
+    } else {
+        context.rawLiteralTruth(lit)
+    }
+
+    private fun hasAssignedBit(context: SearchContext, dense: LongArray?, bits: IntArray): Boolean {
+        if (dense != null) {
+            val size = dense.size
+            for (lit in bits) {
+                val v = lit ushr 1
+                if (v < size && dense[v] >= 0L) return true
+            }
+            return false
+        }
+        for (lit in bits) {
+            if (context.rawBoolValue(lit ushr 1) >= 0) return true
+        }
+        return false
+    }
+
+    private fun allAssigned(context: SearchContext, dense: LongArray?, literals: IntArray): Boolean {
+        for (lit in literals) {
+            if (trailBoolValue(context, dense, lit ushr 1) < 0) return false
+        }
+        return true
+    }
+
+    private fun isFalsifiedClause(context: SearchContext, dense: LongArray?, clause: IntArray): Boolean {
+        for (lit in clause) {
+            if (trailLiteralTruth(context, dense, lit) != 0) return false
+        }
+        return true
+    }
+
+    private fun rootTruth(context: SearchContext, dense: LongArray?, lit: Int): Boolean {
         if (lit == trueLit) return true
         if (lit == (trueLit xor 1)) return false
-        return context.litTruth(lit)
+        val assigned = trailLiteralTruth(context, dense, lit)
+        return if (assigned >= 0) assigned == 1 else !Lit.isPositive(lit)
     }
 
-    private fun truth(context: SearchContext, lit: Int, root: Boolean): Boolean {
-        if (!root) return checkNotNull(completedValues).truth(lit)
-        return assignedTruth(context, lit) ?: !Lit.isPositive(lit)
+    private fun leafTruth(context: SearchContext, dense: LongArray?, lit: Int): Boolean {
+        val assigned = trailLiteralTruth(context, dense, lit)
+        if (assigned >= 0) return assigned == 1
+        return unassignedLeafTruth(lit)
     }
 
-    private fun unsigned(context: SearchContext, bits: IntArray, root: Boolean): BigInt {
+    private fun unassignedLeafTruth(lit: Int): Boolean {
+        val variable = lit ushr 1
+        val pIdx = producerEntryOf(variable)
+        if (pIdx >= 0) {
+            val producer = entries[pIdx]
+            if (producer.evalStamp == checkGeneration) {
+                return producer.cachedBit(producerBit[variable]) == Lit.isPositive(lit)
+            }
+        }
+        val value = unassignedBoolValue?.invoke(variable) ?: false
+        return value == Lit.isPositive(lit)
+    }
+
+    private fun leafOperandSmall(
+        context: SearchContext,
+        dense: LongArray?,
+        bits: IntArray,
+        producerMatch: ProducerMatch?,
+    ): Long {
+        if (producerMatch != null) {
+            val producer = producerMatch.entry
+            if (producer.evalStamp == checkGeneration && producer.allResultUnassigned) {
+                val raw = producer.cachedSmallValue
+                return if (producerMatch.inverted) raw.inv() and widthMask(bits.size) else raw
+            }
+        }
+        return packWordLeaf(context, dense, bits, 0, bits.size)
+    }
+
+    private fun packWordLeaf(
+        context: SearchContext,
+        dense: LongArray?,
+        bits: IntArray,
+        start: Int,
+        width: Int,
+    ): Long {
+        var word = 0L
+        if (dense != null) {
+            val denseSize = dense.size
+            for (i in 0 until width) {
+                val lit = bits[start + i]
+                val v = lit ushr 1
+                val packed = if (v < denseSize) dense[v] else -1L
+                val bit = if (packed >= 0L) {
+                    ((packed.toInt() xor lit) and 1) != 0
+                } else {
+                    unassignedLeafTruth(lit)
+                }
+                if (bit) word = word or (1L shl i)
+            }
+            return word
+        }
+        for (i in 0 until width) {
+            if (leafTruth(context, null, bits[start + i])) word = word or (1L shl i)
+        }
+        return word
+    }
+
+    private fun leafUnsigned(
+        context: SearchContext,
+        dense: LongArray?,
+        bits: IntArray,
+        producerMatch: ProducerMatch?,
+    ): BigInt {
+        if (bits.size <= Long.SIZE_BITS) {
+            return bigIntOf(leafOperandSmall(context, dense, bits, producerMatch).toULong())
+        }
         fun pack(start: Int, width: Int): BigInt {
             if (width <= Long.SIZE_BITS) {
-                var word = 0L
-                for (i in start until start + width) {
-                    if (truth(context, bits[i], root)) word = word or (1L shl (i - start))
-                }
-                return bigIntOf(word.toULong())
+                return bigIntOf(packWordLeaf(context, dense, bits, start, width).toULong())
             }
             // A balanced merge avoids copying a growing prefix for each word.
             val lowWidth = (width - 1).takeHighestOneBit()
@@ -556,6 +1028,30 @@ internal class IncrementalBitVectorOpComponent(
         }
         return pack(0, bits.size)
     }
+
+    private fun packWordRoot(context: SearchContext, dense: LongArray?, bits: IntArray, start: Int, width: Int): Long {
+        var word = 0L
+        for (i in 0 until width) {
+            if (rootTruth(context, dense, bits[start + i])) word = word or (1L shl i)
+        }
+        return word
+    }
+
+    private fun rootUnsigned(context: SearchContext, dense: LongArray?, bits: IntArray): BigInt {
+        if (bits.size <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, 0, bits.size).toULong())
+        fun pack(start: Int, width: Int): BigInt {
+            if (width <= Long.SIZE_BITS) return bigIntOf(packWordRoot(context, dense, bits, start, width).toULong())
+            // A balanced merge avoids copying a growing prefix for each word.
+            val lowWidth = (width - 1).takeHighestOneBit()
+            val low = pack(start, lowWidth)
+            val high = pack(start + lowWidth, width - lowWidth)
+            return if (high == BIG_ZERO) low else (high shl lowWidth) + low
+        }
+        return pack(0, bits.size)
+    }
+
+    private fun widthMask(width: Int): Long =
+        if (width >= Long.SIZE_BITS) -1L else (1L shl width) - 1L
 
     private fun compareBits(left: IntArray, right: IntArray): Int {
         val sizeCmp = left.size.compareTo(right.size)
@@ -614,18 +1110,37 @@ internal class IncrementalBitVectorOpComponent(
             ((kind.hashCode() * 31 + condLit) * 31 + lhs.contentHashCode()) * 31 + rhs.contentHashCode()
     }
 
+    private class ProducerMatch(val entry: LazyOpEntry, val inverted: Boolean)
+
     private class LazyOpEntry(
+        val index: Int,
         val kind: LazyBvOpKind,
         val lhs: IntArray,
         val rhs: IntArray,
         val condLit: Int,
         val result: IntArray,
-        var blasted: Boolean = false,
-        var violationCount: Int = 0,
-    )
+        val lhsProducer: ProducerMatch?,
+        val rhsProducer: ProducerMatch?,
+    ) {
+        var blasted: Boolean = false
+        var violationCount: Int = 0
+        var evalStamp: Int = 0
+        var allResultUnassigned: Boolean = false
+        var cachedSmallValue: Long = 0L
+        var cachedLargeWords: LongArray? = null
+
+        fun cachedBit(bitIndex: Int): Boolean = if (result.size <= Long.SIZE_BITS) {
+            ((cachedSmallValue ushr bitIndex) and 1L) != 0L
+        } else {
+            val words = checkNotNull(cachedLargeWords)
+            ((words[bitIndex ushr WORD_SHIFT] ushr (bitIndex and WORD_MASK)) and 1L) != 0L
+        }
+    }
 
     companion object {
         internal val EMPTY_INT_ARRAY = IntArray(0)
+        private const val WORD_SHIFT = 6
+        private const val WORD_MASK = Long.SIZE_BITS - 1
 
         fun shiftStageCount(width: Int): Int {
             var stages = 0
