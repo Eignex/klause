@@ -161,4 +161,82 @@ class CongruenceClosureComponentMergeTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
         assertTrue(cc.areDisequal(c, d))
     }
+
+    @Test
+    fun `missing disequality lookup should charge work and honor cancellation over a large disequality bucket`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val separate = Lit.make(0, false)
+        repeat(4_096) {
+            assertTrue(cc.addEqualityLiteral(separate xor 1, a, cc.addConstant()))
+            assertTrue(cc.addEqualityLiteral(separate xor 1, b, cc.addConstant()))
+        }
+        var charged = 0L
+        var polls = 0
+        var cancel = false
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                polls++
+                cancel
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(1))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(separate)))
+
+        charged = 0L
+        polls = 0
+        assertFalse(cc.areDisequal(a, b))
+        val fullCharged = charged
+        assertTrue(fullCharged > 0L)
+        assertTrue(polls > 0)
+
+        charged = 0L
+        polls = 0
+        cancel = true
+        assertFalse(cc.areDisequal(a, b))
+        assertTrue(charged > 0L)
+        assertTrue(charged < fullCharged)
+        assertTrue(polls > 0)
+    }
+
+    @Test
+    fun `missing disequality lookup should charge work and honor cancellation over large distinct groups`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        repeat(4_096) { i ->
+            cc.markDistinctConstant(a, i * 2)
+            cc.markDistinctConstant(b, i * 2 + 1)
+        }
+        var charged = 0L
+        var polls = 0
+        var cancel = false
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                polls++
+                cancel
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), cancellation = control, atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        charged = 0L
+        polls = 0
+        assertFalse(cc.areDisequal(a, b))
+        val fullCharged = charged
+        assertTrue(fullCharged > 0L)
+        assertTrue(polls > 0)
+
+        charged = 0L
+        polls = 0
+        cancel = true
+        assertFalse(cc.areDisequal(a, b))
+        assertTrue(charged > 0L)
+        assertTrue(charged < fullCharged)
+        assertTrue(polls > 0)
+    }
 }

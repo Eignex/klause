@@ -211,7 +211,8 @@ class EqualitySharingComponent(
         isInt: Boolean,
     ): CollisionOutcome {
         val existingLit = sharedEqLiterals.getOrDefault(CongruenceClosure.unorderedPair(termA, termB), -1)
-        val disequal = cc.areDisequal(termA, termB)
+        val disequal = cc.areDisequalOrNull(termA, termB)
+            ?: return CollisionOutcome.Terminal(ComponentCheck.Indeterminate)
         if (existingLit < 0 && !disequal) return CollisionOutcome.NeedsSplit
         val eqLit = if (existingLit >= 0) {
             existingLit

@@ -1,9 +1,18 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.domainAt
+import com.eignex.klause.propagation.exclusionLiteral
+import com.eignex.klause.propagation.inDomainAt
+import com.eignex.klause.propagation.lazyReason
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -23,15 +32,76 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
         collectHoleAndBoundAntecedents(state, relation.intVars)
 
+    override fun explain(
+        state: PropagationState,
+        factorId: Int,
+        payload: IntArray,
+        atTrail: Int,
+        atLevel: Int,
+    ): IntArray {
+        val seen = IntHashSet()
+        val out = IntArrayList()
+        for (v in relation.intVars) {
+            state.checkFiniteWork()
+            val d = state.domainAt(v, atTrail)
+            val root = state.rootDomains[v]
+            if (d.min > root.min) {
+                val lit = Lit.make(state.atomVarGe(v, d.min), false)
+                if (seen.add(lit)) out.add(lit)
+            }
+            if (d.max < root.max) {
+                val lit = Lit.make(state.atomVarLe(v, d.max), false)
+                if (seen.add(lit)) out.add(lit)
+            }
+            if (d.holeCount > 0L) {
+                val lo = kotlin.math.max(d.min, root.min)
+                val hi = kotlin.math.min(d.max, root.max)
+                if (lo <= hi) {
+                    if (root.spanOrNull(d.holeCount) != null) {
+                        var value = root.ceilingOrNull(lo)
+                        while (value != null && value <= hi) {
+                            state.checkFiniteWork()
+                            if (!state.inDomainAt(v, value, atTrail, d)) {
+                                val lit = state.exclusionLiteral(v, value, atTrail, d)
+                                if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
+                            }
+                            value = if (value == hi) null else root.higher(value)
+                        }
+                    } else {
+                        d.forEachHoleInRange(lo, hi) { value ->
+                            state.checkFiniteWork()
+                            if (!state.inDomainAt(v, value, atTrail, d)) {
+                                val lit = state.exclusionLiteral(v, value, atTrail, d)
+                                if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out.toIntArray()
+    }
+
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        // Complete tuple support already implies the endpoint bounds. Wide operands can still
-        // become enumerable after the bounds pass.
-        if (enumerable(state)) return filterTuples(state, factorId, null)
+        val hasSlot = factorId in 0 until state.totalFactorCount
+        val slot = if (hasSlot) state.refPayload[factorId] as? DivModSlot else null
+        val covering = selectCovering(state, slot)
+        if (covering != null) return runSupports(state, factorId, hasSlot, slot, covering, null)
+        // At level 0, complete tuple support already implies endpoint bounds and builds the retained table once.
+        // Above level 0, run the O(1) bounds pass first so newly enumerable operands narrow or refute before scanning.
+        if (state.currentLevel == 0 && enumerable(state)) {
+            return filterTuples(state, factorId, hasSlot, slot, null)
+        }
         var cachedReasonComputed = false
         var cachedReason: IntArray? = null
         fun reason(): IntArray? {
             if (!cachedReasonComputed) {
-                cachedReason = collectHoleAndBoundAntecedents(state, relation.intVars)
+                cachedReason = when {
+                    state.currentLevel == 0 -> null
+                    state.undoLogging && factorId in 0 until state.totalFactorCount ->
+                        state.lazyReason(emptyIntArray(), factorId)
+                    else -> collectHoleAndBoundAntecedents(state, relation.intVars)
+                }
                 cachedReasonComputed = true
             }
             return cachedReason
@@ -90,7 +160,10 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         if (!tighten(state, relation.remainder, bigIntOf(currentA.min) - upperProduct,
                 bigIntOf(currentA.max) - lowerProduct, ::reason)) return false
         if (divisor != null && !filterDivisor(state, divisor, ::reason)) return false
-        return !enumerable(state) || filterTuples(state, factorId, reason())
+        if (state.intDomains[relation.dividend].isFixed && (divisor == null || state.intDomains[divisor].isFixed)) {
+            return true
+        }
+        return !enumerable(state) || filterTuples(state, factorId, hasSlot, slot, cachedReason)
     }
 
     private fun filterDivisor(state: PropagationState, divisor: Int, reason: () -> IntArray?): Boolean {
@@ -126,36 +199,55 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         return dividends.size.toLong() * (divisors?.size ?: 1) <= DIV_MOD_MAX_PAIRS
     }
 
-    private fun filterTuples(state: PropagationState, factorId: Int, reason: IntArray?): Boolean {
-        val hasSlot = factorId in 0 until state.totalFactorCount
-        val slot = if (hasSlot) state.refPayload[factorId] as? DivModSlot else null
-        val supports = selectSupports(state, factorId, hasSlot, slot)
-        return try {
-            val ok = supports.propagate(state, reason, DIV_MOD_MAX_PAIRS)
-            if (!supports.retained) slot?.clearTransient()
-            ok
-        } catch (stop: FinitePropagationInterrupted) {
-            if (hasSlot && !supports.retained) {
-                val target = slot ?: DivModSlot().also { state.refPayload[factorId] = it }
-                target.parkTransient(state, supports)
-            }
-            throw stop
-        }
+    private fun selectCovering(state: PropagationState, slot: DivModSlot?): DivModSupports? {
+        val transient = slot?.pending
+        if (transient != null && transient.covers(state)) return transient
+        if (transient != null) slot.clearTransient()
+        val cached = slot?.cached
+        return if (cached != null && cached.covers(state)) cached else null
     }
 
-    private fun selectSupports(
+    private fun filterTuples(
+        state: PropagationState,
+        factorId: Int,
+        hasSlot: Boolean,
+        slot: DivModSlot?,
+        reason: IntArray?,
+    ): Boolean {
+        val supports = selectCovering(state, slot) ?: createSupports(state, factorId, hasSlot, slot)
+        return runSupports(state, factorId, hasSlot, slot, supports, reason)
+    }
+
+    private fun runSupports(
+        state: PropagationState,
+        factorId: Int,
+        hasSlot: Boolean,
+        slot: DivModSlot?,
+        supports: DivModSupports,
+        reason: IntArray?,
+    ): Boolean = try {
+        val ok = supports.propagate(state, factorId, reason, DIV_MOD_MAX_PAIRS)
+        if (!supports.retained) slot?.clearTransient()
+        ok
+    } catch (stop: FinitePropagationInterrupted) {
+        if (hasSlot && !supports.retained) {
+            val target = slot ?: DivModSlot().also { state.refPayload[factorId] = it }
+            target.parkTransient(state, supports)
+        }
+        throw stop
+    }
+
+    private fun createSupports(
         state: PropagationState,
         factorId: Int,
         hasSlot: Boolean,
         slot: DivModSlot?,
     ): DivModSupports {
-        val transient = slot?.pending
-        if (transient != null && transient.covers(state)) return transient
-        if (transient != null) slot.clearTransient()
-        val cached = slot?.cached
-        if (cached != null && cached.covers(state)) return cached
         if (state.work >= state.workLimit) throw FinitePropagationInterrupted()
-        val available = if (hasSlot) {
+        val cached = slot?.cached
+        // Retain Compact-Table indices only at level 0; branch-local tables run as a single-pass transient filter
+        // so probes do not churn slot.cached or pay index construction for one-shot narrowed operands.
+        val available = if (hasSlot && state.currentLevel == 0) {
             DIV_MOD_MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)
         } else {
             0

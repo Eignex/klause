@@ -74,6 +74,10 @@ internal class BoundHistory private constructor(
 
     fun holeCount(v: Int): Int = holeHistVal[v]?.size ?: 0
 
+    fun holeValueAt(v: Int, index: Int): Long = requireNotNull(holeHistVal[v])[index]
+
+    fun rootHoleCount(v: Int): Int = rootHoleHist[v]?.count ?: 0
+
     inline fun forEachHole(v: Int, action: (Long) -> Unit) {
         val holes = holeHistVal[v] ?: return
         for (i in 0 until holes.size) action(holes[i])
@@ -252,6 +256,8 @@ internal class SurvivorRestrictionHistory(
 
 internal class RootHoleHistory {
     private val runs = LongArrayList()
+    var count: Int = 0
+        private set
 
     operator fun contains(value: Long): Boolean {
         val before = insertionPoint(value) - 1
@@ -262,6 +268,7 @@ internal class RootHoleHistory {
         val index = insertionPoint(value) * 2
         val before = index - 2
         if (before >= 0 && value <= runs[before + 1]) return
+        count++
         val joinsBefore = before >= 0 && runs[before + 1] != Long.MAX_VALUE && runs[before + 1] + 1L == value
         val joinsAfter = index < runs.size && value != Long.MAX_VALUE && value + 1L == runs[index]
         when {
