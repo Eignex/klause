@@ -300,6 +300,7 @@ object SourceSetup {
         val weighted = activeRequest.source.weightedClauses?.let { source ->
             if (source.numOriginalBoolVars == problem.numBoolVars) source else WeightedClauseSource(
                 problem, problem.numBoolVars, source.softLiterals, source.softWeights, source.fixedCost,
+                coalesced = source.coalesced,
             )
         }
         val units = weighted?.prepareUnitCosts(stop)

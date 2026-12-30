@@ -318,6 +318,11 @@ internal object ImplicationGraph {
                 }
             }
             if (!work.check()) return@runTransaction null
+            for (m in merges) {
+                val pinned = matrix.columns.boolValueOrNull(m.from) ?: continue
+                matrix.pinBool(m.into, pinned xor m.flipped, control)
+                anyMutated = true
+            }
             if (anyMutated) {
                 matrix.pushRebuild(merges.asRebuilds())
             }

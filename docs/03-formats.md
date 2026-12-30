@@ -125,12 +125,13 @@ factor. **WCNF** adds soft clauses with weights, and asks for the assignment tha
 as little weight as possible. This is an objective, but not one written as a sum over
 variables.
 
-Klause keeps the soft clauses in their original form and derives what each mechanism
-needs. Local search scores violated clauses directly. A complete search needs a linear
-objective, so its private view gives a soft clause an extra Boolean that means "this one
-is violated" and puts the price there. A soft clause of a single literal can often carry
-its cost on that literal directly. Reported costs are always recomputed from the original
-clauses.
+Klause keeps the soft clauses in their original form for exact cost checks and derives what each
+mechanism needs. Identical normalized soft clauses are coalesced with exact summed weights, and
+proven hard pins and literal equivalences from presolve remap soft clauses and fold constants
+before building search views. Local search scores violated clauses directly. A complete search
+needs a linear objective, so its private view gives a soft clause an extra Boolean that means
+"this one is violated" and puts the price there. A soft clause of a single literal can often carry
+its cost on that literal directly. Reported costs are always recomputed from the original clauses.
 
 **OPB** states weighted sums of Booleans, such as `3x + 2y - 5z >= 1`, with constraint
 coefficients of any size. Objective coefficients must fit in 64 bits. The sum is kept as

@@ -353,14 +353,14 @@ private fun FiniteSolveRequest.preparationRequest(
         engine = engine, objective = shape.linearObjective,
         presolveConfig = if (weighted) presolveConfig.forWeightedClauses() else presolveConfig,
         explicitPresolveConfig = explicitPresolveConfig,
-        solutionSetSensitive = weighted || solutionSetSensitive ||
+        solutionSetSensitive = solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),
         cancellation = preparationStop,
         solveCancellation = stop,
         presolveBudget = presolveBudget, randomSeed = randomSeed,
         sourcePreparation = sourcePreparation,
         numericalLp = lpSolveContext.numericalDeductions,
-        solutionCoverage = shape.callerObjective != null,
+        solutionCoverage = weighted || shape.callerObjective != null,
         lpTuning = executionOptions.tuning.lp,
     )
 }
