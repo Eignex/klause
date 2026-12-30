@@ -404,8 +404,9 @@ class LeafRealSolverTest {
 
     @Test
     fun `float leaf optimum should be refused when a small reduced cost spans an unbounded column`() {
-        // min −9e-13·x with x ≤ 1e18 through a row and no column bound: a float optimum at x = 0 prices x below even
-        // the cleanup's tolerance, yet leaves −9e5 unreached.
+        // min −9e-13·x + 1·y with x ≤ 1e18 through a row, no upper column bound on x, and fixed y = 0: the unit
+        // cost on y keeps cost scaling off, so a float optimum at x = 0 prices x below even the cleanup's
+        // tolerance while leaving −9e5 unreached.
         val problem = realProblem(
             Linear(
                 longArrayOf(),
@@ -415,14 +416,14 @@ class LeafRealSolverTest {
                 LinearOp.LE,
                 1_000_000_000_000_000_000L,
             ),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 0.0),
         )
         val vetoed = LpSolveContext(certificationPolicy = LpCertificationPolicy { _, _ -> false })
 
         val result = leafRealFeasibility(
             problem,
-            LinearObjective(realCoefficients = doubleArrayOf(-9e-13)),
+            LinearObjective(realCoefficients = doubleArrayOf(-9e-13, 1.0)),
             Sample(booleanArrayOf(), longArrayOf()),
             context = vetoed,
             toleranceCheck = { true },

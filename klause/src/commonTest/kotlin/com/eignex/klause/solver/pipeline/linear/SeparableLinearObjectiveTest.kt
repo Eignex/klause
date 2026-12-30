@@ -448,6 +448,120 @@ class SeparableLinearObjectiveTest {
         }
     }
 
+    @Test
+    fun `numerical mixed-integer MPS with binary64 decimal discrete costs keeps unit objective scale`() {
+        val mps = """
+            NAME DECIMALDISCRETE
+            ROWS
+             N OBJ
+             G R1
+             G R2
+             L R3
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             I1 OBJ 1.2 R1 1 R2 2
+             I2 OBJ 2.3 R1 1
+             I3 OBJ 0.35 R1 1
+             M1 'MARKER' 'INTEND'
+             X OBJ 0.5 R2 1 R3 1
+            RHS
+             RHS R1 2 R2 3 R3 2
+            BOUNDS
+             UP B I1 1
+             UP B I2 1
+             UP B I3 1
+             UP B X 10
+            ENDATA
+        """.trimIndent()
+        val attachment = SourceAttachment(Mps.parse(mps), ProblemSettings())
+        val invocation = prepareSource(
+            attachment,
+            operation = ExecutionOperation.OPTIMIZE,
+            engine = FiniteEngine.FIXED,
+            maximize = false,
+        )
+        val view = assertNotNull(invocation.linearSource).view
+        assertEquals(BigFraction.ONE, view.objectiveScale)
+        assertEquals(2, view.model.numRealVars)
+        assertEquals(view.constraintFactorCount + 1, view.model.numFactors)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, finiteRequest = { finiteRequest(it) }),
+        )
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertApproxOrExact(
+            BigFraction.of(bigIntOf(41), bigIntOf(20)),
+            assertNotNull(outcome.incumbent?.objective),
+            exact = false,
+        )
+    }
+
+    @Test
+    fun `fractional discrete costs across disjoint mixed-integer blocks share one auxiliary row per component`() {
+        val mps = """
+            NAME TWOBLOCKFRAC
+            ROWS
+             N OBJ
+             G C1
+             G C2
+             L C3
+             G D1
+             G D2
+             L D3
+            COLUMNS
+             M0 'MARKER' 'INTORG'
+             A1 OBJ 15000.3 C1 1 C2 2
+             A2 OBJ 24000.7 C1 1
+             A3 OBJ 12000.1 C1 1
+             B1 OBJ 18000.2 D1 1 D2 2
+             B2 OBJ 9000.4 D1 1
+             B3 OBJ 11000.6 D1 1
+             M1 'MARKER' 'INTEND'
+             X OBJ 1.5 C2 1 C3 1
+             U OBJ 2.5 D2 1 D3 1
+            RHS
+             RHS C1 2 C2 3 C3 2
+             RHS D1 2 D2 3 D3 2
+            BOUNDS
+             UP B A1 1
+             UP B A2 1
+             UP B A3 1
+             UP B B1 1
+             UP B B2 1
+             UP B B3 1
+             UP B X 5
+             UP B U 5
+            ENDATA
+        """.trimIndent()
+        val attachment = SourceAttachment(Mps.parse(mps), ProblemSettings())
+        val invocation = prepareSource(
+            attachment,
+            operation = ExecutionOperation.OPTIMIZE,
+            engine = FiniteEngine.FIXED,
+            maximize = false,
+        )
+        val view = assertNotNull(invocation.linearSource).view
+        assertEquals(BigFraction.ONE, view.objectiveScale)
+        assertEquals(4, view.model.numRealVars)
+        assertEquals(view.constraintFactorCount + 2, view.model.numFactors)
+        val layout = FactorProjectionProviders.Default.prepare(view.model)
+            .independentLayout(ExecutionControl.Never)
+        assertEquals(2, layout.groups.size)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, finiteRequest = { finiteRequest(it) }),
+        )
+        val outcome = assertNotNull(result.linearSource)
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        assertApproxOrExact(
+            BigFraction.ofLong(54005),
+            assertNotNull(outcome.incumbent?.objective),
+            exact = false,
+        )
+        assertDecomposed(result)
+    }
+
     private fun solveAttachment(
         attachment: SourceAttachment,
         maximize: Boolean,

@@ -135,7 +135,7 @@ internal class RevisedSimplex(
     private fun traceProgress(phase: SimplexPhase, beta: DoubleArray) {
         val trace = progressTrace ?: return
         if (!trace.iteration(phase)) return
-        var objective = model.objConstantD
+        var scaledObjective = 0.0
         var violation = 0.0
         var maximum = 0.0
         var count = 0
@@ -145,11 +145,11 @@ internal class RevisedSimplex(
                 VarStatus.AT_UPPER -> upperAt(j)
                 else -> 0.0
             }
-            if (cost(j) != 0.0) objective += cost(j) * value
+            if (cost(j) != 0.0) scaledObjective += cost(j) * value
         }
         for (i in 0 until m) {
             val j = basicVar[i]
-            objective += cost(j) * beta[i]
+            scaledObjective += cost(j) * beta[i]
             val below = if (finiteLowerAt(j)) lowerAt(j) - beta[i] else 0.0
             val above = if (finiteUpperAt(j)) beta[i] - upperAt(j) else 0.0
             val amount = maxOf(0.0, below, above)
@@ -159,6 +159,7 @@ internal class RevisedSimplex(
                 count++
             }
         }
+        val objective = model.objConstantD + numerical.sourceObjective(scaledObjective)
         trace.samples.add(SimplexProgressSample(phase, observations.pivots, work.ops,
             objective, violation, maximum, count))
     }
@@ -1915,7 +1916,7 @@ internal class RevisedSimplex(
                 costPerturbation.clear()
                 infeasibleBasis = captureBasis(captureEligible = basisCaptureEligible)
                 infeasibleRow = dualPhase.infeasibleRow
-                infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, pivotEtaVec[it]) }
+                infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, pivotEtaVec[it]) }
                 basisLifecycle.kept = !feasibilityOnly
                 basicValueCache.retain(model, numerical, status, beta, unpriced = unpriced)
                 solvedExactState = model.exactState
@@ -2443,16 +2444,16 @@ internal class RevisedSimplex(
 
     private fun objectiveAt(beta: DoubleArray): Double {
         // The shifted model's constant includes the objective contribution from its origins.
-        var objective = model.objConstantD
+        var scaledSum = 0.0
         for (j in 0 until numVars) {
             val c = cost(j)
-            if (c != 0.0 && status[j] != VarStatus.BASIC) objective += c * numerical.seat(status[j], j)
+            if (c != 0.0 && status[j] != VarStatus.BASIC) scaledSum += c * numerical.seat(status[j], j)
         }
         for (i in 0 until m) {
             val c = cost(basicVar[i])
-            if (c != 0.0) objective += c * beta[i]
+            if (c != 0.0) scaledSum += c * beta[i]
         }
-        return objective
+        return model.objConstantD + numerical.sourceObjective(scaledSum)
     }
 
     private fun sourcePrimalPoint(beta: DoubleArray): DoubleArray {
@@ -2747,7 +2748,9 @@ internal class RevisedSimplex(
         val scale = numerical.sourceCoordinate(column, 1.0) *
             (model.exactState?.model?.objective?.scale?.approximation ?: 1.0)
         if (!scale.isFinite() || scale <= 0.0 || !down.isFinite() || !up.isFinite()) return null
-        return LpDirectionalCost(down / scale, up / scale)
+        val sourceDown = numerical.sourceObjective(down)
+        val sourceUp = numerical.sourceObjective(up)
+        return LpDirectionalCost(sourceDown / scale, sourceUp / scale)
     }
 
     override fun tableauCuts(request: TableauCutRequest): TableauCuts {
@@ -2859,7 +2862,7 @@ internal class RevisedSimplex(
                 PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
                 PrimalPhaseResult.INFEASIBLE -> {
                     if (model.exactState != null) {
-                        infeasibleRay = DoubleArray(m) { numerical.sourceDual(it, workspace.phaseOneDuals[it]) }
+                        infeasibleRay = DoubleArray(m) { numerical.sourceRayDual(it, workspace.phaseOneDuals[it]) }
                         solvedExactState = model.exactState
                         basisLifecycle.kept = true
                         basicValueCache.retain(model, numerical, status, workspace.phaseOneBeta, unpriced = true)
