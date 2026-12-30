@@ -1171,6 +1171,12 @@ class PropagationState private constructor(
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
         try {
+            val basePb = basePbRows
+            if (basePb != null && basePb.hasPendingConflict && !runCancelled) {
+                return basePb.propagate(
+                    cancellation, 0, cancelIsPause = true, maxSteps = PROPAGATION_PREPARATION_BATCH_SIZE,
+                )
+            }
             if (pendingFiniteMutation != null) {
                 try {
                     completePendingFiniteMutation()
@@ -1193,14 +1199,13 @@ class PropagationState private constructor(
                 val conflict = advanceMixedRootWakes(native, cancellation)
                 if (conflict != null || mixedRootWakesPending) return conflict
             }
-            val basePb = basePbRows
             if (basePb != null && basePb.hasWork && !runCancelled) {
                 val conflict = basePb.propagate(
                     cancellation, 0, cancelIsPause = true, maxSteps = PROPAGATION_PREPARATION_BATCH_SIZE,
                 )
                 if (conflict != null) return conflict
-                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
                 if (basePb.hasWork) return null
+                drainDirtyIntoQueue(atomFactorCap = Int.MAX_VALUE)
             }
             val pbRows = generalPbRows
             if (pbRows != null && (pbRows.hasPending || pbRows.bcpHead < boolPinOrder.size) && !runCancelled) {
@@ -1316,6 +1321,11 @@ class PropagationState private constructor(
         val pbRows = generalPbRows
         val parities = attachedParities
         do {
+            if (basePb != null && basePb.hasPendingConflict && !runCancelled) {
+                val conflict = basePb.propagate(cancellation, floor)
+                if (conflict != null) return conflict
+                if (runCancelled) return null
+            }
             if (pendingFiniteMutation != null && !runCancelled) {
                 try {
                     completePendingFiniteMutation()

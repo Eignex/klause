@@ -17,6 +17,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -373,5 +374,137 @@ class BasePbRowsTest {
         )
         val dupSession = PropagationSession(dupes, nativeSat = false)
         assertEquals(false, dupSession.boolValue(0))
+    }
+
+    private fun wideRootPbProblem(n: Int = 4096): Problem {
+        val row = PseudoBoolean(
+            LongArray(n) { if (it == 0) n.toLong() else 1L },
+            IntArray(n) { Lit.make(it, true) },
+            PbOp.GE,
+            n.toLong(),
+        )
+        return boolProblem(n, row)
+    }
+
+    @Test
+    fun `staged root base PB trail sweep should charge steps and work on empty posting lists`() {
+        val n = 4096
+        val state = PropagationState(wideRootPbProblem(n), Assumptions.None)
+        for (v in 0 until n) assertTrue(state.pinBool(v, true))
+        val basePb = assertNotNull(state.basePbRows)
+        val workBefore = state.work
+
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        val workDelta = state.work - workBefore
+        assertTrue(basePb.bcpHead in 1..PROPAGATION_PREPARATION_BATCH_SIZE)
+        assertTrue(workDelta in basePb.bcpHead.toLong()..PROPAGATION_PREPARATION_BATCH_SIZE.toLong())
+        assertTrue(state.rootFixpointPending)
+
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertEquals(n, basePb.bcpHead)
+    }
+
+    @Test
+    fun `staged root base PB trail sweep should poll stops on empty posting lists`() {
+        val n = 4096
+        val state = PropagationState(wideRootPbProblem(n), Assumptions.None)
+        for (v in 0 until n) assertTrue(state.pinBool(v, true))
+        val basePb = assertNotNull(state.basePbRows)
+        var polls = 0
+        val stopOnFirst = object : ExecutionControl() {
+            override val stopPolling = StopPolling(1)
+            override fun isCancelled(): Boolean {
+                polls++
+                return true
+            }
+        }
+
+        assertNull(state.advanceRootFixpoint(stopOnFirst))
+        assertTrue(polls > 0, "expected empty posting list sweep to poll cancellation")
+        assertTrue(basePb.bcpHead < PROPAGATION_PREPARATION_BATCH_SIZE)
+        assertFalse(state.runCancelled)
+        assertTrue(state.rootFixpointPending)
+
+        while (state.rootFixpointPending) assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertEquals(n, basePb.bcpHead)
+    }
+
+    @Test
+    fun `staged root base PB conflict collection should respect batch size and stop polling`() {
+        val state = PropagationState(wideRootPbProblem(), Assumptions.None)
+        assertTrue(state.pinBool(0, false))
+        var polls = 0
+        val stopOnFirst = object : ExecutionControl() {
+            override val stopPolling = StopPolling(1)
+            override fun isCancelled(): Boolean {
+                polls++
+                return true
+            }
+        }
+        val stopWorkBefore = state.work
+
+        assertNull(state.advanceRootFixpoint(stopOnFirst))
+        assertTrue(polls > 0, "expected conflict collection to poll cancellation")
+        assertTrue(state.work - stopWorkBefore < PROPAGATION_PREPARATION_BATCH_SIZE.toLong())
+        assertFalse(state.runCancelled)
+        assertTrue(state.rootFixpointPending)
+
+        var conflict: IntArray? = null
+        var batches = 0
+        while (conflict == null) {
+            val batchBefore = state.work
+            conflict = state.advanceRootFixpoint(ExecutionControl.Never)
+            assertTrue(state.work - batchBefore <= PROPAGATION_PREPARATION_BATCH_SIZE.toLong())
+            batches++
+            assertTrue(batches < 100, "staged conflict collection failed to complete")
+        }
+        assertTrue(batches > 1, "expected wide conflict collection to span multiple batches")
+        assertEquals(emptyList(), conflict.toList())
+    }
+
+    @Test
+    fun `staged base PB conflict collection should preserve decision levels across pauses and reset on retraction`() {
+        val n = 1024
+        val weights = LongArray(n) {
+            when (it) {
+                0, 1 -> 500L
+                2 -> 300L
+                else -> 1L
+            }
+        }
+        val row = PseudoBoolean(weights, IntArray(n) { Lit.make(it, true) }, PbOp.GE, 1519L)
+        val state = PropagationState(boolProblem(n, row), Assumptions.None)
+        state.undoLogging = true
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        assertTrue(state.pinBoolAsDecision(n - 1, false))
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertTrue(state.pinBoolAsDecision(2, false))
+        assertNull(state.runToFixpoint(allFactors = false))
+        val level2Mark = state.mark()
+
+        assertTrue(state.pinBoolAsDecision(0, false))
+        assertTrue(state.pinBoolAsDecision(1, false))
+        val basePb = assertNotNull(state.basePbRows)
+        assertNull(state.advanceRootFixpoint(ExecutionControl.Never))
+        assertTrue(basePb.hasPendingConflict)
+
+        state.undoTo(level2Mark)
+        assertFalse(basePb.hasPendingConflict)
+        assertTrue(state.pinBoolAsDecision(0, true))
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        state.undoTo(level2Mark)
+        assertTrue(state.pinBoolAsDecision(0, false))
+        assertTrue(state.pinBoolAsDecision(1, false))
+        var conflict: IntArray? = null
+        var batches = 0
+        while (conflict == null) {
+            conflict = state.advanceRootFixpoint(ExecutionControl.Never)
+            batches++
+            assertTrue(batches < 32, "staged non-root conflict collection failed to complete")
+        }
+        assertTrue(batches > 1)
+        assertEquals(setOf(1, 2, 3, 4), conflict.toSet())
     }
 }
