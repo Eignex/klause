@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.DynamicBits
@@ -140,6 +141,19 @@ class SearchSession(
         trail.canCiteFrom(prefix, literal)
 
     override fun boolValue(variable: Int): Boolean? = trail.boolValue(variable)
+
+    internal fun booleansWithFalseDefault(count: Int): BooleanArray {
+        val literals = trail.boolTrail
+        // Other theories can assign auxiliary Booleans outside the prefix paid for by the caller.
+        if (literals.size > count) return BooleanArray(count) { trail.rawBoolValue(it) == 1 }
+        val values = BooleanArray(count)
+        for (i in 0 until literals.size) {
+            val literal = literals[i]
+            val variable = Lit.variable(literal)
+            if (variable < count && Lit.isPositive(literal)) values[variable] = true
+        }
+        return values
+    }
 
     override fun registerAtom(positive: SearchTheoryDecision, negative: SearchTheoryDecision): SearchTheoryAtom? =
         if (cancelled()) null else atoms?.register(positive, negative, ::admitDynamicAllocation)

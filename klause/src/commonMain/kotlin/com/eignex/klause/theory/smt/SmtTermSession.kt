@@ -2571,6 +2571,7 @@ class SmtTermSession internal constructor(
     private inline fun completeBooleans(stopped: () -> Boolean): BooleanArray? {
         combinedControl.charge(allocatedBoolCount.toLong())
         if (stopped()) return null
+        if (arithmeticVariables.isEmpty()) return search.booleansWithFalseDefault(allocatedBoolCount)
         val values = BooleanArray(allocatedBoolCount)
         for (variable in values.indices) {
             val assigned = search.boolValue(variable)
