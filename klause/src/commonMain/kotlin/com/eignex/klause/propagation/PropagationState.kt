@@ -1,6 +1,6 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.arithmetic.ReifiedCardinalityPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.GaussianXor
@@ -1602,8 +1602,8 @@ class PropagationState private constructor(
 
     private fun enqueueBoolOccurrence(queue: PropagationQueue, fid: Int, variable: Int, atCurrentLevel: Boolean) {
         if (nativeBaseClauses != null) {
-            val cardinality = baseFactors[fid] as? ReifiedCardinalityPropagator
-            if (cardinality?.wakesOnBoolPin(this, variable) == false) return
+            val sum = baseFactors[fid] as? ReifiedSumPropagator
+            if (sum?.wakesOnBoolPin(this, variable) == false) return
         }
         enqueue(queue, fid, atCurrentLevel)
     }

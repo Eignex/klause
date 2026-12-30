@@ -1,7 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
-import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
+import com.eignex.klause.factor.arithmetic.ReifiedSumPropagator
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -34,7 +34,7 @@ class ExactPbSourceTest {
                         val loaded = when (source) {
                             is ExactPseudoBooleanPropagator ->
                                 source.loadArithmeticReason(target, forced, state, budget)
-                            is ReifiedPseudoBooleanPropagator ->
+                            is ReifiedSumPropagator ->
                                 source.loadArithmeticReason(target, forced, state, budget)
                             else -> error("unsupported projection")
                         }

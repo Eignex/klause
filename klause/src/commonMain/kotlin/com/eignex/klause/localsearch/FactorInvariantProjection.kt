@@ -4,7 +4,9 @@ import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.ReifiedInvariant
 import com.eignex.klause.factor.arithmetic.*
 import com.eignex.klause.factor.bool.*
+import com.eignex.klause.factor.bool.internals.lower
 import com.eignex.klause.factor.bool.internals.permitsLongPseudoBoolean
+import com.eignex.klause.factor.bool.internals.upper
 import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.circuit.CircuitInvariant
 import com.eignex.klause.factor.circuit.SubcircuitInvariant
@@ -21,6 +23,7 @@ import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LongConsts
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -140,12 +143,11 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
         ExactPseudoBooleanInvariant(constants, literals, op)
     }
 
-    is ReifiedCardinality -> ReifiedCardinalityInvariant(
-        auxBoolVar, distinctLiterals, literalWeights, min, max, boolVars,
-    )
+    is ReifiedCardinality ->
+        ReifiedSumInvariant(auxBoolVar, literalWeights, distinctLiterals, min.toLong(), max.toLong(), boolVars)
 
     is ReifiedPseudoBoolean -> if (permitsLongPseudoBoolean(constants)) {
-        ReifiedPseudoBooleanInvariant(auxBoolVar, weights, literals, op, bound, boolVars)
+        ReifiedSumInvariant(auxBoolVar, LongConsts(weights), literals, op.lower(bound), op.upper(bound), boolVars)
     } else {
         ExactPseudoBooleanInvariant(constants, literals, op, auxBoolVar)
     }
