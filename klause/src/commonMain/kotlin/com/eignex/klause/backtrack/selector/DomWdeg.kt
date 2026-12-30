@@ -1,7 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Lit
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -67,24 +66,9 @@ internal class DomWdeg : PerValueHeapSelector() {
 
     private fun applyFactorBump(problem: Problem, fid: Int) {
         val tier = tier ?: return
-        problem.forEachFactorVariable(
-            fid,
+        problem.factors[fid].forEachVariable(
             onBool = { tier.raiseBool(it, 1.0) },
             onInt = { tier.raiseInt(it, 1.0) },
         )
     }
-}
-
-internal inline fun Problem.forEachFactorVariable(
-    fid: Int,
-    onBool: (Int) -> Unit,
-    onInt: (Int) -> Unit,
-) {
-    val factor = factors[fid]
-    if (factor is Clause && !factor.tautological) {
-        for (lit in factor.literals) onBool(Lit.variable(lit))
-    } else {
-        for (b in factor.boolVars) onBool(b)
-    }
-    for (i in factor.intVars) onInt(i)
 }
