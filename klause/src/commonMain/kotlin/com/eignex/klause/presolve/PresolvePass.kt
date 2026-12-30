@@ -77,6 +77,7 @@ internal class MatrixPassState(
     val probeRealResume = PassResume()
     val symmetryCursor = MatrixChangeCursor()
     val objSymmetryCursor = MatrixChangeCursor()
+    var clausalSymmetryPosted = false
 
     fun hasAffineWork(matrix: PresolveMatrix?, control: ExecutionControl): Boolean {
         val m = matrix ?: return true
@@ -491,7 +492,7 @@ enum class PresolvePass(
         }
 
         BREAK_OBJECTIVE_SYMMETRIES -> {
-            SymmetryBreaking.breakOnMatrix(
+            val r = SymmetryBreaking.breakOnMatrix(
                 matrix,
                 state.objSymmetryCursor,
                 isFinite = true,
@@ -502,8 +503,11 @@ enum class PresolvePass(
                 useObjectiveSymmetry = true,
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
+                alreadyBroken = state.clausalSymmetryPosted,
                 control = control,
-            ).pass
+            )
+            if (r.postedClausalSymmetry) state.clausalSymmetryPosted = true
+            r.pass
         }
 
         BREAK_SYMMETRIES -> {
@@ -516,8 +520,10 @@ enum class PresolvePass(
                 objectiveRealVars = ctx.objectiveRealVars,
                 solutionSetSensitive = ctx.solutionSetSensitive,
                 modelBreaksSymmetry = ctx.modelBreaksSymmetry,
+                alreadyBroken = state.clausalSymmetryPosted,
                 control = control,
             )
+            if (r.postedClausalSymmetry) state.clausalSymmetryPosted = true
             if (!state.isFinite && r.changed && r.clippedValueSets.isNotEmpty()) {
                 for ((v, dom) in r.clippedValueSets) matrix.restrictIntDomain(v, dom, control)
             }

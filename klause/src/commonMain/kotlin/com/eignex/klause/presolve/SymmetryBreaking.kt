@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.isClausal
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -28,6 +29,7 @@ import com.eignex.util.numbers.saturatedMul
 internal class SymmetryBreakingResult(
     val pass: MatrixPassResult,
     val clippedValueSets: Map<Int, IntDomain> = emptyMap(),
+    val postedClausalSymmetry: Boolean = false,
 ) {
     val changed get() = pass.changed
     val infeasible get() = pass.infeasible
@@ -56,6 +58,12 @@ internal object SymmetryBreaking {
         (matrix.numBoolVars > 0 || matrix.numIntVars > 0) &&
             (matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) })
 
+    private class SymmetryPlan(
+        val factors: List<Factor>,
+        val addedBools: Int = 0,
+        val postedClausalSymmetry: Boolean = false,
+    )
+
     // Runs symmetry breaking (ordinary or objective-preserving) directly over PresolveMatrix, reading
     // active columns from matrix.occurrences and column state from matrix.columns, and ingesting newly
     // posted symmetry-breaking factors directly into the matrix without invalidating the session.
@@ -71,6 +79,7 @@ internal object SymmetryBreaking {
         useObjectiveSymmetry: Boolean = false,
         solutionSetSensitive: Boolean = false,
         modelBreaksSymmetry: Boolean = false,
+        alreadyBroken: Boolean = false,
         control: ExecutionControl = ExecutionControl.Never,
     ): SymmetryBreakingResult {
         val empty = solutionSetSensitive || (useObjectiveSymmetry && modelBreaksSymmetry) ||
@@ -83,7 +92,12 @@ internal object SymmetryBreaking {
             return SymmetryBreakingResult.UNCHANGED
         }
 
-        // One-shot guard: if a SymmetryHandling factor is already live, skip.
+        // One-shot guard: if a SymmetryHandling factor is already live or clausal lex-leader clauses
+        // were already posted in this presolve session, skip.
+        if (alreadyBroken) {
+            matrix.syncCursor(cursor)
+            return SymmetryBreakingResult.UNCHANGED
+        }
         for (slot in 0 until matrix.slotCount) {
             if (matrix.isNonLinear(slot) && matrix.factorOrNull(slot) is SymmetryHandling) {
                 matrix.syncCursor(cursor)
@@ -151,7 +165,7 @@ internal object SymmetryBreaking {
         }
         val active = SymmetryColumns(matrix)
 
-        val extra: List<Factor>
+        val plan: SymmetryPlan
         var clips: Map<Int, IntDomain> = emptyMap()
         if (!isFinite) {
             val clipped = captureSourceMatrixClips(matrix, active, control)
@@ -173,8 +187,8 @@ internal object SymmetryBreaking {
                 added.addAll(scalarTotalOrders(view, discovered, held, objective = null, control))
             }
             added.addAll(breakValueSymmetry(view, active, held.ints, control, chainPrecedence = false))
-            extra = added
-            if (extra.isNotEmpty() && clipped.isNotEmpty()) {
+            plan = SymmetryPlan(added)
+            if (plan.factors.isNotEmpty() && clipped.isNotEmpty()) {
                 val work = matrix.numIntVars.toLong()
                 val remaining = control.admission?.quotaAvailable
                 if (remaining != null && work > remaining) {
@@ -198,26 +212,38 @@ internal object SymmetryBreaking {
                 val objInts = ints.indices.filter { ints[it] != 0L }.toSet()
                 val objBools = bools.indices.filter { bools[it] != 0L }.toSet()
                 val objReals = reals.indices.filter { reals[it] != 0.0 }.toSet()
-                extra = breakingsWithActive(view, active, objInts, objBools, objReals, control, obj)
+                plan = breakingsWithActive(view, active, objInts, objBools, objReals, control, obj)
             } else {
-                extra = breakingsWithActive(
+                plan = breakingsWithActive(
                     view, active, objectiveIntVars, objectiveBoolVars, objectiveRealVars, control, null,
                 )
             }
         }
 
+        val extra = plan.factors
         if (extra.isEmpty()) {
             val wasInterrupted = control.stopped || control()
             if (!wasInterrupted) matrix.syncCursor(cursor)
             return if (wasInterrupted) SymmetryBreakingResult.INTERRUPTED else SymmetryBreakingResult.UNCHANGED
         }
 
-        var ingestWork = 0L
+        val sourceBoolVars = matrix.numBoolVars
+        var ingestWork = if (plan.addedBools > 0) {
+            saturatedAdd(sourceBoolVars.toLong(), plan.addedBools.toLong())
+        } else {
+            0L
+        }
         for (f in extra) {
             ingestWork = saturatedAdd(ingestWork, 1L + factorDegree(f))
         }
         if (!control.fitsOrStop(ingestWork)) {
             return SymmetryBreakingResult.INTERRUPTED
+        }
+        if (plan.addedBools > 0) {
+            if (!matrix.tryAppendBoolColumns(plan.addedBools, control)) {
+                return SymmetryBreakingResult.INTERRUPTED
+            }
+            matrix.pushRebuild(SourceRebuilds(emptyList(), sourceBoolVars = sourceBoolVars))
         }
         for (f in extra) {
             PresolveMatrixCodec.ingestFactor(
@@ -230,7 +256,11 @@ internal object SymmetryBreaking {
             )
         }
         matrix.syncCursor(cursor)
-        return SymmetryBreakingResult(MatrixPassResult(changed = true, infeasible = matrix.infeasible), clips)
+        return SymmetryBreakingResult(
+            MatrixPassResult(changed = true, infeasible = matrix.infeasible),
+            clips,
+            postedClausalSymmetry = plan.postedClausalSymmetry,
+        )
     }
 
     private fun factorDegree(f: Factor): Long =
@@ -247,28 +277,217 @@ internal object SymmetryBreaking {
         objectiveRealVars: Set<Int>,
         cancellation: PresolveScan,
         objective: LinearObjective?,
-    ): List<Factor> {
+    ): SymmetryPlan {
         val held = active.held(objectiveIntVars, objectiveBoolVars, objectiveRealVars)
         val variableHeld = if (objective == null) held else active.held(emptySet(), emptySet(), emptySet())
         val discovered = findGenerators(problem, active, variableHeld, cancellation, objective)
         val scalarLex = scalarTotalOrders(problem, discovered, variableHeld, objective, cancellation)
         val valuePins = breakValueSymmetry(problem, active, held.ints, cancellation, chainPrecedence = true)
         val extra = ArrayList<Factor>()
+        val order = objective?.let { lexOrderForObjective(problem, it) }
+        if (problem.isClausal()) {
+            // Keep pure-clausal models on the native SAT and clausal local-search lane by encoding composite
+            // Boolean lex-leader constraints as clauses instead of posting a propagator-only SymmetryHandling factor.
+            extra.addAll(scalarLex)
+            var reservedWork = 0L
+            for (f in scalarLex) reservedWork = saturatedAdd(reservedWork, 1L + factorDegree(f))
+            val addedBools = emitClausalLexLeaderClauses(
+                problem.numBoolVars,
+                discovered.generators,
+                order,
+                reservedWork,
+                cancellation,
+                extra,
+            )
+            return SymmetryPlan(
+                factors = extra,
+                addedBools = addedBools,
+                postedClausalSymmetry = extra.size > scalarLex.size,
+            )
+        }
         val handlingGenerators = symmetryHandlingGenerators(problem, discovered)
         if (handlingGenerators.isNotEmpty()) {
-            val order = objective?.let { cost ->
-                val nInt = problem.numIntVars
-                (0 until nInt + problem.numBoolVars).sortedBy { v ->
-                    val coefficient = if (v < nInt) cost.intCoefficientValues.getOrElse(v) { 0L }
-                    else cost.boolWeightValues.getOrElse(v - nInt) { 0L }
-                    coefficient == 0L
-                }.toIntArray()
-            }
             extra.add(SymmetryHandling(handlingGenerators, order))
         }
         extra.addAll(scalarLex)
         extra.addAll(valuePins)
-        return extra
+        return SymmetryPlan(extra)
+    }
+
+    private fun lexOrderForObjective(problem: Problem, objective: LinearObjective): IntArray {
+        val nInt = problem.numIntVars
+        return (0 until nInt + problem.numBoolVars).sortedBy { v ->
+            val coefficient = if (v < nInt) objective.intCoefficientValues.getOrElse(v) { 0L }
+            else objective.boolWeightValues.getOrElse(v - nInt) { 0L }
+            coefficient == 0L
+        }.toIntArray()
+    }
+
+    // Encodes `V ≤lex σ(V)` for each composite Boolean generator in CNF using functional prefix-equality
+    // auxiliaries (`y_i ↔ ∧_{j<i} (a_j = b_j)`), preserving a bijection with lex-leader assignments.
+    // The highest-rank element of each cycle is implied equal whenever all earlier positions tie and is omitted.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
+    private fun emitClausalLexLeaderClauses(
+        nBool: Int,
+        generators: List<Pair<IntArray, IntArray>>,
+        order: IntArray?,
+        initialReservedWork: Long,
+        cancellation: PresolveScan,
+        out: MutableList<Factor>,
+    ): Int {
+        if (generators.isEmpty() || nBool == 0 || cancellation()) return 0
+        val rank = order?.let { ord ->
+            IntArray(nBool).also { r -> for (pos in ord.indices) r[ord[pos]] = pos }
+        }
+        val visited = GenerationMarks(nBool)
+        val skipLast = GenerationMarks(nBool)
+        val left = IntArrayList()
+        val right = IntArrayList()
+        var addedBools = 0
+        var reservedWork = initialReservedWork
+        for ((_, perm) in generators) {
+            if (cancellation()) break
+            // Sole Boolean transpositions are already broken completely by `scalarTotalOrders`.
+            if (soleTransposition(perm) != null) continue
+            if (!cancellation.fitsOrStop(saturatedAdd(reservedWork, nBool.toLong()))) break
+            cancellation.charge(nBool.toLong())
+            visited.clear()
+            skipLast.clear()
+            for (v in 0 until nBool) {
+                if (!visited.add(v)) continue
+                var cur = perm[v]
+                if (cur == v) continue
+                var maxVar = v
+                var maxRank = if (rank == null) v else rank[v]
+                while (visited.add(cur)) {
+                    val r = if (rank == null) cur else rank[cur]
+                    if (r > maxRank) {
+                        maxRank = r
+                        maxVar = cur
+                    }
+                    cur = perm[cur]
+                }
+                skipLast.add(maxVar)
+            }
+            left.clear()
+            right.clear()
+            for (pos in 0 until nBool) {
+                val v = if (order == null) pos else order[pos]
+                val img = perm[v]
+                if (img != v && !skipLast.contains(v)) {
+                    left.add(v)
+                    right.add(img)
+                }
+            }
+            val m = left.size
+            if (m == 0) continue
+            val stepAux = if (m >= 3) m - 2 else 0
+            val appendDelta = if (addedBools == 0 && stepAux > 0) {
+                saturatedAdd(nBool.toLong(), stepAux.toLong())
+            } else {
+                stepAux.toLong()
+            }
+            val stepWork = saturatedAdd(appendDelta, clausalLexIngestWork(left, right))
+            val totalWork = saturatedAdd(reservedWork, stepWork)
+            if (!cancellation.fitsOrStop(totalWork)) break
+            emitClausalLexChain(left, right, nBool + addedBools, out)
+            addedBools += stepAux
+            reservedWork = totalWork
+        }
+        return addedBools
+    }
+
+    private fun clausalLexIngestWork(left: IntArrayList, right: IntArrayList): Long {
+        val m = left.size
+        if (m == 1) return 3L
+        if (m == 2) {
+            var work = 3L
+            if (right[0] != left[1]) work += 4L
+            if (left[0] != right[1]) work += 4L
+            return work
+        }
+        // i = 0 emits three 2-clauses (3 work each) and one 3-clause (4 work) = 13.
+        // Each interior step emits four 3-clauses (4 work each) and one 2-clause (3 work) = 19.
+        // Final pair emits one 3-clause (4 work) and up to two 4-clauses (5 work each).
+        var work = saturatedAdd(13L, saturatedMul(19L, (m - 3).toLong()))
+        work = saturatedAdd(work, 4L)
+        if (right[m - 2] != left[m - 1]) work = saturatedAdd(work, 5L)
+        if (left[m - 2] != right[m - 1]) work = saturatedAdd(work, 5L)
+        return work
+    }
+
+    @Suppress("LongMethod")
+    private fun emitClausalLexChain(
+        left: IntArrayList,
+        right: IntArrayList,
+        firstAux: Int,
+        out: MutableList<Factor>,
+    ) {
+        val m = left.size
+        val a0 = left[0]
+        val b0 = right[0]
+        if (m == 1) {
+            out.add(Clause(intArrayOf(Lit.make(a0, false), Lit.make(b0, true))))
+            return
+        }
+        if (m == 2) {
+            val a1 = left[1]
+            val b1 = right[1]
+            out.add(Clause(intArrayOf(Lit.make(a0, false), Lit.make(b0, true))))
+            if (b0 != a1) {
+                out.add(Clause(intArrayOf(Lit.make(b0, true), Lit.make(a1, false), Lit.make(b1, true))))
+            }
+            if (a0 != b1) {
+                out.add(Clause(intArrayOf(Lit.make(a0, false), Lit.make(a1, false), Lit.make(b1, true))))
+            }
+            return
+        }
+        val y1 = firstAux
+        out.add(Clause(intArrayOf(Lit.make(a0, false), Lit.make(b0, true))))
+        out.add(Clause(intArrayOf(Lit.make(b0, true), Lit.make(y1, true))))
+        out.add(Clause(intArrayOf(Lit.make(a0, false), Lit.make(y1, true))))
+        out.add(Clause(intArrayOf(Lit.make(y1, false), Lit.make(a0, true), Lit.make(b0, false))))
+        for (i in 1 until m - 2) {
+            val yi = firstAux + i - 1
+            val yNext = yi + 1
+            val ai = left[i]
+            val bi = right[i]
+            out.add(Clause(intArrayOf(Lit.make(yi, false), Lit.make(ai, false), Lit.make(bi, true))))
+            out.add(Clause(intArrayOf(Lit.make(yi, false), Lit.make(bi, true), Lit.make(yNext, true))))
+            out.add(Clause(intArrayOf(Lit.make(yi, false), Lit.make(ai, false), Lit.make(yNext, true))))
+            out.add(Clause(intArrayOf(Lit.make(yNext, false), Lit.make(yi, true))))
+            out.add(Clause(intArrayOf(Lit.make(yNext, false), Lit.make(ai, true), Lit.make(bi, false))))
+        }
+        val yLast = firstAux + m - 3
+        val aPrev = left[m - 2]
+        val bPrev = right[m - 2]
+        val aLast = left[m - 1]
+        val bLast = right[m - 1]
+        out.add(Clause(intArrayOf(Lit.make(yLast, false), Lit.make(aPrev, false), Lit.make(bPrev, true))))
+        if (bPrev != aLast) {
+            out.add(
+                Clause(
+                    intArrayOf(
+                        Lit.make(yLast, false),
+                        Lit.make(bPrev, true),
+                        Lit.make(aLast, false),
+                        Lit.make(bLast, true),
+                    ),
+                ),
+            )
+        }
+        if (aPrev != bLast) {
+            out.add(
+                Clause(
+                    intArrayOf(
+                        Lit.make(yLast, false),
+                        Lit.make(aPrev, false),
+                        Lit.make(aLast, false),
+                        Lit.make(bLast, true),
+                    ),
+                ),
+            )
+        }
     }
 
     // Mirrors direct scalar swaps into SymmetryHandling while the resulting dense permutation arrays stay compact;

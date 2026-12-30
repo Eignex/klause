@@ -576,10 +576,26 @@ class SymmetryBreakingTest {
 
         assertTrue(presolved.passesFired.isNotEmpty())
         assertTrue(countFeasible(reduced) in 1 until countFeasible(problem))
-        val symmetry = reduced.factors.filterIsInstance<SymmetryHandling>().single()
-        for ((_, boolMap) in symmetry.generators) {
-            for (v in 0 until 6) assertTrue(boolMap[v] in 0 until 6)
-            for (v in 6 until 12) assertTrue(boolMap[v] in 6 until 12)
+        assertTrue(reduced.factors.none { it is SymmetryHandling })
+        val added = reduced.factors.drop(problem.factors.size)
+        assertTrue(added.isNotEmpty())
+        assertTrue(added.all { it is Clause })
+        // Each added lex-leader chain stays within one 6-vertex component (plus its own fresh auxiliaries).
+        val components = IntArray(reduced.numBoolVars) { it }
+        fun find(x: Int): Int {
+            var v = x
+            while (components[v] != v) {
+                components[v] = components[components[v]]
+                v = components[v]
+            }
+            return v
+        }
+        for (factor in added) {
+            val vars = factor.boolVars
+            for (i in 1 until vars.size) components[find(vars[i])] = find(vars[0])
+        }
+        for (u in 0 until 6) {
+            for (v in 6 until 12) assertFalse(find(u) == find(v))
         }
     }
 }
