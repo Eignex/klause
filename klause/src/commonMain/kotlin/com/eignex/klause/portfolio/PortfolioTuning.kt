@@ -114,8 +114,11 @@ internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
 internal const val LP_UNPRODUCTIVE_SEGMENTS: Int = 3
 
 // Consecutive non-improving, zero-reward completed segments before retiring a reserved LP-bounding arm
-// (minShares > 0.0, without real columns) alongside an active non-LP complete peer. Twice LP_UNPRODUCTIVE_SEGMENTS
-// so linear MIP LP startup receives extra patience before retiring and releasing its reservation.
+// (minShares > 0.0, without real columns) alongside an active non-LP complete peer, and consecutive
+// completed segments without fresh LP deductions before expiring a reserved LP arm's pre-incumbent
+// preferential selection (including on real-column profiles where retirement is disabled). Twice
+// LP_UNPRODUCTIVE_SEGMENTS so linear MIP LP startup and branch-and-bound dives receive extra patience
+// before releasing preference or retiring.
 internal const val LP_RESERVED_UNPRODUCTIVE_SEGMENTS: Int = LP_UNPRODUCTIVE_SEGMENTS * 2
 
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.

@@ -210,4 +210,62 @@ class CoveragePolicyProductiveLpTest {
             }
         }
     }
+
+    @Test
+    fun `reserved lp that stalls after an early prune should expire preference on real column profiles`() {
+        for (continuesPruning in listOf(false, true)) {
+            val clock = TestTimeSource()
+            val elapsed = LongArray(3)
+            val slices = IntArray(3)
+            val lpBase = ScriptedSearch({ false }) {
+                slices[0]++
+                elapsed[0] += 100L
+                clock += 100.milliseconds
+            }
+            val lpSearch = object : ResumableSearch by lpBase {
+                override val stats: SolveStats
+                    get() = SolveStats(
+                        run = RunStats(backend = "bnb"),
+                        search = SearchStats(nodes = SumResult(slices[0].toDouble())),
+                        lp = LpStats(
+                            nodePasses = SumResult(slices[0].toDouble()),
+                            solves = SumResult((slices[0] * 2).toDouble()),
+                            pruned = SumResult(if (continuesPruning) slices[0].toDouble() else 1.0),
+                            rootBound = 10.0,
+                            nodeRoute = LpRouteSolveStats(pivots = SumResult(slices[0] * 50.0)),
+                        ),
+                    )
+            }
+            val workers = listOf(
+                trackingWorker("bt/lp-default", 0, lpSearch).also { it.backtrackArm = BacktrackArm.LpDefault },
+                trackingWorker("bt/satOptimized", 1, ScriptedSearch({ false }) {
+                    slices[1]++
+                    elapsed[1] += 100L
+                    clock += 100.milliseconds
+                }).also { it.backtrackArm = BacktrackArm.SatOptimized },
+                trackingWorker("ls/cbls", 2, ScriptedSearch({ false }) {
+                    slices[2]++
+                    elapsed[2] += 100L
+                    clock += 100.milliseconds
+                }).also { it.family = ArmFamily.LocalSearch },
+            )
+
+            Portfolio(
+                workers,
+                fixedBandit(3, 1),
+                reseedStaleThreshold = 0,
+                profile = mipProfile,
+                minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0),
+            ).also { it.runTimeSource = clock }
+                .use { it.minimize(ExecutionControl { elapsed.sum() >= 12_000L }) }
+
+            val total = elapsed.sum()
+            if (continuesPruning) {
+                assertTrue(elapsed[0] > total * 0.65, "continuing lp=${elapsed[0]} total=$total")
+            } else {
+                assertTrue(elapsed[0] <= total * 0.58, "stalled lp=${elapsed[0]} total=$total")
+                assertTrue(elapsed[1] >= total * 0.22, "peer=${elapsed[1]} total=$total")
+            }
+        }
+    }
 }
