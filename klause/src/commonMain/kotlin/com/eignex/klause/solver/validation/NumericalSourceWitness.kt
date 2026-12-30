@@ -23,11 +23,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.shr
-import com.eignex.util.numbers.toLong
 
 // The acceptance of `checkLinearSourceWitness` for a numerical solve, with every residual measured in binary64. A
 // point is accepted when its slack covers each miss, rejected when some miss certainly exceeds its slack, and declined
@@ -49,11 +46,11 @@ private class NumericalSourcePoint(
 ) : ResidualPointCheck<MeasuredReal>(
     source, originals.mapTo(ArrayList(source.variableValues.size), MeasuredReal::of), stop, quadratic,
 ) {
-    private val tolerance = source.semantics.effective.feasibilityTolerance
+    private val tolerance = MeasuredTolerance(source.semantics.effective.feasibilityTolerance)
     override val zero: MeasuredReal get() = MeasuredReal.ZERO
-    override val absolute = tolerance?.absolute?.measured ?: MeasuredReal.ZERO
-    override val relative = tolerance?.relative?.measured ?: MeasuredReal.ZERO
-    override val readsRelative = relative.measuredSign() > 0
+    override val absolute get() = tolerance.absolute
+    override val relative get() = tolerance.relative
+    override val readsRelative get() = tolerance.readsRelative
     private var violation = 0.0
 
     override fun decide(): LinearSourceCheck {
@@ -123,19 +120,9 @@ private class NumericalSourcePoint(
         return activity.total() to magnitude.total()
     }
 
-    override fun rowSlack(exponent: Int): MeasuredReal = if (exponent == 0) absolute else absolute.scaled(-exponent)
+    override fun rowSlack(exponent: Int): MeasuredReal = tolerance.rowSlack(exponent)
 
-    override fun checkBand(
-        value: MeasuredReal,
-        lower: SemanticRational?,
-        upper: SemanticRational?,
-        magnitude: MeasuredReal,
-        floor: MeasuredReal,
-    ): Boolean {
-        val missed = bandMiss(value, lower?.measured, upper?.measured, magnitude, floor) ?: reject()
-        record(missed)
-        return !(missed - absolute).isAtMostZero()
-    }
+    override fun exceedsAbsolute(missed: MeasuredReal): Boolean = !(missed - absolute).isAtMostZero()
 
     override fun matches(value: MeasuredReal, one: Boolean): Boolean {
         val difference = value - if (one) MeasuredReal.ONE else MeasuredReal.ZERO
@@ -173,11 +160,8 @@ private class NumericalSourcePoint(
     override fun comparand(value: LinearSourcePredicate.Affine): MeasuredReal =
         sum(value.terms, MeasuredReal.of(value.constant)).settled()
 
-    override fun distinct(node: LinearSourcePredicate.Distinct): Boolean? {
-        val ordered = node.operands.map { comparand(it) }.sorted()
-        val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
-        return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
-    }
+    override fun distinct(node: LinearSourcePredicate.Distinct): Boolean? =
+        measuredDistinct(node.operands.map { comparand(it) })
 
     override fun affine(terms: List<LinearSourceTerm>, constant: SemanticRational): MeasuredReal =
         sum(terms, constant.measured).total()
@@ -246,18 +230,8 @@ private class NumericalSourcePoint(
         is SourceCircularFunction -> image(function.function.toNonlinearOperator(), coordinates[function.input])
     }
 
-    private fun power(base: MeasuredReal, degree: BigInt): MeasuredReal {
-        var remaining = degree
-        var square = base
-        var result = MeasuredReal.ONE
-        while (!remaining.isZero()) {
-            visit()
-            if (remaining.toLong() and 1L != 0L) result *= square
-            remaining = remaining shr 1
-            if (!remaining.isZero()) square *= square
-        }
-        return result
-    }
+    private fun power(base: MeasuredReal, degree: BigInt): MeasuredReal =
+        checkNotNull(bigIntPower(base, degree, MeasuredReal.ONE, ::visited) { left, right -> left * right })
 
     // Repeated square roots keep the pair's digits for a short dyadic exponent; others read the function table.
     private fun rationalPower(base: MeasuredReal, exponent: BigFraction): MeasuredReal {
@@ -286,14 +260,8 @@ private class NumericalSourcePoint(
         return measuredFunction(operator, arguments.asList()) { stop.charge(1L) } ?: reject()
     }
 
-    // The extreme of measured values lies within the largest of their errors of the measured extreme.
-    override fun extremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal {
-        val best = values.reduce { left, right ->
-            if (if (maximum) left >= right else left <= right) left else right
-        }
-        val error = values.maxOf { it.error }
-        return if (error == best.error) best else best + MeasuredReal.within(-error, error)
-    }
+    override fun extremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal =
+        measuredExtremum(values, maximum)
 
     override fun record(missed: MeasuredReal) {
         val upper = missed.upper

@@ -11,7 +11,6 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
-import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -43,11 +42,8 @@ internal class MeasuredToleranceWitness(
     private val cancellation: ExecutionControl,
     private val rowScale: ToleranceRowScale?,
 ) {
-    private val absolute = policy.absolute.measured
-    private val relative = policy.relative.measured
+    private val tolerance = MeasuredTolerance(policy)
     private val strictMargin = policy.strictMargin()
-    private val readsRelative = relative.measuredSign() > 0
-    private val relativeCoversAll = relative >= MeasuredReal.ONE
 
     // Whether the current relation read a comparison its measurement leaves open. Such a comparison reads as false, and
     // a relation that fails with one is undecided rather than refuted.
@@ -60,8 +56,8 @@ internal class MeasuredToleranceWitness(
         unresolved = false
         val lower = MeasuredReal.exact(lowerBound)
         val upper = MeasuredReal.exact(upperBound)
-        val holds = (!lower.isDecided || covers(lower - reals[id], slack(lower, exact = exact))) &&
-            (!upper.isDecided || covers(reals[id] - upper, slack(upper, exact = exact)))
+        val holds = (!lower.isDecided || covers(lower - reals[id], tolerance.slack(lower, exact = exact))) &&
+            (!upper.isDecided || covers(reals[id] - upper, tolerance.slack(upper, exact = exact)))
         return if (holds) null else refuted("real $id is outside its declared range")
     }
 
@@ -83,8 +79,7 @@ internal class MeasuredToleranceWitness(
             factor is ArrayMinMax && factor.isReal ->
                 extremum(factor)?.let { residual(reals[factor.result], it, exact) }
             factor is Element && factor.isReal -> {
-                val index = point.exactIntValue(factor.idx)
-                val position = (if (index.fitsLong()) factor.position(index.toLongExact()) else null)
+                val position = factor.positionAt(point)
                     ?: return Verification.Rejected("real factor $id has an invalid index")
                 if (factor.arrIsVars) residual(reals[factor.result], reals[factor.realEntries[position]], exact)
                 else equals(reals[factor.result], MeasuredReal.exact(factor.realConstants[position]), exact,
@@ -107,13 +102,7 @@ internal class MeasuredToleranceWitness(
     fun margin(id: Int, row: Linear, margin: BigFraction): Verification<Nothing, Nothing>? {
         unresolved = false
         val linearRow = checkNotNull(row.linearForm).rows.single()
-        val rowExponent = exponent(id, 0)
-        val rowMargin = MeasuredReal.of(margin).scaled(-rowExponent)
-        val measured = measure(linearRow)
-        val bound = if (linearRow.relation == LinearOp.LE) measured.bound - rowMargin else measured.bound + rowMargin
-        val allowed = smaller(slack(bound, measured.magnitude, rowExponent), rowMargin * STRICT_MARGIN_SLACK_SHARE)
-        val miss = if (linearRow.relation == LinearOp.LE) measured.activity - bound else bound - measured.activity
-        val holds = covers(miss, allowed)
+        val holds = strictMarginHolds(measure(linearRow), linearRow.relation, exponent(id, 0), margin)
         if (cancellation()) return Verification.Indeterminate("tolerance margin check cancelled")
         return if (holds) null else refuted("real factor $id refutes its strict margin")
     }
@@ -125,20 +114,12 @@ internal class MeasuredToleranceWitness(
         applyStrictMargin: Boolean = !strictMargin.isZero && factor.variables.reals.isNotEmpty(),
     ): Verification<Nothing, Nothing>? {
         unresolved = false
-        val valid = if (factor is Linear && factor.isImplied) {
-            val lit = factor.activatorLit
-            !truth(lit) || factor.toleranceRows().withIndex()
-                .all { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
-        } else when (val form = factor.linearForm) {
-            is LinearForm.Conjunction -> {
-                val rows = if (factor is Linear) form.rowsForTolerance() else form.rows
-                rows.withIndex().all { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
-            }
-            is LinearForm.Disjunction ->
-                form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
-            is LinearForm.Relaxation, null ->
-                return Verification.Indeterminate("real factor $id has no complete witness checker")
-        }
+        val valid = checkFactorLinearRows(
+            factor, point::boolValue,
+            impliedRows = { it.toleranceRows() },
+            conjunctionRows = { current, form -> if (current is Linear) form.rowsForTolerance() else form.rows },
+        ) { index, row -> holds(row, exponent(id, index), exact, applyStrictMargin) }
+            ?: return Verification.Indeterminate("real factor $id has no complete witness checker")
         if (cancellation()) return Verification.Indeterminate("tolerance row check cancelled")
         return if (valid) null else refuted("real factor $id refutes the assignment within tolerance")
     }
@@ -158,7 +139,7 @@ internal class MeasuredToleranceWitness(
                 strictMarginHolds(measured, op, exponent)
             !strict && op != LinearOp.NE -> {
                 val difference = (measured.activity - measured.bound).settled(measured.scale)
-                val allowed = slack(measured.bound, measured.magnitude, exponent, exact)
+                val allowed = tolerance.slack(measured.bound, measured.magnitude, exponent, exact)
                 when (op) {
                     LinearOp.LE -> covers(difference, allowed)
                     LinearOp.GE -> covers(-difference, allowed)
@@ -186,11 +167,19 @@ internal class MeasuredToleranceWitness(
         return false
     }
 
-    private fun strictMarginHolds(measured: MeasuredRow, op: LinearOp, exponent: Int): Boolean {
-        val rowMargin = MeasuredReal.of(strictMargin).scaled(-exponent)
+    private fun strictMarginHolds(
+        measured: MeasuredRow,
+        op: LinearOp,
+        exponent: Int,
+        margin: BigFraction = strictMargin,
+    ): Boolean {
+        val rowMargin = MeasuredReal.of(margin).scaled(-exponent)
         fun sideHolds(side: LinearOp): Boolean {
             val bound = if (side == LinearOp.LE) measured.bound - rowMargin else measured.bound + rowMargin
-            val allowed = smaller(slack(bound, measured.magnitude, exponent), rowMargin * STRICT_MARGIN_SLACK_SHARE)
+            val allowed = minOf(
+                tolerance.slack(bound, measured.magnitude, exponent),
+                rowMargin * STRICT_MARGIN_SLACK_SHARE,
+            )
             val miss = if (side == LinearOp.LE) measured.activity - bound else bound - measured.activity
             return covers(miss, allowed)
         }
@@ -223,7 +212,7 @@ internal class MeasuredToleranceWitness(
         fun add(coefficient: MeasuredReal, value: MeasuredReal) {
             cancellation.charge(1L)
             activity.addProduct(coefficient, value)
-            if (readsRelative) magnitude.addProductMagnitude(coefficient, value)
+            if (tolerance.readsRelative) magnitude.addProductMagnitude(coefficient, value)
         }
         for (index in 0 until row.size) {
             val value = termValue(row.ref(index))
@@ -254,17 +243,14 @@ internal class MeasuredToleranceWitness(
                 sum.addProduct(MeasuredReal.of(coefficient), termValue(references[index]))
             }
             sum.settled()
-        }.sorted()
-        val signs = values.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
-        val allDistinct = if (signs.any { it == 0 }) false else if (signs.any { it == null }) return null else true
+        }
+        val allDistinct = measuredDistinct(values) ?: return null
         return allDistinct == (factor.activator == LinearRow.ALWAYS || point.boolValue(factor.activator))
     }
 
     // `result = value` read as the row `result - value = 0`.
-    private fun residual(result: MeasuredReal, value: MeasuredReal, exact: Boolean): Boolean = covers(
-        (result - value).magnitude(),
-        slack(MeasuredReal.ZERO, result.magnitude() + value.magnitude(), exact = exact),
-    )
+    private fun residual(result: MeasuredReal, value: MeasuredReal, exact: Boolean): Boolean =
+        covers((result - value).magnitude(), tolerance.residualSlack(result, value, exact))
 
     // `result = constant` with the slack of a bound.
     private fun equals(
@@ -272,19 +258,16 @@ internal class MeasuredToleranceWitness(
         constant: MeasuredReal,
         exact: Boolean,
         magnitude: MeasuredReal = MeasuredReal.ZERO,
-    ): Boolean = covers((result - constant).magnitude(), slack(constant, magnitude, exact = exact))
+    ): Boolean = covers((result - constant).magnitude(), tolerance.slack(constant, magnitude, exact = exact))
 
     private fun extremum(factor: ArrayMinMax): MeasuredReal? {
-        var selected = factor.realConstant?.let(MeasuredReal::exact) ?: reals[factor.xs[0]]
-        var error = selected.error
+        val values = ArrayList<MeasuredReal>(factor.xs.size + if (factor.realConstant != null) 1 else 0)
+        factor.realConstant?.let { values += MeasuredReal.exact(it) }
         for (operand in factor.xs) {
             if (cancellation.stoppedAfter()) return null
-            val order = reals[operand].compareTo(selected)
-            if (if (factor.max) order > 0 else order < 0) selected = reals[operand]
-            error = maxOf(error, reals[operand].error)
+            values += reals[operand]
         }
-        // The extreme of measured values lies within the largest of their errors of the measured extreme.
-        return if (error == selected.error) selected else selected + MeasuredReal.within(-error, error)
+        return measuredExtremum(values, factor.max)
     }
 
     private fun product(factor: Product, exact: Boolean): Boolean? {
@@ -321,7 +304,7 @@ internal class MeasuredToleranceWitness(
         if (factor.exponent == 0) return equals(result, MeasuredReal.ONE, exact, result.magnitude())
         val value = powerBySquaring(base, MeasuredReal.ONE, factor.exponent,
             step = { if (cancellation.stoppedAfter()) return null }) { left, right -> left * right }
-        return if (value.isDecided) residual(result, value, exact) else !exact && relativeCoversAll
+        return if (value.isDecided) residual(result, value, exact) else !exact && tolerance.relativeCoversAll
     }
 
     private fun realFunction(factor: RealFunction, exact: Boolean): Boolean? {
@@ -331,31 +314,12 @@ internal class MeasuredToleranceWitness(
         return value != null && residual(reals[factor.result], value, exact)
     }
 
-    // `max(absolute * 2^-exponent, relative * max(abs(bound), magnitude))`, as `capturedSourceSlack` defines it.
-    private fun slack(
-        bound: MeasuredReal,
-        magnitude: MeasuredReal = MeasuredReal.ZERO,
-        exponent: Int = 0,
-        exact: Boolean = false,
-    ): MeasuredReal {
-        if (exact) return MeasuredReal.ZERO
-        val floor = if (exponent == 0) absolute else absolute.scaled(-exponent)
-        if (!readsRelative) return floor
-        val boundMagnitude = bound.magnitude()
-        val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
-        val scaled = relative * scale
-        return if (floor > scaled) floor else scaled
-    }
-
     private fun covers(miss: MeasuredReal, slack: MeasuredReal): Boolean = miss.coveredBy(slack) ?: undecided()
 
     private fun undecided(): Boolean {
         unresolved = true
         return false
     }
-
-    private fun smaller(left: MeasuredReal, right: MeasuredReal): MeasuredReal =
-        if (left <= right) left else right
 }
 
 private fun measured(value: BigInt): MeasuredReal {

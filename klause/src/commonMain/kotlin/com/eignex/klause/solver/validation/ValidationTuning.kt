@@ -24,3 +24,11 @@ internal const val CIRCULAR_VALIDATION_INITIAL_TERMS: Int = 16
 
 // Starting series term count for exact rational-power logarithm comparison; doubles until decided or caller stop.
 internal const val RATIONAL_POWER_INITIAL_TERMS: Int = 8
+
+// Maximum bit length kept for an exact rational value during outward-enclosure checking when exact literals are off;
+// exceeding drops the exact companion and continues with the outward binary64 box.
+internal const val ENCLOSED_EXACT_MAX_BITS: Int = 4096
+
+// Maximum integer exponent magnitude evaluated by exact rational squaring during outward-enclosure checking when
+// exact literals are off; exceeding falls back to the outward numerical function table.
+internal const val ENCLOSED_EXACT_MAX_POWER_EXPONENT: Int = 1024
