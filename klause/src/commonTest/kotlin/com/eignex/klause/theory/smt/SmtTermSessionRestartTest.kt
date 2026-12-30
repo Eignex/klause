@@ -53,7 +53,7 @@ class SmtTermSessionRestartTest {
             ExecutionControl.Never,
             recorder = null,
             eagerWordClauses = 0L,
-            learnedClauseLimit = 8,
+            lowConflictClauseGrowth = 8,
         ).use { smt ->
             val flag = smt.declareConst("flag", SmtTermSort.Bool)
             val other = smt.declareConst("other", SmtTermSort.Bool)

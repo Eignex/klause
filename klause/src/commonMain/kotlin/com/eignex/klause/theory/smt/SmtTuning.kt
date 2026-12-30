@@ -93,6 +93,13 @@ internal object SmtTuning {
     const val LOW_CONFLICT_RESTART_DECISIONS: Long = LEARNED_CLAUSE_LIMIT.toLong()
 
     /**
+     * Clause-growth threshold for low-conflict restarts in [SmtTermSession]. Matches
+     * [LEARNED_CLAUSE_LIMIT] so a run that accumulates one reclamation window of clauses without
+     * enough conflicts to trigger EMA restarts still returns to root to propagate and reclaim.
+     */
+    const val LOW_CONFLICT_RESTART_CLAUSE_GROWTH: Int = LEARNED_CLAUSE_LIMIT
+
+    /**
      * Maximum permanent literals emitted during a single bit-vector arrangement check in
      * [BitVectorDomainComponent]. Covers roughly two full 256-bit bit-blasted equalities, sixteen
      * 256-bit point-refutation clauses, or hundreds of narrow-word equalities per leaf check while
