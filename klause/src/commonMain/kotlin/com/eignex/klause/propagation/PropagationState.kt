@@ -436,6 +436,7 @@ class PropagationState private constructor(
     internal var sharedCpPremiseStack: SharedCpPremiseStack? = null
 
     internal var holeReasonScratch: ReasonScratch? = null
+    internal var divModReasonScratch: ReasonScratch? = null
     internal var linearBoundReasonScratch: LinearBoundReasonScratch? = null
 
     // Count of parked compact linear scans so completed fires skip factor and payload lookups.
