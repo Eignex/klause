@@ -598,4 +598,46 @@ class OznEvaluatorTest {
         assertEquals("1\n", render("output [show(string_length(\"$surrogatePair\"))];"))
         assertEquals("3\n", render("output [show(string_length(\"a${surrogatePair}b\"))];"))
     }
+
+    @Test
+    fun `output array comprehension should not repeat top level array binding resolution per element`() {
+        fun renderCountingLookups(n: Int): Pair<Int, String> {
+            val ozn = """
+                array [1..$n] of int: x;
+                output [show(x[i]) ++ " " | i in 1..$n];
+            """.trimIndent()
+            val evaluator = OznEvaluator(OznParser(OznLexer(ozn).tokenize()).parse())
+            val array = OznValue.ArrayV(List(n) { OznValue.IntV((it and 1).toLong()) })
+            var lookups = 0
+            val rendered = evaluator.render(
+                resolveBinding = { name ->
+                    lookups++
+                    if (name == "x") array else null
+                },
+            )
+            return lookups to rendered
+        }
+
+        val (smallLookups, smallRendered) = renderCountingLookups(20)
+        val (largeLookups, largeRendered) = renderCountingLookups(20_000)
+
+        assertEquals(smallLookups, largeLookups)
+        assertEquals("0 1 ".repeat(10) + "\n", smallRendered)
+        assertEquals("0 1 ".repeat(10_000) + "\n", largeRendered)
+    }
+
+    @Test
+    fun `coerced top level output array should render within a linear work budget`() {
+        val n = 2_000
+        val ozn = """
+            array [1..$n] of opt int: x;
+            output [show(x[i]) ++ " " | i in 1..$n];
+        """.trimIndent()
+        val evaluator = OznEvaluator(OznParser(OznLexer(ozn).tokenize()).parse())
+        val array = OznValue.ArrayV(List(n) { OznValue.IntV((it and 1).toLong()) })
+
+        val rendered = evaluator.render(mapOf("x" to array), meteredControl(20_000L))
+
+        assertEquals("0 1 ".repeat(n / 2) + "\n", rendered)
+    }
 }

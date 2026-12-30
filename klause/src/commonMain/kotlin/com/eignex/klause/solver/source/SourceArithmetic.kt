@@ -57,7 +57,7 @@ internal fun sourceArithmetic(
 
         is SourceProblemRoute.IntegerPolynomial -> when {
             request.operation == ExecutionOperation.SATISFY -> route.request.satisfactionArithmetic
-            tolerant && (request.objective != null || factorQuadratic != null) &&
+            tolerant && (request.objective != null || linearSource?.objective != null || factorQuadratic != null) &&
                 route.request.numericalProjection != null -> SourceArithmetic.NUMERICAL
             else -> exactOnly(tolerant)
         }

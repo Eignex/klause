@@ -9,6 +9,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
@@ -19,6 +20,7 @@ import com.eignex.klause.solver.pipeline.executeLinearSource
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
@@ -191,5 +193,44 @@ class MpsQuadraticLoweringTest {
         assertEquals(listOf("X"), point.source.variables.map { it.name })
         val x = point.values.single()
         assertEquals(x * x - BigFraction.ofLong(4) * x, point.objective)
+    }
+
+    @Test
+    fun `numerical MPS quadratic objective with an unbounded integer should find its optimum`() {
+        val model = Mps.parse(
+            """
+            NAME QPINT
+            ROWS
+             N OBJ
+             L C1
+            COLUMNS
+                M0 'MARKER' 'INTORG'
+                X OBJ -6 C1 1
+                M1 'MARKER' 'INTEND'
+                Y C1 1
+            RHS
+                R C1 7
+            BOUNDS
+             PL B X
+            QUADOBJ
+                X X 2
+            ENDATA
+            """.trimIndent(),
+        )
+        val invocation = prepareSource(
+            SourceAttachment(model, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.FIXED,
+        )
+        assertEquals(SourceArithmetic.NUMERICAL, invocation.arithmetic)
+
+        val outcome = assertNotNull(
+            SourceSetup.execute(SourceExecutionRequest(invocation)).linearSource,
+        )
+
+        assertEquals(LinearSourceConclusion.OPTIMAL, outcome.conclusion)
+        val incumbent = assertNotNull(outcome.incumbent)
+        assertEquals(BigFraction.ofLong(3), incumbent.values[0])
+        assertEquals(BigFraction.ofLong(-9), incumbent.objective)
     }
 }
