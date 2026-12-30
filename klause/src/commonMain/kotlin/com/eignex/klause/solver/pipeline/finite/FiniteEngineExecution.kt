@@ -56,7 +56,6 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -118,7 +117,6 @@ internal class FiniteExecutionRequest(
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
-    val observers: PortfolioObservers = PortfolioObservers(),
     val optimalityGap: OptimalityGap? = null,
     // A caller's score over [problem], minimized in place of [objective].
     val scorer: ObjectiveScorer? = null,
@@ -577,7 +575,6 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,
         cancellation = request.cancellation,
-        observers = request.observers,
         numericalCompanions = request.numericalCompanionParams?.let {
             FiniteNumericalOptions(it,
                 numericalRepairCheck = request.numericalRepairCheck?.let { check ->

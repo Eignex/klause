@@ -5,8 +5,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 
 private const val NO_PIVOT = -1
 private const val PIVOT_DECLINED = -2
@@ -187,7 +185,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     fun analyze(conflictFactorId: Int, integerProbe: Boolean): AnalysisResult = boundedAnalysis {
         beginAnalysis()
         val factor = state.factorAt(conflictFactorId)
-        state.arithmeticLearningTrace?.seedEndpoints(state.factorIntVars(conflictFactorId), state)
         val seedReason = factor.conflictReason(state, conflictFactorId)
             ?: return@boundedAnalysis AnalysisResult.NotApplicable
         if (conflictFactorId >= state.problem.numFactors) {
@@ -215,10 +212,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val clauses = checkNotNull(state.generalLearnedClauses)
         if (!clauses.fillClauseSlice(learnedIndex, seedSlice)) return@boundedAnalysis AnalysisResult.NotApplicable
         val level = conflictLevelOfSlice(seedSlice.data, seedSlice.start, seedSlice.end)
-        if (level <= state.bindingTop) {
-            state.arithmeticLearningTrace?.record("analysis.decline.root")
-            return@boundedAnalysis AnalysisResult.NotApplicable
-        }
+        if (level <= state.bindingTop) return@boundedAnalysis AnalysisResult.NotApplicable
         val fid = state.baseFactorCount + learnedIndex
         state.noteLearnedUse(fid)
         recomputeLearnedLbd(fid, seedSlice.data, seedSlice.start, seedSlice.end)
@@ -227,11 +221,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             return@boundedAnalysis analyzeFromSeed(clauses.literalsCopy(learnedIndex), level, seedFactorId = fid)
         }
         lastResolvent = clauseResolvent
-        val result = runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
-        (result as? AnalysisResult.Learned)?.let {
-            state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
-        }
-        return@boundedAnalysis result
+        return@boundedAnalysis runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
     }
 
     // Seeds directly from a native-SAT clause handle without copying its literal array.
@@ -241,10 +231,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val native = checkNotNull(state.nativeEngine)
         if (!native.fillClauseSlice(handle, seedSlice)) return@boundedAnalysis AnalysisResult.NotApplicable
         val level = conflictLevelOfSlice(seedSlice.data, seedSlice.start, seedSlice.end)
-        if (level <= state.bindingTop) {
-            state.arithmeticLearningTrace?.record("analysis.decline.root")
-            return@boundedAnalysis AnalysisResult.NotApplicable
-        }
+        if (level <= state.bindingTop) return@boundedAnalysis AnalysisResult.NotApplicable
         if (handle >= state.problem.numFactors) {
             state.noteLearnedUse(handle)
             recomputeLearnedLbd(handle, seedSlice.data, seedSlice.start, seedSlice.end)
@@ -254,11 +241,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             return@boundedAnalysis analyzeFromSeed(native.clauseLitsCopy(handle), level)
         }
         lastResolvent = clauseResolvent
-        val result = runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
-        (result as? AnalysisResult.Learned)?.let {
-            state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
-        }
-        return@boundedAnalysis result
+        return@boundedAnalysis runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
     }
 
     // Seeds directly from the native objective cutoff without materializing its clausal reason unless PB declines.
@@ -305,7 +288,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (state.runCancelled) AnalysisResult.NotApplicable else result
         } catch (_: FinitePropagationInterrupted) {
             state.runCancelled = true
-            state.arithmeticLearningTrace?.record("analysis.cancelled")
             AnalysisResult.NotApplicable
         } finally {
             state.declineCutoffReasons = prevDecline
@@ -315,7 +297,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
 
     // Runs before anything reads a level: a level memoized by the previous conflict belongs to another path.
     private fun beginAnalysis() {
-        state.arithmeticLearningTrace?.beginConflict(state.currentFactor, state.currentLevel, state.undo.size)
         state.lazyReasonMemo.clear()
         val atomCount = state.atoms.intVar.size
         if (atomLevelStamp.size < atomCount) {
@@ -333,9 +314,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private fun conflictLevelOfSlice(data: IntArray, start: Int, end: Int): Int {
         var max = 0
         for (i in start until end) {
-            val lit = data[i]
-            val l = levelOf(Lit.variable(lit))
-            state.arithmeticLearningTrace?.record("analysis.seed-level", lit.toLong(), l.toLong())
+            val l = levelOf(Lit.variable(data[i]))
             if (l > max) max = l
         }
         return max
@@ -352,30 +331,19 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         seedNativePbRow: Int = -1,
         lazySeedClause: (() -> IntArray)? = null,
     ): AnalysisResult {
-        state.arithmeticLearningTrace?.record("analysis.seed", seedFactorId.toLong(), currentLevel.toLong())
-        seedReason?.let { state.arithmeticLearningTrace?.clause("analysis.seed-clause", it, state) }
         // A conflict at or below the binding top refutes the binding itself; nothing above it can be asserted.
-        if (currentLevel <= state.bindingTop) {
-            state.arithmeticLearningTrace?.record("analysis.decline.root")
-            return AnalysisResult.NotApplicable
-        }
+        if (currentLevel <= state.bindingTop) return AnalysisResult.NotApplicable
         universe = state.numBoolVars + state.atoms.intVar.size
         // Resolving clauses by cutting planes rebuilds the 1UIP clause the clause resolvent derives, at a higher cost
         // and without its minimization, so the PB resolvent runs only while the session holds a row it loads with
         // coefficients.
         val rowResolvent = pbResolvent?.takeIf { state.hasPbRowSource }
-        if (state.integerRowLearning && seedFactorId < 0) {
-            state.arithmeticLearningTrace?.record("integer.decline.non-factor-seed")
-        }
 
         if (state.integerRowLearning && seedFactorId >= 0) {
             if (state.hasIntegerArithmeticSource(seedFactorId)) {
                 val clauseSeed = checkNotNull(seedReason)
                 val fallback = resolveClause(clauseSeed, currentLevel)
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                (fallback as? AnalysisResult.Learned)?.let {
-                    state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
-                }
                 val row = (fallback as? AnalysisResult.Learned)?.let {
                     if (integerProbe && state.problem.numBoolVars == 0) {
                         if (state.work > state.workLimit) throw FinitePropagationInterrupted()
@@ -387,13 +355,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                         IntegerConflictLearner(state).learn(seedFactorId, currentLevel, it)
                     }
                 }
-                if (fallback !is AnalysisResult.Learned) {
-                    state.arithmeticLearningTrace?.record("integer.decline.no-clausal-fallback")
-                }
                 if (row != null) {
                     state.integerRowsDerived++
-                    state.arithmeticLearningTrace?.row("integer.derived", row.row, state)
-                    state.arithmeticLearningTrace?.record("integer.native-target", row.backjumpLevel.toLong())
                     lastResolvent = clauseResolvent
                     return row
                 }
@@ -403,8 +366,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 }
             } else if (state.factorAt(seedFactorId) is ObjectiveCutoffPropagator) {
                 state.declineIntegerRow(IntegerLearningDecline.SeedBooleanTerms)
-            } else {
-                state.arithmeticLearningTrace?.record("integer.decline.seed-source")
             }
         }
 
@@ -419,9 +380,6 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
                 if (fastResult != null) {
                     lastResolvent = clauseResolvent
-                    (fastResult as? AnalysisResult.Learned)?.let {
-                        state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
-                    }
                     return fastResult
                 }
             }
@@ -442,27 +400,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
             if (!rowResolvent.failed) {
-                state.arithmeticLearningTrace?.record(if (r is AnalysisResult.LearnedPb) "pb.derived" else "pb.clause")
-                if (r is AnalysisResult.LearnedPb) {
-                    state.pbDerivations++
-                    state.arithmeticLearningTrace?.let { trace ->
-                        trace.clause("pb.literals", r.literals, state)
-                        if (trace.accepting && r.weights.size <= trace.payloadTermLimit &&
-                            r.weights.all { it.fitsLong() } && r.degree.fitsLong()) {
-                            val weights = LongArray(r.weights.size) { r.weights[it].toLongExact() }
-                            trace.record("pb.weights", *weights)
-                            trace.record("pb.target", r.degree.toLongExact(), r.backjumpLevel.toLong())
-                        } else {
-                            trace.omitPayload("pb.weights", r.weights.size)
-                        }
-                    }
-                } else if (r is AnalysisResult.Learned) {
-                    state.arithmeticLearningTrace?.clause("pb.clause-result", r.literals, state)
-                }
+                if (r is AnalysisResult.LearnedPb) state.pbDerivations++
                 val result = if (r is AnalysisResult.LearnedPb && state.problem.numIntVars > 0) {
                     val clauseSeed = seedReason ?: checkNotNull(lazySeedClause).invoke()
                     val fallback = resolveClause(clauseSeed, currentLevel) as? AnalysisResult.Learned
-                    fallback?.let { state.arithmeticLearningTrace?.clause("pb.fallback", it.literals, state) }
                     r.copy(fallbackClause = fallback)
                 } else if (r is AnalysisResult.Learned && r.literals.isNotEmpty()) {
                     clauseResolvent.finishDerived(r.literals, currentLevel)?.takeIf { it.asserting } ?: r
@@ -475,11 +416,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
         lastResolvent = clauseResolvent
         val clauseSeed = seedReason ?: checkNotNull(lazySeedClause).invoke()
-        val result = resolveClause(clauseSeed, currentLevel)
-        (result as? AnalysisResult.Learned)?.let {
-            state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
-        }
-        return result
+        return resolveClause(clauseSeed, currentLevel)
     }
 
     private fun isPbRowPivot(v: Int): Boolean {

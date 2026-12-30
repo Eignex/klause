@@ -94,61 +94,6 @@ class LpSolveSessionTest {
     }
 
     @Test
-    fun `query observations should capture exact bounds before retained solves`() {
-        val trail = LpBoundTrail(assertNotNull(ownerModel(upper = 5.0, cost = 1.0).authoritativeModel()))
-        val captures = ArrayList<ByteArray>()
-        val queries = ArrayList<LpQueryObservation>()
-        val pricing = LpPricingOptions(tieSeed = 7L)
-        val context = LpSolveContext(onQuery = { query ->
-            queries += query
-            captures += LpExactCapture.capture(assertNotNull(query.model.exactState),
-                LpReplaySettings("query", query.pricing.tieSeed, workLimit = query.workLimit), emptyList()).encode()
-        })
-
-        LpSolveSession(context, pricing, componentSplit = false).use { owner ->
-            assertEquals(BigFraction.ONE,
-                owner.solve(assertNotNull(trail.state.ownerWorkingModel()), workLimit = 100_000L).lowerBound)
-            assertTrue(trail.push())
-            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 7L))
-            assertEquals(BigFraction.ofLong(3L),
-                owner.solve(assertNotNull(trail.state.ownerWorkingModel()), workLimit = 200_000L).lowerBound)
-        }
-
-        assertEquals(listOf(1L, 2L), queries.map { it.sequence })
-        assertSame(queries[0].owner, queries[1].owner)
-        assertEquals(listOf(false, true), queries.map { it.retained })
-        assertEquals(listOf(100_000L, 200_000L), queries.map { it.workLimit })
-        assertTrue(queries.all { it.claim == LpClaim.ATTAINED_OPTIMUM && !it.componentSplit })
-        assertTrue(queries.all { it.pricing === pricing })
-        assertEquals(BigFraction.ZERO,
-            assertNotNull(LpExactCapture.decode(captures[0]).initialState.model.column(0).bounds.lower).number.value)
-        assertEquals(BigFraction.ofLong(3L),
-            assertNotNull(LpExactCapture.decode(captures[1]).initialState.model.column(0).bounds.lower).number.value)
-    }
-
-    @Test
-    fun `failed query observers should release borrowed views and permit another solve`() {
-        val model = ownerModel(upper = 5.0, cost = 1.0)
-        val primary = IllegalArgumentException("capture stopped")
-        val queries = ArrayList<LpQueryObservation>()
-        val context = LpSolveContext(onQuery = { query ->
-            queries += query
-            if (query.sequence == 1L) throw primary
-        })
-
-        LpSolveSession(context, componentSplit = false).use { owner ->
-            assertSame(primary, assertFailsWith<IllegalArgumentException> { owner.solve(model) })
-            assertEquals(BigFraction.ONE, owner.solve(model).lowerBound)
-        }
-
-        assertEquals(listOf(1L, 2L), queries.map { it.sequence })
-        for (query in queries) {
-            assertFailsWith<IllegalStateException> { query.model }
-            assertFailsWith<IllegalStateException> { query.captureBasis() }
-        }
-    }
-
-    @Test
     fun `paused solve work should be charged once before certification`() {
         for (split in listOf(false, true)) {
             val model = separateRowsModel(1.0, 2.0)

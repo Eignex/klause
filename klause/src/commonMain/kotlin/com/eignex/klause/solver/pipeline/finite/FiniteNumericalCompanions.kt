@@ -47,7 +47,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
 import com.eignex.klause.solver.neighborhood.JointLinearRepair
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
@@ -168,7 +167,6 @@ internal class FiniteNumericalCompanions private constructor(
     private val cancellation: ExecutionControl,
     private val cost: WorkerConstructionCost,
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
-    private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val reproducible: Boolean = false,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
@@ -241,7 +239,6 @@ internal class FiniteNumericalCompanions private constructor(
             }, onIncumbentUse = {
                 companion().observeLifecycle(PortfolioLifecycleKind.INCUMBENT_CONSUMED, importedVersion)
             }, publicationLifetime = limits.cancellation or limits.timeout, observeExternalIncumbents = true,
-            onObservation = onObservation?.let { report -> { observation -> report(slot.seed, observation) } },
             onComparison = onComparison?.let { report ->
                 { comparison ->
                     val pool = incumbents.exchange.current()
@@ -326,7 +323,6 @@ internal class FiniteNumericalCompanions private constructor(
             cancellation: ExecutionControl, cost: WorkerConstructionCost,
             clock: TimeSource = TimeSource.Monotonic,
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
-            onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             reproducible: Boolean = false,
             tuning: EngineTuning = EngineTuning.DEFAULT,
         ): Preparation {
@@ -335,7 +331,6 @@ internal class FiniteNumericalCompanions private constructor(
             val companions = context?.let {
                 FiniteNumericalCompanions(model, objective, it, params, cancellation, cost,
                     onComparison = onComparison,
-                    onObservation = onObservation,
                     reproducible = reproducible,
                     tuning = tuning)
             }

@@ -109,7 +109,6 @@ class CpSearchComponent(
             session.explanationState.integerRowsUnusable++
             session.explanationState.integerRowsUnusableBy[unusable.ordinal]++
         }
-        session.explanationState.arithmeticLearningTrace?.record("integer.decline.shared-assertion-or-premise")
         return false
     }
 
@@ -192,11 +191,7 @@ class CpSearchComponent(
         AtomPremiseVisit.Cancelled -> IntegerRowUnusable.Cancelled
     }
 
-    private fun usableMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {
-        val usable = checkMixedPb(learned)
-        if (!usable) session.explanationState.arithmeticLearningTrace?.record("pb.decline.shared-assertion-or-premise")
-        return usable
-    }
+    private fun usableMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean = checkMixedPb(learned)
 
     private fun checkMixedPb(learned: ConflictAnalyzer.AnalysisResult.LearnedPb): Boolean {
         val context = sharedContext as? SearchSession ?: return false
@@ -777,9 +772,6 @@ class CpSearchComponent(
 
         override fun apply(session: SearchSession): SearchLearnedConflictResult {
             val cp = this@CpSearchComponent.session
-            cp.explanationState.arithmeticLearningTrace?.record(
-                "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
-                cp.decisionLevel.toLong())
             val direct = cp.problem.numIntVars == 0 && propagationObserver == null
             val base = cp.explanationState.undoTop
             val result = cp.addLearned(learned, reportImplied = !direct)

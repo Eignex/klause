@@ -15,7 +15,6 @@ import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.NumericalJointRepair
 import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -35,7 +34,6 @@ internal class FiniteNumericalOptions(
 
 internal class FiniteCompanionControls(
     val params: TheoryParams? = null,
-    val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
     val numericalRepairCheck: NumericalRepairValidation? = null,
     val tuning: EngineTuning = EngineTuning.DEFAULT,
 )
@@ -106,14 +104,10 @@ internal class FiniteCompanionArms private constructor(
             val comparison: ((SearchEvent.CompanionComparison) -> Unit)? =
                 if (scenario.reportPortfolioProgress && onEvent != null) { event -> onEvent(JOINT_REPAIR, event) }
                 else null
-            val observation: ((Long, JointRepairObservation) -> Unit)? = controls.onJointRepair?.let { report ->
-                { seed, observation -> report(JOINT_REPAIR, seed, observation) }
-            }
             val preparation = if (eligibility?.admitted == true) {
                 FiniteNumericalCompanions.prepare(problem, requireNotNull(objective), requireNotNull(params),
                     cancellation, eligibility.requirements.construction,
                     onComparison = comparison,
-                    onObservation = observation,
                     reproducible = scenario.reproducible,
                     tuning = controls.tuning)
             } else null

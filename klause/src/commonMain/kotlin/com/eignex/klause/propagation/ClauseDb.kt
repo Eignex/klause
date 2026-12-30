@@ -158,7 +158,6 @@ private fun PropagationState.admitPbRow(
     work++
     work += learned.trackCapObject(learned.size - 1, permanent, LearnedKind.Pb)
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Admitted)
-    arithmeticLearningTrace?.stored(factor, "pb")
     return factor
 }
 
@@ -177,7 +176,6 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
     }
     work += rows.admissionWork
     work += rows.admit(propagator)
-    arithmeticLearningTrace?.storedRow(factor, row, this)
 
     val boolWatches = propagator.boolEventWatches
     for (term in boolWatches.indices) work += subscribeBoolLearnedRow(boolWatches[term], factor, propagator, term)
@@ -313,7 +311,6 @@ internal fun PropagationState.forgetLearnedClauses(
     check(objectiveCutoffIndex < 0 || remap[objectiveCutoffIndex] == objectiveCutoffIndex)
     work += selectedRetirements.remapWork
     selectedRetirements.remap(remap)
-    arithmeticLearningTrace?.remap(baseFactorCount, remap)
     for (i in 0 until n) {
         if (remap[i] < 0) {
             work++

@@ -15,8 +15,6 @@ internal class LpSolveSession(
     private var certification = LpCertificationSession(context, pricing)
     private var closed = false
     private var activeSolve: LpSolveCursor<*>? = null
-    private val queryOwner = context.onQuery?.let { Any() }
-    private var querySequence = 0L
 
     val lastSolveWork: Long get() = solver?.lastMetrics?.workOps ?: 0L
 
@@ -42,8 +40,7 @@ internal class LpSolveSession(
             val previous = solver
             val current = prepare(model, cancellation, workLimit)
                 ?: return CertifiedLpResult(null, null, null, null, null, false, { null })
-            observeQuery(model, current, current === previous, workLimit, claim,
-                floatOffset, floatAccept != null, refinementLimits)
+            observeQuery(model, workLimit)
             val result = try {
                 if (current === previous) current.resolveBounds(LpFloatAllowance(workLimit, 0)) else current.solve()
             } finally {
@@ -78,8 +75,7 @@ internal class LpSolveSession(
                 val previous = solver
                 val current = prepare(model, cancellation, workLimit)
                     ?: return@LpSolveCursor cancelledResult()
-                observeQuery(model, current, current === previous, workLimit, claim,
-                    floatOffset, floatAccept != null, refinementLimits)
+                observeQuery(model, workLimit)
                 val stage = solveFloating(current, current === previous, cancellation, observer, workLimit)
                 val result = when (stage) {
                     is FloatingStage.Completed -> stage.result
@@ -124,8 +120,7 @@ internal class LpSolveSession(
             releasingOnFailure {
                 val previous = solver
                 val current = prepare(model, cancellation, 0L) ?: return@LpSolveCursor null
-                observeQuery(model, current, current === previous, 0L, LpClaim.FEASIBLE_COMPLETION,
-                    floatOffset, true, null)
+                observeQuery(model, 0L)
                 val stage = solveFloating(current, current === previous, cancellation, observer, 0L)
                 val result = when (stage) {
                     is FloatingStage.Completed -> stage.result
@@ -189,23 +184,9 @@ internal class LpSolveSession(
         data object Cancelled : FloatingStage
     }
 
-    private fun observeQuery(
-        model: LpModel,
-        solver: LpSolver,
-        retained: Boolean,
-        workLimit: Long,
-        claim: LpClaim,
-        floatOffset: Double,
-        hasFloatAcceptance: Boolean,
-        refinementLimits: LpRefinementLimits?,
-    ) {
+    private fun observeQuery(model: LpModel, workLimit: Long) {
         val observer = context.onQuery ?: return
-        check(querySequence < Long.MAX_VALUE) { "LP query sequence exhausted" }
-        val query = LpQueryObservation(checkNotNull(queryOwner), ++querySequence, model, retained,
-            workLimit, claim, floatOffset, hasFloatAcceptance, refinementLimits ?: context.refinementLimits,
-            pricing, componentSplit) {
-            solver.continuationBasis(model)
-        }
+        val query = LpQueryObservation(model, workLimit, pricing, componentSplit)
         try {
             observer(query)
         } finally {

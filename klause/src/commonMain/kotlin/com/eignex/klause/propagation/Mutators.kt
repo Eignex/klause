@@ -119,7 +119,6 @@ internal fun PropagationState.pinBoolImpl(v: Int, value: Boolean, antecedents: I
         noteLearnedBoolReason(currentFactor, 1)
     }
     booleanReasons.record(v, level, currentFactor, antecedents)
-    arithmeticLearningTrace?.pin(currentFactor, v, if (value) 1 else 0, "bool", level)
     if (keepsBoolPinOrder) boolPinOrder.add(v)
     bumpObjectiveBoolBound(v, value)
     // The native-SAT lane sweeps the pin trail directly and never drains dirtyBools; skipping the
@@ -237,8 +236,6 @@ private inline fun PropagationState.tightenBoundImpl(
     }
     intDomains[v] = newDomain
     noteLearnedUse(currentFactor)
-    arithmeticLearningTrace?.pin(currentFactor, v, if (isMin) newDomain.min else newDomain.max,
-        if (isMin) "lower" else "upper", currentLevel)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     if (isMin) {
         intMinLevel[v] = currentLevel

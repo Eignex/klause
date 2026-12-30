@@ -34,7 +34,6 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
-import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.LinearAuthorityResult
 import com.eignex.klause.lp.optimization.atScope
 import com.eignex.klause.lp.optimization.retainingBound
@@ -168,10 +167,6 @@ internal class LinearAuthorityTraversal(
         return activeCondition.upper[coord]?.toDouble() ?: Double.POSITIVE_INFINITY
     }
 
-    fun captureTo(journal: LinearAuthorityCapture) {
-        authority.capture = journal
-    }
-
     fun observations(): Map<String, Long> = observations +
         authority.cutObservations().mapValues { (key, value) ->
             if ("Max" in key || "Peak" in key) value else value - (initialCutObservations[key] ?: 0L)
@@ -234,8 +229,6 @@ internal class LinearAuthorityTraversal(
             return BnbPropagationOutcome.Infeasible(pNode.result?.evidence)
         }
         if (booleanCoordinates.any { !condition.bools.containsKey(it) }) {
-            val branch = source.atScope(source.scope.copy(condition = condition))
-            authority.capture?.record(branch, null, null, null, LinearAuthorityResult())
             return BnbPropagationOutcome.Consistent()
         }
 
@@ -341,7 +334,6 @@ internal class LinearAuthorityTraversal(
         )
         if (pNode === root) rootBound = result.bound
         result.incumbent?.let(onIncumbent)
-        linkCapture(node, branch.scope)
         observe("numericalChecks")
 
         if (result.evidence?.claim == SourceClaim.Refutation) {
@@ -852,20 +844,6 @@ internal class LinearAuthorityTraversal(
         return evidence.takeIf {
             SourceEvidenceVerifier(proofSource.atScope(scope)).verify(it, cancellation) == SourceEvidenceCheck.Checked
         }
-    }
-
-    private fun linkCapture(node: BnbNode, scope: SourceScope) {
-        val capture = authority.capture ?: return
-        val parentProof = node.parent?.let(::proofNodeOf)
-        val split = parentProof?.split
-        val pNode = proofNodeOf(node)
-        val sibling = split?.let { if (pNode === it.below) it.above else it.below }
-        capture.link(
-            scope,
-            parentProof?.let { source.scope.copy(condition = it.condition) },
-            sibling?.let { it.coveredBound ?: it.result?.bound },
-            incumbent()?.second,
-        )
     }
 
     private fun reserveSplit(condition: SourceCondition): Boolean {

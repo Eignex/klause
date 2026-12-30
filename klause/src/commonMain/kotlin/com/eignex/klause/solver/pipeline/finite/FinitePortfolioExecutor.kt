@@ -34,7 +34,6 @@ import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
-import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -76,7 +75,6 @@ internal fun FinitePipeline.portfolioExecutor(
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
     booleanProofTasks: Boolean? = false,
-    observers: PortfolioObservers = PortfolioObservers(),
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
@@ -95,19 +93,15 @@ internal fun FinitePipeline.portfolioExecutor(
     }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
-            onJointRepair = observers.onJointRepair,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
             tuning = tuning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
-        profile, sourceHints, observers.onLpQuery,
+        profile, sourceHints,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
-        onGuidance = observers.onGuidance,
-        onSession = observers.onSession,
-        onRootPoint = observers.onRootPoint,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,

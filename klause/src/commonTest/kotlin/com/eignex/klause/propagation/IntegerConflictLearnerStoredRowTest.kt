@@ -12,7 +12,6 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.formats.flatzinc.FlatZincProgram
 import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -69,14 +68,12 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
             program.problem, FiniteEngine.BACKTRACK, solutionSetSensitive = true, randomSeed = 3L,
         ))
         var native: PropagationSession? = null
-        val trace = ArithmeticLearningTrace(1024, 65536)
         val uses = mutableMapOf<Pair<LearnedIntegerPropagator, Int>, MutableSet<Long>>()
         val base = assertNotNull(program.searchHints).toBacktrackParams(
             prepared.problem.numBoolVars, prepared.problem.numIntVars)
         fun observing(delegate: VariableSelector): VariableSelector = object : VariableSelector by delegate {
             override fun fresh(): VariableSelector = observing(delegate.fresh())
             override fun pick(session: PropagationSession, rng: Random): VarRef? {
-                if (native == null) session.explanationState.arithmeticLearningTrace = trace
                 native = session
                 val state = session.explanationState
                 for (variable in state.intMaxReason.indices) {
@@ -98,10 +95,7 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
             }
             val session = assertNotNull(native)
             val retained = uses.entries.firstOrNull { it.value.size >= 2 }?.key?.first
-            assertNotNull(retained, "prepared=" + ProblemJson().encodeToString(prepared.problem) +
-                "; learning=" + session.learnedLifecycle() + "; uses=" + uses.values +
-                "; declines=" + trace.events.filter { "decline" in it.kind }.groupingBy { it.kind }.eachCount() +
-                "; tail=" + trace.events.takeLast(20).map { it.kind })
+            assertNotNull(retained, "learning=" + session.learnedLifecycle() + "; uses=" + uses.values)
             assertTrue(retained.row.guard != Lit.NONE)
             session.popToLevel(0)
             assertIs<PropagationResult.Implied>(session.pinBool(Lit.variable(retained.row.guard),

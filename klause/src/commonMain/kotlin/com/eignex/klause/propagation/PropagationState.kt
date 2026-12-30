@@ -382,8 +382,6 @@ class PropagationState private constructor(
     // Learned index of the session's objective cutoff row, or -1. Every index up to it survives compaction.
     internal var objectiveCutoffIndex = -1
     internal var arithmeticLearningLimits = ArithmeticLearningLimits()
-    internal var arithmeticLearningTrace: ArithmeticLearningTrace? = null
-        get() = field?.takeIf { it.accepting }
     internal var integerLearningTrailAtLevel: ((Int) -> Int?)? = null
 
     // -1 between factor invocations, so decisions and seed pins record reason -1.

@@ -21,7 +21,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.minimizedSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TheoryParams
@@ -62,9 +61,9 @@ class FiniteNumericalCompanionsTest {
             .requirements.construction
         val plan = model.prepareExecutionPlan(objective, preferFinite = true)
 
-        fun companions(onObservation: ((Long, JointRepairObservation) -> Unit)? = null): FiniteNumericalCompanions =
-            assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params, ExecutionControl.Never, cost,
-                onObservation = onObservation).companions)
+        fun companions(): FiniteNumericalCompanions =
+            assertNotNull(FiniteNumericalCompanions.prepare(model, objective, params, ExecutionControl.Never, cost)
+                .companions)
     }
 
     @Test
@@ -116,27 +115,6 @@ class FiniteNumericalCompanionsTest {
                 assertSame(center, companions.incumbents.exchange.current()?.assignment)
             }
         }
-    }
-
-    @Test
-    fun `quiet companion workers should report proposals without comparison logging`() {
-        val setup = CompanionSetup(4, TheoryParams(maxFlips = 1),
-            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.GE, 0))
-        val events = mutableListOf<Pair<Long, JointRepairObservation>>()
-        val companions = setup.companions { seed, event -> events += seed to event }
-
-        PortfolioInvocationResources(2, 1, 0, ExecutionControl.Never, null).use { resources ->
-            val slot = resources.slots[1]
-            companions.factories(setup.plan, 0).last().materialize(setup.plan, slot).use { worker ->
-                assertNotNull(worker.newResumableSearch { Double.POSITIVE_INFINITY }).use { search ->
-                    repeat(32) { if (!search.isDone) search.runSlice(ExecutionControl.Never, 1_000, 5_000) { } }
-                }
-            }
-            assertTrue(events.isNotEmpty())
-            assertTrue(events.all { it.first == slot.seed })
-        }
-        assertTrue(events.any { it.second.phase == "proposal" })
-        assertTrue(events.any { it.second.phase == "query" })
     }
 
     @Test

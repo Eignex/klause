@@ -20,7 +20,6 @@ import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearAuthority
-import com.eignex.klause.lp.optimization.LinearAuthorityCapture
 import com.eignex.klause.lp.optimization.linearCoordinatesSupported
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.TerminationReason
@@ -107,7 +106,6 @@ internal class LinearAuthorityInvocation(
     val numericalSearch = numerical?.invoke(budget) { sample, exact -> acceptOffer(sample, exact, external = false) }
     private val useCuts = cuts ?: (boundOrdered || numericalSearch != null)
     val isDone: Boolean get() = result != null
-    fun captureTo(journal: LinearAuthorityCapture) = component.captureTo(journal)
     val work: Long get() = state.work.spent.let { it + minOf(funding.spent / LP_WORK_PER_NODE, Long.MAX_VALUE - it) }
 
     internal val component = LinearAuthorityTraversal(

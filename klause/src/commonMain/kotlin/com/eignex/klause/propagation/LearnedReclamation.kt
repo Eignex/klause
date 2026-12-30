@@ -163,10 +163,6 @@ internal fun PropagationState.prepareReclamation(
     generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)
     for (column in listOf(learned.pendingAttach, learned.capCandidates)) budget.atomicCopy(column)
-    arithmeticLearningTrace?.let { trace ->
-        val entries = trace.reclamationEntries.toLong()
-        budget.atomic(entries * (entries + 16L), entries * 128L)
-    }
     budget.ready()
     return retained
 }

@@ -139,6 +139,21 @@ private class ScalingLpEngineFactory(
     }
 }
 
+// The model belongs to the synchronous callback's query; callers must not retain it past callback return.
+internal class LpQueryObservation(
+    model: LpModel,
+    val workLimit: Long,
+    val pricing: LpPricingOptions,
+    val componentSplit: Boolean,
+) {
+    private var view: LpModel? = model
+    val model: LpModel get() = checkNotNull(view) { "LP query observation is outside its callback" }
+
+    fun release() {
+        view = null
+    }
+}
+
 // Per-solve or per-consumer LP dependencies. Production callers share no mutable override.
 internal data class LpSolveContext(
     val engineFactory: LpEngineFactory = ProductionLpEngineFactory,

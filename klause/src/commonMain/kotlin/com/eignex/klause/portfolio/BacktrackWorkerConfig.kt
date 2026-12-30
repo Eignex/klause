@@ -5,12 +5,6 @@ import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.PooledGuidanceKind
-import com.eignex.klause.backtrack.PooledGuidanceObservation
-import com.eignex.klause.backtrack.PooledGuidanceObserver
-import com.eignex.klause.backtrack.TunableVariableSelector
-import com.eignex.klause.backtrack.freshWithTuning
-import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.bnb.BnbBranchingMode
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
@@ -25,16 +19,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
-import com.eignex.klause.lp.engine.LpEngineTuning
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.ModelIdentity
@@ -42,13 +31,9 @@ import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.search.SearchBranchAttemptObserver
-import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
-import com.eignex.klause.util.ExecutionControl
 
 // The recipe owns the search config; this adapter owns only the run-time wiring (shared pools, bound
 // pruning, event sink).
@@ -56,11 +41,8 @@ internal data class BacktrackWorkerConfig(
     val recipe: BacktrackRecipe,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
-    private val onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    private val onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
-    private val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
@@ -76,37 +58,11 @@ internal data class BacktrackWorkerConfig(
 
     override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig = copy(coreRefinement = mode)
 
-    fun withLpQueryObserver(observer: (String, Double?, LpQueryObservation) -> Unit): BacktrackWorkerConfig =
-        copy(onLpQuery = observer)
-
-    fun withGuidanceObserver(observer: (String, PooledGuidanceObservation) -> Unit): BacktrackWorkerConfig =
-        copy(onGuidance = observer)
-
-    fun withRootPointObserver(observer: (String, LpRootPointObservation) -> Unit): BacktrackWorkerConfig =
-        copy(onRootPoint = observer)
-
     fun withBnbTuning(tuning: BnbTuning): BacktrackWorkerConfig = copy(bnbTuning = tuning)
 
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
     fun withLpTuning(tuning: LpTuning): BacktrackWorkerConfig = copy(lpTuning = tuning)
-
-    fun withSessionObserver(observer: (String, PropagationSession) -> Unit): BacktrackWorkerConfig {
-        fun observing(delegate: VariableSelector): VariableSelector =
-            object : TunableVariableSelector, VariableSelector by delegate {
-                override fun fresh(): VariableSelector = observing(delegate.fresh())
-                override fun withTuning(tuning: BacktrackTuning): VariableSelector =
-                    observing(delegate.freshWithTuning(tuning))
-                override fun onSessionCreated(session: PropagationSession) {
-                    observer("bt/${recipe.label}", session)
-                    delegate.onSessionCreated(session)
-                }
-            }
-        val observed = BacktrackRecipe(recipe.origin, recipe.label) { seed, events ->
-            recipe.build(seed, events).let { it.copy(variableSelector = observing(it.variableSelector)) }
-        }
-        return copy(recipe = observed)
-    }
 
     val arm: BacktrackArm? get() = recipe.arm
     override val label: String get() = recipe.label
@@ -118,7 +74,6 @@ internal data class BacktrackWorkerConfig(
     ): PortfolioWorker {
         val problem = site.problem
         val index = site.index
-        var observedCutoff: Double? = null
         val evidenceModel = ModelIdentity.of(problem, objective)
         lateinit var worker: PortfolioWorker
         val matchedPools = site.poolsFor(evidenceModel)
@@ -127,49 +82,6 @@ internal data class BacktrackWorkerConfig(
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(toleranceCheck = toleranceCheck,
             optimalityGap = optimalityGap?.takeIf { objective != null && matchedPools?.identity != null })
-        onGuidance?.let { observe ->
-            val previous = params.branchObserver
-            params = params.copy(branchObserver = object : PooledGuidanceObserver {
-                private val counts = IntArray(PooledGuidanceKind.entries.size)
-                private val windowCounts = IntArray(PooledGuidanceKind.entries.size)
-                override fun accepts(kind: PooledGuidanceKind): Boolean = when (kind) {
-                    PooledGuidanceKind.IMPORT, PooledGuidanceKind.LOCAL -> counts[kind.ordinal] < 16
-                    else -> counts[kind.ordinal] < 128 && windowCounts[kind.ordinal] < 8
-                }
-                override fun onGuidance(observation: PooledGuidanceObservation) {
-                    counts[observation.kind.ordinal]++
-                    windowCounts[observation.kind.ordinal]++
-                    if (observation.kind == PooledGuidanceKind.IMPORT || observation.kind == PooledGuidanceKind.LOCAL) {
-                        windowCounts.fill(0)
-                    }
-                    observe(workerLabel, observation)
-                }
-                override fun onAttempt(decision: SearchDecision, context: SearchContext) {
-                    previous?.onAttempt(decision, context)
-                }
-                override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
-                    previous?.onCommit(decision, decisionLevel)
-                }
-            })
-        }
-        onRootPoint?.let { observe ->
-            val previous = params.branchObserver
-            val observer: SearchBranchAttemptObserver = if (previous is PooledGuidanceObserver) {
-                object : PooledGuidanceObserver by previous, LpRootPointObserver {
-                    override fun onRootPoint(event: LpRootPointObservation) = observe(workerLabel, event)
-                }
-            } else if (previous != null) {
-                object : SearchBranchAttemptObserver by previous, LpRootPointObserver {
-                    override fun onRootPoint(event: LpRootPointObservation) = observe(workerLabel, event)
-                }
-            } else {
-                object : SearchBranchAttemptObserver, LpRootPointObserver {
-                    override fun onAttempt(decision: SearchDecision, context: SearchContext) = Unit
-                    override fun onRootPoint(event: LpRootPointObservation) = observe(workerLabel, event)
-                }
-            }
-            params = params.copy(branchObserver = observer)
-        }
         if (recipe.arm == BacktrackArm.CoreGuided) {
             val coreParams = params
             val core = CoreGuidedWorkerConfig(
@@ -245,14 +157,9 @@ internal data class BacktrackWorkerConfig(
         // A pure CSP has no bound to prune on, so withBound is wired only when optimising.
         val withBound: ((BacktrackParams, () -> Double) -> BacktrackParams)? =
             if (objective != null) { p, supplier ->
-                p.copy(objectiveBoundSupplier = if (onLpQuery == null) supplier else {
-                    { supplier().also { observedCutoff = it } }
-                })
+                p.copy(objectiveBoundSupplier = supplier)
             } else null
-        val finite = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
-        val context = onLpQuery?.let { observer ->
-            finite.copy(onQuery = { observer(workerLabel, observedCutoff, it) })
-        } ?: finite
+        val context = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
         val bnbLpConfig = params.lpConfig
         val useBnbEngine = bnbLpConfig != null &&
             bnbLpConfig.resolved(LpTechnique.BOUNDING) &&
@@ -273,9 +180,7 @@ internal data class BacktrackWorkerConfig(
                 params = searchParams,
                 lpConfig = cfg,
                 solveContext = context,
-                readExternalBound = {
-                    readBound().also { observedCutoff = it }
-                },
+                readExternalBound = readBound,
                 bnbConfig = BnbConfig(
                     branchingMode = if (searchParams.lpPlan.branching) {
                         BnbBranchingMode.RELIABILITY_PSEUDOCOST

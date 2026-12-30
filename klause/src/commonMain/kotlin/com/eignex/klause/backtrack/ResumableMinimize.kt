@@ -21,10 +21,6 @@ import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.LpRootPointDisposition
-import com.eignex.klause.lp.bounding.LpRootPointObserver
-import com.eignex.klause.lp.bounding.LpRootPointStage
-import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
@@ -259,7 +255,6 @@ internal class ResumableMinimize(
     private var sharedObjVarBest: Long? = null
     private val externalShared = params.objectiveBoundSupplier != null || params.sharedIncumbents != null
     private var lastExternalCutoff = Double.POSITIVE_INFINITY
-    private var observedExternalCutoff: Double? = null
     private var lastObjBoundAsserted: Long? = null
     private var cutoffRow = false
     private var lastCutoffBound: BigInt? = null
@@ -273,7 +268,6 @@ internal class ResumableMinimize(
 
     private fun externalCutoff(): Double {
         val bound = params.objectiveBoundSupplier?.invoke() ?: Double.POSITIVE_INFINITY
-        if (params.branchObserver is PooledGuidanceObserver) observedExternalCutoff = bound
         if (rebindable) {
             require(!bound.isNaN() && bound <= lastExternalCutoff) {
                 "repair objective cutoff must be non-increasing"
@@ -457,7 +451,6 @@ internal class ResumableMinimize(
         lpEngine = resources.own(
             LpEngine(
                 problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,
-                rootPointObserver = params.branchObserver as? LpRootPointObserver,
                 scopedSearch = scopedSearch,
                 sharedRootLpPoint = solver.sharedRootLpPoint,
                 nodeWorkAllowance = {
@@ -1494,48 +1487,26 @@ internal class ResumableMinimize(
     }
     private fun handoffRootTargets(rootToken: ExecutionControl): Boolean {
         val plan = lpEngine.params.lpPlan
-        val declined = when {
-            !pausable -> LpRootPointDisposition.NOT_PAUSABLE
-            decisionLimit <= 0L -> LpRootPointDisposition.NO_DECISIONS
-            problem.numRealVars != 0 -> LpRootPointDisposition.REAL_VARIABLES
-            !plan.branching -> LpRootPointDisposition.BRANCH_DISABLED
-            plan.lbTreeSearch -> LpRootPointDisposition.TREE_SEARCH
-            !lpEngine.retainedRootEnabled -> LpRootPointDisposition.NOT_RETAINED
-            else -> null
-        }
-        if (declined != null) return declineHandoff(declined)
-        val pending = lpEngine.rootRoundingWarmStart
-            ?: return declineHandoff(LpRootPointDisposition.NO_GUIDANCE)
+        if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 ||
+            !plan.branching || plan.lbTreeSearch || !lpEngine.retainedRootEnabled
+        ) return false
+        val pending = lpEngine.rootRoundingWarmStart ?: return false
         if (pending.primal == null) {
             lpEngine.retainRootPartialPrimalGuidance(pending.relaxation, rootToken)
         }
-        val guide = lpEngine.rootRoundingWarmStart
-            ?: return declineHandoff(LpRootPointDisposition.NO_GUIDANCE)
-        if (guide.primal == null) return declineHandoff(LpRootPointDisposition.NO_POINT, guide)
-        if (rootToken()) return declineHandoff(LpRootPointDisposition.CANCELLED, guide)
+        val guide = lpEngine.rootRoundingWarmStart ?: return false
+        if (guide.primal == null || rootToken()) return false
         if (lpEngine.rootPrimalTargets?.coordinates !== guide.primal &&
             !lpEngine.retainRootPrimalTargets(rootToken)
         )
             return false
-        if (lpEngine.prepareRootComponentTrial(objective, rootToken)) {
-            return declineHandoff(LpRootPointDisposition.COMPONENT_TRIAL, guide)
-        }
-        if (rootToken()) return declineHandoff(LpRootPointDisposition.CANCELLED, guide)
+        if (lpEngine.prepareRootComponentTrial(objective, rootToken)) return false
+        if (rootToken()) return false
         rootStage = RootStage.Complete
         lpEngine.rootRoundingInterrupted = false
         lpEngine.rootRoundingWarmStart = null
         sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "SEARCH_HANDOFF", 0L)
-        if (lpEngine.rootPointObservationEnabled) {
-            lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.HANDED_OFF,
-                guide.relaxation.model, guide.primal, auxiliary = guide.auxiliaryPoint,
-                partial = guide.knownColumns != null)
-        }
         return true
-    }
-
-    private fun declineHandoff(disposition: LpRootPointDisposition, guide: RootRoundingWarmStart? = null): Boolean {
-        lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, disposition, guide?.relaxation?.model, guide?.primal)
-        return false
     }
 
     private fun canResumeRootRounding(): Boolean {
@@ -1821,12 +1792,6 @@ internal class ResumableMinimize(
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
                     val replay = local == null && replayPooledIncumbent
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = replay)
-                    params.branchObserver.observeGuidance(PooledGuidanceKind.IMPORT) {
-                        PooledGuidanceObservation(PooledGuidanceKind.IMPORT, replay, "resume",
-                            it.version, it.objective, local?.objective?.display,
-                            local?.objective?.exact?.guidanceText(),
-                            observedExternalCutoff, rootPaused)
-                    }
                 }
             }
             return SearchRunDisposition.Continue

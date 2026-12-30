@@ -1,8 +1,6 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpRootPointDisposition
-import com.eignex.klause.lp.bounding.LpRootPointStage
 import com.eignex.klause.lp.bounding.RootComponentValues
 import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.solver.search.VarRef
@@ -81,11 +79,6 @@ private fun LpEngine.observeRootValuePreference(
     if (!saved && targets != null && !targets.valueOrderOffered) {
         targets.valueOrderOffered = true
         sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "VALUE_ORDER_OFFERED", 0L)
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.CONSUMER, LpRootPointDisposition.VALUE_OFFERED,
-                point = targets.coordinates, auxiliary = targets.auxiliary, partial = targets.knownColumns != null,
-                sourceRoot = false)
-        }
         if (targets.auxiliary) {
             sink.lp.observePrimalPhase("PRIMAL_VALUE_GUIDANCE", "AUXILIARY_ROOT_VALUE_ORDER_OFFERED", 0L)
         }

@@ -78,10 +78,6 @@ internal class LinearAuthority(
     val reuses: Long get() = lp.reuses
     private var template: LinearAuthorityTemplate? = null
     private var query: LinearAuthorityQuery? = null
-    var capture: LinearAuthorityCapture? = null
-    private var capturedPoint: Map<SourceCoordinate, BigFraction>? = null
-    private var capturedQuery: LinearAuthorityQuery? = null
-    private var capturedTemplate: LinearAuthorityTemplate? = null
 
     /**
      * Warm-started float strong-branching probe of `coordinate <= split` and `coordinate >= split + 1`
@@ -134,9 +130,6 @@ internal class LinearAuthority(
     override fun close() {
         template = null
         query = null
-        capturedQuery = null
-        capturedTemplate = null
-        capturedPoint = null
         primalAttempt = null
         cutLifecycle.containing("RETIREMENT") { lp.close() }
     }
@@ -180,10 +173,6 @@ internal class LinearAuthority(
         source: SourceProofContext, cancellation: ExecutionControl, cuts: Boolean,
     ): LinearAuthorityResult {
         relaxedPoint = emptyMap()
-        capture?.discard()
-        capturedPoint = null
-        capturedQuery = null
-        capturedTemplate = null
         primalStages.clear()
         if (cancellation()) {
             lp.close()
@@ -196,14 +185,9 @@ internal class LinearAuthority(
             return LinearAuthorityResult(bound = result.bound, cutBoundFamilies = result.cutBoundFamilies,
                 incumbent = result.incumbent, primalStages = primalStages.toMap())
         }
-        val completed = result.copy(relaxedPoint = relaxedPoint, primalStages = primalStages.toMap(),
+        return result.copy(relaxedPoint = relaxedPoint, primalStages = primalStages.toMap(),
             paused = result.paused || (result.evidence == null && result.split == null &&
                 result.incumbent == null && budget.funding?.paused == true))
-        capture?.record(source, capturedQuery, capturedTemplate, capturedPoint, completed)
-        capturedQuery = null
-        capturedTemplate = null
-        capturedPoint = null
-        return completed
     }
 
     private var relaxedPoint: Map<SourceCoordinate, Double> = emptyMap()
@@ -295,10 +279,6 @@ internal class LinearAuthority(
             if (retainLp || guidance) query = it
         } ?: return LinearAuthorityResult()
         cutLifecycle.families = prepared.cutFamilies.values.toSet()
-        if (capture?.accepting == true && capturedQuery == null) {
-            capturedQuery = prepared
-            capturedTemplate = template
-        }
         val coordinates = prepared.coordinates
         fun supportedFamilies(weights: List<BigFraction>): Set<CutFamily> =
             prepared.cutFamilies.entries.filter { (row, _) -> row in weights.indices && !weights[row].isZero }
@@ -377,12 +357,6 @@ internal class LinearAuthority(
         val solved = guide?.result ?: lp.solve(closureRows, costs, constant, cancellation, inactive,
             claim = LpClaim.ATTAINED_OPTIMUM)
             ?: return LinearAuthorityResult(paused = budget.paused)
-        if (capture?.accepting == true && capturedPoint == null && capturedQuery === prepared) {
-            val point = guide?.point ?: solved.result.exactPrimal?.take(coordinates.size)
-            if (point != null && point.size == coordinates.size) {
-                capturedPoint = capture?.point(coordinates, point)
-            }
-        }
         val closure = solved.result
         closure.float?.let { result ->
             for (family in prepared.cutFamilies.values.toSet()) {

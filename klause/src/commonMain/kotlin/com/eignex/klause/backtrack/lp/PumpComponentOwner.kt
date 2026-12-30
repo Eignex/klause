@@ -12,7 +12,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationGrant
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatAllowance
-import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -113,7 +112,7 @@ internal class PumpComponentOwner(
                     solver.componentOwnerIdentity != null
             }
             if (!ready) return decline("PREPARATION")
-            val result = solve(solver, model, token) ?: return decline("FIRST_QUERY")
+            val result = solve(solver, token) ?: return decline("FIRST_QUERY")
             sourceDecline(source, token)?.let { return decline(it) }
             session = Session(source, relaxation.withModel(model, sources = relaxation.sourceMap), solver)
             published = true
@@ -211,20 +210,18 @@ internal class PumpComponentOwner(
             current.solver.replaceObjective(edit.objective, token) && current.solver.componentOwnerIdentity != null
         }
         if (!ready) return decline("OBJECTIVE_ADOPTION")
-        return solve(current.solver, edit.relaxation.model, token) ?: decline("REBOUND_QUERY")
+        return solve(current.solver, token) ?: decline("REBOUND_QUERY")
     }
 
-    private fun solve(solver: LpScopedSolver, model: LpModel, token: ExecutionControl): FloatLpResult? {
+    private fun solve(solver: LpScopedSolver, token: ExecutionControl): FloatLpResult? {
         // Keep an equal share available for the ordinary query if the optional component query declines.
         val offer = engine.rootPumpRemainingWork()?.div(2)
         if (token() || engine.lpWorkAllowanceSpent() || offer == 0L) return null
-        engine.beginRootPointQuery(model)
         val result = try {
             solver.solveFloat(token = token, allowance = LpFloatAllowance(offer ?: 0L, 0))?.second
         } finally {
             engine.observeRootWork(solver.lastMetrics)
         }
-        engine.endRootPointQuery(model, result)
         engine.sink.lp.observePrimalPhase("PRIMAL_LP_COMPONENT",
             if (result?.optimal == true) "OPTIMAL" else solver.lastFloatTermination?.name ?: "DECLINED", 0L)
         return result?.takeIf { it.optimal && !token() }

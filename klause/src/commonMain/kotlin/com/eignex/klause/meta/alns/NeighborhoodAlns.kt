@@ -135,7 +135,6 @@ internal class NeighborhoodAlns(
     private val stopOnFirstWitness: Boolean = (objective == null && acceptWitness == null),
     private val completionExhausted: () -> Boolean = { false },
     private val centerPreparationPending: () -> Boolean = { false },
-    private val onProposalOperator: ((Int, Long) -> Unit)? = null,
     private val continuePausedCompletion: () -> Boolean = { false },
     private val repairWithinWork: ((NeighborhoodCondition, ExecutionControl, () -> Long) -> NeighborhoodResult)? = null,
     private val prepareCenterWithinWork: ((ExecutionControl, () -> Long) -> Boolean)? = null,
@@ -204,7 +203,6 @@ internal class NeighborhoodAlns(
                 else -> total
             }
             val before = nativeWork()
-            if (pending == null) onProposalOperator?.invoke(operator, round)
             val condition = pending?.second ?: proposeCondition(total, count)
             pending = operator to condition
             var cost = 0L

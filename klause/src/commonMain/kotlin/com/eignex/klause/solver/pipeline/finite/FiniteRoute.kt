@@ -38,9 +38,6 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             ?: throw PipelineConfigException("finite source execution requires its typed finite controls")
         require(finite.shape === shape) { "finite execution belongs to a different source invocation" }
         invocation.requireFiniteExecution(finite.shape, finite.engine, finite.operation)
-        require(request.observers.onRootPoint == null || (finite.cores == 1 && !finite.prepareOnly)) {
-            "root point observation requires a single-core finite solve"
-        }
         run.onScope?.invoke(
             finite.cancellation or ExecutionControl { finite.deadlineExceeded() },
             finite.toleranceCheck == null,
@@ -58,7 +55,6 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
                 request.theory.boundTo(invocation)
             } else null,
-            request.observers,
             if (request.sourceArm) request.theory.boundTo(invocation) else null)
         val answer = result.sourceAnswer(invocation, streamed)
         return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
