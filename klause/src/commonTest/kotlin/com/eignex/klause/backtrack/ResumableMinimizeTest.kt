@@ -329,7 +329,7 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem).minimize(
             objective,
-            BacktrackParams(randomSeed = 0L, decisionLimit = 500L),
+            BacktrackParams(randomSeed = 0L, maxDecisions = 500L),
         )
 
         val optimal = assertIs<MinimizeResult.Optimal>(result)
@@ -350,7 +350,7 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem).minimize(
             objective,
-            BacktrackParams(randomSeed = 0L, decisionLimit = 500L),
+            BacktrackParams(randomSeed = 0L, maxDecisions = 500L),
         )
 
         assertIs<MinimizeResult.Infeasible>(result)

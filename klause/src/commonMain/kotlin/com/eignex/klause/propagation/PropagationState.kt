@@ -1243,13 +1243,12 @@ class PropagationState private constructor(
                 cancellation.stopPolling?.quantum ?: PROPAGATION_PREPARATION_BATCH_SIZE,
                 PROPAGATION_PREPARATION_BATCH_SIZE,
             )
-            var batchPaused = false
+            var paused = false
             val batch = object : ExecutionControl(cancellation) {
                 override val stopPolling = StopPolling(batchQuantum)
                 override fun isCancelled(): Boolean {
-                    if (cancellation()) return true
-                    if (native.bcpHead >= stopAt) {
-                        batchPaused = true
+                    if (cancellation() || native.bcpHead >= stopAt) {
+                        paused = true
                         return true
                     }
                     return false
@@ -1260,7 +1259,7 @@ class PropagationState private constructor(
                 nativeRootFixpointPending = false
                 return conflict
             }
-            if (batchPaused && !cancellation()) {
+            if (paused) {
                 runCancelled = false
                 nativeRootFixpointPending = true
             } else {
