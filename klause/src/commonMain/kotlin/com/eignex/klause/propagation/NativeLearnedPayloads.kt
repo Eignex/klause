@@ -315,3 +315,5 @@ internal class NativeLearnedPayloads(private val trackScan: Boolean = false) {
         }
     }
 }
+
+internal fun pageCapacityFor(rows: Int): Int = 1 shl (Int.SIZE_BITS - (rows - 1).countLeadingZeroBits())

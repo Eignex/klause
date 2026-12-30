@@ -152,7 +152,6 @@ internal open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle:
             pendingReleases--
             budget.advanced()
         }
-        rows.sweepDirectory(budget)
     }
 
     open fun capWindowStatistics(): Map<String, Long> = if (capCalls == 0L) emptyMap() else mapOf(
