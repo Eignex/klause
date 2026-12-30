@@ -39,6 +39,7 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.retainingLinearSource
+import com.eignex.klause.solver.plan.weightedIndependentLayout
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -253,10 +254,20 @@ internal object FinitePipeline {
             searchModel
         }
         val pinned = bakedModel !== searchModel
-        val layout = if (optionalEngineBake || outcome.stats.infeasible) null else {
-            val selection = (bakedModel as? BakedProblem)?.factorProjections
+        val activeWeighted = remappedWeighted ?: sourcePlan.weightedClauses
+        val componentSelection = if (optionalEngineBake || outcome.stats.infeasible) null else {
+            (bakedModel as? BakedProblem)?.factorProjections
                 ?: plan.factorProjections.forEngineView(bakedModel)
-            selection.independentLayout(request.solveCancellation, request.presolveBudget, PresolveLane.FINITE)
+        }
+        val layout = if (componentSelection == null || activeWeighted != null) null else {
+            componentSelection.independentLayout(
+                request.solveCancellation, request.presolveBudget, PresolveLane.FINITE,
+            )
+        }
+        val weightedLayout = if (componentSelection == null || activeWeighted == null) null else {
+            componentSelection.weightedIndependentLayout(
+                activeWeighted, request.solveCancellation, request.presolveBudget, PresolveLane.FINITE,
+            )
         }
         val finiteModel = bakedModel
         // A no-op presolve retains the unbaked model. A source rewrite still needs to lift the engine's witness.
@@ -299,12 +310,14 @@ internal object FinitePipeline {
             objective = finalObjective,
             reconstruct = if (mapping === outcome.mapping) outcome.reconstruct
             else { sample -> mapping.reconstructFrom(finiteModel, sample) },
-            presolve = outcome.stats.describing(finiteModel, finalObjective).copy(components = layout?.stats),
+            presolve = outcome.stats.describing(finiteModel, finalObjective)
+                .copy(components = layout?.stats ?: weightedLayout?.stats),
             constructionBakeElapsed = (request.problem as? BakedProblem)?.bakeElapsed ?: Duration.ZERO,
         ).also {
             it.sourceMapping = mapping
             it.executionPlan = executionPlan
             it.layout = layout
+            it.weightedLayout = weightedLayout
         }
     }
 }
