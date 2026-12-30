@@ -1,7 +1,14 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -10,6 +17,7 @@ import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -385,6 +393,162 @@ class IncrementalBitVectorOpComponentTest {
             assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
             assertTrue(s.permanentClauseCount - before < SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT)
             s.pop()
+        }
+    }
+
+    @Test
+    fun `cancelling on the final blast gate stops before remapping clauses and resumes cleanly`() {
+        val width = 2_048
+        val expectedClauses = 5 * width
+        var cancelled = false
+        val harness = BlastHarness(
+            width = width,
+            onGateAllocated = { count -> if (count == width) cancelled = true },
+            isCancelled = { cancelled },
+        )
+        harness.primeToBlastThreshold()
+
+        val interrupted = harness.component.check(harness.context)
+
+        assertIs<ComponentCheck.Indeterminate>(interrupted)
+        assertEquals(width, harness.allocatedGates)
+        assertEquals(0L, harness.component.blastedClauseCount)
+        assertEquals(0, harness.addedLemmas.size)
+        assertTrue(harness.component.hasPendingClauses())
+
+        cancelled = false
+        val flushed = harness.component.flushPendingClauses(harness.context)
+
+        assertIs<ComponentResult.Consistent>(flushed)
+        assertEquals(width, harness.allocatedGates)
+        assertEquals(expectedClauses, harness.addedLemmas.size)
+        assertEquals(expectedClauses.toLong(), harness.component.blastedClauseCount)
+        assertEquals(expectedClauses, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertTrue(harness.addedLemmas.all { clause -> clause.all { it >= 0 } })
+        assertFalse(harness.component.hasPendingClauses())
+    }
+
+    @Test
+    fun `cancelling mid remap checkpoints the batch and resumes without duplicating clauses`() {
+        val width = 2_048
+        val expectedClauses = 5 * width
+        var cancelDuringRemap = true
+        var allGatesAllocated = false
+        var remapWork = 0L
+        val harness = BlastHarness(
+            width = width,
+            onGateAllocated = { count -> if (count == width) allGatesAllocated = true },
+            isCancelled = { cancelDuringRemap && remapWork > 0L },
+            onWorkCharged = { units -> if (allGatesAllocated) remapWork += units },
+        )
+        harness.primeToBlastThreshold()
+
+        val interrupted = harness.component.check(harness.context)
+
+        assertIs<ComponentCheck.Indeterminate>(interrupted)
+        assertEquals(width, harness.allocatedGates)
+        assertTrue(remapWork > 0L)
+        assertTrue(harness.component.blastedClauseCount in 1L until expectedClauses.toLong())
+        assertEquals(0, harness.addedLemmas.size)
+        assertTrue(harness.component.hasPendingClauses())
+
+        cancelDuringRemap = false
+        val flushed = harness.component.flushPendingClauses(harness.context)
+
+        assertIs<ComponentResult.Consistent>(flushed)
+        assertEquals(width, harness.allocatedGates)
+        assertEquals(expectedClauses, harness.addedLemmas.size)
+        assertEquals(expectedClauses.toLong(), harness.component.blastedClauseCount)
+        assertEquals(expectedClauses, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertTrue(harness.addedLemmas.all { clause -> clause.all { it >= 0 } })
+        assertFalse(harness.component.hasPendingClauses())
+    }
+
+    @Test
+    fun `cancelling atom exhaustion rollback resumes without duplicating fixup clauses`() {
+        val width = 2_048
+        val atomLimit = 512
+        var cancelDuringRollback = true
+        var atomsExhausted = false
+        var rollbackWork = 0L
+        val harness = BlastHarness(
+            width = width,
+            maxAtoms = atomLimit,
+            onGateAllocated = { count -> if (count == atomLimit) atomsExhausted = true },
+            isCancelled = { cancelDuringRollback && rollbackWork > 0L },
+            onWorkCharged = { units -> if (atomsExhausted) rollbackWork += units },
+        )
+        harness.primeToBlastThreshold()
+
+        val interrupted = harness.component.check(harness.context)
+
+        assertIs<ComponentCheck.Indeterminate>(interrupted)
+        assertEquals(atomLimit, harness.allocatedGates)
+        assertTrue(rollbackWork in 1L until atomLimit.toLong())
+        assertEquals(0L, harness.component.blastedClauseCount)
+        assertEquals(0, harness.addedLemmas.size)
+        assertTrue(harness.component.hasPendingClauses())
+
+        cancelDuringRollback = false
+        val flushed = harness.component.flushPendingClauses(harness.context)
+
+        assertIs<ComponentResult.Consistent>(flushed)
+        assertEquals(atomLimit, harness.addedLemmas.size)
+        assertEquals(atomLimit, harness.addedLemmas.map { it.toList() }.toSet().size)
+        assertTrue(harness.addedLemmas.all { it.size == 1 && (it[0] and 1) == 1 })
+        assertFalse(harness.component.hasPendingClauses())
+    }
+
+    private class BlastHarness(
+        width: Int,
+        maxAtoms: Int = Int.MAX_VALUE / 2,
+        onGateAllocated: (Int) -> Unit = {},
+        isCancelled: () -> Boolean,
+        onWorkCharged: (Long) -> Unit = {},
+    ) {
+        val addedLemmas = ArrayList<IntArray>()
+        var allocatedGates = 0
+            private set
+
+        private val sourceBooleanCount = 1 + 3 * width
+        private val values = BooleanArray(sourceBooleanCount) { it <= 2 * width }
+
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = {
+                allocatedGates++
+                onGateAllocated(allocatedGates)
+            },
+            completeBooleans = { values.copyOf() },
+        ).apply {
+            configure(trueLiteral = 0)
+            val lhs = IntArray(width) { (1 + it) shl 1 }
+            val rhs = IntArray(width) { (1 + width + it) shl 1 }
+            var nextResultVar = 1 + 2 * width
+            registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextResultVar++) shl 1 }
+        }
+
+        private val session = SearchSession(
+            components = emptyList(),
+            cancellation = ExecutionControl(Cancellation { isCancelled() }, WorkMeter { onWorkCharged(it) }),
+            atoms = SearchAtomRegistry(sourceBooleanCount, maxAtoms),
+        )
+
+        val context: SearchContext = object : SearchContext by session {
+            override val decisionLevel: Int get() = 1
+
+            override fun boolValue(variable: Int): Boolean? = if (variable < values.size) values[variable] else null
+
+            override fun addLemma(lemma: SearchExplanation): ComponentResult {
+                if (cancelled()) return ComponentResult.Indeterminate
+                addedLemmas.add(lemma.literals.copyOf())
+                return ComponentResult.Consistent
+            }
+        }
+
+        fun primeToBlastThreshold() {
+            repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+                assertIs<ComponentCheck.Infeasible>(component.check(context))
+            }
         }
     }
 }
