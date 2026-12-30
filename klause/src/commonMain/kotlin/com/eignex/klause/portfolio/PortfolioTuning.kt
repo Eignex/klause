@@ -11,6 +11,15 @@ internal const val SEGMENT_REMAINING_SHARE: Double = 0.5
 // making no visible progress still advances. The other half stays with the arms that find solutions.
 internal const val IMPROVEMENT_PROOF_SHARE: Double = 0.5
 
+// Consecutive non-improving incomplete-arm (local search and ALNS) segments before tapering their combined share
+// when a free complete proof peer is available. Matches the family evidence half-life (FAMILY_HALF_LIFE = 4) so
+// incomplete arms get full chances before yielding; any improvement or lower violation resets the count, and
+// exceeding it halves the incomplete-arm cap from (1 - IMPROVEMENT_PROOF_SHARE) per additional stale segment down
+// to INCOMPLETE_TAPER_MIN_SHARE so complete proof arms receive the bulk of remaining optimality and UNSAT proof
+// budget without permanently starving heuristics.
+internal const val INCOMPLETE_TAPER_STALE_SEGMENTS: Int = 4
+internal const val INCOMPLETE_TAPER_MIN_SHARE: Double = 0.05
+
 // The most a search the source brings itself may take of a run while another worker can use the lane, its opening turn
 // included. Of the SMT scripts left open by that turn, later turns at five times this share settled 1 of 1030 within
 // 20 s and took 3.6 % of the time. So a short run leaves the search after its opening, and a long one comes back to it.
