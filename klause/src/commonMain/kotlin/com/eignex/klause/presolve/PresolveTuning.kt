@@ -14,7 +14,9 @@ internal const val CLAUSE_SCAN_POLL_MASK: Int = 0xFF
 // serially and longer sweeps join between batches so the next scan sees the preceding deletions.
 internal const val BCE_CLAUSES_PER_LANE: Int = CLAUSE_SCAN_POLL_MASK + 1
 
-// After the first batch, keep the tail ordered when less than this much work per candidate remains.
+// Lab 23619, baseline seed 23: the eight completed BCE calls with >= 512 input factors cost a median
+// 895 work units per factor. Round up to the next power of two as a per-candidate estimate. After
+// the first batch, spend a grant below this estimate for the next batch in serial sweep order.
 internal const val BCE_BATCH_RESERVE_PER_CLAUSE: Long = 1024L
 
 // Matches ROW_SWEEP_POLL_STRIDE (64 iterations) as a power-of-two mask for symmetry incidence and dirty-cell scans.
