@@ -165,8 +165,17 @@ class LpNeighborhoodTest {
                 prev = row
             }
         }
-        val probed = nb.model.withRowObjective(nb.colOf(x[0]), maximize = true)
+        val probed = nb.model.withRowObjective(intArrayOf(nb.colOf(x[0])), longArrayOf(-1L))
         val solved = assertNotNull(newLpSolver(probed).use { it.solve() })
-        assertEquals(5L, probed.certifiedTightVariableBound(solved, maximize = true))
+        assertEquals(5L, probed.exactVariableBound(solved, maximize = true))
+        assertEquals(
+            5L,
+            probed.certifiedTightVariableBound(
+                solved,
+                maximize = true,
+                observer = null,
+                policy = ProductionLpCertificationPolicy,
+            ),
+        )
     }
 }
