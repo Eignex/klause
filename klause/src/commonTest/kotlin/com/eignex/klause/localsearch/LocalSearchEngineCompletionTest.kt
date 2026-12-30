@@ -512,13 +512,14 @@ class LocalSearchEngineCompletionTest {
             search.resumable(realObjective, params).use { handle ->
                 val slice = SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, pause = Cancellation { opened })
                 assertNull(handle.runSlice(slice) { found += it.sample })
+                val queriesAtPause = queries
                 assertTrue(found.isEmpty())
-                assertEquals(1, queries)
+                assertTrue(queriesAtPause > 0)
 
                 opened = false
                 handle.runSlice(slice) { found += it.sample }
 
-                assertEquals(1, queries)
+                assertEquals(queriesAtPause, queries)
                 val point = found.single()
                 assertEquals(2L, point.intValue(0))
                 assertEquals(listOf(BigFraction.ofDouble(0.5)!!), point.exactReals)

@@ -663,9 +663,8 @@ class PolynomialStrategyAdaptersTest {
 
             val first = assertIs<Completion.Refuted>(completion.complete(bad, ExecutionControl.Never))
             val workAfterFirst = invocation.stats.workSpent
-            val second = assertIs<Completion.Refuted>(
-                completion.complete(Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(5.0)), ExecutionControl.Never),
-            )
+            val secondBad = Sample(booleanArrayOf(true), LongArray(0), doubleArrayOf(5.0))
+            val second = assertIs<Completion.Refuted>(completion.complete(secondBad, ExecutionControl.Never))
 
             assertTrue(first.factors.isNotEmpty())
             assertEquals(workAfterFirst, invocation.stats.workSpent)

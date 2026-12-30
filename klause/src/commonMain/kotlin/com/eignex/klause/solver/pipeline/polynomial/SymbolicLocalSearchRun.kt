@@ -82,11 +82,7 @@ internal fun SymbolicLocalSearchModel.sourceCompletion(
             }
             NeighborhoodResult.Refuted -> {
                 if (refutedCache.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) {
-                    val oldest = refutedCache.iterator()
-                    if (oldest.hasNext()) {
-                        oldest.next()
-                        oldest.remove()
-                    }
+                    refutedCache.remove(refutedCache.first())
                 }
                 refutedCache.add(key)
                 Completion.Refuted(refutingFactors?.invoke(candidate) ?: emptyIntArray(), work = work)

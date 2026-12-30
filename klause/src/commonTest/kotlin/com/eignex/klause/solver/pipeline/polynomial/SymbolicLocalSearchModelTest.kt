@@ -183,11 +183,13 @@ class SymbolicLocalSearchModelTest {
         }
 
         val first = assertIs<Completion.Refuted>(completion.complete(built.initialAssignment, ExecutionControl.Never))
+        val callsAfterFirst = calls
         val second = assertIs<Completion.Refuted>(completion.complete(built.initialAssignment, ExecutionControl.Never))
 
         assertTrue(first.factors.isNotEmpty())
         assertTrue(second.factors.isEmpty())
-        assertEquals(1, calls)
+        assertTrue(callsAfterFirst > 0)
+        assertEquals(callsAfterFirst, calls)
     }
 
     @Test

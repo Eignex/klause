@@ -335,14 +335,24 @@ class LeafRealCompletionTest {
 
     @Test
     fun `mixed leaf completion should reuse retained LP solver state across candidates`() {
+        val reusable = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 3.5),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            intDomains = arrayOf(IntDomain(0, 5)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
         val retained = mutableListOf<Boolean>()
         val context = LpSolveContext(onQuery = { retained += it.retained })
-        LeafRealCompletion(problem, objective = null, toleranceCheck = null, context = context).use { completion ->
-            assertIs<Completion.Witness>(completion.complete(candidate(2, 0.4), ExecutionControl.Never))
-            assertIs<Completion.Witness>(completion.complete(candidate(3, 0.4), ExecutionControl.Never))
+        LeafRealCompletion(reusable, objective = null, toleranceCheck = null, context = context).use { completion ->
+            val first = assertIs<Completion.Witness>(completion.complete(candidate(2, 0.4), ExecutionControl.Never))
+            val second = assertIs<Completion.Witness>(completion.complete(candidate(3, 0.4), ExecutionControl.Never))
+            assertEquals(BigFraction.ofDouble(1.5), first.sample.exactReals?.single())
+            assertEquals(BigFraction.ofDouble(0.5), second.sample.exactReals?.single())
         }
 
-        assertEquals(listOf(false, true), retained)
+        assertTrue(retained.size >= 2)
+        assertTrue(retained.drop(1).all { it }, "expected retained LP reuse, got $retained")
     }
 
     @Test

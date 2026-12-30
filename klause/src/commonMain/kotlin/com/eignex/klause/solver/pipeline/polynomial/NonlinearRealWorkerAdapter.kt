@@ -475,7 +475,8 @@ internal object NonlinearRealWorkerAdapter {
             }
             val workBefore = invocation.stats.workSpent
             val query = invocation.check(condition, stop, collectConflictCore = true)
-            val work = LeafRealCompletion.movesFor((invocation.stats.workSpent - workBefore).coerceAtLeast(0L).toDouble())
+            val spent = (invocation.stats.workSpent - workBefore).coerceAtLeast(0L)
+            val work = LeafRealCompletion.movesFor(spent.toDouble())
             when (query) {
                 is QfNraResult.Satisfiable -> Completion.Witness(
                     certified(model.capture(query.assignment, candidate.bools, candidate.ints)), work = work,
@@ -486,11 +487,7 @@ internal object NonlinearRealWorkerAdapter {
                         recordBoundedCore(refutedCores, RefutedDiscreteCore.of(condition, core))
                     } else {
                         if (refutedConditions.size >= SYMBOLIC_LS_REFUTED_CACHE_CAPACITY) {
-                            val oldest = refutedConditions.iterator()
-                            if (oldest.hasNext()) {
-                                oldest.next()
-                                oldest.remove()
-                            }
+                            refutedConditions.remove(refutedConditions.first())
                         }
                         refutedConditions.add(condition)
                     }

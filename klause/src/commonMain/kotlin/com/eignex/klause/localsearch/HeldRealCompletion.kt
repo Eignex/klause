@@ -309,7 +309,8 @@ internal class HeldRealCompletion(
             FiniteSourceAcceptance({ check(sourcePoint(it.reals)) }, permitsToleranceOptimum = true)
         }
         val completed = leaf(view, objective, accepts).use { oneOff ->
-            oneOff.openContinuous(candidate, cancellation)?.let { await(it) } ?: oneOff.complete(candidate, cancellation)
+            oneOff.openContinuous(candidate, cancellation)?.let { await(it) }
+                ?: oneOff.complete(candidate, cancellation)
         }.after(pinning.work)
         return finishNearest(candidate, completed, pinned, acceptance, cancellation)
     }
@@ -406,7 +407,8 @@ internal class HeldRealCompletion(
         val pinning = pinning(candidate, held, numerical = acceptance != null, cancellation)
         val view = pinning.view ?: return Completion.Undecided(pinning.work)
         val completed = leaf(view, null, acceptance).use { oneOff ->
-            oneOff.openContinuous(candidate, cancellation)?.let { await(it) } ?: oneOff.complete(candidate, cancellation)
+            oneOff.openContinuous(candidate, cancellation)?.let { await(it) }
+                ?: oneOff.complete(candidate, cancellation)
         }.after(pinning.work)
         return finishAround(candidate, held, completed, acceptance, cancellation)
     }

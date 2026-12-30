@@ -88,12 +88,10 @@ class UnscoredCandidateCheckTest {
         val check = UnscoredCandidateCheck(partial.bake())
 
         assertTrue(check.required)
-        assertIs<Completion.Refuted>(
-            check.check(Sample(booleanArrayOf(true, false, false), longArrayOf()), Assumptions.None, ExecutionControl.Never),
-        )
-        assertIs<Completion.Witness>(
-            check.check(Sample(booleanArrayOf(true, false, true), longArrayOf()), Assumptions.None, ExecutionControl.Never),
-        )
+        val invalid = Sample(booleanArrayOf(true, false, false), longArrayOf())
+        val valid = Sample(booleanArrayOf(true, false, true), longArrayOf())
+        assertIs<Completion.Refuted>(check.check(invalid, Assumptions.None, ExecutionControl.Never))
+        assertIs<Completion.Witness>(check.check(valid, Assumptions.None, ExecutionControl.Never))
     }
 
     @Test
