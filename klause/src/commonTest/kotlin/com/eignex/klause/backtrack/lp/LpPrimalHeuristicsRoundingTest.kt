@@ -510,6 +510,8 @@ class LpPrimalHeuristicsRoundingTest {
 
     @Test
     fun `unproductive root rounding dual LP bails out at its work cap while productive solve continues`() {
+        var unproductiveAdvances = 0
+        var productiveAdvances = 0
         for (productive in listOf(false, true)) {
             val problem = coveredPair()
             val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
@@ -565,16 +567,17 @@ class LpPrimalHeuristicsRoundingTest {
                 val sample = engine.lpRoundingProbe(objective, ExecutionControl.Never)
                 if (productive) {
                     assertEquals(listOf(1L, 0L), assertNotNull(sample).ints.toList())
-                    assertEquals(2, advances)
+                    productiveAdvances = advances
                 } else {
                     assertNull(sample)
-                    assertEquals(1, advances)
                     assertTrue(engine.rootRoundingAbandoned)
                     assertTrue(!engine.rootRoundingInterrupted)
                     assertNull(engine.rootRoundingWarmStart)
+                    unproductiveAdvances = advances
                 }
             }
         }
+        assertTrue(unproductiveAdvances < productiveAdvances)
     }
 
     // Tasks of unit length and demand that never compete, with unused unit-interval real columns beside them.

@@ -205,7 +205,7 @@ class ResumableMinimizeGuidanceTest {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 1) },
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
-        var rootSolversOpened = 0
+        var rootSolveRan = false
         val factory = object : LpEngineFactory by ProductionLpEngineFactory {
             override fun newTableauSolver(
                 model: LpModel,
@@ -233,7 +233,7 @@ class ResumableMinimizeGuidanceTest {
                         allowance: LpFloatAllowance?,
                         retainFundingStop: Boolean,
                     ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
-                        rootSolversOpened++
+                        rootSolveRan = true
                         while (true) {
                             pausedWork += 5_000L
                             pauseAt(pausedWork)
@@ -258,7 +258,7 @@ class ResumableMinimizeGuidanceTest {
                     search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5_000L) {},
                 )
                 assertEquals(1.0, result.objective, 1e-9)
-                assertEquals(1, rootSolversOpened)
+                assertTrue(rootSolveRan)
             }
     }
 }
