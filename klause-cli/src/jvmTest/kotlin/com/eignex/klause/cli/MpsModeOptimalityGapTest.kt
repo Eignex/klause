@@ -44,11 +44,32 @@ class MpsModeOptimalityGapTest(private val maximize: Boolean) {
 
     private fun triangleCover(vararg flags: String): String = solveSource(
         ".mps",
-        (if (maximize) "OBJSENSE\n MAX\n" else "") +
-            "ROWS\n N COST\n G R1\n G R2\n G R3\nCOLUMNS\n M0 'MARKER' 'INTORG'\n" +
-            " X1 COST ${sign}1.25 R1 1\n X1 R3 1\n X2 COST ${sign}1 R1 1\n X2 R2 1\n" +
-            " X3 COST ${sign}1 R2 1\n X3 R3 1\n M1 'MARKER' 'INTEND'\nRHS\n RHS R1 1 R2 1\n RHS R3 1\n" +
-            "BOUNDS\n UP B X1 1\n UP B X2 1\n UP B X3 1\nENDATA\n",
+        """
+        OBJSENSE
+         ${if (maximize) "MAX" else "MIN"}
+        ROWS
+         N COST
+         G R1
+         G R2
+         G R3
+        COLUMNS
+         M0 'MARKER' 'INTORG'
+         X1 COST ${sign}1.25 R1 1
+         X1 R3 1
+         X2 COST ${sign}1 R1 1
+         X2 R2 1
+         X3 COST ${sign}1 R2 1
+         X3 R3 1
+         M1 'MARKER' 'INTEND'
+        RHS
+         RHS R1 1 R2 1
+         RHS R3 1
+        BOUNDS
+         UP B X1 1
+         UP B X2 1
+         UP B X3 1
+        ENDATA
+        """.trimIndent(),
         "-e", "cp", "-p", "1", *flags,
     )
 }
