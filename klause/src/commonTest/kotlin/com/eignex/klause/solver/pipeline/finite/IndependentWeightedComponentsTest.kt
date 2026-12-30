@@ -355,7 +355,7 @@ class IndependentWeightedComponentsTest {
                 FiniteSolveCallbacks(onSample = onWitness, onImprovement = { onWitness(it.sample) }),
             ),
         )
-        val finite = assertIs<NativeEvidence.Finite>(result.native).result
+        val finite = assertIs<NativeEvidence.Finite>(result.evidence).result
         val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
         return WcnfRun(
             source = source,

@@ -819,11 +819,12 @@ private fun composeCoreGuidedLowerBound(
     if ((!weighted && objective == null) || baseBound == null || baseBound.den != BIG_ONE) return null
     var total = baseBound.num
     for (state in optStates) {
-        val blockLower = state.coreGuidedLower
-            ?: state.lowerBound?.floorInteger()
-            ?: if (weighted) BIG_ZERO
-            else trivialComponentLowerBound(state.block, problem, root, requireNotNull(objective))
-            ?: return null
+        val fallback = if (weighted) {
+            BIG_ZERO
+        } else {
+            trivialComponentLowerBound(state.block, problem, root, requireNotNull(objective))
+        }
+        val blockLower = state.coreGuidedLower ?: state.lowerBound?.floorInteger() ?: fallback ?: return null
         total += blockLower
     }
     return total
