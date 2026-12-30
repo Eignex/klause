@@ -53,11 +53,18 @@ internal const val MAX_TRACKED_LBD: Int = 64
 // retired slots exceed live clauses. Skipped when the restart's reclamation budget is insufficient and retried later.
 internal const val LEARNED_COMPACTION_MIN_RETIRED: Int = 1024
 
-// Initial capacities of the flat learned-clause store arrays; each doubles dynamically on demand.
+// Initial capacities of the flat learned-clause store arrays. Page 0 of the clause metadata starts at
+// LEARNED_INITIAL_CLAUSE_CAPACITY and doubles up to one full page; other arrays double dynamically on demand.
 internal const val LEARNED_INITIAL_LITERAL_CAPACITY: Int = 64
 internal const val LEARNED_INITIAL_CLAUSE_CAPACITY: Int = 16
 internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
 internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
+
+// Fixed page size (2^12 = 4096 clauses, ~264 KiB across the parallel metadata arrays) for clause metadata beyond
+// page 0. Keeps small stores compact while eliminating multi-hundred-megabyte doubling copies on large clause counts.
+internal const val LEARNED_CLAUSE_PAGE_SHIFT: Int = 12
+internal const val LEARNED_CLAUSE_PAGE_SIZE: Int = 1 shl LEARNED_CLAUSE_PAGE_SHIFT
+internal const val LEARNED_CLAUSE_PAGE_MASK: Int = LEARNED_CLAUSE_PAGE_SIZE - 1
 
 // Highest literal id eligible for dense O(k) stamp equality checks in learned-clause deduplication; larger literal
 // ids fall back to a sparse multiset comparison without allocating a large stamp array.
