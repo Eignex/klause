@@ -1,7 +1,13 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.bigIntOf
@@ -10,6 +16,7 @@ import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -386,5 +393,161 @@ class IncrementalBitVectorOpComponentTest {
             assertTrue(s.permanentClauseCount - before < SmtTuning.LAZY_BV_BLAST_CLAUSES_PER_CONFLICT)
             s.pop()
         }
+    }
+
+    @Test
+    fun `cancelling on the final blast gate stops before remapping clauses and resumes cleanly`() {
+        val width = 2_048
+        val sourceBooleanCount = 1 + 3 * width
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        var allocatedGates = 0
+        var cancelled = false
+        lateinit var session: SearchSession
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = { if (++allocatedGates == width) cancelled = true },
+        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 2 * width
+        val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
+        session = SearchSession(
+            listOf(component),
+            cancellation = ExecutionControl(Cancellation { cancelled }),
+            atoms = SearchAtomRegistry(sourceBooleanCount),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(result[0] xor 1)))
+        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+            assertIs<ComponentCheck.Infeasible>(component.check(session))
+        }
+
+        val interrupted = component.check(session)
+
+        assertIs<ComponentCheck.Indeterminate>(interrupted)
+        assertEquals(width, allocatedGates)
+        assertEquals(0L, component.blastedClauseCount)
+        assertEquals(0, session.learnedClauseCount)
+        assertTrue(component.hasPendingClauses())
+
+        cancelled = false
+        assertIs<ComponentResult.Conflict>(component.flushPendingClauses(session))
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(component.flushPendingClauses(session))
+        assertEquals(width, allocatedGates)
+        assertTrue(component.blastedClauseCount > 0L)
+        assertEquals(session.learnedClauseCount.toLong(), component.blastedClauseCount)
+        assertFalse(component.hasPendingClauses())
+    }
+
+    @Test
+    fun `cancelling mid remap checkpoints the batch and resumes without duplicating clauses`() {
+        val width = 2_048
+        val sourceBooleanCount = 1 + 3 * width
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        var allocatedGates = 0
+        var workLimit = 1L
+        var remapWork = 0L
+        lateinit var session: SearchSession
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = { allocatedGates++ },
+        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 2 * width
+        val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
+        session = SearchSession(
+            listOf(component),
+            cancellation = ExecutionControl(
+                Cancellation { remapWork >= workLimit },
+                WorkMeter { units -> if (allocatedGates == width) remapWork += units },
+            ),
+            atoms = SearchAtomRegistry(sourceBooleanCount),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(result[0] xor 1)))
+        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+            assertIs<ComponentCheck.Infeasible>(component.check(session))
+        }
+
+        val interrupted = component.check(session)
+        val queuedBeforeResume = component.blastedClauseCount
+
+        assertIs<ComponentCheck.Indeterminate>(interrupted)
+        assertEquals(width, allocatedGates)
+        assertTrue(remapWork > 0L)
+        assertTrue(queuedBeforeResume > 0L)
+        assertEquals(0, session.learnedClauseCount)
+        assertTrue(component.hasPendingClauses())
+
+        workLimit = Long.MAX_VALUE
+        assertIs<ComponentResult.Conflict>(component.flushPendingClauses(session))
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(component.flushPendingClauses(session))
+        assertEquals(width, allocatedGates)
+        assertTrue(queuedBeforeResume < component.blastedClauseCount)
+        assertEquals(session.learnedClauseCount.toLong(), component.blastedClauseCount)
+        assertFalse(component.hasPendingClauses())
+    }
+
+    @Test
+    fun `cancelling atom exhaustion rollback resumes and fixes every allocated gate to false`() {
+        val width = 2_048
+        val atomLimit = 512
+        val sourceBooleanCount = 1 + 3 * width
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        var allocatedGates = 0
+        var workLimit = 1L
+        var rollbackWork = 0L
+        lateinit var session: SearchSession
+        val component = IncrementalBitVectorOpComponent(
+            onBoolAllocated = { allocatedGates++ },
+        ) { session.booleansWithFalseDefault(sourceBooleanCount) }
+        component.configure(trueLiteral = 0)
+        var nextVar = 1 + 2 * width
+        val result = component.registerOp(LazyBvOpKind.AND, lhs, rhs) { (nextVar++) shl 1 }
+        session = SearchSession(
+            listOf(component),
+            cancellation = ExecutionControl(
+                Cancellation { rollbackWork >= workLimit },
+                WorkMeter { units -> if (allocatedGates == atomLimit) rollbackWork += units },
+            ),
+            atoms = SearchAtomRegistry(sourceBooleanCount, maxAtoms = atomLimit),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(lhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(rhs[0])))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(result[0] xor 1)))
+        repeat(SmtTuning.LAZY_BV_BLAST_THRESHOLD - 1) {
+            assertIs<ComponentCheck.Infeasible>(component.check(session))
+        }
+
+        val firstInterrupt = component.check(session)
+        val firstSliceWork = rollbackWork
+
+        assertIs<ComponentCheck.Indeterminate>(firstInterrupt)
+        assertEquals(atomLimit, allocatedGates)
+        assertTrue(firstSliceWork > 0L)
+        assertEquals(0L, component.blastedClauseCount)
+        assertEquals(0, session.learnedClauseCount)
+        assertTrue(component.hasPendingClauses())
+
+        workLimit = firstSliceWork + 1L
+        assertIs<ComponentResult.Indeterminate>(component.flushPendingClauses(session))
+        assertTrue(rollbackWork > firstSliceWork)
+        assertEquals(0, session.learnedClauseCount)
+        assertTrue(component.hasPendingClauses())
+
+        workLimit = Long.MAX_VALUE
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(component.flushPendingClauses(session))
+        for (i in 0 until atomLimit) {
+            assertEquals(false, session.boolValue(sourceBooleanCount + i))
+        }
+        assertFalse(component.hasPendingClauses())
     }
 }
