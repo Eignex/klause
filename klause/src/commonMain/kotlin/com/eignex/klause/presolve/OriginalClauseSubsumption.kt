@@ -83,21 +83,12 @@ internal class ClauseSubsumptionState {
     }
 
     fun beginActive(slot: Int, clause: Clause, checkReverse: Boolean) {
+        clearActive()
         activeSlot = slot
         activeClauseRef = clause
         activeCheckReverse = checkReverse
-        activeLitIdx = 0
-        activePeerIdx = 0
-        clauseSet.clear()
-        clauseSetIdx = 0
         clauseSetDone = clause.literals.size <= 3
-        rarestScanIdx = 0
-        rarestBestIdx = 0
-        rarestBestDeg = Int.MAX_VALUE
         rarestDone = checkReverse || clause.literals.size <= 1
-        seen.clear()
-        clearPeers()
-        clearMatch()
     }
 
     fun clearPeers() {

@@ -43,18 +43,11 @@ internal class CleanClauseScanState {
             matrix.changeLog.unchangedSince(stop, bools = true)
 
     fun resetFor(matrix: PresolveMatrix, protectedBools: Set<Int>) {
-        val nb = matrix.numBoolVars
-        numBoolVars = nb
+        clear()
+        numBoolVars = matrix.numBoolVars
         slotCount = matrix.slotCount
         objectiveBoolVars = if (protectedBools.isEmpty()) emptySet() else protectedBools.toSet()
-        eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && matrix.occurrences.boolDegree(v) > 0 }
-        clauseSlots.clear()
-        clauseSlotsArray = EMPTY_SLOTS
-        nextSlot = 0
-        nextPinVar = 0
-        nextPinOccIdx = 0
-        pinOccListSize = 0
-        done = false
+        eligible = BooleanArray(numBoolVars) { v -> v !in objectiveBoolVars && matrix.occurrences.boolDegree(v) > 0 }
         initialized = true
         matrix.syncCursor(stop)
     }
