@@ -212,10 +212,11 @@ private class MatrixRoundHost(
     }
 
     // Runs SUBSTITUTE_BINARY_COLUMNS directly on the session matrix ahead of round 1.
-    fun runBinarySubstitution(): Boolean {
-        val base = finiteBase ?: return false
+    fun runBinarySubstitution(): MatrixBinarySubResult {
+        val skipped = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = false)
+        val base = finiteBase ?: return skipped
         val token = ctx.presolveBudget?.observeStops(stop) ?: stop
-        var fired = false
+        var result = skipped
         ctx.presolveBudget.observe(PresolvePass.SUBSTITUTE_BINARY_COLUMNS, PresolveLane.FINITE, ::currentSize) { inv ->
             if (!PresolvePass.SUBSTITUTE_BINARY_COLUMNS.namespaceEligible(base)) {
                 inv?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
@@ -223,10 +224,12 @@ private class MatrixRoundHost(
             }
             if (token.presolveStopped()) {
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                 return@observe
             }
             if (!hasBinaryCandidate(base, token)) {
                 inv?.outcome = if (token.presolveStopped()) {
+                    result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                     PresolveInvocationOutcome.INTERRUPTED
                 } else {
                     PresolveInvocationOutcome.ELIGIBILITY_SKIP
@@ -235,12 +238,14 @@ private class MatrixRoundHost(
             }
             if (token.presolveStopped()) {
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                 return@observe
             }
             val m = ensureMatrix(token)
             if (m == null) {
                 inv?.interrupted = true
                 inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                 return@observe
             }
             inv.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
@@ -257,22 +262,27 @@ private class MatrixRoundHost(
             when {
                 m.infeasible -> {
                     inv?.outcome = PresolveInvocationOutcome.REFUTED
-                    fired = true
+                    result = MatrixBinarySubResult(
+                        changed = true,
+                        substitutedColumns = res.substitutedColumns,
+                        interrupted = false,
+                    )
                 }
                 res.changed -> {
                     inv?.outcome = PresolveInvocationOutcome.CHANGED
                     inv?.fixedColumns = res.substitutedColumns
                     ctx = ctx.withObjective(m.objective)
-                    fired = true
+                    result = res
                 }
                 res.interrupted || token.presolveStopped() -> {
                     inv?.interrupted = true
                     inv?.outcome = PresolveInvocationOutcome.INTERRUPTED
+                    result = MatrixBinarySubResult(changed = false, substitutedColumns = 0, interrupted = true)
                 }
                 else -> inv?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
             }
         }
-        return fired
+        return result
     }
 
     override fun inputRevision(pass: PresolvePass): Long? {
@@ -672,9 +682,23 @@ object Presolver {
 
         val fired = LinkedHashSet<PresolvePass>()
         var infeasible = false
-        if (runBinarySubstitution && host.runBinarySubstitution()) {
-            fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
-            if (host.matrix?.infeasible == true) infeasible = true
+        var binarySubPreservesRootFixpoint = false
+        var postBinarySubCursor: MatrixChangeCursor? = null
+        var postBinarySubBools = 0
+        if (runBinarySubstitution) {
+            val sub = host.runBinarySubstitution()
+            if (sub.changed) {
+                fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
+                if (host.matrix?.infeasible == true) {
+                    infeasible = true
+                } else if (sub.preservesRootFixpoint) {
+                    host.matrix?.let { matrix ->
+                        binarySubPreservesRootFixpoint = true
+                        postBinarySubBools = matrix.numBoolVars
+                        postBinarySubCursor = MatrixChangeCursor().also(matrix::syncCursor)
+                    }
+                }
+            }
         }
         if (!infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
             val rounds = PresolveRoundEngine.run(
@@ -698,9 +722,19 @@ object Presolver {
             }
         }
 
+        val reuseBaseRootFixpoint = binarySubPreservesRootFixpoint &&
+            !infeasible &&
+            problem.rootBakeComplete &&
+            problem.rootDeductions is PropagationResult.Implied &&
+            ComponentRootBake.supportsDefault(problem.factorProjections, problem) &&
+            fired.size == 1 &&
+            postBinarySubCursor != null &&
+            m.numBoolVars == postBinarySubBools &&
+            m.changeLog.unchangedSince(postBinarySubCursor, bools = true, ints = true, reals = true)
         val firedList = fired.toList()
         val transformed = materializeFinite(
-            problem, m, ctx, stop, materializationCancellation, admitMaterialization, infeasible, tuning,
+            problem, m, ctx, stop, materializationCancellation, admitMaterialization, infeasible,
+            reuseBaseRootFixpoint, tuning,
         )
         val mapping = SourceMapping(
             problem,
@@ -729,6 +763,7 @@ object Presolver {
         materializationStop: ExecutionControl,
         admitMaterialization: Boolean,
         infeasible: Boolean,
+        reuseBaseRootFixpoint: Boolean,
         tuning: PresolveTuning,
     ): BakedProblem {
         val refuted = infeasible || m.infeasible
@@ -761,6 +796,38 @@ object Presolver {
                     numBoolVars = m.numBoolVars,
                     rootBakeComplete = true,
                 )
+            } else if (reuseBaseRootFixpoint) {
+                // Every substituted column moved to an unpinned fresh Boolean and every lowered factor is
+                // quiescent at level 0, while untouched factors already reached fixpoint in `problem`.
+                val rawBoolFixings = m.columns.boolFixings()
+                if (rawBoolFixings is PropagationResult.Implied) {
+                    BakedProblem.overSameColumns(
+                        base = problem,
+                        domains = domains,
+                        factors = materialized.factors,
+                        trustedRootDeductions = rawBoolFixings,
+                        trustedRootBakeComplete = true,
+                        alreadyFolded = !ctx.bakeConfig.anyEnabled,
+                        numBoolVars = m.numBoolVars,
+                        hasSymmetryBreaking = false,
+                        realLower = materialized.realLower,
+                        realUpper = materialized.realUpper,
+                        cancellation = token,
+                    )
+                } else {
+                    observation.preparationRefuted()
+                    BakedProblem.fromPresolvedRoot(
+                        base = problem,
+                        domains = domains,
+                        factors = materialized.factors.asList(),
+                        deductions = rawBoolFixings,
+                        cancellation = token,
+                        realLower = materialized.realLower,
+                        realUpper = materialized.realUpper,
+                        numBoolVars = m.numBoolVars,
+                        rootBakeComplete = true,
+                    )
+                }
             } else {
                 val byComponent = ComponentRootBake.materializeDirtyComponents(
                     base = problem,

@@ -18,6 +18,7 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.util.PollStride
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -58,6 +59,7 @@ internal class IncrementalBitVectorOpComponent(
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
+    private val constantsByWidth = MutableIntObjectMap<WordConstants>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
     private var rootCheckPending = false
@@ -277,7 +279,7 @@ internal class IncrementalBitVectorOpComponent(
         val word = !bitwise && kind != LazyBvOpKind.ITE
         val a = if (word) rootUnsigned(context, dense, lhs) else BIG_ZERO
         val b = if (word && !kind.unary) rootUnsigned(context, dense, rhs) else BIG_ZERO
-        val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
+        val expected = if (word) evaluateWord(entry, a, b) else BIG_ZERO
         var chunkIndex = -1
         var chunk = 0L
         for (i in entry.result.indices) {
@@ -318,7 +320,7 @@ internal class IncrementalBitVectorOpComponent(
         } else {
             a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
             b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
-            storeWordResult(entry, evaluateExact(kind, a, b, entry.lhs.size), allUnassigned = false)
+            storeWordResult(entry, evaluateWord(entry, a, b), allUnassigned = false)
         }
         val result = entry.result
         if (result.size <= Long.SIZE_BITS) {
@@ -810,7 +812,13 @@ internal class IncrementalBitVectorOpComponent(
         }
         val a = leafUnsigned(context, dense, entry.lhs, entry.lhsProducer)
         val b = if (!kind.unary) leafUnsigned(context, dense, entry.rhs, entry.rhsProducer) else BIG_ZERO
-        storeWordResult(entry, evaluateExact(kind, a, b, entry.lhs.size), allUnassigned = true)
+        storeWordResult(entry, evaluateWord(entry, a, b), allUnassigned = true)
+    }
+
+    private fun evaluateWord(entry: LazyOpEntry, a: BigInt, b: BigInt): BigInt {
+        val width = entry.lhs.size
+        val constants = constantsByWidth.getOrPut(width) { WordConstants(width) }
+        return evaluateExact(entry.kind, a, b, constants)
     }
 
     private fun evaluateBitwiseLeaf(
@@ -1112,6 +1120,12 @@ internal class IncrementalBitVectorOpComponent(
 
     private class ProducerMatch(val entry: LazyOpEntry, val inverted: Boolean)
 
+    private class WordConstants(val width: Int) {
+        val modulus = BIG_ONE shl width
+        val half = modulus shr 1
+        val mask = modulus - BIG_ONE
+    }
+
     private class LazyOpEntry(
         val index: Int,
         val kind: LazyBvOpKind,
@@ -1152,10 +1166,14 @@ internal class IncrementalBitVectorOpComponent(
             return stages + 1
         }
 
-        fun evaluateExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, width: Int): BigInt {
-            val modulus = BIG_ONE shl width
-            val half = modulus shr 1
-            val mask = modulus - BIG_ONE
+        fun evaluateExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, width: Int): BigInt =
+            evaluateExact(kind, ua, ub, WordConstants(width))
+
+        private fun evaluateExact(kind: LazyBvOpKind, ua: BigInt, ub: BigInt, constants: WordConstants): BigInt {
+            val width = constants.width
+            val modulus = constants.modulus
+            val half = constants.half
+            val mask = constants.mask
             fun signed(u: BigInt): BigInt = if (u >= half) u - modulus else u
             fun normalize(v: BigInt): BigInt {
                 val r = v % modulus

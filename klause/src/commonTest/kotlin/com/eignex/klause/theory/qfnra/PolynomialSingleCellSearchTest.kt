@@ -605,6 +605,79 @@ class PolynomialSingleCellSearchTest {
         assertTrue(algebraic.sign(sat.realValue(0)) < 0)
     }
 
+    @Test
+    fun `guard section retains vanishing leading coefficients of matching reductum in real search`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
+                "(assert (>= (+ (- (+ c (* a b b)) (* a a a)) b) 0)) " +
+                "(assert (< (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
+                "(assert (<= (* c c) 9)) " +
+                "(assert (<= (* a a) 4))",
+        )
+
+        val assignment = source.satisfyingAssignment(QfNraParams(witnessWork = 0L))
+        val a = assignment.realValue(0)
+        val b = assignment.realValue(1)
+        val c = assignment.realValue(2)
+        val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
+        assertEquals(0, algebraic.compare(a3, b))
+        assertTrue(algebraic.sign(c) < 0)
+    }
+
+    @Test
+    fun `guard section retains multiple vanishing leading coefficients on cubic degree drop`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
+                "(assert (>= (+ (- (+ c (* a b b b) (* a b b)) (* a a a)) b) 0)) " +
+                "(assert (< (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
+                "(assert (<= (* c c) 9)) " +
+                "(assert (<= (* a a) 4))",
+        )
+
+        val assignment = source.satisfyingAssignment(QfNraParams(witnessWork = 0L))
+        val a = assignment.realValue(0)
+        val b = assignment.realValue(1)
+        val c = assignment.realValue(2)
+        val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
+        assertEquals(0, algebraic.compare(a3, b))
+        assertTrue(algebraic.sign(c) < 0)
+    }
+
+    @Test
+    fun `guard section retains vanishing leading coefficients under integer coordinates`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
+                "(assert (>= (+ (- (+ c (* a b b)) (* a a a)) b) 0)) " +
+                "(assert (<= (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (distinct (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
+                "(assert (<= (* c c) 9)) " +
+                "(assert (<= (* a a) 4))",
+        )
+        val result = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            PolynomialCondition(),
+            integerCoordinates = setOf(0, 1, 2, 3),
+        ).use { query ->
+            var done: QfNraResult? = null
+            while (done == null) done = query.next()
+            done
+        }
+
+        val assignment = assertIs<QfNraResult.Satisfiable>(result).assignment
+        for (i in 0 until 4) assertNotNull(algebraic.exactInteger(assignment.realValue(i)))
+        val a = assignment.realValue(0)
+        val b = assignment.realValue(1)
+        val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
+        assertEquals(0, algebraic.compare(a3, b))
+        assertTrue(algebraic.sign(assignment.realValue(2)) < 0)
+    }
+
     private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {
         val formula = PolynomialFormula.conjunction(atoms, arithmetic)
         val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
