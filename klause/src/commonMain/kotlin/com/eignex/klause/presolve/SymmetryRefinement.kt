@@ -73,14 +73,14 @@ internal class SymmetryColumns(private val matrix: PresolveMatrix) {
         val total = discreteCount + matrix.numRealVars
         val out = arrayOfNulls<RefineKey>(total)
         for (g in 0 until total) {
-            val key = if ((g and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) {
+            val key = if ((g and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) {
                 null
             } else {
                 vertexSeed(g, discreteCount, held, objective, cancellation)
             } ?: return null
             out[g] = key
         }
-        return if (cancellation.poll()) null else out.requireNoNulls()
+        return if (cancellation()) null else out.requireNoNulls()
     }
 
     private fun vertexSeed(
@@ -173,7 +173,7 @@ private fun runsDomainSeed(d: RunsDomain, cancellation: PresolveScan): RefineKey
     var i = 3
     var runIndex = 0
     val completed = d.forEachRunWhile { lo, hi ->
-        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) return@forEachRunWhile false
+        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
         words[i++] = lo
         words[i++] = hi
         runIndex++
@@ -193,7 +193,7 @@ private fun abstractDomainSeed(d: AbstractIntDomain, cancellation: PresolveScan)
     val runs = LongArrayList()
     var runIndex = 0
     val completed = d.forEachRunWhile { lo, hi ->
-        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) return@forEachRunWhile false
+        if ((runIndex and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return@forEachRunWhile false
         runs.add(lo)
         runs.add(hi)
         runIndex++
@@ -220,7 +220,7 @@ private fun survivorFallbackSeed(survivors: IntSpan, cancellation: PresolveScan)
     var runHi = runLo
     var stoppedAt = -1
     for (i in 1 until survivors.size) {
-        if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation.poll()) {
+        if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) {
             stoppedAt = i
             break
         }
@@ -254,7 +254,7 @@ private fun holeFallbackSeed(d: IntDomain, cancellation: PresolveScan): RefineKe
     var stopped = false
     d.forEachHole { hole ->
         if (stopped) return@forEachHole
-        if ((visited and SYMMETRY_SCAN_POLL_MASK.toLong()) == 0L && cancellation.poll()) {
+        if ((visited and SYMMETRY_SCAN_POLL_MASK.toLong()) == 0L && cancellation()) {
             stopped = true
             return@forEachHole
         }
