@@ -12,7 +12,8 @@ class BoolWatchPositionIndexTest {
     fun `updating an overflow watch with a vacant inline slot should leave one removable position`() {
         for (vacated in listOf(0L, 2L)) {
             val index = BoolWatchPositionIndex()
-            index.putPair(0, 0, 1, 2, 3)
+            index.put(packWatch(0, 0), 1)
+            index.put(packWatch(0, 2), 3)
             index.put(4L, 5)
             assertTrue(index.remove(vacated))
 
@@ -29,7 +30,8 @@ class BoolWatchPositionIndexTest {
         for (factor in listOf(1, 16, 4096)) {
             val index = BoolWatchPositionIndex(8)
             index.reserve(16, 8)
-            index.putPair(factor, 0, 1, 2, 3)
+            index.put(packWatch(factor, 0), 1)
+            index.put(packWatch(factor, 2), 3)
 
             index.updatePair(factor, 0, 5, 2, 7)
 
@@ -42,7 +44,8 @@ class BoolWatchPositionIndexTest {
     @Test
     fun `paired updates should preserve other inline and overflow positions`() {
         val index = BoolWatchPositionIndex()
-        index.putPair(0, 0, 1, 2, 3)
+        index.put(packWatch(0, 0), 1)
+        index.put(packWatch(0, 2), 3)
         index.put(4L, 5)
 
         index.updatePair(0, 0, 7, 4, 9)
@@ -56,7 +59,8 @@ class BoolWatchPositionIndexTest {
     @Test
     fun `a mismatched second posting should preserve both indexed positions`() {
         val index = BoolWatchPositionIndex(1)
-        index.putPair(0, 0, 0, 2, 0)
+        index.put(packWatch(0, 0), 0)
+        index.put(packWatch(0, 2), 0)
         val postings = Array(3) { IntArrayList() }
         postings[0].add(0)
         postings[2].add(1)
@@ -74,7 +78,8 @@ class BoolWatchPositionIndexTest {
         index.put(packWatch(0, 0), 0)
         val lowBytes = index.primitiveCapacityBytes
         val lowReferences = index.referenceCapacity
-        index.putPair(1_024, 0, 1, 2, 0)
+        index.put(packWatch(1_024, 0), 1)
+        index.put(packWatch(1_024, 2), 0)
         index.put(packWatch(1_024, 4), 2)
 
         assertEquals(2, index.removeAndGet(packWatch(1_024, 4), -1))

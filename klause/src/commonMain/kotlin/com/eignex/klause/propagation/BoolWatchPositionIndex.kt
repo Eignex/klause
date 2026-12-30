@@ -170,19 +170,6 @@ internal class BoolWatchPositionIndex(private val baseLimit: Int = 0, private va
         return lastWork
     }
 
-    fun putPair(factor: Int, firstLiteral: Int, firstPosition: Int, secondLiteral: Int, secondPosition: Int): Long {
-        require(factor >= 0 && firstLiteral >= 0 && secondLiteral >= 0 && firstLiteral != secondLiteral)
-        require(firstPosition >= 0 && secondPosition >= 0)
-        lastWork = 0L
-        val row = ensureRow(factor)
-        check(row.firstKey < 0 && row.secondKey < 0 && row.overflow == null)
-        row.first = pack(firstLiteral, firstPosition)
-        row.second = pack(secondLiteral, secondPosition)
-        size += 2
-        lastWork += 3L
-        return lastWork
-    }
-
     fun updatePair(factor: Int, firstLiteral: Int, firstPosition: Int, secondLiteral: Int, secondPosition: Int): Long {
         lastWork = 0L
         val row = checkNotNull(findRow(factor, true))

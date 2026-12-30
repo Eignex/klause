@@ -1,12 +1,12 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.storage.borrowBackingArray
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.plus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -41,11 +41,8 @@ class GeneralWatchReclamationTest {
     fun `cancelled cleanup should resume from the same watcher generation`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
         val state = session.explanationState
-        repeat(64) {
-            val lits = intArrayOf(0, 2)
-            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
-            state.runToFixpoint(allFactors = false, initialFactor = fid)
-        }
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        repeat(64) { session.addLearnedPb(arrayOf(wide, wide), intArrayOf(0, 2), wide, 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val before = state.watches.byLit[0].size
         val stopAt = session.work + 4L
@@ -59,18 +56,9 @@ class GeneralWatchReclamationTest {
 
     @Test
     fun `a moved live watch should not hide retired entries in the scanned prefix`() {
-        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        val state = session.explanationState
-        val survivor = intArrayOf(0, 2, 4)
-        val survivorFid = state.addLearnedClause(
-            ClausePropagator(survivor.litVars(), IntArray(0), survivor), 2, permanent = true,
-        )
-        state.runToFixpoint(allFactors = false, initialFactor = survivorFid)
-        repeat(64) {
-            val lits = intArrayOf(0, 2)
-            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
-            state.runToFixpoint(allFactors = false, initialFactor = fid)
-        }
+        val session = clauseSession(6, Clause(intArrayOf(0, 2, 4)), nativeSat = false)
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        repeat(64) { session.addLearnedPb(arrayOf(wide, wide), intArrayOf(0, 2), wide, 9) }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         session.compactLearnedClauses(32L, 256L, { false }) { _, _ -> true }
 
@@ -87,12 +75,9 @@ class GeneralWatchReclamationTest {
         val session = PropagationSession(Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray()), nativeSat = false)
         val state = session.explanationState
         val ge = session.boundGeLit(0, 5, positive = true)
-        val le = session.boundLeLit(0, 7, positive = true)
-        repeat(32) {
-            val lits = intArrayOf(ge, le)
-            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
-            state.runToFixpoint(allFactors = false, initialFactor = fid)
-        }
+        val row = atMostRow(intArrayOf(0), longArrayOf(1), 10, guard = ge)
+        repeat(32) { session.addLearnedIntegerRow(row, 9) }
+        assertEquals(32, state.atoms.watchersByLit.sumOf { it?.size ?: 0 })
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         assertEquals(0, session.activeLearnedClauseCount)
 
@@ -105,12 +90,9 @@ class GeneralWatchReclamationTest {
     fun `a missing live back pointer should leave full compaction available`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
         val state = session.explanationState
-        val retired = intArrayOf(0, 2)
-        val retiredFid = state.addLearnedClause(ClausePropagator(retired.litVars(), IntArray(0), retired), 9)
-        state.runToFixpoint(allFactors = false, initialFactor = retiredFid)
-        val kept = intArrayOf(0, 2, 4)
-        val keptFid = state.addLearnedClause(ClausePropagator(kept.litVars(), IntArray(0), kept), 2, permanent = true)
-        state.runToFixpoint(allFactors = false, initialFactor = keptFid)
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        session.addLearnedPb(arrayOf(wide, wide), intArrayOf(0, 2), wide, 9)
+        session.addLearnedPb(arrayOf(wide, wide, wide), intArrayOf(0, 2, 4), wide, 2, permanent = true)
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         state.watches.pos.remove(packWatch(session.problem.numFactors + 1, 0))
 
@@ -124,19 +106,12 @@ class GeneralWatchReclamationTest {
 
     @Test
     fun `large surviving postings should trim independently within default grants`() {
-        val base = intArrayOf(0, 2)
         val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
-        val state = session.explanationState
-        repeat(20_000) {
-            val fid = state.addLearnedClause(
-                ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 2, permanent = true,
-            )
-            state.runToFixpoint(allFactors = false, initialFactor = fid)
-        }
-        repeat(1024) {
-            val fid = state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 9)
-            state.runToFixpoint(allFactors = false, initialFactor = fid)
-        }
+        val literals = intArrayOf(0, 2)
+        val wide = bigIntOf(Long.MAX_VALUE) + bigIntOf(1)
+        val weights = arrayOf(wide, wide)
+        repeat(20_000) { session.addLearnedPb(weights, literals, wide, 2, permanent = true) }
+        repeat(1024) { session.addLearnedPb(weights, literals, wide, 9) }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         val watches = session.explanationState.watches
         val before = watches.byLit[0].borrowBackingArray().size

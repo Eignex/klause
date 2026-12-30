@@ -35,8 +35,6 @@ internal class LearnedClauseDb(
     internal var capBoundaryDefers = 0L
     internal var capPreparationDefers = 0L
     private var capAllocationCharged = false
-    val units = IntArrayList()
-    var unitsPending = false
 
     private val rowStore = if (initializeRows) lazyOf(GeneralLearnedRows(rowOwner))
     else lazy(LazyThreadSafetyMode.NONE) { GeneralLearnedRows(rowOwner) }

@@ -80,8 +80,6 @@ internal fun PropagationState.allocAtom(intVar: Int, kind: AtomKind, threshold: 
     atoms.ant.add(null)
     atoms.watchersByLit.add(null) // positive-literal watcher slot for this atom
     atoms.watchersByLit.add(null) // negative-literal watcher slot
-    atoms.blockersByLit.add(null)
-    atoms.blockersByLit.add(null)
     (byVar ?: VarAtomIndex().also { atoms.byIntVar[intVar] = it }).insert(kind, threshold, id)
     return problem.numBoolVars + id
 }
@@ -434,15 +432,11 @@ internal fun PropagationState.wakeAtom(atomId: Int, newT: Boolean) {
     wakeAtomWatchers((atomId shl 1) or (if (!newT) 0 else 1))
 }
 
-// A true blocker was established no later than the literal that just became false, so undo clears that literal before
-// the blocker: the skipped watch is non-false again whenever its clause is not satisfied by the blocker.
 private fun PropagationState.wakeAtomWatchers(index: Int) {
     val watchers = atoms.watchersByLit[index] ?: return
-    val blockers = checkNotNull(atoms.blockersByLit[index])
     for (j in 0 until watchers.size) {
         checkFiniteAtomWork()
-        val blocker = blockers[j]
-        if (blocker == NO_BLOCKER || !litTrue(blocker)) atoms.dirtyFactors.addLast(watchers[j])
+        atoms.dirtyFactors.addLast(watchers[j])
     }
 }
 
@@ -501,10 +495,7 @@ internal fun PropagationState.installLitWatch(
     } else {
         val idx = atomLitWatchIndex(lit)
         val list = atoms.watchersByLit[idx] ?: IntArrayList(initialCapacity = 2).also { atoms.watchersByLit[idx] = it }
-        val blockers = atoms.blockersByLit[idx]
-            ?: IntArrayList(initialCapacity = 2).also { atoms.blockersByLit[idx] = it }
         list.add(fid)
-        blockers.add(blocker)
         markAtomWatched(atomIdOf(v))
     }
 }

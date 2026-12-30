@@ -69,11 +69,6 @@ internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntAr
     }
 }
 
-internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
-    val reasons = booleanReasons
-    return maxConflictLevel(literals.size) { levelForConflict(Lit.variable(literals[it]), reasons) }
-}
-
 // Used when a factor fails without setting conflictLevels.
 internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: IntArray): IntArray {
     val reasons = booleanReasons

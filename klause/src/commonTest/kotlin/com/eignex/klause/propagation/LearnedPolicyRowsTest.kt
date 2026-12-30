@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.util.arrays.emptyIntArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -12,7 +10,7 @@ class LearnedPolicyRowsTest {
     @Test
     fun `queued metadata release should finish beside a surviving first page`() {
         val rows = LearnedPolicyRows(6, 8, true)
-        val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
+        val clause = FlatLearnedClausePropagator
         repeat(16) { rows.add(16, 2, true, -1, it.toLong(), clause) }
         repeat(20_000) { rows.add(16, 9, false, 7, it.toLong() + 16L, clause) }
         for (index in 16 until rows.size) rows.enqueueRetired(index)

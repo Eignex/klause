@@ -140,8 +140,7 @@ internal fun PropagationState.prepareReclamation(
         (watches.pos.primitiveCapacityBytes + watches.pos.referenceCapacity * Long.SIZE_BYTES) * 2L)
     val positions = watches.pos.size.toLong()
     budget.atomic(minOf(positions * positions, positions * POSITION_REBUILD_PUT_WORK + baseFactorCount + 1L))
-    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit,
-        atoms.blockersByLit)) {
+    for (lists in listOf(watches.byLit.asList(), watches.blockersByLit.asList(), atoms.watchersByLit)) {
         for (list in lists) {
             budget.visit()
             budget.atomic(
@@ -165,7 +164,7 @@ internal fun PropagationState.prepareReclamation(
     generalLearnedClauses?.prepareRemap(budget, retained)
     generalPbRows?.prepareRemap(budget)
     budget.atomic(learned.retiredBitWords)
-    for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) budget.atomicCopy(column)
+    for (column in listOf(learned.pendingAttach, learned.capCandidates)) budget.atomicCopy(column)
     arithmeticLearningTrace?.let { trace ->
         val entries = trace.reclamationEntries.toLong()
         budget.atomic(entries * (entries + 16L), entries * 128L)

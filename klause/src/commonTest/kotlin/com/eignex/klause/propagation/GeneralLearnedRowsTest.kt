@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
-import com.eignex.util.arrays.emptyIntArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -11,7 +9,7 @@ class GeneralLearnedRowsTest {
     @Test
     fun `empty page release should preserve other learned rows and keys`() {
         val rows = GeneralLearnedRows()
-        val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
+        val clause = FlatLearnedClausePropagator
         repeat(32) { rows.add(clause, 17, it, it == 16, it, it.toLong() + 1L) }
 
         repeat(16) { rows.release(it) }
@@ -26,7 +24,7 @@ class GeneralLearnedRowsTest {
     @Test
     fun `remapping should move policy payload and identity together`() {
         val rows = GeneralLearnedRows()
-        val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
+        val clause = FlatLearnedClausePropagator
         repeat(32) { rows.add(clause, 17, it, false, it, it.toLong() + 1L) }
         val payload = intArrayOf(0, 1)
         rows.setPayload(16, payload)
@@ -45,7 +43,7 @@ class GeneralLearnedRowsTest {
     @Test
     fun `append after truncation should not inherit a former payload or reason count`() {
         val rows = GeneralLearnedRows()
-        val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
+        val clause = FlatLearnedClausePropagator
         repeat(4) { rows.add(clause, 17, 9, false, it, it.toLong()) }
         rows.setPayload(1, intArrayOf(1, 0))
         rows[1, GeneralLearnedRows.BOOL_REASONS] = 2
@@ -62,7 +60,7 @@ class GeneralLearnedRowsTest {
     @Test
     fun `unadmitted payload slots should reject reads and writes`() {
         val rows = GeneralLearnedRows()
-        val clause = ClausePropagator(intArrayOf(0, 1), emptyIntArray(), intArrayOf(0, 2))
+        val clause = FlatLearnedClausePropagator
         rows.add(clause, 16, 2, false, -1, 1L)
 
         assertFailsWith<IndexOutOfBoundsException> { rows.payload(1) }

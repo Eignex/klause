@@ -49,8 +49,7 @@ internal fun PropagationState.hasIntegerArithmeticSource(factorId: Int): Boolean
 
 internal fun PropagationState.hasBooleanClauseReason(factorId: Int): Boolean =
     factorId in 0 until baseFactorCount && when (val factor = factorAt(factorId)) {
-        IndexedPresolveClausePropagator -> true
-        is ClausePropagator -> factor.allLiteralsBool(problem.numBoolVars)
+        IndexedPresolveClausePropagator, is ClausePropagator -> true
         else -> false
     }
 

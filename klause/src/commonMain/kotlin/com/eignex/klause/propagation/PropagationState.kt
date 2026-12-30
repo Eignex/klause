@@ -318,21 +318,7 @@ class PropagationState private constructor(
     internal var currentLevel: Int = 0
         set(value) {
             field = if (value < bindingTop) bindingTop else value
-            deferredLevelClause = null
         }
-
-    // An atom-literal clause's level is a scan of its literals, and most of its fires only check or move a watch,
-    // so the driver leaves it to `settleClauseLevel`: the clause calls it before it pins or fails, while the state
-    // is still the one it fired on. Until then `currentLevel` holds the live decision count, an upper bound.
-    private var deferredLevelClause: IntArray? = null
-
-    internal fun forgetDeferredClause(literals: IntArray) {
-        if (deferredLevelClause === literals) deferredLevelClause = null
-    }
-
-    internal fun settleClauseLevel(literals: IntArray) {
-        if (deferredLevelClause === literals) currentLevel = maxLevelForClause(literals)
-    }
 
     @Suppress("DoubleMutabilityForCollection") // lazily allocated on conflict
     internal var conflictLevels: IntArray? = null
@@ -644,21 +630,11 @@ class PropagationState private constructor(
     fun boolValueAt(v: Int): Boolean = assignments.valueAt(v)
 
     /** Truth of a bool or atom literal, `null` when undetermined. */
-    fun litTruth(lit: Int): Boolean? = readLitTruth(lit, atomWork = 1L)
-
-    internal fun watchedLitTruth(lit: Int): Boolean? = readLitTruth(lit, atomWork = 2L)
-
-    private fun readLitTruth(lit: Int, atomWork: Long): Boolean? {
+    fun litTruth(lit: Int): Boolean? {
         val v = Lit.variable(lit)
         val boolCount = numBoolVars
-        val raw = if (v < boolCount) {
-            work++
-            boolValues[v]
-        } else {
-            work += atomWork
-            atomCurrentTruth(v - boolCount)
-        }
-        if (raw == null) return null
+        work++
+        val raw = (if (v < boolCount) boolValues[v] else atomCurrentTruth(v - boolCount)) ?: return null
         return Lit.evaluate(lit, raw)
     }
 
@@ -1407,13 +1383,6 @@ class PropagationState private constructor(
             propEnq(fid)
         }
         learned.pendingAttach.clear()
-        if (learned.unitsPending) {
-            for (i in 0 until learned.units.size) {
-                val fid = learned.units[i]
-                if (!retiredLearnedFactor(fid)) propEnq(fid)
-            }
-            learned.unitsPending = false
-        }
     }
 
     private fun seedQueue(allFactors: Boolean, factorCount: Int, initialFactor: Int) {
@@ -1475,7 +1444,6 @@ class PropagationState private constructor(
             val before = work
             work++
             currentLevel = if (queue.lastRemovedAtCurrentLevel) levelToDecisionVar.size else effectiveLevelFor(f, fid)
-            if (f is ClausePropagator && !f.allLiteralsBool(problem.numBoolVars)) deferredLevelClause = f.literals
             if (fid >= baseFactorCount) noteLearnedAssertion(fid)
             currentFactor = fid
             conflictLevels = null
@@ -1547,8 +1515,8 @@ class PropagationState private constructor(
         }
     }
 
-    // A pure-bool clause fires only on a literal falsified at the current level, so it takes that level without a
-    // scan on the BCP hot path. Atom-literal clauses defer their literal scan to `settleClauseLevel`.
+    // A clause fires only on a literal falsified at the current level, so it takes that level without a scan on the
+    // BCP hot path.
     private fun effectiveLevelFor(f: Propagator, fid: Int): Int {
         val cap = levelToDecisionVar.size
         if (cap == 0) return 0

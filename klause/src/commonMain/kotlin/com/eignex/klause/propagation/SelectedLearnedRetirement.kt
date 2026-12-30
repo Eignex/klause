@@ -1,7 +1,5 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.factor.bool.ClausePropagator
-
 internal fun PropagationState.learnedAdmissionKey(index: Int): Long =
     nativeEngine?.admissionKeyOf(index) ?: learned.store.admission(index)
 
@@ -13,7 +11,7 @@ internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): Lea
     if (index !in 0 until learned.size || learned.retiredOf(index)) return LearnedRetirementStatus.StaleSelection
     val prop = learned.store[index]
     return if (learned.store[index, GeneralLearnedRows.PERMANENT] == 1 ||
-        (prop !is ClausePropagator && prop !== FlatLearnedClausePropagator) ||
+        prop !== FlatLearnedClausePropagator ||
         learned.store[index, GeneralLearnedRows.STAGES] and 16 == 0
     ) LearnedRetirementStatus.Unsupported else null
 }
@@ -41,7 +39,6 @@ private fun PropagationState.retireSelectedGeneralClause(
     val prop = learned.store[index]
     val length = when {
         prop === FlatLearnedClausePropagator -> generalLearnedClauses?.literalCountOf(index) ?: 0
-        prop is ClausePropagator -> prop.literals.size
         else -> return LearnedRetirementResult(LearnedRetirementStatus.Unsupported)
     }
     val stages = learned.store[index, GeneralLearnedRows.STAGES]
