@@ -1171,7 +1171,7 @@ internal class NativeSatState(
                     val h = raw and Int.MAX_VALUE
                     state.work += work + 1L
                     work = 0L
-                    if (blockerTruth == 1 + (blocker and 1)) {
+                    if (blockerTruth != 0) {
                         if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                         recordConflict(h)
                         return false
@@ -1219,14 +1219,18 @@ internal class NativeSatState(
                 val lIdx = if (slot0IsFalse) i0 else i1
                 val otherIdx = if (slot0IsFalse) i1 else i0
                 val otherLit = lits[litStart + otherIdx]
-                val otherTruth = watchTruth(otherLit, truthPage)
+                // Charge the second watch even when the blocker already supplied its truth.
                 work++
-                if (otherTruth == 2 - (otherLit and 1)) {
-                    if (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L) {
-                        work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                var otherTruth = blockerTruth
+                if (otherLit != blocker) {
+                    otherTruth = watchTruth(otherLit, truthPage)
+                    if (otherTruth == 2 - (otherLit and 1)) {
+                        if (flat != null || watches.prefixWriteScratchBytes(falseLit, wi) == 0L) {
+                            work += watches.refreshBlocker(falseLit, wi, packNativeWatch(h, otherLit))
+                        }
+                        wi++
+                        continue
                     }
-                    wi++
-                    continue
                 }
                 val workBeforeScan = if (len > 3 && pollable) state.work else 0L
                 val replacement = findNonFalse(
@@ -1269,7 +1273,7 @@ internal class NativeSatState(
                 }
                 state.work += work + 1L
                 work = 0L
-                if (otherTruth == 1 + (otherLit and 1)) {
+                if (otherTruth != 0) {
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     recordConflict(h)
                     return false
