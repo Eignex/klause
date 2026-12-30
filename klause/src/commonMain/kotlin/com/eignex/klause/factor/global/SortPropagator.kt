@@ -55,6 +55,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
     private val recup = LongArray(3)
     private val recup2 = LongArray(3)
     private var currentScc = 0
+    private var ySnapped = false
 
     private fun xlb(i: Int) = state.intDomains[xs[i]].min
     private fun xub(i: Int) = state.intDomains[xs[i]].max
@@ -137,54 +138,11 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         this.state = state
         failure = null
 
-        for (row in xyGraph) row.fill(-1)
-
-        // (a) Normalize ys into a non-decreasing bound chain.
-        for (i in 1 until n) {
-            val b = ylb(i - 1)
-            if (!tighten(ys[i], b, isMin = true) { true.also { bound(ys[i - 1], true, b) } }) return false
-        }
-        for (i in n - 2 downTo 0) {
-            val b = yub(i + 1)
-            if (!tighten(ys[i], b, isMin = false) { true.also { bound(ys[i + 1], false, b) } }) return false
-        }
-
-        // (b1) Greedy matching f: assign each ys[j] (ascending) the available xs of smallest UB.
-        pq.clear()
-        for (i in 0 until n) {
-            if (intersect(0, i)) pq.add(i, xub(i))
-        }
-        f[0] = popF(0) ?: return false
-        for (j in 1 until n) {
-            for (i in 0 until n) {
-                if (xlb(i) > yub(j - 1) && xlb(i) <= yub(j)) pq.add(i, xub(i))
-            }
-            f[j] = popF(j) ?: return false
-        }
-        for (i in 0 until n) {
-            val b = xub(f[i])
-            if (!tighten(ys[i], b, isMin = false) { yAtMost(i, b) }) return false
-        }
-
-        // (b2) Greedy matching f': assign each ys[j] (descending) the available xs of largest LB.
-        pq.clear()
-        for (i in 0 until n) {
-            if (intersect(n - 1, i)) pq.add(i, xlb(i).inv())
-        }
-        fPrime[n - 1] = popFPrime(n - 1) ?: return false
-        for (j in n - 2 downTo 0) {
-            for (i in 0 until n) {
-                if (xub(i) < ylb(j + 1) && xub(i) >= ylb(j)) pq.add(i, xlb(i).inv())
-            }
-            fPrime[j] = popFPrime(j) ?: return false
-        }
-        for (i in 0 until n) {
-            val b = xlb(fPrime[i])
-            if (!tighten(ys[i], b, isMin = true) { yAtLeast(i, b) }) return false
-        }
+        if (!stabilizeYs()) return false
 
         // (c) Condense the xy-intersection graph into SCCs, then tighten each xs to the range its
         // component's ys span.
+        for (row in xyGraph) row.fill(-1)
         for (j in 0 until n) {
             var tmp = 0
             val jprime = f[j]
@@ -198,6 +156,102 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         dfs()
         collectSccMembers()
         return tightenSccLowerBounds() && tightenSccUpperBounds()
+    }
+
+    // Repeat normalization and both greedy matchings until ys stabilizes. A domain gap can snap a
+    // tightened y bound past a neighbor or break the matching f; without a gap (or aliased vars),
+    // one pass satisfies all invariants needed by the SCC condensation.
+    private fun stabilizeYs(): Boolean {
+        while (true) {
+            if (!normalizeYs() || !matchUpper()) return false
+            ySnapped = false
+            if (!tightenYsUpper()) return false
+            if (ySnapped || !ysMonotone() || !matchingValid(f)) continue
+
+            if (!matchLower() || !tightenYsLower()) return false
+            if (!ySnapped && ysMonotone() && matchingValid(f)) return true
+        }
+    }
+
+    private fun tightenYsUpper(): Boolean {
+        for (i in 0 until n) {
+            val b = xub(f[i])
+            val before = yub(i)
+            if (!tighten(ys[i], b, isMin = false) { yAtMost(i, b) }) return false
+            if (b < before && yub(i) < b) ySnapped = true
+        }
+        return true
+    }
+
+    private fun tightenYsLower(): Boolean {
+        for (i in 0 until n) {
+            val b = xlb(fPrime[i])
+            val before = ylb(i)
+            if (!tighten(ys[i], b, isMin = true) { yAtLeast(i, b) }) return false
+            if (b > before && ylb(i) > b) ySnapped = true
+        }
+        return true
+    }
+
+    // (a) Normalize ys into a non-decreasing bound chain.
+    private fun normalizeYs(): Boolean {
+        while (true) {
+            for (i in 1 until n) {
+                val b = ylb(i - 1)
+                if (!tighten(ys[i], b, isMin = true) { true.also { bound(ys[i - 1], true, b) } }) return false
+            }
+            for (i in n - 2 downTo 0) {
+                val b = yub(i + 1)
+                if (!tighten(ys[i], b, isMin = false) { true.also { bound(ys[i + 1], false, b) } }) return false
+            }
+            if (ysMonotone()) return true
+        }
+    }
+
+    private fun ysMonotone(): Boolean {
+        for (i in 1 until n) {
+            if (ylb(i - 1) > ylb(i) || yub(i - 1) > yub(i)) return false
+        }
+        return true
+    }
+
+    private fun matchingValid(matching: IntArray): Boolean {
+        for (j in 0 until n) {
+            if (!intersect(j, matching[j])) return false
+        }
+        return true
+    }
+
+    // (b1) Greedy matching f: assign each ys[j] (ascending) the available xs of smallest UB.
+    private fun matchUpper(): Boolean {
+        pq.clear()
+        for (i in 0 until n) {
+            if (intersect(0, i)) pq.add(i, xub(i))
+        }
+        f[0] = popF(0) ?: return false
+        for (j in 1 until n) {
+            for (i in 0 until n) {
+                if (xlb(i) > yub(j - 1) && xlb(i) <= yub(j)) pq.add(i, xub(i))
+            }
+            f[j] = popF(j) ?: return false
+        }
+        return true
+    }
+
+    // (b2) Greedy matching f': assign each ys[j] (descending) the available xs of largest LB.
+    private fun matchLower(): Boolean {
+        pq.clear()
+        for (i in 0 until n) {
+            if (intersect(n - 1, i)) pq.add(i, xlb(i).inv())
+        }
+        fPrime[n - 1] = popFPrime(n - 1) ?: return false
+        for (j in n - 2 downTo 0) {
+            for (i in 0 until n) {
+                if (xub(i) < ylb(j + 1) && xub(i) >= ylb(j)) pq.add(i, xlb(i).inv())
+            }
+            fPrime[j] = popFPrime(j) ?: return false
+        }
+        return true
     }
 
     private fun collectSccMembers() {

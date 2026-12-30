@@ -34,9 +34,18 @@ internal fun ResumableSolve.inSourceOrder(scope: NumberedBooleanScope): Resumabl
     }
 
 internal fun ResumableSearch.inSourceOrder(scope: NumberedBooleanScope): ResumableSearch =
-    object : ResumableSearch by this, SlicePreparation {
+    object : ResumableSearch by this, SlicePreparation, GapBoundedSearch {
         override val slicePreparationOnly: Boolean
             get() = (this@inSourceOrder as? SlicePreparation)?.slicePreparationOnly == true
+
+        override val appliedOptimalityGap: Boolean
+            get() = (this@inSourceOrder as? GapBoundedSearch)?.appliedOptimalityGap == true
+
+        override val gapFloor: Double
+            get() = (this@inSourceOrder as? GapBoundedSearch)?.gapFloor ?: Double.POSITIVE_INFINITY
+
+        override val exhaustionBound: Double
+            get() = (this@inSourceOrder as? GapBoundedSearch)?.exhaustionBound ?: Double.NaN
 
         override fun runSlice(
             global: ExecutionControl,
