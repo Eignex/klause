@@ -1133,6 +1133,8 @@ internal class NativeSatState(
         val cleaned = cleaning || cursor?.trim == true
         resume = null
         val flat = watches.borrowContiguous(falseLit)
+        // A shrinking list can release this tail only after all remaining indices fit in the source prefix.
+        val overflow = if (flat == null && initialSize > sourceCapacity) watches.borrowOverflow(falseLit) else null
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
@@ -1150,7 +1152,8 @@ internal class NativeSatState(
                 // The posting can become satisfied during a pause, or swap another posting into its slot.
                 val remaining = pendingScan
                 pendingScan = 0
-                val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
+                val entry = flat?.get(wi)
+                    ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity, overflow)
                 val raw = entry.toInt()
                 // A satisfied blocker settles the posting without reading the clause.
                 val blocker = (entry ushr 32).toInt()

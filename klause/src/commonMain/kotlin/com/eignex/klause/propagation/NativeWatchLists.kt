@@ -232,11 +232,10 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         else checkNotNull(tail(lit))[index - capacity]
     }
 
-    // Keep the scan reader small enough to inline without holding an overflow reference.
-    fun scanSplitPosting(lit: Int, index: Int, sourceStart: Int, capacity: Int): Long =
-        if (index < capacity) initialAt(lit, sourceStart + index) else overflowAt(lit, index - capacity)
+    fun borrowOverflow(lit: Int): NativeWatchEntries? = tail(lit)
 
-    private fun overflowAt(lit: Int, index: Int): Long = checkNotNull(tail(lit))[index]
+    fun scanSplitPosting(lit: Int, index: Int, sourceStart: Int, capacity: Int, overflow: NativeWatchEntries?): Long =
+        if (index < capacity) initialAt(lit, sourceStart + index) else checkNotNull(overflow)[index - capacity]
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
         if (index >= capacity(lit)) return 0L

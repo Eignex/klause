@@ -55,10 +55,11 @@ class NativeWatchListsTest {
         val start = watches.sourceStart(2)
         val capacity = watches.sourceCapacity(2, start)
         val size = watches.sizeForScan(2, capacity)
+        val overflow = watches.borrowOverflow(2)
 
         watches.swapRemoveScanned(2, 0, size, capacity, watches.borrowContiguous(2))
 
-        assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity))
+        assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity, overflow))
     }
 
     @Test
