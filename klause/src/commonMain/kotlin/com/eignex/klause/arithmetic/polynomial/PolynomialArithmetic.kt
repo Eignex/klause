@@ -49,6 +49,29 @@ internal class PolynomialArithmetic(
 
     fun step() = execution.step()
 
+    fun steps(units: Long) {
+        require(units >= 0L)
+        if (units == 0L || execution.unchecked) return
+        if (units == 1L) {
+            step()
+            return
+        }
+        if (execution.batching) {
+            advanceSteps(units)
+        } else {
+            execution.operation { advanceSteps(units) }
+        }
+    }
+
+    private fun advanceSteps(units: Long) {
+        var remaining = units
+        while (remaining > 0L) {
+            val chunk = minOf(remaining, Int.MAX_VALUE.toLong()).toInt()
+            execution.advance(chunk) {}
+            remaining -= chunk.toLong()
+        }
+    }
+
     fun step(left: BigFraction, right: BigFraction = BigFraction.ZERO) {
         step()
         if (!execution.batching) return

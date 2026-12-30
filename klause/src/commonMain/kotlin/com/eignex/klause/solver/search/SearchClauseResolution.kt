@@ -33,7 +33,11 @@ internal fun interface SearchReasonLookup {
 // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
 // https://doi.org/10.1109/ICCAD.2001.968634) with recursive self-subsuming clause minimization (Sörensson and Biere,
 // "Minimizing Learned Clauses", SAT 2009, https://doi.org/10.1007/978-3-642-02777-2_23).
-internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
+internal class SearchConflictAnalyzer(
+    private val step: () -> Unit = NO_STEP,
+    private val charge: ((Long) -> Unit)? = null,
+    private val cancelled: (() -> Boolean)? = null,
+) {
     private var seen = GenerationMarks(0)
     private var sparseSeen: IntHashSet? = null
     private val currentLevelLiterals = IntArrayList()
@@ -55,9 +59,13 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     private var backjump = 0
     private var levelStart = 0
     private var cursor = -1
+    private var pendingWork = 0L
+    private var pollSteps = 0
+    private var stopped = false
 
     sealed interface Outcome {
         data object Invalid : Outcome
+        data object Stopped : Outcome
         data object Exhausted : Outcome
         class Asserting(val clause: IntArray, val backjump: Int, val levels: IntArray) : Outcome
         class Unasserting(val clause: IntArray) : Outcome
@@ -83,28 +91,73 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         reasonOf: SearchReasonLookup,
     ): Outcome {
         if (raw.isEmpty()) return Outcome.Exhausted
+        pendingWork = 0L
+        pollSteps = 0
+        stopped = false
+        return try {
+            val outcome = analyzeActive(raw, trail, bindingTop, reasonOf)
+            if (stopped) Outcome.Stopped else outcome
+        } finally {
+            flushWork()
+        }
+    }
+
+    private fun analyzeActive(
+        raw: IntArray,
+        trail: SearchTrail,
+        bindingTop: Int,
+        reasonOf: SearchReasonLookup,
+    ): Outcome {
         val maxLevel = initialConflictLevel(raw, trail)
+        if (stopped) return Outcome.Stopped
         if (maxLevel < 0) return Outcome.Invalid
         if (maxLevel <= bindingTop) return Outcome.Exhausted
         beginAnalysis(raw, maxLevel, trail, bindingTop)
         var remaining = trail.booleanCount
-        while (atConflictLevel > 1) {
-            if (remaining-- == 0) return Outcome.Unasserting(materializeClause())
-            val resolved = resolveOneStep(trail, bindingTop, reasonOf)
-            if (!resolved) return Outcome.Unasserting(materializeClause())
+        while (!stopped && atConflictLevel > 1) {
+            if (remaining-- == 0 || !resolveOneStep(trail, bindingTop, reasonOf)) return materializeUnasserting()
         }
+        if (stopped) return Outcome.Stopped
         minimizeLowerLiterals(trail, bindingTop, reasonOf)
-        return Outcome.Asserting(
-            clause = materializeClause(),
-            backjump = backjump,
-            levels = distinctSortedLevels(trail),
-        )
+        val clause = materializeClause()
+        val levels = distinctSortedLevels(trail)
+        return if (stopped) Outcome.Stopped else Outcome.Asserting(clause, backjump, levels)
+    }
+
+    private fun advance(): Boolean {
+        if (stopped) return false
+        if ((pollSteps++ and SEARCH_SCAN_POLL_MASK) == 0 && pollCancelled()) return false
+        step()
+        pendingWork++
+        return true
+    }
+
+    private fun pollCancelled(): Boolean {
+        val checkCancelled = cancelled ?: return false
+        flushWork()
+        if (!checkCancelled()) return false
+        stopped = true
+        return true
+    }
+
+    private fun flushWork() {
+        val work = pendingWork
+        if (work > 0L) {
+            pendingWork = 0L
+            charge?.invoke(work)
+        }
+    }
+
+    private fun materializeUnasserting(): Outcome {
+        if (stopped || pollCancelled()) return Outcome.Stopped
+        val clause = materializeClause()
+        return if (stopped) Outcome.Stopped else Outcome.Unasserting(clause)
     }
 
     private fun initialConflictLevel(raw: IntArray, trail: SearchTrail): Int {
         var maxLevel = 0
         for (literal in raw) {
-            step()
+            if (!advance()) return -1
             if (!trail.isFalseLiteral(literal)) return -1
             val level = trail.levelOf(literal)
             if (level > maxLevel) maxLevel = level
@@ -134,7 +187,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         var pivotImplied = -1
         var pivotReason: SearchExplanation? = null
         while (cursor >= levelStart) {
-            step()
+            if (!advance()) return false
             val implied = boolTrail[cursor--]
             val variable = implied ushr 1
             if (!contains(variable)) continue
@@ -146,12 +199,15 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         val reasonLiterals = pivotReason?.literals ?: return false
         val pivotFalsified = pivotImplied xor 1
         val maxReasonLevel = validatedReasonMaxLevel(reasonLiterals, pivotFalsified, pivotImplied, trail)
-        if (maxReasonLevel < 0) return false
+        if (stopped || maxReasonLevel < 0) return false
         remove(pivotImplied ushr 1)
         atConflictLevel--
-        if (maxReasonLevel > conflictLevel) promoteConflictLevel(maxReasonLevel, trail)
+        if (maxReasonLevel > conflictLevel) {
+            promoteConflictLevel(maxReasonLevel, trail)
+            if (stopped) return false
+        }
         ingestLiterals(reasonLiterals, skipLiteral = pivotImplied, trail = trail, bindingTop = bindingTop)
-        return true
+        return !stopped
     }
 
     private fun validatedReasonMaxLevel(
@@ -163,7 +219,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         var hasImplied = false
         var maxLevel = conflictLevel
         for (literal in reasonLiterals) {
-            step()
+            if (!advance()) return -1
             if (literal == implied) {
                 hasImplied = true
                 continue
@@ -177,7 +233,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
 
     private fun promoteConflictLevel(nextLevel: Int, trail: SearchTrail) {
         for (i in 0 until currentLevelLiterals.size) {
-            step()
+            if (!advance()) return
             val literal = currentLevelLiterals[i]
             if (contains(literal ushr 1)) lowerLevelLiterals.add(literal)
         }
@@ -191,7 +247,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
 
     private fun ingestLiterals(literals: IntArray, skipLiteral: Int, trail: SearchTrail, bindingTop: Int) {
         for (literal in literals) {
-            step()
+            if (!advance()) return
             if (literal == skipLiteral) continue
             val level = trail.levelOf(literal)
             if (level <= bindingTop) continue
@@ -220,16 +276,18 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         if (count == 0) return
         var abstractLevels = 0L
         for (i in 0 until count) {
-            step()
+            if (!advance()) return
             abstractLevels = abstractLevels or (1L shl (trail.levelOf(lowerLevelLiterals[i]) and 63))
         }
         var write = 0
         var nextBackjump = 0
         try {
             for (i in 0 until count) {
-                step()
+                if (!advance()) return
                 val literal = lowerLevelLiterals[i]
-                if (!isRedundant(literal, trail, bindingTop, abstractLevels, reasonOf)) {
+                val redundant = isRedundant(literal, trail, bindingTop, abstractLevels, reasonOf)
+                if (stopped) return
+                if (!redundant) {
                     lowerLevelLiterals[write++] = literal
                     val level = trail.levelOf(literal)
                     if (level > nextBackjump) nextBackjump = level
@@ -258,7 +316,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         val rootPos = trail.trailPosition(rootVar)
         val rootImplied = rootLiteral xor 1
         val rootReason = validatedMinReason(rootVar, rootImplied, rootPos, trail, reasonOf) ?: run {
-            setMinState(rootVar, MIN_POISON)
+            if (!stopped) setMinState(rootVar, MIN_POISON)
             return false
         }
         clearMinStacks()
@@ -277,7 +335,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
             var failed = false
             var pushed = false
             while (idx < reason.size) {
-                step()
+                if (!advance()) return false
                 val lit = reason[idx++]
                 val u = lit ushr 1
                 if (u == v) continue
@@ -298,6 +356,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
                     break
                 }
                 val uReason = validatedMinReason(u, lit xor 1, uPos, trail, reasonOf)
+                if (stopped) return false
                 if (uReason == null) {
                     setMinState(u, MIN_POISON)
                     failed = true
@@ -338,7 +397,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         val falsified = implied xor 1
         var hasImplied = false
         for (lit in literals) {
-            step()
+            if (!advance()) return null
             if (lit == implied) {
                 hasImplied = true
                 continue
@@ -405,19 +464,20 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     }
 
     private fun materializeClause(): IntArray {
+        if (stopped) return EMPTY_INT_ARRAY
         var liveCurrent = 0
         for (i in 0 until currentLevelLiterals.size) {
-            step()
+            if (!advance()) return EMPTY_INT_ARRAY
             if (contains(currentLevelLiterals[i] ushr 1)) liveCurrent++
         }
         val out = IntArray(lowerLevelLiterals.size + liveCurrent)
         var write = 0
         for (i in 0 until lowerLevelLiterals.size) {
-            step()
+            if (!advance()) return EMPTY_INT_ARRAY
             out[write++] = lowerLevelLiterals[i]
         }
         for (i in 0 until currentLevelLiterals.size) {
-            step()
+            if (!advance()) return EMPTY_INT_ARRAY
             val literal = currentLevelLiterals[i]
             if (contains(literal ushr 1)) out[write++] = literal
         }
@@ -425,13 +485,14 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
     }
 
     private fun distinctSortedLevels(trail: SearchTrail): IntArray {
+        if (stopped) return EMPTY_INT_ARRAY
         levelMarks.ensureCapacity(trail.decisionLevel + 1)
         levelMarks.clear()
         distinctLevels.clear()
         levelMarks.add(conflictLevel)
         distinctLevels.add(conflictLevel)
         for (i in 0 until lowerLevelLiterals.size) {
-            step()
+            if (!advance()) return EMPTY_INT_ARRAY
             val level = trail.levelOf(lowerLevelLiterals[i])
             if (levelMarks.add(level)) distinctLevels.add(level)
         }
@@ -444,6 +505,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         const val MIN_REDUNDANT = 2
         const val MIN_POISON = 3
         val EMPTY_BYTE_ARRAY = ByteArray(0)
+        val EMPTY_INT_ARRAY = IntArray(0)
         val NO_STEP: () -> Unit = {}
     }
 }

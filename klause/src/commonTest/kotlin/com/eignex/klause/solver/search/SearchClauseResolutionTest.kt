@@ -2,6 +2,8 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -124,4 +126,86 @@ class SearchClauseResolutionTest {
         assertTrue(Lit.make(1, false) in backjump.conflict.guardLiterals)
         assertTrue(Lit.make(3, false) in backjump.conflict.guardLiterals)
     }
+
+    @Test
+    fun `first UIP analysis should stop early on cancellation and charge resolution work without partial learning`() {
+        val chainLength = 2_048
+        var reasonsRead = 0
+        var polls = 0
+        var charged = 0L
+        var cancelled = false
+        val chain = implicationChainComponent(chainLength) {
+            reasonsRead++
+            cancelled = true
+        }
+        val control = ExecutionControl({
+            polls++
+            cancelled
+        }, WorkMeter { charged += it })
+        val session = SearchSession(listOf(chain), cancellation = control)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        val pollsBefore = polls
+        val chargedBefore = charged
+
+        val stopped = session.explainedConflict(
+            SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(chainLength, false))),
+        )
+
+        assertNull(stopped)
+        assertTrue(polls > pollsBefore)
+        assertTrue(charged > chargedBefore)
+        assertTrue(reasonsRead in 1 until chainLength)
+        assertEquals(0, session.learnedClauseCount)
+    }
+
+    @Test
+    fun `first UIP analysis should stop on work exhaustion and succeed once resumed`() {
+        val chainLength = 2_048
+        var reasonsRead = 0
+        var spent = 0L
+        var limit = Long.MAX_VALUE
+        val chain = implicationChainComponent(chainLength) { reasonsRead++ }
+        val control = ExecutionControl({ spent >= limit }, WorkMeter { spent += it })
+        val session = SearchSession(listOf(chain), cancellation = control)
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        limit = spent + 500L
+
+        val stopped = session.explainedConflict(
+            SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(chainLength, false))),
+        )
+
+        assertNull(stopped)
+        assertTrue(spent >= limit)
+        assertTrue(reasonsRead in 1 until chainLength)
+        assertEquals(0, session.learnedClauseCount)
+
+        limit = Long.MAX_VALUE
+        val resumed = assertIs<SearchConflictResolution.Backjump>(
+            session.explainedConflict(
+                SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(chainLength, false))),
+            ),
+        )
+        assertEquals(setOf(Lit.make(0, false)), resumed.conflict.guardLiterals.toSet())
+        assertEquals(0, resumed.conflict.decisionLevel)
+    }
+
+    private fun implicationChainComponent(chainLength: Int, onReasonRead: () -> Unit): SearchComponent =
+        object : SearchComponent {
+            override fun propagate(context: SearchContext): ComponentResult {
+                if (context.boolValue(0) != true) return ComponentResult.Consistent
+                for (i in 1..chainLength) {
+                    if (context.boolValue(i) == null) context.publish(Lit.make(i, true))
+                }
+                return ComponentResult.Consistent
+            }
+
+            override fun reasonFor(literal: Int): SearchExplanation? {
+                val variable = literal ushr 1
+                if (variable !in 1..chainLength || literal != Lit.make(variable, true)) return null
+                onReasonRead()
+                return SearchExplanation(intArrayOf(Lit.make(variable - 1, false), literal))
+            }
+        }
 }

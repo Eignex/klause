@@ -48,7 +48,7 @@ internal class PolynomialBooleanPropagation(
             maxClauses = QFNRA_CDCL_LEARNED_LIMIT,
             glueLbd = QFNRA_CDCL_GLUE_LBD,
         ),
-        chargeWork = { arithmetic.step() },
+        chargeWork = { arithmetic.steps(it) },
     )
     private val analyzer = SearchConflictAnalyzer { arithmetic.step() }
     private val restart = EmaSearchRestart().apply { beginRun() }
@@ -358,6 +358,7 @@ internal class PolynomialBooleanPropagation(
         val asserting = when (outcome) {
             is SearchConflictAnalyzer.Outcome.Asserting -> outcome
             SearchConflictAnalyzer.Outcome.Invalid,
+            SearchConflictAnalyzer.Outcome.Stopped,
             SearchConflictAnalyzer.Outcome.Exhausted,
             is SearchConflictAnalyzer.Outcome.Unasserting,
             -> return false

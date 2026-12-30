@@ -521,6 +521,31 @@ class PolynomialArithmeticTest {
         assertEquals(0, product.exponent(3))
     }
 
+    @Test
+    fun `multi step charging should debit the requested units and stop at a work limit`() {
+        for (insideOperation in listOf(false, true)) {
+            val fundedBudget = ArithmeticBudget(ExecutionControl.Never, 1_000L)
+            val funded = PolynomialArithmetic(fundedBudget).also { fundedBudget.execution = it.execution }
+            if (insideOperation) {
+                funded.execution.operation { funded.steps(256L) }
+            } else {
+                funded.steps(256L)
+            }
+            assertEquals(256L, fundedBudget.spent)
+
+            val tightBudget = ArithmeticBudget(ExecutionControl.Never, 50L)
+            val tight = PolynomialArithmetic(tightBudget).also { tightBudget.execution = it.execution }
+            assertFailsWith<PolynomialInterrupted> {
+                if (insideOperation) {
+                    tight.execution.operation { tight.steps(256L) }
+                } else {
+                    tight.steps(256L)
+                }
+            }
+            assertEquals(50L, tightBudget.spent)
+        }
+    }
+
     private fun fraction(value: Long): BigFraction = BigFraction.ofLong(value)
     private fun constant(value: Long): Polynomial = Polynomial.constant(fraction(value))
 }

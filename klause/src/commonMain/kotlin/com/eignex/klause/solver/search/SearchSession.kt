@@ -119,7 +119,10 @@ class SearchSession(
         learning.unassigned(variable)
         unassignListener?.onUnassign(variable, value)
     }
-    private val conflictAnalyzer = SearchConflictAnalyzer()
+    private val conflictAnalyzer = SearchConflictAnalyzer(
+        charge = { executionControls.cancellation.charge(it) },
+        cancelled = ::cancelled,
+    )
     private var clauseExchange: SearchClauseExchange? = null
     private var importingPeerClause = false
     private var checks = 0L
@@ -772,6 +775,10 @@ class SearchSession(
         val raw = namedExplanation(explanation)?.literals ?: return null
         return when (val outcome = conflictAnalyzer.analyze(raw, trail, bindingTop, ::reasonOf)) {
             SearchConflictAnalyzer.Outcome.Invalid -> null
+            SearchConflictAnalyzer.Outcome.Stopped -> {
+                requestCancellationPoll()
+                null
+            }
             SearchConflictAnalyzer.Outcome.Exhausted -> {
                 if (raw.isNotEmpty()) recordQueryRootConflict(SearchExplanation(IntArray(0)))
                 SearchConflictResolution.Exhausted

@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.util.ExecutionControl
@@ -470,5 +471,63 @@ class SearchRunCancellationTest {
         assertIs<SearchRunEvent.Paused>(run.next())
 
         assertEquals(2, checks)
+    }
+
+    @Test
+    fun `cancelled conflict analysis should pause without partial learning and finish on resume`() {
+        val chainLength = 512
+        for (leafConflict in listOf(false, true)) {
+            var cancelled = false
+            var interrupted = false
+            val component = object : SearchComponent {
+                override fun propagate(context: SearchContext): ComponentResult {
+                    if (context.boolValue(0) != true) return ComponentResult.Consistent
+                    for (i in 1..chainLength) {
+                        if (context.boolValue(i) == null) context.publish(Lit.make(i, true))
+                    }
+                    return if (leafConflict) {
+                        ComponentResult.Consistent
+                    } else {
+                        ComponentResult.Conflict(
+                            SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(chainLength, false))),
+                        )
+                    }
+                }
+
+                override fun check(context: SearchContext): ComponentCheck =
+                    if (leafConflict && context.boolValue(0) == true && context.boolValue(chainLength) == true) {
+                        ComponentCheck.Infeasible(
+                            SearchExplanation(intArrayOf(Lit.make(0, false), Lit.make(chainLength, false))),
+                        )
+                    } else {
+                        ComponentCheck.Feasible
+                    }
+
+                override fun reasonFor(literal: Int): SearchExplanation? {
+                    val variable = literal ushr 1
+                    if (variable !in 1..chainLength || literal != Lit.make(variable, true)) return null
+                    if (!interrupted) {
+                        interrupted = true
+                        cancelled = true
+                    }
+                    return SearchExplanation(intArrayOf(Lit.make(variable - 1, false), literal))
+                }
+            }
+            val session = initializedSession(component, cancellation = ExecutionControl { cancelled })
+            val run = session.openRun(
+                numBoolVars = 1,
+                candidateHints = SearchCandidateHints { true },
+                lifecycle = pauseOnCancellation,
+            )
+
+            assertIs<SearchRunEvent.Paused>(run.next())
+            assertEquals(0, session.learnedClauseCount)
+            cancelled = false
+
+            val satisfied = assertIs<SearchRunEvent.Satisfied>(run.next())
+            assertEquals(false, satisfied.model.valueOf(SearchBoolValue(0)))
+            assertEquals(1, session.learnedClauseCount)
+            assertEquals(SearchRunEvent.Exhausted, run.next())
+        }
     }
 }
