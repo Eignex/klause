@@ -3,7 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.bnb.executeFzn
+import com.eignex.klause.bnb.execute
 import com.eignex.klause.bnb.optimal
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
@@ -18,6 +18,7 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.solver.validation.acceptsPublished
 import com.eignex.klause.solver.validation.decimalValue
@@ -317,7 +318,14 @@ class FlatZincSolutionWriterTest {
         assertTrue(scope.acceptsPublished(program.problem, repaired, policy, ExecutionControl.Never))
 
         // Full numerical optimize + FlatZinc decimal rendering must succeed and prove z = 16.
-        val optimum = executeFzn(src, ExecutionOperation.OPTIMIZE).optimal()
+        val maximizeObj = assertNotNull(program.linearObjective()).negated()
+        val optimum = execute(
+            SourceAttachment(program.problem),
+            ExecutionOperation.OPTIMIZE,
+            5_000L,
+            maximizeObj,
+            maximize = true,
+        ).optimal()
         assertEquals(BigFraction.ofLong(16), optimum.value)
         val output = writeFlatZincSolution(program, optimum.assignment, outputObjective = true)
         assertTrue(output.contains("z = 16.0;"), output)

@@ -84,6 +84,7 @@ internal class LocalSearchProbe(
     internal var pickEvalWork: Long = 0L
         private set
     private var currentEvalWork: Long = 0L
+    private var inScoringPick: Boolean = false
 
     internal fun recordEvalWork(units: Int) {
         if (units <= 0) return
@@ -95,16 +96,21 @@ internal class LocalSearchProbe(
         if (units <= 0) return
         val amount = units.toLong()
         pickEvalWork = saturatedAdd(pickEvalWork, amount)
-        if (scoringWork == null) state.evalCheckpoint?.charge(amount)
+        if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(amount)
     }
 
     fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         scoring(cancellation, state.inspectionWork) {
             pickEvalWork = 0L
-            val timer = state.phaseTimer
-            if (cancellation.pollStop()) return null
-            val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
-            if (cancellation.pollStop()) null else selected
+            inScoringPick = true
+            try {
+                val timer = state.phaseTimer
+                if (cancellation.pollStop()) return null
+                val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
+                if (cancellation.pollStop()) null else selected
+            } finally {
+                inScoringPick = false
+            }
         }
 
     // Runs work outside a pick with cancellation as its scoring control, charging that control's accounting. Null when
@@ -389,7 +395,7 @@ internal class LocalSearchProbe(
             currentEvalWork = 0L
             if (work > 0L) {
                 pickEvalWork = saturatedAdd(pickEvalWork, work)
-                if (scoringWork == null) state.evalCheckpoint?.charge(work)
+                if (inScoringPick && scoringWork == null) state.evalCheckpoint?.charge(work)
             }
         }
     }

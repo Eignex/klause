@@ -289,7 +289,7 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
                 }
                 if (decided !is Completion.Witness) {
                     val work = (totalFlips - before).coerceAtLeast(1L)
-                    val multiplier = (1L + state.cost / state.tuning.infeasibleCompletionCostStep)
+                    val multiplier = (1L + state.violated.size.toLong() / state.tuning.infeasibleCompletionViolatedStep)
                         .coerceAtMost(state.tuning.infeasibleCompletionMaxMultiplier)
                     val baseDelay = saturatedMul(work, multiplier)
                     val substantiallyImproved = state.cost <= bestCompletionCost / 2L

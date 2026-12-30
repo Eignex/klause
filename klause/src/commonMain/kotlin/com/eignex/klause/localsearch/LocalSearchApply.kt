@@ -111,7 +111,7 @@ private inline fun LocalSearchState.refreshFactors(
             probe.recordCumulativeBeforeRefresh(factorId)
             updateViolation(factorId, applyToFactor(factorId))
         }
-        if (!probe.active && moveActive && touchedFactors.isNotEmpty()) {
+        if (!probe.active && !repairInitializing && moveActive && touchedFactors.isNotEmpty()) {
             evalCheckpoint?.charge(touchedFactors.size.toLong())
         }
         return
@@ -131,7 +131,7 @@ private inline fun LocalSearchState.refreshFactors(
     }
     if (!probe.active && touchedFactors.isNotEmpty()) {
         if (work != null) work.charge(touchedFactors.size.toLong())
-        else if (moveActive) evalCheckpoint?.charge(touchedFactors.size.toLong())
+        else if (!repairInitializing && moveActive) evalCheckpoint?.charge(touchedFactors.size.toLong())
     }
 }
 

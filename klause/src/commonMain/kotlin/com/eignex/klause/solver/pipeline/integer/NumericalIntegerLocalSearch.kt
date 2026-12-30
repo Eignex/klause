@@ -27,8 +27,8 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.RealToleranceScope
-import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
+import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
