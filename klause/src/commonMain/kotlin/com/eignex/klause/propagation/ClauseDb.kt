@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt

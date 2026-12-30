@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling

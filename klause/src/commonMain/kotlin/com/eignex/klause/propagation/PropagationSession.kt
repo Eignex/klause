@@ -12,6 +12,7 @@ import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PagedByteColumn

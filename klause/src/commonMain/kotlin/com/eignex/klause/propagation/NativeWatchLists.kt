@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.solver.search.ReclamationPreparation
 
 // Each literal borrows its original source range. Mutations use private replacement pages and overflow.
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {

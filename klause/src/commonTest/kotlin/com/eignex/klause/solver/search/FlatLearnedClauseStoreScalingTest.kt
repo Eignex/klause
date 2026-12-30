@@ -69,18 +69,18 @@ class FlatLearnedClauseStoreScalingTest {
         return result.toTypedArray()
     }
 
-    private fun unboundedBudget() = SharedReclamationBudget(
-        allowance = Long.MAX_VALUE,
-        scratchAllowance = Long.MAX_VALUE,
+    private fun unboundedBudget() = ReclamationPreparation(
+        maxWork = Long.MAX_VALUE,
+        maxScratchBytes = Long.MAX_VALUE,
         cancelled = { false },
         charge = {},
     )
 
     private fun stepReclamation(store: FlatLearnedClauseStore, allowance: Long) {
-        val budget = SharedReclamationBudget(allowance, Long.MAX_VALUE, { false }, {})
+        val budget = ReclamationPreparation(allowance, Long.MAX_VALUE, { false }, {})
         try {
             store.advanceReclamation(budget) {}
-        } catch (_: SharedReclamationBudget.Stopped) {
+        } catch (_: ReclamationPreparation.Deferred) {
             // Bounded window paused mid-reclamation.
         }
     }
@@ -92,7 +92,7 @@ class FlatLearnedClauseStoreScalingTest {
         val store = FlatLearnedClauseStore(0, WorkMeter { units ->
             charged += units
             remaining -= units
-            if (remaining < 0L) throw SharedReclamationBudget.Stopped()
+            if (remaining < 0L) throw ReclamationPreparation.Deferred
         })
 
         // Fill initial page-0 capacity and verify doubling page 0 stops cleanly before publishing id.
@@ -101,7 +101,7 @@ class FlatLearnedClauseStoreScalingTest {
         }
         val firstGrowthClause = intArrayOf(LEARNED_INITIAL_CLAUSE_CAPACITY * 2)
         remaining = 32L
-        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(firstGrowthClause, lbd = 1) }
+        assertFailsWith<ReclamationPreparation.Deferred> { store.add(firstGrowthClause, lbd = 1) }
         assertEquals(LEARNED_INITIAL_CLAUSE_CAPACITY, store.size)
         assertEquals(LEARNED_INITIAL_CLAUSE_CAPACITY, store.allocatedSlots)
 
@@ -124,7 +124,7 @@ class FlatLearnedClauseStoreScalingTest {
 
         val pageOneClause = intArrayOf(LEARNED_CLAUSE_PAGE_SIZE * 2, LEARNED_CLAUSE_PAGE_SIZE * 2 + 2)
         remaining = 256L
-        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(pageOneClause, lbd = 3) }
+        assertFailsWith<ReclamationPreparation.Deferred> { store.add(pageOneClause, lbd = 3) }
         assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.size)
         assertEquals(LEARNED_CLAUSE_PAGE_SIZE, store.allocatedSlots)
 
@@ -243,10 +243,10 @@ class FlatLearnedClauseStoreScalingTest {
         assertTrue(tailLookupWork > headLookupWork + count / 2)
 
         // A budget smaller than LEARNED_RETIRE_WORK stops before retiring or unlinking the tail clause.
-        assertFailsWith<SharedReclamationBudget.Stopped> {
+        assertFailsWith<ReclamationPreparation.Deferred> {
             store.retire(
                 ids[0],
-                SharedReclamationBudget(LEARNED_RETIRE_WORK - 1L, 64L, { false }, {}),
+                ReclamationPreparation(LEARNED_RETIRE_WORK - 1L, 64L, { false }, {}),
             )
         }
         assertFalse(store.isRetired(ids[0]))
@@ -255,15 +255,15 @@ class FlatLearnedClauseStoreScalingTest {
         // Retire tail, middle, and head entries each within a bounded per-clause budget.
         val retiredIndices = HashSet<Int>()
         for (i in 0 until count / 3) {
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
+            store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
         for (i in count / 2 until count / 2 + 50) {
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
+            store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
         for (i in count - 1 downTo count - 50) {
-            store.retire(ids[i], SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
+            store.retire(ids[i], ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
             retiredIndices.add(i)
         }
 
@@ -271,7 +271,7 @@ class FlatLearnedClauseStoreScalingTest {
         val distinctStore = FlatLearnedClauseStore(glueLbd = 0)
         repeat(retiredIndices.size) { i ->
             val id = distinctStore.add(intArrayOf(i * 4, i * 4 + 2), lbd = 4)
-            distinctStore.retire(id, SharedReclamationBudget(LEARNED_RETIRE_WORK, 64L, { false }, {}))
+            distinctStore.retire(id, ReclamationPreparation(LEARNED_RETIRE_WORK, 64L, { false }, {}))
         }
         assertTrue(store.signatureUnlinkVisits > 0L)
         assertTrue(store.signatureUnlinkVisits <= distinctStore.signatureUnlinkVisits)

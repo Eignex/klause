@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.util.collections.IntArrayList
 
 // The index drifts across snapshot / restore on purpose: the invariant is "watch is on a non-false literal",

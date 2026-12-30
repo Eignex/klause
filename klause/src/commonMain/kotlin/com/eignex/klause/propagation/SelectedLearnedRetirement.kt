@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ReclamationPreparation
+
 internal fun PropagationState.learnedAdmissionKey(index: Int): Long = learnedPolicy.admissionKeyOf(index)
 
 internal fun PropagationState.validateSelectedLearnedRetirement(index: Int): LearnedRetirementStatus? {
