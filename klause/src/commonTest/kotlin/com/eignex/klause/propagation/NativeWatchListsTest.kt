@@ -241,4 +241,107 @@ class NativeWatchListsTest {
             assertEquals(minOf(NATIVE_POSTING_SIZE, capacities[i - 1] * 2), capacities[i])
         }
     }
+
+    @Test
+    fun `split scan should read prefix and grown overflow postings in order`() {
+        val watches = NativeWatchLists(arrayOf(
+            Clause(intArrayOf(0, 2)),
+            Clause(intArrayOf(0, 4, 6)),
+        ), 8)
+        val overflow = LongArray(25) { packNativeWatch(it + 2, 6) }
+        for (entry in overflow) watches.append(0, entry)
+        val start = watches.sourceStart(0)
+        val capacity = watches.sourceCapacity(0, start)
+        val size = watches.sizeForScan(0, capacity)
+
+        assertNull(watches.borrowContiguous(0))
+        val scanned = LongArray(size) { watches.scanSplitPosting(0, it, start, capacity) }
+
+        val expected = longArrayOf(
+            packNativeWatch(0, 2, binary = true),
+            packNativeWatch(1, 4),
+        ) + overflow
+        assertContentEquals(expected, scanned)
+    }
+
+    @Test
+    fun `swap removing across split prefix and overflow should preserve remaining postings and retirement`() {
+        val watches = NativeWatchLists(arrayOf(
+            Clause(intArrayOf(0, 2)),
+            Clause(intArrayOf(0, 4)),
+        ), 8)
+        val firstOverflow = packNativeWatch(2, 6)
+        val secondOverflow = packNativeWatch(3, 6)
+        watches.append(0, firstOverflow)
+        watches.append(0, secondOverflow)
+        watches.markLearnedRetired(0)
+        watches.clearLearnedRetired(0)
+        val start = watches.sourceStart(0)
+        val capacity = watches.sourceCapacity(0, start)
+        val flat = watches.borrowContiguous(0)
+        assertNull(flat)
+
+        watches.swapRemoveScanned(0, 2, 4, capacity, flat)
+        assertEquals(3, watches.size(0))
+        assertEquals(secondOverflow, watches.scanSplitPosting(0, 2, start, capacity))
+
+        watches.markLearnedRetired(0)
+        watches.swapRemoveScanned(0, 0, 3, capacity, flat)
+        assertEquals(2, watches.size(0))
+        assertTrue(watches.sizeForScan(0, capacity) < 0)
+        assertEquals(secondOverflow, watches.scanSplitPosting(0, 0, start, capacity))
+        assertEquals(packNativeWatch(1, 4, binary = true), watches.scanSplitPosting(0, 1, start, capacity))
+
+        watches.swapRemoveScanned(0, 0, 2, capacity, flat)
+        assertEquals(1, watches.size(0))
+        assertEquals(1, watches.sizeForScan(0, capacity))
+        assertEquals(packNativeWatch(1, 4, binary = true), watches.scanSplitPosting(0, 0, start, capacity))
+    }
+
+    @Test
+    fun `truncating an unpromoted split list should compact overflow and release empty storage`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
+        val added = LongArray(40) { packNativeWatch(it + 1, 4) }
+        for (entry in added) watches.append(0, entry)
+        watches.markLearnedRetired(0)
+
+        watches.truncateTo(0, 3)
+
+        assertTrue(watches.sizeForScan(0) < 0)
+        assertContentEquals(
+            longArrayOf(packNativeWatch(0, 2, binary = true), added[0], added[1]),
+            LongArray(watches.size(0)) { watches[0, it] },
+        )
+
+        watches.truncateTo(0, 1)
+
+        assertEquals(1, watches.sizeForScan(0))
+        assertContentEquals(
+            longArrayOf(packNativeWatch(0, 2, binary = true)),
+            LongArray(watches.size(0)) { watches[0, it] },
+        )
+    }
+
+    @Test
+    fun `zero capacity overflow should borrow directly and trim after a large peak`() {
+        val watches = NativeWatchLists(emptyArray(), 8)
+        val entries = LongArray(130) { packNativeWatch(it, 4) }
+        for (entry in entries) watches.append(2, entry, Long.MAX_VALUE)
+        val peak = assertNotNull(watches.borrowContiguous(2))
+        assertTrue(peak.size >= 130)
+
+        watches.truncateTo(2, 10)
+        val shrunk = assertNotNull(watches.borrowContiguous(2))
+        assertTrue(shrunk.size < peak.size)
+        assertContentEquals(entries.copyOf(10), LongArray(watches.size(2)) { watches[2, it] })
+
+        for (index in 10 until 130) watches.append(2, entries[index], Long.MAX_VALUE)
+        val repeaked = assertNotNull(watches.borrowContiguous(2))
+        repeat(120) { watches.removeLast(2) }
+        assertTrue(watches.trimAfterFalseSweep(2, Long.MAX_VALUE) > 0L)
+        val trimmed = assertNotNull(watches.borrowContiguous(2))
+        assertTrue(trimmed.size < repeaked.size)
+        assertEquals(0L, watches.trimAfterFalseSweep(2, Long.MAX_VALUE))
+        assertContentEquals(entries.copyOf(10), LongArray(watches.size(2)) { watches[2, it] })
+    }
 }
