@@ -41,6 +41,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     // Direct per-literal overflow arrays eliminate multi-level page indirections during split scans.
     private var overflow: Array<LongArray?> = emptyArray()
     private var tailRetired = LongArray(holderCount)
+
     // Tracks live tail holders per 64-literal page so overflow setup work stays invariant to the flat layout.
     private var tailPageUsed = ByteArray(holderCount)
     private var learnedPrefixPages: Array<IntArray?>? = null
@@ -782,6 +783,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val TAIL_SHIFT = 6
         const val TAIL_SIZE = 1 shl TAIL_SHIFT
         const val TAIL_MASK = TAIL_SIZE - 1
+
         // Fixed logical block width for overflow work charging across flat backing arrays.
         const val OVERFLOW_WORK_PAGE_SHIFT = 4
         const val OVERFLOW_WORK_PAGE_SIZE = 1 shl OVERFLOW_WORK_PAGE_SHIFT
