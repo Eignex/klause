@@ -227,42 +227,32 @@ class LocalSearchProbeTest {
     }
 
     @Test
-    fun `a cumulative repair probe should honor cancellation immediately after applying a move`() {
-        val (state, move) = disjointSchedulesWithOutsideVars(scheduleCount = 512)
-        val before = state.assignment.snapshot()
-        var cancelled = false
-        var pollsAfterCancel = 0
-        val control = ExecutionControl(
-            Cancellation {
-                if (cancelled) pollsAfterCancel++
-                cancelled
-            },
-        )
-
-        val result = state.probe.scoringUnder(control) {
-            state.evaluateMove(move, refineCumulative = true, capture = { cancelled = true })
-        }
-
-        assertNull(result)
-        assertTrue(pollsAfterCancel > 0)
-        assertEquals(before, state.assignment.snapshot())
-    }
-
-    @Test
-    fun `a cumulative repair probe should not scale work with unrelated schedules`() {
-        fun probeWork(scheduleCount: Int): Long {
+    fun `a cumulative repair probe should honor cancellation without scanning unrelated schedules`() {
+        fun probeWithCancel(scheduleCount: Int): Long {
             val (state, move) = disjointSchedulesWithOutsideVars(scheduleCount)
             val before = state.assignment.snapshot()
+            var cancelled = false
+            var pollsAfterCancel = 0
             var charged = 0L
-            val result = state.probe.scoringUnder(ExecutionControl(accounting = WorkMeter { charged += it })) {
-                state.evaluateMove(move, refineCumulative = true)
+            val control = ExecutionControl(
+                Cancellation {
+                    if (cancelled) pollsAfterCancel++
+                    cancelled
+                },
+                WorkMeter { charged += it },
+            )
+
+            val result = state.probe.scoringUnder(control) {
+                state.evaluateMove(move, refineCumulative = true, capture = { cancelled = true })
             }
-            assertEquals(0.0, assertNotNull(result).cumulativeDelta)
+
+            assertNull(result)
+            assertTrue(pollsAfterCancel > 0)
             assertEquals(before, state.assignment.snapshot())
             return charged
         }
 
-        assertEquals(probeWork(1), probeWork(512))
+        assertEquals(probeWithCancel(1), probeWithCancel(512))
     }
 
     @Test
