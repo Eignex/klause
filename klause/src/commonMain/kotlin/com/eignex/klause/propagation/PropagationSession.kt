@@ -1499,10 +1499,8 @@ class PropagationSession private constructor(
             return LearnedRetirementResult(LearnedRetirementStatus.Deferred)
         }
         val budget = selectedRetirementBudget(owner, maxWork, maxScratchBytes, cancelled)
-        return owner.withLearnedOwnershipBudget(budget) {
-            owner.selectedRetirements.capture(index, expectedGeneration, budget, maxRetainedBytes,
-                owner::validateSelectedLearnedRetirement, owner::learnedAdmissionKey)
-        }
+        return owner.selectedRetirements.capture(index, expectedGeneration, budget, maxRetainedBytes,
+            owner::validateSelectedLearnedRetirement, owner::learnedAdmissionKey)
     }
 
     internal fun authorizeLearnedRetirement(

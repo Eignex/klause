@@ -13,7 +13,7 @@ internal abstract class DirectoryPage<P : DirectoryPage<P>> {
 // Pages that lost their last row, unlinked later within a bounded cleanup. A page refilled while it waits stays linked.
 internal class EmptyPages<P : DirectoryPage<P>>(
     private val unlink: (P) -> Unit,
-    private val directoryWork: (Int) -> Long = { 0L },
+    private val directoryWork: (Int) -> Long,
 ) {
     private var head: P? = null
     private var tail: P? = null
