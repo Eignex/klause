@@ -555,7 +555,11 @@ private class CompactScan(val interruptible: Boolean) {
     }
 
     private fun sumUntil(state: PropagationState, coeffs: LongArray, vars: IntArray, end: Int): Int {
-        for (i in scanned until end) {
+        var low = sumLo
+        var high = sumHi
+        var cursor = scanned
+        while (cursor < end) {
+            val i = cursor++
             val d = state.intDomains[vars[i]]
             val c = coeffs[i]
             val min = d.min
@@ -564,7 +568,7 @@ private class CompactScan(val interruptible: Boolean) {
             val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
             if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
                 productOverflow = true
-                return i + 1
+                break
             }
             val a = c * min
             val b = c * max
@@ -574,12 +578,14 @@ private class CompactScan(val interruptible: Boolean) {
                 termWidthOverflow = subOverflows(hi, lo)
                 if (!termWidthOverflow && hi - lo > maxTermWidth) maxTermWidth = hi - lo
             }
-            loOverflow = loOverflow || addOverflows(sumLo, lo)
-            hiOverflow = hiOverflow || addOverflows(sumHi, hi)
-            sumLo += lo
-            sumHi += hi
+            loOverflow = loOverflow || addOverflows(low, lo)
+            hiOverflow = hiOverflow || addOverflows(high, hi)
+            low += lo
+            high += hi
         }
-        return end
+        sumLo = low
+        sumHi = high
+        return cursor
     }
 
     // Skipping the second pass saves the reads but still owes its visit debits.
