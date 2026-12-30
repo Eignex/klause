@@ -97,7 +97,7 @@ class EngineTuningTest {
                 "presolve.probe-per-var=16",
                 "presolve.probe-total=200",
                 "presolve.pre-probing-lp-budget-divisor=8",
-                "presolve.integer-probe-budget-divisor=6",
+                "presolve.integer-probe-budget-divisor=4",
                 "presolve.compact-expansion-table-cap=1024",
             ),
         )
@@ -112,7 +112,7 @@ class EngineTuningTest {
             probeBudgetPerVar = 16,
             probeTotalBudget = 200,
             preProbingLpBudgetDivisor = 8L,
-            integerProbeBudgetDivisor = 6L,
+            integerProbeBudgetDivisor = 4L,
             compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
