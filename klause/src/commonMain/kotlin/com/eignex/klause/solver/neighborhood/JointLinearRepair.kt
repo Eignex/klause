@@ -71,7 +71,6 @@ internal class JointLinearRepair(
     private val onIncumbentUse: (() -> Unit)? = null,
     private val observeExternalIncumbents: Boolean = false,
     private val onComparison: ((JointRepairComparison) -> Unit)? = null,
-    onObservation: ((JointRepairObservation) -> Unit)? = null,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : NeighborhoodRepair, AutoCloseable {
     private class CheckedCenter(val sample: Sample, val value: BigFraction?)
@@ -82,11 +81,6 @@ internal class JointLinearRepair(
     private val budget = SourceLpBudget(maxOperations = params.sourceLpOperations,
         onWork = state.smt::observeSourceLp, funding = funding, lpTuning = tuning.lp)
     private val stages = linkedMapOf<String, Long>()
-    private val observation = onObservation?.let { JointRepairObservationCapture(budget, stop, it) }
-    private var proposalSequence = 0L
-    private var observationQuery = 0L
-    private var observedOperator = 0
-    private var observedSchedulingRound = 0L
     private var comparisonCount = 0
     private var conditionSequence = 0L
     private var importedCenter: Sample? = null
@@ -131,7 +125,7 @@ internal class JointLinearRepair(
             "jointRepairLpReuses" to authority.reuses,
             "jointRepairFundedWork" to funding.spent,
             "jointRepairFundedAllocation" to funding.allocated,
-        )).let { counters -> if (observation == null) counters else counters + observation.observations() }))
+        )))
 
     private fun observe(stage: String) {
         stages[stage] = (stages[stage] ?: 0) + 1
@@ -231,12 +225,6 @@ internal class JointLinearRepair(
             rootCoordinateCount = model.numIntVars,
             completionExhausted = { exhausted },
             centerPreparationPending = { rootPreparationPending },
-            onProposalOperator = observation?.let {
-                { operator, round ->
-                    observedOperator = operator
-                    observedSchedulingRound = round
-                }
-            },
             proposal = NeighborhoodProposal { centers, bools, count, round, radius, cutoff ->
                 val current = checkedExternalCenter(cutoff)
                 val pooled = current?.sample
@@ -252,15 +240,6 @@ internal class JointLinearRepair(
                 if (pooled != null) onIncumbentUse?.invoke()
                 requireNotNull(selection).propose(
                     from, pooled?.bools ?: bools, count, round, radius, limit)
-                    .also { condition ->
-                        if (observation != null) {
-                            proposalSequence++
-                            observationQuery = 0L
-                            observation.proposal(proposalSequence, observedOperator, observedSchedulingRound,
-                                round, count, if (pooled == null) "stored" else "checked-pooled",
-                                from, model.numIntVars, condition)
-                        }
-                    }
             },
         )
 
@@ -334,11 +313,6 @@ internal class JointLinearRepair(
     fun attempt(condition: NeighborhoodCondition, cancellation: ExecutionControl): JointRepairAttempt {
         val result = advanceAttempt(condition, cancellation)
         if (result.result != NeighborhoodResult.Paused) {
-            observation?.event(proposalSequence, observationQuery, "result", when (result.result) {
-                is NeighborhoodResult.Witness -> "checked-source-witness"
-                NeighborhoodResult.Refuted -> "regional-refutation"
-                else -> "undecided-${result.reason}"
-            })
             if (queryFreedIntegers > 2 && (result.result == NeighborhoodResult.Refuted ||
                     result.result is NeighborhoodResult.Witness)) {
                 observe("jointRepairLargerNeighborhoodCompletions")
@@ -364,7 +338,6 @@ internal class JointLinearRepair(
             if (reused) {
                 queryFreedIntegers = 0
                 observe("jointRepairRepeatedQueriesSkipped")
-                observation?.event(proposalSequence, 0L, "reuse", "checked-regional-refutation")
                 compare("reuse", "checked-refutation")
                 return JointRepairAttempt(NeighborhoodResult.Refuted, TerminationReason.SearchExhausted)
             }
@@ -375,9 +348,7 @@ internal class JointLinearRepair(
                 id < model.numIntVars && captured.upper[id] == value
             }
             pending = captured
-            if (onComparison != null || observation != null) conditionSequence++
-            observationQuery = conditionSequence
-            observation?.event(proposalSequence, observationQuery, "query", "opened")
+            if (onComparison != null) conditionSequence++
             compare("query", "opened", cutoff = condition.cutoff)
             val querySource = source.atScope(source.scope.copy(condition = bounds))
             queryRefutationKey = key
@@ -422,10 +393,6 @@ internal class JointLinearRepair(
             val mark = TimeSource.Monotonic.markNow()
             observe("jointRepairPublicationChecks")
             val checked = source.checkWitness(sample, verification)
-            observation?.event(proposalSequence, observationQuery, "publication", when {
-                checked != SourceEvidenceCheck.Checked -> "source-unchecked"
-                else -> "checked"
-            })
             stages["jointRepairPublicationNs"] = (stages["jointRepairPublicationNs"] ?: 0L) +
                 mark.elapsedNow().inWholeNanoseconds
             if (publicationLifetime == null && cancellation() && !stop()) {

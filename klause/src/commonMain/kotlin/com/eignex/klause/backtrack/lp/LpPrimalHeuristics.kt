@@ -5,8 +5,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.intdomain.ContiguousDomain
 import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
-import com.eignex.klause.lp.bounding.LpRootPointDisposition
-import com.eignex.klause.lp.bounding.LpRootPointStage
 import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
@@ -635,12 +633,7 @@ private fun LpEngine.solvePrimalRelaxation(
 ): FloatLpResult? {
     requireOpen()
     val model = relaxation.model
-    if (cancellation()) {
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.CANCELLED, model)
-        }
-        return null
-    }
+    if (cancellation()) return null
     if (ownsRootPrimalModel(model)) return solveRetainedPrimalRelaxation(model, cancellation, observeResult)
     val sameRootScope = !primal && isEngineRootScope(targetObjective, sourceProblem)
     val offered = rootSliceWorkAllowance()
@@ -652,9 +645,6 @@ private fun LpEngine.solvePrimalRelaxation(
                 rootRoundingWarmStart = RootRoundingWarmStart(targetObjective, relaxation, warm,
                     sourceProblem = sourceProblem)
             }
-        }
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ROOT_WORK, model)
         }
         return null
     }
@@ -669,7 +659,6 @@ private fun LpEngine.solvePrimalRelaxation(
     val simplex = newRootPrimalSolver(model, cancellation)
     return finishRootSolve(relaxation, simplex, simplex, simplex::lastMetrics, started, primal, sameRootScope,
         cancellation, observeResult) {
-        beginRootPointQuery(model)
         if (primal) simplex.solvePrimal(warm) else simplex.solve(warm)
     }
 }
@@ -697,7 +686,6 @@ private inline fun LpEngine.finishRootSolve(
     var outcome = "FAILED"
     try {
         val result = solve()
-        endRootPointQuery(relaxation.model, result)
         if (sameRootScope && result != null) {
             checkOrdinaryRootBound(relaxation, result, null, cancellation, recordContinued = true)
         }
@@ -745,14 +733,12 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
             relaxation, simplex, simplex, simplex::lastMetrics, started, primal = false, sameRootScope, cancellation,
             observeResult,
         ) {
-            beginRootPointQuery(model)
             simplex.solve(null)
         }
         openPendingRootSolve(relaxation, sourceProblem, resumable, invocation)
     }
     val solver = pending.solver
     val step = try {
-        beginRootPointQuery(model)
         pending.advance(quantum.coerceAtLeast(0L), cancellation)
     } catch (failure: Throwable) {
         val delta = solver.lastMetrics - pending.reported
@@ -767,7 +753,6 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
     pending.reported = actual
     if (step is LpSolveStep.Paused) {
         try {
-            endRootPointQuery(model, null)
             if (sameRootScope) {
                 checkOrdinaryRootBound(relaxation, null, solver, cancellation, recordContinued = true)
             }
@@ -795,21 +780,12 @@ private fun LpEngine.solveRetainedPrimalRelaxation(
     val started = TimeSource.Monotonic.markNow()
     var outcome = "RETAINED_DECLINED"
     val remaining = minOf(rootPrimalWorkBudget(), retainedRootRemainingWork())
-    if (remaining <= 0L) {
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ROOT_WORK, model)
-        }
-        return null
-    }
+    if (remaining <= 0L) return null
     val token = cancellation or ExecutionControl { retainedRootRemainingWork() <= 0L }
     try {
-        beginRootPointQuery(model)
         val attempt = propagator.solveFloat(token = token, queryAllowance = {
             minOf(rootPrimalWorkBudget(), retainedRootRemainingWork()).coerceAtLeast(1L)
         })
-        if (rootPointObservationEnabled) {
-            endRootPointQuery(model, attempt?.second, propagator.floatTermination)
-        }
         val result = attempt?.second
         val termination = propagator.floatTermination
         outcome = if (result?.optimal == true) "RETAINED_OPTIMAL" else {

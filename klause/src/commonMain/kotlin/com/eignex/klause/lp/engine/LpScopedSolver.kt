@@ -29,8 +29,6 @@ internal class LpScopedSolver(
     private var preparationAllocationLimit: Long = Long.MAX_VALUE,
     private val structuralPreparationAllowance: (() -> Long?)? = null,
 ) : AutoCloseable {
-    private val queryOwner = context.onQuery?.let { Any() }
-    private var querySequence = 0L
     private val continuationCache = LpExactContinuationCache()
     private val retainedFeasibilityBackoff = ExponentialAttemptBackoff(
         context.tuning.retainedFeasibilityBackoffThreshold,
@@ -757,7 +755,6 @@ internal class LpScopedSolver(
         lastResult = null
         lastMetrics = LpSolveMetrics()
         lastFloatTermination = null
-        val previous = solver
         if (!prepare(token)) return null
         val current = requireNotNull(solver)
         var solveStarted = false
@@ -769,7 +766,7 @@ internal class LpScopedSolver(
                     val queryAllowance = allowance ?: if (current is ComponentLpSolver) {
                         LpFloatAllowance(workLimit, iterationLimit)
                     } else null
-                    observeFloatQuery(current, current === previous, queryAllowance, token, LpQueryRoute.SCOPED_FLOAT)
+                    observeFloatQuery(current, queryAllowance, token)
                     when {
                         warm == null || current is ComponentLpSolver -> current.resolveBounds(queryAllowance)
                         allowance != null && current is PersistentLpSolver ->
@@ -813,7 +810,6 @@ internal class LpScopedSolver(
             if (workLimit > 0L) workLimit = maxOf(workLimit, allowance.work)
             if (iterationLimit > 0) iterationLimit = maxOf(iterationLimit, allowance.iterations)
         }
-        val previous = solver
         if (!prepare(token)) {
             discardFloatProgress()
             return null
@@ -844,8 +840,7 @@ internal class LpScopedSolver(
                 }
                 return null
             }
-            observeFloatQuery(current, current === previous, allowance, token,
-                LpQueryRoute.SCOPED_CONTINUATION, quantum.takeIf { it > 0L }, retainFundingStop)
+            observeFloatQuery(current, allowance, token)
             pending = PendingFloat(current.openSolve(allowance, retainFundingStop, warm), allowance)
             pendingFloat = pending
         }
@@ -876,22 +871,17 @@ internal class LpScopedSolver(
 
     private fun observeFloatQuery(
         current: RetainedLpSolver,
-        retained: Boolean,
         allowance: LpFloatAllowance?,
         token: ExecutionControl,
-        route: LpQueryRoute,
-        quantum: Long? = null,
-        retainFundingStop: Boolean = false,
     ) {
         val observer = context.onQuery ?: return
         val model = state.ownerWorkingModel(LpProjectionMeter(cancellation = token)) ?: return
-        check(querySequence < Long.MAX_VALUE) { "LP query sequence exhausted" }
-        val query = LpQueryObservation(checkNotNull(queryOwner), ++querySequence, model, retained,
-            allowance?.work ?: workLimit, null, 0.0, false, null,
+        val query = LpQueryObservation(
+            model,
+            allowance?.work ?: workLimit,
             if (current is ComponentLpSolverCapability) componentPricing() else pricing,
             if (componentAdmission == null) componentSplit else current is ComponentLpSolverCapability,
-            route, allowance != null, allowance?.iterations ?: iterationLimit, quantum, retainFundingStop,
-            refactorUpdateLimit, trackDegeneracy) { current.continuationBasis(model) }
+        )
         try {
             observer(query)
         } finally {

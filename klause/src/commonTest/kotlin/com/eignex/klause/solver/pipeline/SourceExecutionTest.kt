@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -12,18 +11,10 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.LinearSourceObjective
-import com.eignex.klause.ir.LinearSourceProblem
-import com.eignex.klause.ir.LinearSourceRow
-import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.sourceTerms
-import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.engine.LpExactCapture
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.projection.FactorProjectionProviders
@@ -37,7 +28,6 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.execution.RouteWork
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
-import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertFinite
@@ -63,7 +53,6 @@ import com.eignex.klause.solver.pipeline.polynomial.sourceVerificationReason
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
-import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
@@ -106,49 +95,6 @@ class SourceExecutionTest {
         request: SourceExecutionRequest,
         callbacks: SourceExecutionCallbacks = SourceExecutionCallbacks(),
     ) = SourceSetup.execute(request, callbacks)
-
-    @Test
-    fun `mixed source observations should retain the selected native worker binding`() {
-        val source = LinearSourceProblem(listOf(
-            sourceVariable("i", true, 0L, 1L),
-            sourceVariable("r", false, 0L, 1L),
-            sourceVariable("s", false, 0L, 1L),
-        ), listOf(LinearSourceRow(List(3) { LinearSourceTerm(it, SemanticRational.ONE) },
-            lower = SemanticRational.ONE)),
-            LinearSourceObjective(sourceTerms(1 to 1L, 2 to 1L)))
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-        val workers = mutableListOf<String>()
-        val captures = mutableListOf<Pair<Long, ByteArray>>()
-        val guidanceWorkers = mutableListOf<String>()
-        val guidanceKinds = mutableListOf<PooledGuidanceKind>()
-        val request = SourceExecutionRequest(invocation,
-            SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioLpCeiling = LpConfig.OFF),
-            ExecutionOptions.parse(listOf("bt-arm=conflictDriven", "bt=1", "ls=0")),
-            presolveConfig = PresolveConfig.NONE, cores = 1).withPortfolioLpQueryObserver { worker, _, query ->
-            workers += worker
-            captures += query.pricing.tieSeed to assertNotNull(query.captureExactWithin(
-                "source-query", 4096, 65_536, 4096, ExecutionControl.Never))
-        }.withPortfolioGuidanceObserver { worker, observation ->
-            guidanceWorkers += worker
-            guidanceKinds += observation.kind
-        }
-
-        val result = assertFinite(SourceSetup.execute(request))
-
-        assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(result.outcome).verdict)
-        assertTrue(workers.isNotEmpty())
-        assertTrue(workers.all { it == "bt/conflictDriven" })
-        assertEquals(workers.size, captures.size)
-        assertTrue(guidanceWorkers.isNotEmpty())
-        assertTrue(guidanceWorkers.all { it == "bt/conflictDriven" })
-        assertTrue(PooledGuidanceKind.LOCAL in guidanceKinds)
-        for ((seed, bytes) in captures) {
-            val captured = LpExactCapture.decode(bytes)
-            assertEquals("source-query", captured.settings.label)
-            assertEquals(seed, captured.settings.seed)
-            assertTrue(bytes.size <= 65_536)
-        }
-    }
 
     @Test
     fun `polynomial source encoder rebuilding should retain its containing work`() {

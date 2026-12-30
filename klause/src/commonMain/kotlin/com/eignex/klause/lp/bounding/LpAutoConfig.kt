@@ -52,7 +52,6 @@ internal data class LpAdmission(
     val explicitBounding: Boolean,
     val plan: LpPlan,
     val elementIndexes: Set<Int>? = null,
-    val observation: LpRootAdmissionObservation? = null,
 )
 
 /**
@@ -134,7 +133,6 @@ object LpAutoConfig {
         base: LpPlan,
         objective: LinearObjective? = null,
         sourcePreparation: LpSourcePreparation = config.sourcePreparation ?: base.sourcePreparation,
-        captureAdmission: Boolean = false,
         tuning: LpTuning = LpTuning.DEFAULT,
         observe: ((LpAdmission) -> Unit)? = null,
     ): LpPlan {
@@ -341,30 +339,8 @@ object LpAutoConfig {
                 base.energeticEvery
             },
         )
-        val observation = if (captureAdmission) {
-            LpRootAdmissionObservation(
-                disposition = if (plan.bounding) LpRootAdmissionDisposition.ADMITTED
-                else LpRootAdmissionDisposition.NOT_CONSIDERED,
-                emphasis = config.emphasis,
-                estimatedRows = rows,
-                estimatedColumns = baseCols,
-                estimatedCells = cells,
-                baseCellCap = baseCap,
-                boundingPermitted = boundingPermitted,
-                structurallyApplicable = structApplicable,
-                resolvedBounding = plan.bounding,
-                resolvedProbe = plan.probe,
-                resolvedBranching = plan.branching,
-                resolvedComponentOwnership = plan.componentOwnership,
-                resolvedLbTreeSearch = plan.lbTreeSearch,
-                resolvedRootMaxWork = plan.rootMaxWork,
-                resolvedBoundMaxDepth = plan.boundMaxDepth,
-                resolvedRootWorkFraction = plan.rootWorkFraction,
-                resolvedLpWorkBudgetFraction = plan.lpWorkBudgetFraction,
-            )
-        } else null
         observe?.invoke(LpAdmission(rows, baseCols, cells, structApplicable, boundingPermitted, base.bounding, plan,
-            if (base.element) null else selection.elementIndexes.toSet(), observation))
+            if (base.element) null else selection.elementIndexes.toSet()))
         return plan
     }
 

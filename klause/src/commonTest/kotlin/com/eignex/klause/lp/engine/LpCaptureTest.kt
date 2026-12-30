@@ -3,135 +3,16 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LpCaptureTest {
-    @Test
-    fun `bounded exact encoding should retain the complete wire format`() {
-        val model = assertNotNull(LpBuilder().apply { addVar(0L, 3L, cost = 1L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val capture = LpExactCapture.capture(model, LpReplaySettings("bounded", 1L), emptyList())
-
-        val bytes = assertNotNull(capture.encodeWithin(4096, 65_536, ExecutionControl.Never))
-
-        assertContentEquals(capture.encode(), bytes)
-        assertContentEquals(bytes, LpExactCapture.decode(bytes).encode())
-    }
-
-    @Test
-    fun `bounded exact encoding should withhold partial or cancelled payloads`() {
-        val model = assertNotNull(LpBuilder().apply { addVar(0L, 3L, cost = 1L) }
-            .build(Sense.MINIMIZE).authoritativeModel())
-        val capture = LpExactCapture.capture(model, LpReplaySettings("bounded", 1L), emptyList())
-
-        assertNull(capture.encodeWithin(0, 65_536, ExecutionControl.Never))
-        assertNull(capture.encodeWithin(4096, 8, ExecutionControl.Never))
-        assertNull(capture.encodeWithin(4096, 65_536, ExecutionControl { true }))
-    }
-
-    @Test
-    fun `mixed structural capture should restore scoped rows without dropping permanent definitions`() {
-        val source = assertNotNull(
-            LpBuilder().apply { addVar(0L, 3L, cost = 1L) }
-                .build(Sense.MINIMIZE).authoritativeModel(),
-        )
-        val rows = listOf(scopedRow(0L, 0 to -1L, rhs = -1L), scopedRow(1L, 0 to -1L, rhs = -2L))
-        val capture = LpExactCapture.capture(
-            source,
-            persistentReplay("mixed-rows"),
-            listOf(
-                LpExactReplayEvent.Push(),
-                LpExactReplayEvent.Extend(emptyList(), rows, true, setOf(0L)),
-                LpExactReplayEvent.Solve(),
-                LpExactReplayEvent.Pop(0),
-                LpExactReplayEvent.Solve(),
-            ),
-        )
-
-        val decoded = LpExactCapture.decode(capture.encode())
-        val report = LpExactReplay.replay(decoded)
-
-        assertContentEquals(capture.encode(), decoded.encode())
-        assertEquals(setOf(0L), (decoded.events[1] as LpExactReplayEvent.Extend).permanentRows)
-        assertTrue(report.steps.all { it.accepted })
-        assertEquals(listOf(BigFraction.ofLong(2L), BigFraction.ONE), report.steps.mapNotNull { it.result?.lowerBound })
-    }
-
-    @Test
-    fun `structural capture should replay new columns with exact origins costs and row guards`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val source = exactModel(listOf(exactColumn(0L, 1L)), costs = longArrayOf(1L))
-        val column = LpStructuralColumn(
-            ExactLpColumn(ExactLpBounds(ExactLpSide(zero), ExactLpSide(one)), third, false, 7),
-            third,
-        )
-        val row = LpScopedRow(
-            5,
-            listOf(0 to third, 1 to one),
-            one,
-            exactColumn(0L),
-            guardedRow(11),
-        )
-        val capture = LpExactCapture.capture(
-            source,
-            persistentReplay("structural-extension"),
-            listOf(LpExactReplayEvent.Push(), LpExactReplayEvent.Extend(listOf(column), listOf(row), true)),
-        )
-
-        val decoded = LpExactCapture.decode(capture.encode())
-        val report = LpExactReplay.replay(decoded)
-
-        assertContentEquals(capture.encode(), decoded.encode())
-        assertNull(report.declinedEventIndex)
-        val state = report.steps.last().state
-        assertEquals(column.column, state.baseModel.column(1))
-        assertEquals(third, state.model.objective.cost(1))
-        assertEquals(row.metadata, state.model.row(0))
-        assertEquals(5L, state.rows.row(0).id)
-    }
-
-    @Test
-    fun `scoped row replay should retain fractional coefficients and signed zero`() {
-        val zero = ExactLpNumber.of(0L)
-        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val negativeZero = ExactLpNumber.ofIeee(-0.0)
-        val source = assertNotNull(LpBuilder().apply {
-            addVar(0L, 3L)
-            addVar(0L, 3L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
-        val columns = intArrayOf(0, 1)
-        val coefficients = arrayOf(third, negativeZero)
-        val terms = ExactLpRowTerms.fromColumns(columns) { coefficients[it] }
-        val row = LpScopedRow(0L, terms, zero, exactColumn())
-        columns.reverse()
-        coefficients.reverse()
-        val capture = LpExactCapture.capture(
-            source,
-            persistentReplay("scoped-row-terms"),
-            listOf(LpExactReplayEvent.Append(row, false)),
-        )
-
-        val decoded = LpExactCapture.decode(capture.encode())
-        val report = LpExactReplay.replay(decoded)
-
-        assertContentEquals(capture.encode(), decoded.encode())
-        assertNull(report.declinedEventIndex)
-        val model = report.steps.single().state.baseModel
-        assertEquals(ExactLpEntry(0, third), model.entries(0).single())
-        assertEquals(ExactLpEntry(0, negativeZero), model.entries(1).single())
-    }
-
     @Test
     fun `row state keys should distinguish identity lifetime tombstones and retired high water`() {
         val source = exactModel(listOf(exactColumn(), exactColumn()), rhs = longArrayOf(0L))
@@ -148,75 +29,6 @@ class LpCaptureTest {
             assertFalse(original.fullAuthorityEquals(variant))
             assertFalse(key.contentEquals(assertNotNull(LpExactCapture.stateKey(variant))))
         }
-    }
-
-    @Test
-    fun `exact capture should preserve all numeric and source authority`() {
-        val third = ExactLpNumber.of(BigFraction.of(BIG_ONE, bigIntOf(3)))
-        val negativeZero = ExactLpNumber.ofIeee(-0.0)
-        val premises = ExactLpPremises(listOf(ExactLpPremise(7, true, third)), listOf(11, -13))
-        val model = ExactLpModel(
-            listOf(listOf(ExactLpEntry(0, third)), listOf(ExactLpEntry(0, ExactLpNumber.ofIeee(0.1)))),
-            listOf(third),
-            listOf(
-                ExactLpColumn(ExactLpBounds(), third, integral = false, tag = 17),
-                exactColumn(negativeZero, negativeZero),
-                ExactLpColumn(ExactLpBounds(ExactLpSide(third, strict = true, premises))),
-            ),
-            listOf(ExactLpRow(global = false, strict = true, premises)),
-            ExactLpObjective(listOf(third, negativeZero, third), third, third, third, Sense.MAXIMIZE),
-        )
-        val basis = Basis(intArrayOf(2), arrayOf(VarStatus.FREE, VarStatus.FIXED, VarStatus.BASIC), false)
-        val events = listOf(
-            LpExactReplayEvent.Push(),
-            LpExactReplayEvent.Assert(0, false, ExactLpSide(third, true, premises), 29L),
-            LpExactReplayEvent.Objective(model.objective),
-            LpExactReplayEvent.Recenter(listOf(third, negativeZero)),
-            LpExactReplayEvent.Solve(basis),
-            LpExactReplayEvent.Pop(0),
-        )
-        val capture = LpExactCapture.capture(model, LpReplaySettings("exact", 31L), events)
-        basis.status[0] = VarStatus.AT_LOWER
-
-        val decoded = LpExactCapture.decode(capture.encode())
-
-        assertTrue(model.sameAuthority(decoded.model))
-        assertContentEquals(capture.encode(), decoded.encode())
-        val restoredBasis = assertNotNull((decoded.events[4] as LpExactReplayEvent.Solve).warm)
-        assertEquals(VarStatus.FREE, restoredBasis.status[0])
-        assertEquals(VarStatus.FIXED, restoredBasis.status[1])
-        restoredBasis.status[0] = VarStatus.AT_UPPER
-        assertEquals(VarStatus.FREE, assertNotNull((decoded.events[4] as LpExactReplayEvent.Solve).warm).status[0])
-        assertEquals((-0.0).toRawBits(), decoded.model.column(1).bounds.lower?.number?.ieeeBits)
-    }
-
-    @Test
-    fun `exact capture should decode versions 2 3 and 5 and reject version 4`() {
-        val model = exactModel(listOf(exactColumn(0L)))
-        val bytes = LpExactCapture.capture(model, LpReplaySettings("versions", 0L), listOf(LpExactReplayEvent.Push()))
-            .encode()
-
-        for (version in listOf(2, 3, 5)) {
-            val decoded = LpExactCapture.decode(bytes.copyOf().also { it[11] = version.toByte() })
-            assertTrue(model.sameAuthority(decoded.model))
-        }
-        assertFails { LpExactCapture.decode(bytes.copyOf().also { it[11] = 4 }) }
-    }
-
-    @Test
-    fun `exact capture should reject unknown format and event versions`() {
-        val model = exactModel(listOf(exactColumn(0L)))
-        val bytes = LpExactCapture.capture(
-            model,
-            LpReplaySettings("version", 0L),
-            listOf(LpExactReplayEvent.Push()),
-        ).encode()
-        val badFormat = bytes.copyOf().also { it[11] = 99 }
-        val badEvent = bytes.copyOf().also { it[it.lastIndex] = 99 }
-
-        assertFails { LpExactCapture.decode(badFormat) }
-        assertFails { LpExactCapture.decode(badEvent) }
-        assertFails { LpExactCapture.decode(bytes + byteArrayOf(1)) }
     }
 
     @Test
@@ -345,9 +157,6 @@ class LpCaptureTest {
             ),
         )
     }
-
-    private fun persistentReplay(name: String): LpReplaySettings =
-        LpReplaySettings(name, 1L, componentSplit = false, solverKind = LpReplaySolverKind.PERSISTENT)
 
     private fun assertModelEquals(expected: LpModel, actual: LpModel) {
         assertEquals(expected.n, actual.n)

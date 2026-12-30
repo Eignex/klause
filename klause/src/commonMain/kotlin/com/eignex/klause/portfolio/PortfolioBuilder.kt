@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.config.pipelineConfigError
@@ -15,13 +14,10 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -111,11 +107,7 @@ object PortfolioBuilder {
         onEvent: ((worker: String, event: SearchEvent) -> Unit)?,
         profile: ProblemProfile,
         sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
-        onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
         acceptedIncumbents: IncumbentSource<Sample, Double>? = null,
-        onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-        onSession: ((String, PropagationSession) -> Unit)? = null,
-        onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
         weightedSource: WeightedClauseSource? = null,
         weightedCancellation: ExecutionControl = ExecutionControl.Never,
         scorer: ObjectiveScorer? = null,
@@ -229,11 +221,7 @@ object PortfolioBuilder {
                     .withCoreRefinement(scenario.coreRefinement)
                 val configured = when (tuned) {
                     is BacktrackWorkerConfig -> tuned
-                        .let { if (onLpQuery != null) it.withLpQueryObserver(onLpQuery) else it }
-                        .let { if (onGuidance != null) it.withGuidanceObserver(onGuidance) else it }
-                        .let { if (onRootPoint != null) it.withRootPointObserver(onRootPoint) else it }
                         .withBnbTuning(bnbTuning).withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
-                        .let { if (onSession != null) it.withSessionObserver(onSession) else it }
                     is CoreGuidedWorkerConfig -> tuned.withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                     is LocalSearchWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
                         .withLpEngineTuning(lpTuning.engine)

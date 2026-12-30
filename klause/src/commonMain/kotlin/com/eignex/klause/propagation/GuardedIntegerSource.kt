@@ -146,10 +146,7 @@ internal class GuardedIntegerSource(
 ) {
     private var validated: MutableIntObjectMap<IntegerSourceRow>? = null
 
-    private fun decline(cause: String, factorId: Int): Nothing? {
-        state.arithmeticLearningTrace?.record("integer.source-decline.$cause", factorId.toLong())
-        return null
-    }
+    private fun decline(cause: String, factorId: Int): Nothing? = null
 
     fun source(factorId: Int, trail: Int = state.undo.size, forBoundReason: Boolean = false): IntegerSourceRow? {
         budget.spend()
@@ -171,14 +168,8 @@ internal class GuardedIntegerSource(
                     state.cutoffReasonDeclined = true
                     return decline("cutoff-binding", factorId)
                 }
-                cutoff.linear?.let {
-                    state.arithmeticLearningTrace?.record("integer.cutoff-source", factorId.toLong())
-                    return IntegerSourceRow(it)
-                }
-                cutoff.toIntegerConflictRow(budget)?.let {
-                    state.arithmeticLearningTrace?.record("integer.cutoff-source", factorId.toLong())
-                    return IntegerSourceRow(it)
-                }
+                cutoff.linear?.let { return IntegerSourceRow(it) }
+                cutoff.toIntegerConflictRow(budget)?.let { return IntegerSourceRow(it) }
                 return decline("objective-cutoff-unbound", factorId)
             }
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator

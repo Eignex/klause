@@ -1,14 +1,9 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.TheoryParams
@@ -18,18 +13,8 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.PreparedSourceInvocation
-import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.ExecutionControl
-
-// Diagnostic observers of one finite portfolio, each absent unless a caller attached it.
-internal data class PortfolioObservers(
-    val onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    val onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    val onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    val onSession: ((String, PropagationSession) -> Unit)? = null,
-    val onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
-)
 
 /** Typed execution controls for one already captured source invocation. */
 class SourceExecutionRequest private constructor(
@@ -59,50 +44,10 @@ class SourceExecutionRequest private constructor(
     val policy: SourceExecutionPolicy = SourceExecutionPolicy(explicitPresolve = presolveConfig != null),
     /** Whether the selected preparation phase returns diagnostics without constructing search workers. */
     val prepareOnly: Boolean = false,
-    internal val observers: PortfolioObservers = PortfolioObservers(),
     internal val tuning: EngineTuning = EngineTuning.DEFAULT,
     // Whether the search the source brings itself runs beside the engines.
     internal val sourceArm: Boolean = true,
 ) {
-    internal fun withPortfolioRootPointObserver(
-        observer: (String, LpRootPointObservation) -> Unit,
-    ): SourceExecutionRequest = observingMixed("root point", observers.copy(onRootPoint = observer))
-
-    internal fun withPortfolioLpQueryObserver(
-        observer: (String, Double?, LpQueryObservation) -> Unit,
-    ): SourceExecutionRequest = observingMixed("LP query", observers.copy(onLpQuery = observer))
-
-    internal fun withPortfolioGuidanceObserver(
-        observer: (String, PooledGuidanceObservation) -> Unit,
-    ): SourceExecutionRequest = observingMixed("guidance", observers.copy(onGuidance = observer))
-
-    internal fun withPortfolioJointRepairObserver(
-        observer: (String, Long, JointRepairObservation) -> Unit,
-    ): SourceExecutionRequest = observingMixed("joint repair", observers.copy(onJointRepair = observer))
-
-    internal fun withPortfolioSessionObserver(
-        observer: (String, PropagationSession) -> Unit,
-    ): SourceExecutionRequest {
-        require(cores == 1 && invocation.request.engine in setOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED) &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "native session observation requires single-core finite portfolio execution"
-        }
-        return withObservers(observers.copy(onSession = observer))
-    }
-
-    private fun observingMixed(kind: String, observers: PortfolioObservers): SourceExecutionRequest {
-        require(invocation.request.engine == FiniteEngine.MIXED &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "$kind observation requires mixed finite source execution"
-        }
-        return withObservers(observers)
-    }
-
-    private fun withObservers(observers: PortfolioObservers): SourceExecutionRequest =
-        SourceExecutionRequest(invocation, finiteRequest, theory, polynomial, cores, presolveConfig,
-            presolveCancellation, presolveBudget, nonlinearInteger, transcendental, nodeBudget, policy,
-            prepareOnly, observers, tuning, sourceArm)
-
     internal fun withValidationCancellation(stop: ExecutionControl): SourceExecutionRequest {
         val boundedPolynomial = polynomial.copy(cancellation = polynomial.cancellation or stop)
         return SourceExecutionRequest(invocation, finiteRequest,
@@ -112,7 +57,7 @@ class SourceExecutionRequest private constructor(
                 it.copy(polynomial = it.polynomial.copy(cancellation = it.polynomial.cancellation or stop))
             },
             transcendental?.let { it.copy(cancellation = it.cancellation or stop) }, nodeBudget, policy,
-            prepareOnly, observers, tuning, sourceArm)
+            prepareOnly, tuning, sourceArm)
     }
 
     /**

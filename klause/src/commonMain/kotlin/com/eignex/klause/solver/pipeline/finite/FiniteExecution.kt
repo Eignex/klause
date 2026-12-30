@@ -23,7 +23,6 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
-import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -63,7 +62,6 @@ internal fun FinitePipeline.solve(
     callbacks: FiniteSolveCallbacks,
     lpSolveContext: LpSolveContext,
     numericalCompanions: TheoryParams? = null,
-    observers: PortfolioObservers = PortfolioObservers(),
     // Limits of the arms the source brings itself, or null to leave them out.
     sourceArmParams: TheoryParams? = null,
 ): FiniteSolveResult {
@@ -241,7 +239,6 @@ internal fun FinitePipeline.solve(
             onPortfolioEvent = request.onPortfolioEvent,
             onPortfolioFault = request.onPortfolioFault,
             lpSolveContext = lpSolveContext,
-            observers = observers,
             toleranceCheck = sourceCheck?.let { check ->
                 val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
                 val acceptance = check as? FiniteSourceAcceptance

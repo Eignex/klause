@@ -1029,13 +1029,12 @@ private fun FiniteExecutionRequest.separable(): Boolean {
         optimize && objective == null
     }
     if (sourceControls != null || invalidObjective ||
-        numericalRepairCheck != null || observers.onSession != null || observers.onRootPoint != null ||
-        observers.onJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
+        numericalRepairCheck != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
     val options = executionOptions.bound
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
         options[ExecutionOption.maxInstructions] == null && options[ExecutionOption.maxFlips] == null &&
-        options[ExecutionOption.portfolioWork] == null && options[ExecutionOption.alnsIterations] == null
+        options[ExecutionOption.portfolioWork] == null
 }
 
 private fun FiniteExecutionRequest.child(
@@ -1074,7 +1073,6 @@ private fun FiniteExecutionRequest.child(
         sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
-        observers = observers,
         sourceArms = state.sourceArms,
     )
 }

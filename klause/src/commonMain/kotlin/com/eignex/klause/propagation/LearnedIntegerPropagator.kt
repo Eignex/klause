@@ -89,7 +89,6 @@ internal class LearnedIntegerPropagator(
         } finally {
             if (!initial && (!consistent || state.propagations != propagationsBefore)) {
                 state.integerRowPostInitialUsefulFires++
-                state.arithmeticLearningTrace?.laterUse(factorId, state.currentLevel)
             }
             state.integerRowPropagationWork += state.work - workBefore
             if (!wordSafe) state.integerRowWidePropagationWork += state.work - workBefore

@@ -1209,9 +1209,8 @@ class PropagationSession private constructor(
     internal fun addLearnedIntegerRow(
         row: IntegerConflictRow,
         lbd: Int,
-        captureAttachment: Boolean = false,
     ): PropagationResult =
-        registerAndPropagate(base = state.undoTop, attachmentStage = if (captureAttachment) "row" else null) {
+        registerAndPropagate(base = state.undoTop) {
             val before = state.work
             try {
                 state.addLearnedIntegerRow(row, lbd)
@@ -1222,11 +1221,10 @@ class PropagationSession private constructor(
 
     internal fun addLearnedIntegerRow(learned: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow): PropagationResult {
         val publicationBase = state.undoTop
-        val capture = state.arithmeticLearningTrace?.beginIntegerAttachment(state, decisionLevel) == true
-        val result = addLearnedIntegerRow(learned.row, learned.lbd, capture)
+        val result = addLearnedIntegerRow(learned.row, learned.lbd)
         if (result is PropagationResult.Unsat || fixpointCancelled) return result
         val fallback = learned.fallbackClause
-        return registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
+        return registerAndPropagate(base = publicationBase) {
             state.addLearnedLiterals(fallback.literals, fallback.lbd)
         }
     }
@@ -1254,7 +1252,6 @@ class PropagationSession private constructor(
 
     private inline fun registerAndPropagate(
         base: Int,
-        attachmentStage: String? = null,
         reportImplied: Boolean = true,
         register: () -> Int,
     ): PropagationResult {
@@ -1266,13 +1263,7 @@ class PropagationSession private constructor(
             state.runCancelled = true
             return PropagationResult.Implied.EMPTY
         }
-        val propagationBase = if (attachmentStage != null) state.undoTop else 0
         val conflict = state.runToFixpoint(allFactors = false, initialFactor = newFid, cancellation = cancellation)
-        if (attachmentStage != null) {
-            state.arithmeticLearningTrace?.attachmentStage(
-                state, propagationBase, newFid, conflict != null, attachmentStage,
-            )
-        }
         if (conflict != null) return revertAndUnsat(conflict)
         // The asserted facts are implied by the decisions up to this level, so they join its baseline. Otherwise
         // the next failed pin's revert rewinds them while the constraint stays registered, and search can

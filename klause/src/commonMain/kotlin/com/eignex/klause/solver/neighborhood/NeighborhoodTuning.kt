@@ -34,9 +34,3 @@ internal const val REPAIR_DIVE_NODE_SLACK: Int = 64
 internal const val REPAIR_DIVE_MAX_BACKTRACKS: Int = 16
 internal const val REPAIR_MAX_STALLED_CAPTURES: Int = 4
 internal const val REPAIR_PRE_INCUMBENT_MAX_FAILED_PROPOSALS: Int = 64
-
-// Diagnostic record of joint repair: exceeding any cap drops further diagnostic records without affecting search.
-internal const val REPAIR_OBSERVATION_MAX_RECORDS: Int = 64
-internal const val REPAIR_OBSERVATION_MAX_ENTRIES: Int = 16_384
-internal const val REPAIR_OBSERVATION_MAX_BYTES: Long = 1_048_576L
-internal const val REPAIR_OBSERVATION_MAX_SCALAR_BITS: Int = 4096

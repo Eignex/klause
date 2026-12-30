@@ -1,33 +1,11 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.util.ExecutionControl
-
 // A double view preserves the IEEE bits presented to the engine; it does not reconstruct source decimal or
 // rational input.
 internal enum class LpNumericAuthority(val wireCode: Int) {
     LONG_EXACT(1),
     IEEE754_BITS_SOURCE_RATIONAL_ABSENT(2),
 }
-
-internal enum class LpReplaySolverKind(val wireCode: Int) {
-    GENERAL(1),
-    TABLEAU(2),
-    PERSISTENT(3),
-}
-
-// A replay creates exactly one engine, whose basis and factors its events reuse. `cancellationPollLimit` is the
-// deterministic token, zero meaning never cancel.
-internal class LpReplaySettings(
-    val label: String,
-    val seed: Long,
-    val solverKind: LpReplaySolverKind = LpReplaySolverKind.GENERAL,
-    val componentSplit: Boolean = true,
-    val cancellationPollLimit: Int = 0,
-    val pivotLimit: Int = 0,
-    val workLimit: Long = 0L,
-    val refactorUpdateLimit: Int = LpEngineTuning.DEFAULT.defaultRefactorUpdateLimit,
-    val trackDegeneracy: Boolean = false,
-)
 
 // The CSC is independent of the Long placeholder CSC because a real-only coefficient can be absent from the integer
 // view; both keep ascending rows. Exact values of shifted entries that rounded travel with the bits, so a restored
@@ -293,18 +271,6 @@ private fun LpCapturedDoubleView.validate(n: Int, m: Int, numVars: Int) {
     }
 }
 
-private fun LpReplaySettings.copy(): LpReplaySettings = LpReplaySettings(
-    label,
-    seed,
-    solverKind,
-    componentSplit,
-    cancellationPollLimit,
-    pivotLimit,
-    workLimit,
-    refactorUpdateLimit,
-    trackDegeneracy,
-)
-
 private fun requireStrictlyAscendingRows(colPtr: IntArray, rowIdx: IntArray, label: String) {
     for (column in 0 until colPtr.lastIndex) {
         for (position in colPtr[column] + 1 until colPtr[column + 1]) {
@@ -318,132 +284,18 @@ private fun requireStrictlyAscendingRows(colPtr: IntArray, rowIdx: IntArray, lab
 private fun DoubleArray.toRawBitsArray(): LongArray = LongArray(size) { this[it].toRawBits() }
 private fun LongArray.toDoubleArray(): DoubleArray = DoubleArray(size) { Double.fromBits(this[it]) }
 
-internal const val LP_EXACT_CAPTURE_VERSION: Int = 5
-internal const val LP_EXACT_EVENT_VERSION: Int = 2
+private const val LP_EXACT_CAPTURE_VERSION: Int = 5
 
-internal sealed class LpExactReplayEvent(val eventVersion: Int = LP_EXACT_EVENT_VERSION) {
-    class Append(val row: LpScopedRow, val scoped: Boolean) : LpExactReplayEvent()
-    class Deactivate(val id: Long) : LpExactReplayEvent()
-    class Suspend(ids: Set<Long>) : LpExactReplayEvent() {
-        val ids: Set<Long> = ids.toSet()
-    }
-    class Extend(
-        columns: List<LpStructuralColumn>,
-        rows: List<LpScopedRow>,
-        val scoped: Boolean,
-        permanentRows: Set<Long> = emptySet(),
-    ) : LpExactReplayEvent() {
-        val columns: List<LpStructuralColumn> = columns.toList()
-        val rows: List<LpScopedRow> = rows.toList()
-        val permanentRows: Set<Long> = permanentRows.toSet()
-    }
-    class Compact : LpExactReplayEvent()
-    class CompactColumns(columns: List<Int>) : LpExactReplayEvent() {
-        val columns: List<Int> = columns.toList()
-    }
-    class Push : LpExactReplayEvent()
-    class Assert(val column: Int, val upper: Boolean, val side: ExactLpSide, val witness: Long) : LpExactReplayEvent()
-    class Pop(val targetDepth: Int) : LpExactReplayEvent()
-    class Objective(val objective: ExactLpObjective) : LpExactReplayEvent()
-    class Recenter(origins: List<ExactLpNumber>) : LpExactReplayEvent() {
-        val origins: List<ExactLpNumber> = origins.toList()
-    }
-    class Solve(warm: Basis? = null) : LpExactReplayEvent() {
-        private val basis = warm?.let { Basis(it.basicVars.copyOf(), it.status.copyOf(), it.captureEligible) }
-        val warm: Basis? get() = basis?.let { Basis(it.basicVars.copyOf(), it.status.copyOf(), it.captureEligible) }
-    }
-}
-
-internal class LpExactCapture private constructor(
-    val version: Int,
-    val settings: LpReplaySettings,
-    val initialState: LpExactState,
-    events: List<LpExactReplayEvent>,
-    val maxRetainedRows: Int,
-) {
-    val model: ExactLpModel get() = initialState.baseModel
-    val events: List<LpExactReplayEvent> = events.toList()
-
-    fun encode(): ByteArray {
-        validateFormat()
-        return encodeTo(CaptureWriter())
-    }
-
-    private fun encodeTo(writer: CaptureWriter): ByteArray = writer.apply {
-        bytes(EXACT_CAPTURE_MAGIC)
-        int(version)
-        settings(settings)
-        int(maxRetainedRows)
-        exactState(initialState)
-        int(events.size)
-        events.forEach { exactEvent(it) }
-    }.toByteArray()
-
-    fun encodeWithin(valueLimit: Int, byteLimit: Int, cancellation: ExecutionControl): ByteArray? {
-        require(valueLimit >= 0 && byteLimit >= 0)
-        if (cancellation() || events.size > valueLimit) return null
-        validateFormat()
-        return try {
-            encodeTo(CaptureWriter(valueLimit, byteLimit, cancellation))
-        } catch (_: CaptureBudgetExceeded) {
-            null
-        }
-    }
-
-    fun validateFormat() {
-        require(version == LP_EXACT_CAPTURE_VERSION) { "unsupported exact LP capture version $version" }
-        require(settings.label.isNotEmpty() && settings.cancellationPollLimit >= 0)
-        require(settings.pivotLimit >= 0 && settings.workLimit >= 0L && settings.refactorUpdateLimit > 0)
-        require(maxRetainedRows >= 0 && initialState.model.m <= maxRetainedRows)
-        require(events.all { it.eventVersion == LP_EXACT_EVENT_VERSION }) { "unsupported exact LP event version" }
-    }
-
-    companion object {
-        fun capture(model: ExactLpModel, settings: LpReplaySettings, events: List<LpExactReplayEvent>): LpExactCapture =
-            capture(LpExactState(model), settings, events)
-
-        fun capture(
-            state: LpExactState,
-            settings: LpReplaySettings,
-            events: List<LpExactReplayEvent>,
-            maxRetainedRows: Int = Int.MAX_VALUE,
-        ): LpExactCapture = LpExactCapture(
-            LP_EXACT_CAPTURE_VERSION,
-            settings.copy(),
-            state,
-            events,
-            maxRetainedRows,
-        ).also { it.validateFormat() }
-
-        fun decode(bytes: ByteArray): LpExactCapture {
-            val input = CaptureReader(bytes)
-            require(input.bytes(EXACT_CAPTURE_MAGIC.size).contentEquals(EXACT_CAPTURE_MAGIC)) {
-                "invalid exact LP capture magic"
-            }
-            val version = input.int()
-            // Version 4 rows carry tolerance bands; their layout is not read.
-            require(version == 2 || version == 3 || version == LP_EXACT_CAPTURE_VERSION) {
-                "unsupported exact LP capture version $version"
-            }
-            val settings = input.settings()
-            val maxRetainedRows = input.int()
-            val state = input.exactState(version)
-            val events = List(input.collectionCount()) { input.exactEvent(version) }
-            require(input.exhausted()) { "trailing bytes after exact LP capture" }
-            return LpExactCapture(LP_EXACT_CAPTURE_VERSION, settings, state, events, maxRetainedRows)
-                .also { it.validateFormat() }
-        }
-
-        fun stateKey(state: LpExactState): ByteArray? = try {
-            CaptureWriter(valueLimit = 4096, byteLimit = 64 * 1024).apply {
-                bytes(EXACT_CAPTURE_MAGIC)
-                int(LP_EXACT_CAPTURE_VERSION)
-                exactState(state)
-                exactModel(state.model)
-            }.toByteArray()
-        } catch (_: CaptureBudgetExceeded) {
-            null
-        }
+internal object LpExactCapture {
+    fun stateKey(state: LpExactState): ByteArray? = try {
+        CaptureWriter(valueLimit = 4096, byteLimit = 64 * 1024).apply {
+            bytes(EXACT_CAPTURE_MAGIC)
+            int(LP_EXACT_CAPTURE_VERSION)
+            exactState(state)
+            exactModel(state.model)
+        }.toByteArray()
+    } catch (_: CaptureBudgetExceeded) {
+        null
     }
 }
 

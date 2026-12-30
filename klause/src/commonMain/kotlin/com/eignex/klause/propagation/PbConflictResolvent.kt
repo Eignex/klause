@@ -124,11 +124,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     private fun decline(cause: String) {
         if (!failed) state.pbDeclinesFailed++
-        markFailed(cause)
-    }
-
-    private fun markFailed(cause: String) {
-        if (!failed) state.arithmeticLearningTrace?.record("pb.decline.$cause")
         failed = true
     }
 
@@ -143,7 +138,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     fun resourceDecline(reason: String) {
         if (!failed) state.pbDeclinesResource++
-        markFailed("resource-$reason")
+        failed = true
     }
 
     override fun reset(universe: Int) {
@@ -218,7 +213,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
 
     override fun resolve(reason: IntArray, currentLevel: Int) {
         if (failed || state.cutoffReasonDeclined) return
-        state.arithmeticLearningTrace?.clause("pb.reason", reason, state)
         if (!booleanLiterals(reason)) {
             decline("non-boolean-reason")
             return
@@ -310,7 +304,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             }
             if (!acc.addScaled(reason, mulSelf = 1L, mulOther = absA) || !acc.hasSafeActivity()) {
                 if (!failed) state.pbDeclinesOverflow++
-                markFailed("combination-overflow")
+                failed = true
                 return
             }
             acc.saturate()
@@ -336,7 +330,7 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         // acc + absA·reason cancels the pivot (opposite signs, |reason pivot| = 1). acc is not scaled.
         if (!acc.addScaled(reason, mulSelf = BIG_ONE, mulOther = absA) || !acc.hasSafeActivity()) {
             if (!failed) state.pbDeclinesOverflow++
-            markFailed("combination-overflow")
+            failed = true
             return
         }
         acc.saturate()
@@ -391,7 +385,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
     // `boolReason` can name a since-forgotten learned constraint, so an out-of-range id falls back to the clause
     // form rather than indexing a compacted store.
     private fun loadFactor(fid: Int, target: PbAccumulator, forcedLit: Int): Boolean {
-        state.arithmeticLearningTrace?.record("pb.source", fid.toLong(), forcedLit.toLong())
         if (fid < 0 || fid >= state.totalFactorCount) return false
         return when (val f = state.factorAt(fid)) {
             is ReifiedPseudoBooleanPropagator ->

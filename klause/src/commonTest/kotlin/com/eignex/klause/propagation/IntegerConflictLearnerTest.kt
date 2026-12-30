@@ -32,7 +32,6 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -171,7 +170,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     fun `cancellation during a row derivation should withhold the row and keep the session usable`() {
         val width = 24
         val native = summedDoublingSession(width)
-        val trace = native.traceLearning()
         var armed = false
         var polls = 0
         val cp = CpSearchComponent(native)
@@ -184,8 +182,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(cp.lastConflict?.learnedClause)
-        assertTrue(trace.events.any { it.kind == "integer.pivot-row" })
-        assertFalse(trace.events.any { it.kind == "integer.derived" })
         shared.popTo(1)
         armed = false
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
@@ -625,10 +621,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     private val bothGuards = listOf(SearchDecision.Bool(Lit.make(0, true)), SearchDecision.Bool(Lit.make(1, true)))
-
-    private fun PropagationSession.traceLearning() = ArithmeticLearningTrace(1024, 65536).also {
-        explanationState.arithmeticLearningTrace = it
-    }
 
     private fun assertTerms(variables: IntArray, coefficients: LongArray, row: IntegerConflictRow) {
         assertContentEquals(variables, row.variables)

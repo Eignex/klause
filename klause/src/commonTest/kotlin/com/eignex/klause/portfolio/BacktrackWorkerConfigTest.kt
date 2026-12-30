@@ -2,8 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.PooledGuidanceKind
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.bnb.SharedBnbTrees
@@ -18,8 +16,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.LpRootPointStage
-import com.eignex.klause.lp.bounding.boundedLpEngineProblem
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
@@ -33,7 +29,6 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
-import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicInt
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
@@ -44,93 +39,6 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BacktrackWorkerConfigTest {
-    @Test
-    fun `root observation preserves guidance events and improving witnesses`() {
-        val problem = boundedLpEngineProblem().bake()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 1L })
-        val witnesses = mutableListOf<List<Double>>()
-        val guidance = mutableListOf<List<PooledGuidanceKind>>()
-        val rootStages = mutableListOf<LpRootPointStage>()
-        for (root in listOf(false, true)) {
-            val kinds = mutableListOf<PooledGuidanceKind>()
-            val recipe = BacktrackRecipe("observed") { _, _ ->
-                BacktrackParams(randomSeed = 0L,
-                    lpPlan = LpPlan(rootMaxWork = 1L, rootCutHarvest = false))
-            }
-            val guided = BacktrackWorkerConfig(recipe).withGuidanceObserver { _, event -> kinds.add(event.kind) }
-            val config = if (root) guided.withRootPointObserver { _, event -> rootStages.add(event.stage) } else guided
-            val worker = config.materializeAlone(problem, objective)
-
-            witnesses.add(worker.use {
-                it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)
-                    .mapNotNull { improvement -> improvement.objectiveValue }.toList()
-            })
-            guidance.add(kinds)
-        }
-
-        assertTrue(witnesses.all { it.isNotEmpty() })
-        assertEquals(2.0, witnesses[0].last())
-        assertEquals(witnesses[0], witnesses[1])
-        assertTrue(guidance.all { kinds ->
-            PooledGuidanceKind.ATTEMPT in kinds && PooledGuidanceKind.COMMIT in kinds &&
-                PooledGuidanceKind.LOCAL in kinds
-        })
-        assertEquals(guidance[0], guidance[1])
-        assertTrue(LpRootPointStage.CLOSE_BEGIN in rootStages)
-        assertTrue(LpRootPointStage.CLOSE_END in rootStages)
-        assertTrue(rootStages.indexOf(LpRootPointStage.CLOSE_BEGIN) <
-            rootStages.indexOf(LpRootPointStage.CLOSE_END))
-    }
-
-    @Test
-    fun `guidance observation should preserve cutoff reads and improving witnesses`() {
-        val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
-        val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
-        val events = mutableListOf<PooledGuidanceObservation>()
-        val witnesses = mutableListOf<List<Double>>()
-        val reads = mutableListOf<Int>()
-        for (observed in listOf(false, true)) {
-            var cutoffReads = 0
-            val exchange = IncumbentExchange.minimizing<Sample>().apply {
-                offer(Sample(BooleanArray(8) { it < 3 }, longArrayOf()), 15.0)
-            }
-            val recipe = BacktrackRecipe("guided") { _, _ ->
-                BacktrackParams(randomSeed = 0L, valueSelector = SolutionGuided(IndomainMin),
-                    lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false))
-            }
-            val config = BacktrackWorkerConfig(recipe).let { config ->
-                if (observed) config.withGuidanceObserver { worker, event ->
-                    assertEquals("bt/guided", worker)
-                    events += event
-                } else config
-            }
-            val worker = config.materializeAlone(problem, objective,
-                SharedPools(null, null, identity = ModelIdentity.of(problem, objective),
-                    acceptedIncumbents = exchange))
-            witnesses += worker.use {
-                it.improvements({
-                    cutoffReads++
-                    Double.POSITIVE_INFINITY
-                },
-                    ExecutionControl.Never).mapNotNull { it.objectiveValue }.toList()
-            }
-            reads += cutoffReads
-        }
-
-        assertEquals(witnesses[0], witnesses[1])
-        assertEquals(reads[0], reads[1])
-        val imported = events.first { it.kind == PooledGuidanceKind.IMPORT }
-        assertEquals(1L, imported.version)
-        assertEquals(15.0, imported.objective)
-        assertEquals(null, imported.localObjective)
-        assertTrue(imported.preferred)
-        assertTrue(events.any { it.kind == PooledGuidanceKind.COMMIT && it.preferred && it.decision != null })
-        assertTrue(events.any { it.kind == PooledGuidanceKind.LOCAL })
-        assertTrue(events.groupBy { it.kind }.all { (kind, values) ->
-            values.size <= if (kind == PooledGuidanceKind.IMPORT || kind == PooledGuidanceKind.LOCAL) 16 else 128
-        })
-    }
-
     @Test
     fun `a worker should read canonical guidance only for the same model and objective`() {
         val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
@@ -336,9 +244,7 @@ class BacktrackWorkerConfigTest {
     fun `lp default and lp aggressive solve linear feasibility models through resumable bnb`() {
         val problem = feasibleLinear()
         for (armLabel in listOf("lp-default", "lp-aggressive")) {
-            val observedSessions = mutableListOf<String>()
             val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
-                .withSessionObserver { label, _ -> observedSessions += label }
 
             val satResult = config.materializeAlone(problem, objective = null, allPools()).use { worker ->
                 val handle = assertNotNull(worker.newResumableSolve())
@@ -354,7 +260,6 @@ class BacktrackWorkerConfigTest {
             }
             val sat = assertIs<SolveResult.Sat>(satResult)
             assertEquals("bnb", sat.stats.run.backend, armLabel)
-            assertEquals(listOf("bt/$armLabel"), observedSessions, armLabel)
             val sum = sat.assignment.ints.sum()
             assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
         }
@@ -436,29 +341,18 @@ class BacktrackWorkerConfigTest {
         val noCuts = LpConfig(overrides = mapOf(com.eignex.klause.lp.bounding.LpTechnique.CUTS to false))
         val recipeA = BacktrackCatalog.byLabel("lp-default").editing { it.copy(lpConfig = noCuts) }
         val recipeB = BacktrackCatalog.byLabel("lp-aggressive").editing { it.copy(lpConfig = noCuts) }
-        val cancelFirst = AtomicBoolean(false)
-        val cancelArmed = AtomicBoolean(true)
-        val lpQueries = AtomicInt(0)
-        val workerA = BacktrackWorkerConfig(recipeA)
-            .withLpQueryObserver { _, _, _ ->
-                if (cancelArmed.load() && lpQueries.addAndFetch(1) >= 2) cancelFirst.store(true)
-            }
-            .materializeAlone(problem, objective, pools)
-        val workerB = BacktrackWorkerConfig(recipeB)
-            .withLpQueryObserver { _, _, _ ->
-                if (cancelArmed.load() && lpQueries.addAndFetch(1) >= 2) cancelFirst.store(true)
-            }
-            .materializeAlone(problem, objective, pools)
+        val workerA = BacktrackWorkerConfig(recipeA).materializeAlone(problem, objective, pools)
+        val workerB = BacktrackWorkerConfig(recipeB).materializeAlone(problem, objective, pools)
         val portfolio = Portfolio.thompson(workers = listOf(workerA, workerB), lanes = 2).apply {
             evidenceVerification = null
         }
 
-        // First invocation cancels mid-B&B after LP queries begin so the shared tree records Stopped.
-        val first = portfolio.minimize(ExecutionControl { cancelFirst.load() })
+        // First invocation cancels mid-B&B so the shared tree records Stopped.
+        val polls = AtomicInt(0)
+        val first = portfolio.minimize(ExecutionControl { polls.addAndFetch(1) > 4 })
         assertTrue(first !is MinimizeResult.Optimal, "expected first invocation to stop before proving optimality")
 
         // Second invocation on the same portfolio must start from a fresh shared tree and prove optimality.
-        cancelArmed.store(false)
         val second = portfolio.minimize(ExecutionControl.Never)
         val opt = assertIs<MinimizeResult.Optimal>(second)
         assertEquals(-6.0, opt.objective, 1e-6)

@@ -58,7 +58,6 @@ class PbConflictResolventTest {
             val row = Cardinality(intArrayOf(Lit.make(0, false), Lit.make(1, false)), min = 1, max = 2)
             val state = PropagationState(Problem(2, 0, emptyArray(), arrayOf(row)), Assumptions.None, pbLearning = true)
             state.arithmeticLearningLimits = limits
-            state.arithmeticLearningTrace = ArithmeticLearningTrace()
             state.currentLevel = 1
             assertTrue(state.pinBool(0, true))
             assertTrue(state.pinBool(1, true))
@@ -67,7 +66,7 @@ class PbConflictResolventTest {
 
             assertIs<ConflictAnalyzer.AnalysisResult.Learned>(result)
             assertTrue(!state.runCancelled)
-            assertTrue(state.arithmeticLearningTrace!!.events.any { it.kind.startsWith("pb.decline.resource-") })
+            assertTrue(state.pbDeclinesResource > 0L)
         }
     }
 
@@ -285,8 +284,6 @@ class PbConflictResolventTest {
             repeat(width) { add(Clause(intArrayOf(Lit.make(1, true), Lit.make(it + 3, false)))) }
         }
         val native = PropagationSession(Problem(width + 3, 0, emptyArray(), factors.toTypedArray()), pbLearning = true)
-        val trace = ArithmeticLearningTrace(1024, 65536)
-        native.explanationState.arithmeticLearningTrace = trace
         var armed = false
         var polls = 0
         val cp = CpSearchComponent(native)
@@ -299,8 +296,6 @@ class PbConflictResolventTest {
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(cp.lastConflict?.learnedClause)
-        assertTrue(trace.events.count { it.kind == "pb.reason" } > 1)
-        assertFalse(trace.events.any { it.kind == "pb.derived" })
         shared.popTo(1)
         armed = false
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
