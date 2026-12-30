@@ -1,5 +1,8 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearOp
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -143,7 +146,8 @@ class BoundHistoryTest {
 
     @Test
     fun `disabled conflict factor collection should skip narrowing history and still unwind recorded entries`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray())
+        val baseFactors = Array<Factor>(3) { Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0) }
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), baseFactors)
         val state = recordingState(problem)
         // Record one root narrowing factor before undo logging starts, then disable collection during search.
         state.undoLogging = false

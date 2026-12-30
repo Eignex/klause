@@ -12,9 +12,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.rootPropagatedState
-import com.eignex.klause.propagation.undoTo
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -25,33 +23,43 @@ import kotlin.test.assertTrue
 
 class ReginIncrementalTest {
 
+    private fun permutationProblem(n: Int): Problem =
+        Problem(0, n, Array(n) { IntDomain(0, (n - 1).toLong()) }, listOf(AllDifferent(IntArray(n) { it })))
+
     @Test
-    fun `permutation AllDifferent should certify fixpoint via fast path after broken matched edges`() {
+    fun `permutation AllDifferent should certify fixpoint via fast path after a direct matched swap`() {
         val n = 8
         val vars = IntArray(n) { it }
-        val problem = Problem(0, n, Array(n) { IntDomain(0, (n - 1).toLong()) }, listOf(AllDifferent(vars)))
-        val state = rootPropagatedState(problem)
+        val state = rootPropagatedState(permutationProblem(n))
         val cache = state.refPayload[0] as ReginCache
         val inc = assertNotNull(cache.existingIncremental(vars))
         assertEquals(n, inc.valueCap)
         assertEquals(1, inc.labelsValid.value)
-        val root = state.mark()
 
-        // Force variable 0 to a value held by another variable, breaking two matched edges (direct swap).
+        // Force variable 0 to a value held by another variable, breaking two matched edges.
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         val target = (inc.matchVar[0] + 1) % n
         val targetVal = assertNotNull(cache.sourceValueForRowOrNull(0, target))
         val displaced = inc.matchVal[target]
         check(state.setInt(0, targetVal))
+
         assertNull(state.runToFixpoint(allFactors = false))
 
         assertEquals(0, inc.labelsValid.value)
         assertEquals(target, inc.matchVar[0])
         assertTrue(targetVal !in state.intDomains[displaced])
+    }
 
-        // Exclude variable 0's old value from the next displaced variable so repair requires a 2-hop relay.
-        state.undoTo(root)
+    @Test
+    fun `permutation AllDifferent should certify fixpoint via fast path with a two-hop matching relay`() {
+        val n = 8
+        val vars = IntArray(n) { it }
+        val state = rootPropagatedState(permutationProblem(n))
+        val cache = state.refPayload[0] as ReginCache
+        val inc = assertNotNull(cache.existingIncremental(vars))
+
+        // Exclude variable 0's old value from the displaced variable so repair requires a 2-hop relay.
         state.levelToDecisionVar.add(0)
         state.currentLevel = 1
         val oldVal0 = inc.matchVar[0]
@@ -61,11 +69,11 @@ class ReginIncrementalTest {
         val holder1 = inc.matchVal[val1]
         check(state.excludeIntValue(holder1, oldRaw0))
         check(state.setInt(0, raw1))
+
         assertNull(state.runToFixpoint(allFactors = false))
 
         assertEquals(0, inc.labelsValid.value)
         assertEquals(val1, inc.matchVar[0])
-        // Every variable retains a distinct, live matched value after 2-hop repair.
         val matched = HashSet<Int>()
         for (i in 0 until n) {
             val m = inc.matchVar[i]
@@ -76,30 +84,32 @@ class ReginIncrementalTest {
     }
 
     @Test
-    fun `permutation AllDifferent should fall back to Tarjan pruning and keep Hall reasons sound`() {
-        val n = 6
-        val vars = IntArray(n) { it }
-        val problem = Problem(0, n, Array(n) { IntDomain(0, (n - 1).toLong()) }, listOf(AllDifferent(vars)))
-
-        // Restricting x0 and x1 to {0, 1} creates a Hall pair that splits the permutation SCC.
-        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "perm-hall-deduction") { state ->
+    fun `permutation AllDifferent should fall back to Tarjan pruning and keep Hall deduction reasons sound`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            permutationProblem(6),
+            "perm-hall-deduction",
+        ) { state ->
             state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1)
         }
-        assertEquals(Outcome.DEDUCTION, deduction)
 
-        // Restricting three variables to {0, 1} creates a Hall conflict.
-        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "perm-hall-conflict") { state ->
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `permutation AllDifferent should fall back to Tarjan matching and keep Hall conflict reasons sound`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            permutationProblem(6),
+            "perm-hall-conflict",
+        ) { state ->
             state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMax(2, 1)
         }
-        assertEquals(Outcome.CONFLICT, conflict)
+
+        assertEquals(Outcome.CONFLICT, outcome)
     }
 
     @Test
     fun `permutation AllDifferent should restore matching and pruning cleanly across sibling branches`() {
-        val n = 6
-        val vars = IntArray(n) { it }
-        val problem = Problem(0, n, Array(n) { IntDomain(0, (n - 1).toLong()) }, listOf(AllDifferent(vars)))
-        val session = PropagationSession(problem)
+        val session = PropagationSession(permutationProblem(6))
 
         assertIs<PropagationResult.Implied>(session.pinInt(0, 2))
         assertIs<PropagationResult.Implied>(session.pinInt(1, 4))
