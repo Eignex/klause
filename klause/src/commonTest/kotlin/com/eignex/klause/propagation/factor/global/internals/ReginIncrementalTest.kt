@@ -102,7 +102,7 @@ class ReginIncrementalTest {
         val state = rootPropagatedState(problem)
         val cache = state.refPayload[0] as ReginCache
         val inc = assertNotNull(cache.existingIncremental(vars))
-        assertNull(cache.identityBaseOrNull(n))
+        assertNull(cache.wordMapOrNull(n))
 
         val hitsBefore = cache.fastPathHits
         state.levelToDecisionVar.add(0)
@@ -116,6 +116,33 @@ class ReginIncrementalTest {
         assertTrue(cache.fastPathHits > hitsBefore)
         assertEquals(1, inc.labelsValid.value)
         assertEquals(target, inc.matchVar[0])
+    }
+
+    @Test
+    fun `blocked row-zero permutation AllDifferent should still use single-word fast path`() {
+        val n = 8
+        val vars = IntArray(n) { it }
+        // Exclude value 0 from row 0 so value-id discovery order differs from sorted value order.
+        val domains = Array(n) { i ->
+            if (i == 0) IntDomain(1, (n - 1).toLong()) else IntDomain(0, (n - 1).toLong())
+        }
+        val problem = Problem(0, n, domains, listOf(AllDifferent(vars)))
+        val state = rootPropagatedState(problem)
+        val cache = state.refPayload[0] as ReginCache
+        val inc = assertNotNull(cache.existingIncremental(vars))
+        assertNotNull(cache.wordMapOrNull(n))
+
+        val hitsBefore = cache.fastPathHits
+        state.levelToDecisionVar.add(0)
+        state.currentLevel = 1
+        val cur0 = assertNotNull(cache.sourceValueForRowOrNull(0, inc.matchVar[0]))
+        val targetRaw = if (cur0 == 1L) 2L else 1L
+        check(state.setInt(0, targetRaw))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+
+        assertTrue(cache.fastPathHits > hitsBefore)
+        assertEquals(1, inc.labelsValid.value)
     }
 
     @Test

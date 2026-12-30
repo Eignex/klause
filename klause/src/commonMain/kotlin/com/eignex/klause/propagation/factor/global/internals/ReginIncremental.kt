@@ -220,28 +220,30 @@ private fun tryFastIncremental(
     fixedExcluded: Boolean,
 ): Boolean {
     if (fixedExcluded && inc.valueCap == inc.n) {
-        val base = cache.identityBaseOrNull(inc.n)
-        if (base != null) {
-            return tryFastWordPermutation(state, cache, inc, base) || tryFastPreservedDelta(state, cache, inc)
+        val map = cache.wordMapOrNull(inc.n)
+        if (map != null) {
+            return tryFastWordPermutation(state, cache, inc, map) || tryFastPreservedDelta(state, cache, inc)
         }
     }
     return tryFastPreservedDelta(state, cache, inc) || (fixedExcluded && tryFastFixpoint(state, cache, inc))
 }
 
 // Single-word bitmask GAC fixpoint proof for permutation AllDifferent (`valueCap == n <= 64`, `fixedExcluded == true`,
-// contiguous identity value ids `base + vid`). Verifies/repairs up to REGIN_FAST_REPAIR_MAX_EXPOSED broken matches and
+// value universe within a 64-integer window). Verifies/repairs up to REGIN_FAST_REPAIR_MAX_EXPOSED broken matches and
 // proves exact forward + two-pass reverse reachability with bitwise operations, skipping `forEachValue` and row builds.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
 private fun tryFastWordPermutation(
     state: PropagationState,
     cache: ReginCache,
     inc: ReginIncrementalState,
-    base: Long,
+    map: ReginWordMap,
 ): Boolean {
     state.finiteWork.check()
     val n = inc.n
     val vars = inc.vars
-    val validBits = if (n == Long.SIZE_BITS) -1L else (1L shl n) - 1L
+    val base = map.base
+    val invalidBits = map.validBits.inv()
+    val vidToBit = map.vidToBit
     val scratch = state.dirtyScratch(inc.total)
     val masks = scratch?.wordMasks ?: LongArray(n)
     val exposed = scratch?.exposedVars?.also { it.clear() } ?: IntArrayList()
@@ -253,12 +255,12 @@ private fun tryFastWordPermutation(
         val prev = inc.domRef[i].value ?: return false
         val cur = state.intDomains[vars[i]]
         val mask = cur.singleWordMaskAt(base)
-        if (mask == 0L || (mask and validBits.inv()) != 0L) return false
+        if (mask == 0L || (mask and invalidBits) != 0L) return false
         if (cur !== prev && (cur.min < prev.min || cur.max > prev.max)) return false
         masks[i] = mask
         val m = inc.matchVar[i]
         if (m !in 0 until n) return false
-        if ((mask and (1L shl m)) == 0L) {
+        if ((mask and (1L shl vidToBit[m])) == 0L) {
             exposed.add(i)
             if (exposed.size > REGIN_FAST_REPAIR_MAX_EXPOSED) return false
         }
@@ -273,7 +275,7 @@ private fun tryFastWordPermutation(
         }
     }
     val overlay = if (exposed.size > 0) {
-        buildFastWordOverlay(inc, masks, exposed) ?: return false
+        buildFastWordOverlay(inc, map, masks, exposed) ?: return false
     } else {
         null
     }
@@ -285,17 +287,18 @@ private fun tryFastWordPermutation(
     }
     if (unfixedCount == 1) return false
     val queue = scratch?.bfsQueue ?: IntArray(n)
-    if (!wordSingleSccHolds(state, inc, masks, hub, unfixedCount, queue, overlay)) return false
+    if (!wordSingleSccHolds(state, inc, map, masks, hub, unfixedCount, queue, overlay)) return false
     overlay?.commit(inc)
     writePermutationSccLabels(state, inc, minUnfixed)
     cache.fastPathHits++
     return true
 }
 
-@Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
 private fun wordSingleSccHolds(
     state: PropagationState,
     inc: ReginIncrementalState,
+    map: ReginWordMap,
     masks: LongArray,
     hub: Int,
     unfixedCount: Int,
@@ -303,38 +306,41 @@ private fun wordSingleSccHolds(
     overlay: FastMatchOverlay?,
 ): Boolean {
     val n = inc.n
-    var unreachedVals = 0L
+    val bitToVid = map.bitToVid
+    val vidToBit = map.vidToBit
+    var unreachedBits = 0L
     for (i in 0 until n) {
         if (i != hub && (masks[i] and (masks[i] - 1L)) != 0L) {
             val m = overlay?.matchOf(inc, i) ?: inc.matchVar[i]
-            unreachedVals = unreachedVals or (1L shl m)
+            unreachedBits = unreachedBits or (1L shl vidToBit[m])
         }
     }
     queue[0] = hub
     var head = 0
     var tail = 1
-    while (head < tail && unreachedVals != 0L) {
+    while (head < tail && unreachedBits != 0L) {
         state.finiteWork.check()
         val u = queue[head++]
-        var hits = masks[u] and unreachedVals
-        unreachedVals = unreachedVals and hits.inv()
+        var hits = masks[u] and unreachedBits
+        unreachedBits = unreachedBits and hits.inv()
         while (hits != 0L) {
-            val vid = hits.countTrailingZeroBits()
+            val bit = hits.countTrailingZeroBits()
             hits = hits and (hits - 1L)
+            val vid = bitToVid[bit]
             queue[tail++] = overlay?.holderOf(inc, vid) ?: inc.matchVal[vid]
         }
     }
-    if (unreachedVals != 0L) return false
+    if (unreachedBits != 0L) return false
 
     val hubMatch = overlay?.matchOf(inc, hub) ?: inc.matchVar[hub]
-    var revReachedVals = 1L shl hubMatch
+    var revReachedBits = 1L shl vidToBit[hubMatch]
     var remaining = unfixedCount - 1
     var lastUnknown = -1
     for (i in 0 until n) {
         if (i == hub || (masks[i] and (masks[i] - 1L)) == 0L) continue
-        if ((masks[i] and revReachedVals) != 0L) {
+        if ((masks[i] and revReachedBits) != 0L) {
             val m = overlay?.matchOf(inc, i) ?: inc.matchVar[i]
-            revReachedVals = revReachedVals or (1L shl m)
+            revReachedBits = revReachedBits or (1L shl vidToBit[m])
             remaining--
         } else {
             lastUnknown = i
@@ -344,19 +350,23 @@ private fun wordSingleSccHolds(
     for (i in lastUnknown downTo 0) {
         if (i == hub || (masks[i] and (masks[i] - 1L)) == 0L) continue
         val m = overlay?.matchOf(inc, i) ?: inc.matchVar[i]
-        if ((revReachedVals and (1L shl m)) != 0L) continue
-        if ((masks[i] and revReachedVals) == 0L) return false
-        revReachedVals = revReachedVals or (1L shl m)
+        val mBit = 1L shl vidToBit[m]
+        if ((revReachedBits and mBit) != 0L) continue
+        if ((masks[i] and revReachedBits) == 0L) return false
+        revReachedBits = revReachedBits or mBit
     }
     return true
 }
 
-@Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
 private fun buildFastWordOverlay(
     inc: ReginIncrementalState,
+    map: ReginWordMap,
     masks: LongArray,
     exposed: IntArrayList,
 ): FastMatchOverlay? {
+    val bitToVid = map.bitToVid
+    val vidToBit = map.vidToBit
     val count = exposed.size
     val vars = IntArray(count * 2)
     val newMatch = IntArray(count * 2) { -1 }
@@ -369,37 +379,38 @@ private fun buildFastWordOverlay(
         val u = exposed[k]
         if ((masks[u] and (masks[u] - 1L)) != 0L) vars[w++] = u
     }
-    var freedMask = 0L
-    for (k in 0 until count) freedMask = freedMask or (1L shl inc.matchVar[vars[k]])
+    var freedBits = 0L
+    for (k in 0 until count) freedBits = freedBits or (1L shl vidToBit[inc.matchVar[vars[k]]])
     val overlay = FastMatchOverlay(vars, newMatch, count)
     for (k in 0 until count) {
         val u = vars[k]
         val domMask = masks[u]
-        val direct = domMask and freedMask
+        val direct = domMask and freedBits
         if (direct != 0L) {
-            val fv = direct.countTrailingZeroBits()
-            overlay.newMatch[k] = fv
-            freedMask = freedMask and (1L shl fv).inv()
+            val bit = direct.countTrailingZeroBits()
+            overlay.newMatch[k] = bitToVid[bit]
+            freedBits = freedBits and (1L shl bit).inv()
             continue
         }
-        var cand = domMask and freedMask.inv()
+        var cand = domMask and freedBits.inv()
         var found = false
         while (cand != 0L) {
-            val vid = cand.countTrailingZeroBits()
+            val bit = cand.countTrailingZeroBits()
             cand = cand and (cand - 1L)
+            val vid = bitToVid[bit]
             if (overlay.isClaimed(vid)) continue
             val holder = overlay.holderOf(inc, vid)
             if (holder < 0 || overlay.isReassigned(holder)) continue
             val holderMask = masks[holder]
             if ((holderMask and (holderMask - 1L)) == 0L) continue
-            val relay = holderMask and freedMask
+            val relay = holderMask and freedBits
             if (relay != 0L) {
-                val fv = relay.countTrailingZeroBits()
+                val fvBit = relay.countTrailingZeroBits()
                 overlay.newMatch[k] = vid
                 val slot = overlay.size++
                 overlay.vars[slot] = holder
-                overlay.newMatch[slot] = fv
-                freedMask = freedMask and (1L shl fv).inv()
+                overlay.newMatch[slot] = bitToVid[fvBit]
+                freedBits = freedBits and (1L shl fvBit).inv()
                 found = true
                 break
             }
