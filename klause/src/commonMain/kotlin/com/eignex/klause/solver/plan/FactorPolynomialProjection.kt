@@ -11,7 +11,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
@@ -21,7 +20,9 @@ import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingAttribution
 import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
+import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf

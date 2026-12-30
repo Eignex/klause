@@ -11,7 +11,6 @@ import com.eignex.klause.localsearch.unhintedDefinitionSweep
 import com.eignex.klause.portfolio.PreparedSourceHints
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.retainedCoordinates
-import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionCapabilities
@@ -28,6 +27,7 @@ import com.eignex.klause.solver.plan.remapped
 import com.eignex.klause.solver.plan.sourceCoordinates
 import com.eignex.klause.solver.plan.withAliases
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap

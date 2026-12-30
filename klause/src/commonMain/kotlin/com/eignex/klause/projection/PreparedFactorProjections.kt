@@ -8,8 +8,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.PropagationCapability
 import com.eignex.klause.ir.RetainedFactors
-import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.localsearch.BuiltInScoringProjectionProvider
 import com.eignex.klause.localsearch.Invariant
@@ -27,12 +25,8 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.SelectedProjectionChecks
 import com.eignex.klause.theory.BuiltInEncoderProvider
 import com.eignex.klause.theory.Encoder
-import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.TheoryEncoding
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigInt
 
 /**
  * Immutable source-associated mechanism selection. Factories are retained, never mutable workspaces;
@@ -85,20 +79,7 @@ class PreparedFactorProjections internal constructor(
         }
     }
 
-    internal fun requestEncoders(
-        target: EncodingTarget,
-        indices: List<Int>,
-        fixedIntegers: Map<SourceIntId, BigInt> = emptyMap(),
-        fixedBooleans: Map<SourceBoolId, Boolean> = emptyMap(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-        completeFiniteConditions: Boolean = false,
-        onFailure: (EncoderFailure) -> Unit = {},
-        onDecline: (EncoderDecline) -> Unit = {},
-    ): SelectedEncoderRequest? {
-        require(target in encoders) { "consumer target was not captured for this source" }
-        return SelectedEncoderRequest.prepare(this, target, indices, fixedIntegers, fixedBooleans,
-            cancellation, completeFiniteConditions, onDecline, onFailure)
-    }
+    internal fun hasCapturedTarget(target: EncodingTarget): Boolean = target in encoders
 
     private val declarations = if (propagation.isUniform && scoring.isUniform && relaxation.isUniform) {
         ProjectionTable.uniform(problem.numFactors, providers.usesBuiltInRoleProviders, declaration(0))

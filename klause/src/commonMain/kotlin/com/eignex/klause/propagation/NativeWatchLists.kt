@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.solver.search.ReclamationPreparation
+import com.eignex.klause.util.PagedIntColumn
 
 // Each literal borrows its original source range. Mutations use private replacement pages and flat overflow arrays.
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {
@@ -10,7 +11,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     var literalCount: Int = seed.literalCount
         private set
     private val baseCount: Int get() = seed.baseCount
-    private val sizes = PagedPropagationInts(literalCount)
+    private val sizes = PagedIntColumn(literalCount)
     private val replacementPageCount = ((seed.postingCount + REPLACEMENT_MASK) ushr REPLACEMENT_SHIFT).toInt()
     private val replacements = arrayOfNulls<LongArray>(replacementPageCount)
 

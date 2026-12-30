@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ContiguousColumnPromotion
+import com.eignex.klause.util.PagedIntColumn
 
 internal class BooleanReasons private constructor(
     private val assignments: BooleanAssignments,
@@ -10,10 +11,10 @@ internal class BooleanReasons private constructor(
     private var factors: IntArray? = null,
     private var premises: Array<IntArray?>? = null,
     private var positions: IntArray? = null,
-    private val nativeLevels: PagedPropagationInts? = null,
-    private val nativeFactors: PagedPropagationInts? = null,
+    private val nativeLevels: PagedIntColumn? = null,
+    private val nativeFactors: PagedIntColumn? = null,
     private val nativePremises: NativeBoolAntecedents? = null,
-    private var nativePositions: PagedPropagationInts? = null,
+    private var nativePositions: PagedIntColumn? = null,
     private val rootFactors: RootBoolReasons? = null,
     private val positionPromotion: ContiguousColumnPromotion? = null,
     private var binaryAntecedents: IntArray? = null,
@@ -58,7 +59,7 @@ internal class BooleanReasons private constructor(
         if (factors != null || positionPromotion?.supports(size, Int.SIZE_BYTES) == true) {
             positions = IntArray(maxOf(size, factors?.size ?: size))
         } else {
-            nativePositions = PagedPropagationInts(size, promotion = positionPromotion)
+            nativePositions = PagedIntColumn(size, promotion = positionPromotion)
         }
         tracksPositions = true
     }
@@ -177,7 +178,7 @@ internal class BooleanReasons private constructor(
             val denseNative = native && !compactRoot && promotion != null && promotion.supports(size, Int.SIZE_BYTES)
             val levels = if (keepLevels && (!native || denseNative)) IntArray(size) { -1 } else null
             val nativeLevels = if (keepLevels && native && !denseNative) {
-                PagedPropagationInts(size, -1, promotion)
+                PagedIntColumn(size, -1, promotion)
             } else null
             return when {
                 compactRoot -> BooleanReasons(
@@ -201,9 +202,9 @@ internal class BooleanReasons private constructor(
                     assignments,
                     size,
                     nativeLevels = nativeLevels,
-                    nativeFactors = PagedPropagationInts(size, -1, promotion),
+                    nativeFactors = PagedIntColumn(size, -1, promotion),
                     nativePremises = NativeBoolAntecedents(size, promotion),
-                    nativePositions = if (trackPositions) PagedPropagationInts(size, promotion = promotion) else null,
+                    nativePositions = if (trackPositions) PagedIntColumn(size, promotion = promotion) else null,
                     positionPromotion = promotion,
                 )
                 else -> BooleanReasons(

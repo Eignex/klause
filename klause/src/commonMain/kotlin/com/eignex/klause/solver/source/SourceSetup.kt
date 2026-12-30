@@ -8,8 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.WeightedClauseSource
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.projection.encodingPreparationScope
-import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
@@ -23,6 +21,8 @@ import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.encodingPreparationScope
+import com.eignex.klause.util.withPreparationStop
 
 /** One operation binding over an attached source and its containing preparation allowance. */
 class SourceSetupRequest private constructor(

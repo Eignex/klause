@@ -14,7 +14,6 @@ import com.eignex.klause.presolve.linear.withAffineRealLinks
 import com.eignex.klause.presolve.linear.withFiniteFloatChoices
 import com.eignex.klause.presolve.linear.withIntegerRealImages
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.projection.withPreparationStop
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
@@ -38,6 +37,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
+import com.eignex.klause.util.withPreparationStop
 
 // What setup selected for a source. The route executors dispatch on it; callers outside the module read only the
 // reporting properties of `PreparedSourceInvocation`.

@@ -3,11 +3,11 @@ package com.eignex.klause.localsearch.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.WIDE_DIV_MOD_MAX_REPAIRS
 import com.eignex.klause.factor.arithmetic.integerDivMod
+import com.eignex.klause.factor.arithmetic.wideDivModRows
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.factor.RescoredInvariant
 import com.eignex.klause.localsearch.factor.compressViolation
-import com.eignex.klause.lowering.wideDivModRows
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf

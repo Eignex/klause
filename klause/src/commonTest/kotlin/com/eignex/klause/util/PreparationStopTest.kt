@@ -1,7 +1,5 @@
-package com.eignex.klause.projection
+package com.eignex.klause.util
 
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,7 +7,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
-class SelectedEncoderRequestCancellationTest {
+class PreparationStopTest {
     @Test
     fun `an observed external stop should remain latched`() {
         var cancelled = false

@@ -3,8 +3,8 @@ package com.eignex.klause.propagation.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
 import com.eignex.klause.factor.arithmetic.WideAffineInt
+import com.eignex.klause.factor.arithmetic.wideDivModRows
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.lowering.wideDivModRows
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
