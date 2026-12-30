@@ -495,6 +495,94 @@ class ExactContinuationTest {
         assertEquals(BigFraction.ZERO, secondPoint[3])
     }
 
+    @Test
+    fun `unit pivot row elimination should charge row copy work proportional to tableau width`() {
+        fun importWork(padding: Int, couple: Boolean): Long {
+            val col0 = if (couple) listOf(0 to BigFraction.ONE, 1 to BigFraction.ONE) else listOf(0 to BigFraction.ONE)
+            val columns = buildList {
+                add(col0)
+                add(listOf(1 to BigFraction.ONE))
+                repeat(padding) { add(emptyList()) }
+            }
+            val total = columns.size + 2
+            val lower = List(total) { BigFraction.ZERO }
+            val upper = List(total) { j -> if (j < 2) BigFraction.ofLong(10) else BigFraction.ZERO }
+            val statuses = List(total) { j -> if (j < 2) ContinuationStatus.BASIC else ContinuationStatus.FIXED }
+            val input = ExactContinuationInput(
+                columns,
+                listOf(BigFraction.ONE, BigFraction.ofLong(2)),
+                lower,
+                upper,
+                listOf(0, 1),
+                statuses,
+            )
+            val result = ExactContinuation(input).resume()
+            assertNotNull(result.values)
+            return assertNotNull(result.metrics.workByPhase[ContinuationPhase.IMPORT])
+        }
+
+        val narrowDelta = importWork(padding = 0, couple = true) - importWork(padding = 0, couple = false)
+        val wideDelta = importWork(padding = 64, couple = true) - importWork(padding = 64, couple = false)
+
+        assertTrue(wideDelta > narrowDelta)
+    }
+
+    @Test
+    fun `negated unit pivot scaling and elimination should charge fraction allocation for wide entries`() {
+        val small = BigFraction.ofLong(2)
+        val wide = BigFraction.ofInteger(BIG_ONE shl 200)
+
+        fun scaleImportAlloc(entry: BigFraction): Long {
+            val input = ExactContinuationInput(
+                listOf(listOf(0 to BigFraction.MINUS_ONE), listOf(0 to entry)),
+                listOf(BigFraction.ZERO),
+                listOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO),
+                listOf(BigFraction.ofLong(10), BigFraction.ZERO, BigFraction.ZERO),
+                listOf(0),
+                listOf(ContinuationStatus.BASIC, ContinuationStatus.FIXED, ContinuationStatus.FIXED),
+            )
+            val result = ExactContinuation(input).resume()
+            assertNotNull(result.values)
+            return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
+        }
+
+        fun eliminateImportAlloc(factor: BigFraction, entry: BigFraction): Long {
+            val input = ExactContinuationInput(
+                listOf(
+                    listOf(0 to BigFraction.ONE, 1 to factor),
+                    listOf(1 to BigFraction.ONE),
+                    listOf(0 to entry),
+                ),
+                listOf(BigFraction.ZERO, BigFraction.ZERO),
+                List(5) { BigFraction.ZERO },
+                listOf(
+                    BigFraction.ofLong(10),
+                    BigFraction.ofLong(10),
+                    BigFraction.ZERO,
+                    BigFraction.ZERO,
+                    BigFraction.ZERO,
+                ),
+                listOf(0, 1),
+                listOf(
+                    ContinuationStatus.BASIC,
+                    ContinuationStatus.BASIC,
+                    ContinuationStatus.FIXED,
+                    ContinuationStatus.FIXED,
+                    ContinuationStatus.FIXED,
+                ),
+            )
+            val result = ExactContinuation(input).resume()
+            assertNotNull(result.values)
+            return assertNotNull(result.metrics.allocationByPhase[ContinuationPhase.IMPORT])
+        }
+
+        assertTrue(scaleImportAlloc(wide) > scaleImportAlloc(small))
+        assertTrue(eliminateImportAlloc(BigFraction.ONE, wide) > eliminateImportAlloc(BigFraction.ONE, small))
+        assertTrue(
+            eliminateImportAlloc(BigFraction.MINUS_ONE, wide) > eliminateImportAlloc(BigFraction.MINUS_ONE, small),
+        )
+    }
+
     private fun singleColumn(
         column: ContinuationStatus,
         logical: ContinuationStatus,

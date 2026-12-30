@@ -1,5 +1,8 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -360,6 +363,51 @@ class LpScopedSolverTest {
             assertTrue(owner.pop(0))
 
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
+        }
+    }
+
+    @Test
+    fun `scoped numerical solve with primal residual drift on updated basis should refactor and recover`() {
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 10L, cost = 1L)
+            val y = addVar(0L, 10L, cost = 2L)
+            addRow(intArrayOf(x, y), longArrayOf(2L, 1L), Relation.GE, 3L)
+            addRow(intArrayOf(x, y), longArrayOf(1L, 3L), Relation.GE, 4L)
+        }.build(Sense.MINIMIZE)
+        val factory = persistentEngineFactory { request ->
+            RevisedSimplex(
+                request.model,
+                request.cancellation,
+                refactorUpdateLimit = request.refactorUpdateLimit,
+                iterationLimit = request.iterationLimit,
+                workLimit = request.workLimit,
+                trackDegeneracy = request.trackDegeneracy,
+                basisSolverFactory = { matrix ->
+                    val delegate = KotlinBasisSolver(matrix)
+                    object : BasisSolver by delegate {
+                        override fun ftran(rhs: IndexedVector, density: Double) {
+                            delegate.ftran(rhs, density)
+                            if (delegate.updateCount > 0 && !rhs.retainForUpdate && rhs.count > 0) {
+                                val drifted = rhs.toDoubleArray()
+                                drifted[0] += 1e-5
+                                rhs.scatter(drifted)
+                            }
+                        }
+                    }
+                },
+                pricing = request.pricing,
+                scalingOptions = LpScalingOptions(enabled = false),
+                feasibilityTolerance = request.feasibilityTolerance,
+            )
+        }
+        val context = LpSolveContext.finite(numerical = true).copy(engineFactory = factory)
+        LpScopedSolver(model.authorityState(), context = context, componentSplit = false).use { owner ->
+            val point = assertNotNull(assertNotNull(owner.solveFloat()).second)
+
+            assertTrue(point.optimal)
+            assertEquals(1.0, point.primal[0], 1e-9)
+            assertEquals(1.0, point.primal[1], 1e-9)
+            assertEquals(3.0, point.objective, 1e-9)
         }
     }
 
