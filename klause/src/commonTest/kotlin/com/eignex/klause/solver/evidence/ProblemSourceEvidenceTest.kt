@@ -22,7 +22,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.realProblem
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -55,15 +54,16 @@ class ProblemSourceEvidenceTest {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 9) }, arrayOf(Product(0, 1, 2)))
         val context = assertNotNull(source.sourceProofContext(scope))
         val point = Sample(booleanArrayOf(), longArrayOf(2, 3, 6))
-        val result = SourceResultCapture(context).solve(SolveResult.Sat(point), "fixture-engine")
-        val evidence = assertNotNull(result.evidence)
         val claim = SourceClaim.Witness(point)
+        val evidence = com.eignex.klause.evidence.SourceResultEvidence(
+            scope,
+            listOf(SourceEvidence(scope, claim, SourceDerivation.SourceWitness)),
+        )
         assertEquals(SourceEvidenceCheck.Checked, evidence.verify(claim, context))
 
         val interrupted = evidence.verify(claim, context, cancellation = ExecutionControl { true })
 
         assertIs<SourceEvidenceCheck.Unavailable>(interrupted)
-        assertEquals(point, assertIs<SolveResult.Sat>(result).assignment)
         assertEquals(SourceEvidenceCheck.Checked, evidence.verify(claim, context))
     }
 
@@ -168,14 +168,13 @@ class ProblemSourceEvidenceTest {
                 SourceDerivation.Combination.Term(BigFraction.ONE, SourceDerivation.Premise("bool/$id/false"))
             },
         )
-        val clause = SourceClaim.Clause((0 until count).associateWith { true })
-        val discharge = SourceDerivation.Discharge(SourceEvidence(pinnedScope, SourceClaim.Refutation, proof))
         val allFalse = Sample(BooleanArray(count), longArrayOf())
         val oneTrue = Sample(BooleanArray(count) { it == 0 }, longArrayOf())
 
         assertEquals(
             SourceEvidenceCheck.Checked,
-            verifier.verify(SourceEvidence(scope, clause, discharge)),
+            SourceEvidenceVerifier(assertNotNull(source.sourceProofContext(pinnedScope)))
+                .verify(SourceEvidence(pinnedScope, SourceClaim.Refutation, proof)),
         )
         assertIs<SourceEvidenceCheck.Rejected>(verifier.verify(witness(allFalse)))
         assertEquals(SourceEvidenceCheck.Checked, verifier.verify(witness(oneTrue)))

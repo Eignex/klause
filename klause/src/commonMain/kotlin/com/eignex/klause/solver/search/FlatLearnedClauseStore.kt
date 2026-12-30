@@ -196,13 +196,10 @@ internal class FlatLearnedClauseStore(
     val scratchBytes: Long get() = 64L
 
     fun isRetired(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_RETIRED) != 0
-    fun isFreed(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_FREED) != 0
     fun isPermanent(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PERMANENT) != 0
     fun isAttached(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_ATTACHED) != 0
     fun isPendingAttach(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_ATTACH) != 0
     fun isPendingRecheck(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_RECHECK) != 0
-    fun isAsserted(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_ASSERTED) != 0
-    fun isConsumed(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_CONSUMED) != 0
 
     fun setPendingAttach(id: Int) {
         val page = pageOf(id)

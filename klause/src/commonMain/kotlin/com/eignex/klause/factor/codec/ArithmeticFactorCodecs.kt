@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.codec
 
 import com.eignex.klause.arithmetic.json.BigIntSerializer
-import com.eignex.klause.arithmetic.json.ExactRealBinarySerializer
 import com.eignex.klause.arithmetic.json.ExactRealValueSerializer
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -17,7 +16,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.util.numbers.BigInt
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 // Integer operands are integer column ids and real operands real column ids unless a field says otherwise.
@@ -213,44 +211,13 @@ internal class ExactRealEqualityPayload(
     @Serializable(with = ExactRealValueSerializer::class) val value: ExactRealValue,
 )
 
-@Serializable
-@SerialName("com.eignex.klause.factor.codec.ExactRealEqualityPayload")
-private class BinaryExactRealEqualityPayload(
-    val real: Int,
-    @Serializable(with = ExactRealBinarySerializer::class) val value: ExactRealValue,
-)
-
-@Serializable
-private class BinaryProductPayload(
-    val a: Int,
-    val b: Int,
-    val result: Int,
-    val kind: Product.Kind = Product.Kind.INTEGER,
-    val choiceOperand: Int? = null,
-    val choices: PresentCollection<DoubleArray>? = null,
-    val guards: PresentCollection<IntArray>? = null,
-)
-
 internal fun arithmeticFactorCodecs(): List<FactorCodec<*, *>> = listOf(
     factorCodec<ExactRealEquality, ExactRealEqualityPayload>(
         "exactRealEquality",
         { ExactRealEqualityPayload(it.id.index, it.value) },
         { ExactRealEquality(SourceRealId(it.real), it.value) },
-    ).withNonJsonPayload(
-        { BinaryExactRealEqualityPayload(it.real, it.value) },
-        { ExactRealEqualityPayload(it.real, it.value) },
     ),
-    factorCodec<Product, ProductPayload>("product", { it.payload() }, { it.toProduct() }).withNonJsonPayload(
-        { p ->
-            BinaryProductPayload(
-                p.a, p.b, p.result, p.kind, p.choiceOperand,
-                p.choices?.let(::PresentCollection), p.guards?.let(::PresentCollection),
-            )
-        },
-        { p ->
-            ProductPayload(p.a, p.b, p.result, p.kind, p.choiceOperand, p.choices?.elements, p.guards?.elements)
-        },
-    ),
+    factorCodec<Product, ProductPayload>("product", { it.payload() }, { it.toProduct() }),
     factorCodec<Power, PowerPayload>("power", { it.payload() }, { it.toPower() }),
     factorCodec<Abs, AbsPayload>("abs", { it.payload() }, { it.toAbs() }),
     factorCodec<ArrayMinMax, ArrayMinMaxPayload>(

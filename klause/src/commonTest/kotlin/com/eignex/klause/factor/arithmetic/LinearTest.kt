@@ -6,7 +6,6 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -570,8 +569,8 @@ class LinearTest {
     }
 
     @Test
-    fun `strict integer intervals with mixed denominators should round-trip through ProblemJson`() {
-        val json = ProblemJson()
+    fun `strict integer intervals with mixed denominators should round-trip through factor codecs`() {
+        val codecs = FactorCodecs.builtin
         val x = intArrayOf(Term.ofIntVar(0))
         val one = listOf(BigFraction.ONE)
         val half = BigFraction.of(BIG_ONE, bigIntOf(2))
@@ -591,11 +590,9 @@ class LinearTest {
             "infeasible" to Linear.exactInterval(x, one, BigFraction.ZERO, half, lowerStrict = true),
         )
         for ((label, row) in rows) {
-            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+            val reloaded = codecs.decodeFromJsonElement(codecs.encodeToJsonElement(row))
 
-            val reloaded = json.decodeFromString(json.encodeToString(problem))
-
-            val decoded = assertIs<Linear>(reloaded.factors.single(), label)
+            val decoded = assertIs<Linear>(reloaded, label)
             assertEquals(row.structuralKey(), decoded.structuralKey(), label)
         }
     }

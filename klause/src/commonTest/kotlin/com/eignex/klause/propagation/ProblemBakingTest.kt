@@ -3,12 +3,13 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.*
 import com.eignex.klause.util.ExecutionControl
@@ -36,8 +37,12 @@ class ProblemBakingTest {
 
     @Test
     fun `bake should refute a value set disjoint from its model bounds`() {
-        val problem = ProblemJson.default.decodeFromString(
-            """{"ints":[{"lower":1,"upper":1,"values":[[0,0]]}]}""",
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(1L), null, null)
+        val problem = Problem(
+            0,
+            1,
+            SourceIntDomains.ofDomains(arrayOf(IntDomain(0, 0)), modelBounds = bounds),
+            emptyArray(),
         )
 
         val baked = problem.bake()

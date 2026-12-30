@@ -100,26 +100,6 @@ internal class CircuitPayload(val succ: IntArray, val subcircuit: Boolean = fals
 @Serializable
 internal class BinPackingPayload(val bins: IntArray, val sizes: LongArray, val capacity: Long)
 
-@Serializable
-private class BinaryGlobalCardinalityPayload(
-    val xs: IntArray,
-    val cover: LongArray,
-    val countVars: PresentCollection<IntArray>? = null,
-    val countLow: PresentCollection<IntArray>? = null,
-    val countHigh: PresentCollection<IntArray>? = null,
-    val closed: Boolean = false,
-    val presents: IntArray? = null,
-)
-
-private fun GlobalCardinalityPayload.toBinary() = BinaryGlobalCardinalityPayload(
-    xs, cover, countVars?.let(::PresentCollection), countLow?.let(::PresentCollection),
-    countHigh?.let(::PresentCollection), closed, presents,
-)
-
-private fun BinaryGlobalCardinalityPayload.toPayload() = GlobalCardinalityPayload(
-    xs, cover, countVars?.elements, countLow?.elements, countHigh?.elements, closed, presents,
-)
-
 private fun IntArray.orNullIfEmpty(): IntArray? = takeIf { it.isNotEmpty() }
 
 private fun LongArray.orNullIfEmpty(): LongArray? = takeIf { it.isNotEmpty() }
@@ -230,7 +210,7 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
                 it.xs, it.cover, it.countVars, it.countLow, it.countHigh, it.closed, it.presents ?: IntArray(0),
             )
         },
-    ).withNonJsonPayload(GlobalCardinalityPayload::toBinary, BinaryGlobalCardinalityPayload::toPayload),
+    ),
     factorCodec<NValue, NValuePayload>(
         "nValue",
         { NValuePayload(it.n, it.xs, it.mode, it.presents.orNullIfEmpty(), it.exceptSet.orNullIfEmpty()) },

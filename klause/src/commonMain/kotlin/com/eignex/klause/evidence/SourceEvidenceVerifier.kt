@@ -364,8 +364,7 @@ class SourceEvidenceVerifier(
                 !scope.condition.implies(imported.scope.condition)
             ) rejectProof("import has a foreign source, objective or stronger assumptions")
             if (claim is SourceClaim.Witness || claim is SourceClaim.Ray ||
-                claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded ||
-                claim is SourceClaim.Extension
+                claim is SourceClaim.Optimal || claim is SourceClaim.Limit || claim is SourceClaim.Unbounded
             ) rejectProof("import does not establish the requested claim")
             val matching = if (claim is SourceClaim.Bound && imported.claim == SourceClaim.Refutation) {
                 if (scope.objective == null) rejectProof("objective bound has no objective scope")
@@ -435,8 +434,7 @@ class SourceEvidenceVerifier(
                     frames.add(ProofFrame.CheckClaim(SourceClaim.Bound(claim.value), pair.bound, scope))
                     startClaim(SourceClaim.Witness(claim.sample), pair.witness, scope)
                 }
-                is SourceClaim.Clause -> processClause(claim, derivation, scope)
-                is SourceClaim.Limit, is SourceClaim.Unbounded, is SourceClaim.Extension ->
+                is SourceClaim.Limit, is SourceClaim.Unbounded ->
                     stopProof(SourceEvidenceCheck.Unavailable("source-specific claim requires a supported derivation"))
                 SourceClaim.Refutation -> {
                     frames.add(ProofFrame.CheckRefutationInequality)
@@ -450,24 +448,6 @@ class SourceEvidenceVerifier(
                     startInequality(derivation, scope)
                 }
             }
-        }
-
-        private fun processClause(claim: SourceClaim.Clause, derivation: SourceDerivation, scope: SourceScope) {
-            val discharged = derivation as? SourceDerivation.Discharge
-                ?: rejectProof("clause requires a checked conditional refutation")
-            val condition = scope.condition.pinAll(claim.literalCount) { put ->
-                claim.forEachLiteral { id, value ->
-                    step()
-                    if (!context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, id)) ||
-                        scope.condition.booleanValue(id) != null
-                    ) rejectProof("clause discharge requires unpinned declared source Booleans")
-                    put(id, !value)
-                }
-            }
-            if (discharged.refutation.claim != SourceClaim.Refutation) {
-                rejectProof("clause discharge has no refutation claim")
-            }
-            enterEvidence(discharged.refutation, scope.copy(condition = condition))
         }
 
         private fun finishClaim(): Boolean {

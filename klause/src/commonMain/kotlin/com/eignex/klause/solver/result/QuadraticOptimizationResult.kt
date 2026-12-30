@@ -77,12 +77,6 @@ class QuadraticCertificate private constructor(
         fun attested(model: ModelIdentity, scope: SourceScope?, claim: QuadraticClaim): QuadraticCertificate =
             QuadraticCertificate(model, claim, null, scope)
 
-        fun captured(
-            original: QuadraticCertificate, claim: QuadraticClaim, evidence: SourceResultEvidence,
-        ): QuadraticCertificate = QuadraticCertificate(
-            original.model, claim, evidence, derivation = original.derivation, invocation = original.invocation,
-        )
-
         fun engine(
             model: ModelIdentity, invocation: QuadraticEngineInvocation,
             claim: QuadraticClaim, derivation: SourceDerivation,

@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.json
 
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -50,16 +49,4 @@ internal object BigFractionSerializer : KSerializer<BigFraction> {
 
     override fun deserialize(decoder: Decoder): BigFraction =
         parseRationalParts(decoder.decodeString()).let { (num, den) -> BigFraction.of(num, den) }
-}
-
-internal object SemanticRationalSerializer : KSerializer<SemanticRational> {
-    override val descriptor: SerialDescriptor =
-        PrimitiveSerialDescriptor("com.eignex.klause.factor.codec.SemanticRational", PrimitiveKind.STRING)
-
-    override fun serialize(encoder: Encoder, value: SemanticRational) = encoder.encodeString(
-        if (value.denominator == BIG_ONE) "${value.numerator}" else "${value.numerator}/${value.denominator}",
-    )
-
-    override fun deserialize(decoder: Decoder): SemanticRational =
-        parseRationalParts(decoder.decodeString()).let { (num, den) -> SemanticRational.of(num, den) }
 }

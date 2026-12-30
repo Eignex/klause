@@ -3,8 +3,8 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.selector.Vsids
+import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorReduction
@@ -86,7 +86,11 @@ class MddTest {
         assertEquals(0L, result.assignment.intValue(0))
         assertEquals(10L, result.assignment.intValue(1))
 
-        val decoded = ProblemJson.default.decodeFromString(ProblemJson.default.encodeToString(problem))
+        val decoded = intProblem(
+            FactorCodecs.builtin.decodeFromJsonElement(FactorCodecs.builtin.encodeToJsonElement(diagram)),
+            IntDomain(0, 0),
+            IntDomain(0, 30),
+        )
         val roundTripped =
             assertIs<SolveResult.Sat>(BacktrackSolver.source(decoded).solveSample(BacktrackParams(randomSeed = 0L)))
         assertEquals(0L, roundTripped.assignment.intValue(0))

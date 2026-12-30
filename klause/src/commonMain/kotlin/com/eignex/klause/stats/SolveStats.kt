@@ -2,7 +2,6 @@ package com.eignex.klause.stats
 
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
-import com.eignex.kumulant.stat.summary.WeightedMeanResult
 import kotlin.time.Duration
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource.Monotonic
@@ -29,16 +28,6 @@ internal fun pickByViolation(violA: Double, objA: Double, violB: Double, objB: D
     violB.isNaN() -> objA
     violB < violA -> objB
     else -> objA
-}
-
-internal fun mergeDepthMean(a: WeightedMeanResult, b: WeightedMeanResult): WeightedMeanResult {
-    val weights = a.totalWeights + b.totalWeights
-    val mean = when {
-        a.totalWeights == 0.0 -> b.mean
-        b.totalWeights == 0.0 -> a.mean
-        else -> (a.mean * a.totalWeights + b.mean * b.totalWeights) / weights
-    }
-    return WeightedMeanResult(totalWeights = weights, mean = mean)
 }
 
 /**

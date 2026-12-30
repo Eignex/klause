@@ -8,9 +8,9 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.formats.functionVariable
-import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
@@ -19,6 +19,7 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
@@ -63,6 +64,7 @@ import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
 import org.junit.BeforeClass
 import kotlin.test.Test
@@ -315,9 +317,13 @@ class SharedTranscendentalModelTest {
 
     @Test
     fun `finite projection should retain independent bounds on a declared value set`() {
-        val model = ProblemJson().decodeFromString("""
-            {"ints": [{"lower": 1, "box": [[1, 1]]}, {"lower": 0, "upper": 1, "values": [[0, 0], [2, 2]]}]}
-        """.trimIndent())
+        val openHi = Bits(2).apply { set(0) }
+        val bounds = IntBounds.fromModelBounds(longArrayOf(1L, 0L), longArrayOf(0L, 1L), null, openHi)
+        val domains = SourceIntDomains.ofDomains(
+            arrayOf(IntDomain(1, 1), IntDomain(0, 2).excludeValue(1)),
+            modelBounds = bounds,
+        )
+        val model = Problem(0, 2, domains, emptyArray())
         val source = TranscendentalProblem(TranscendentalFormula.Atom(
             functionVariable(1), PolynomialRelation.EQ, functionConstant(2)),
             linkedMapOf("u" to 0, "a" to 1), emptyMap(), emptyMap()).withFactors(model)
