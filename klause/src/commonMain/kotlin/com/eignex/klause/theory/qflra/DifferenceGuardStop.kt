@@ -30,6 +30,13 @@ internal class DifferenceGuardStop(
         return false
     }
 
+    override fun unmeteredSteps(): Int =
+        if (accountingSource != null || checkNativeAllowance || interrupted) 0 else remaining - 1
+
+    override fun consumeUnmeteredSteps(steps: Int) {
+        remaining -= steps
+    }
+
     // Only the active unmetered operation can pass these checkpoints without reading a live limit.
     // The caller checks the first unmatched entry and the poll boundary through the regular stop.
     inline fun advanceUnmetered(start: Int, end: Int, matches: (Int) -> Boolean): Int {

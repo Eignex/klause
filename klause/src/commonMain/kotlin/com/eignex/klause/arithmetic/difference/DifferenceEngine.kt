@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.resumeStrongComponents
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -37,6 +36,7 @@ internal class DifferenceEngine private constructor(
     target: IntArray,
     strict: BooleanArray,
     private var lane: DifferenceLane,
+    hasStrictEdge: Boolean,
     private val exactEdgeBound: (Int) -> BigFraction,
     private val exactDiseqBound: (Int) -> BigFraction,
 ) {
@@ -47,6 +47,15 @@ internal class DifferenceEngine private constructor(
     var strict: BooleanArray = strict
         private set
     val numNodes: Int = system.numNodes
+    private var hasStrictEdge: Boolean = hasStrictEdge
+    private var tightGraph: DifferenceTightGraph? =
+        if (lane is LongDifferenceLane && system.disequalities.isNotEmpty()) {
+            DifferenceTightGraph(numNodes, source.size)
+        } else {
+            null
+        }
+    private var tightSeed: DifferenceTightGraph? = null
+    private var tightSeedPos = 0
     private var active = BooleanArray(source.size)
     private val activeHead = IntArray(numNodes) { -1 }
     private var activeNext = IntArray(source.size) { -1 }
@@ -72,8 +81,12 @@ internal class DifferenceEngine private constructor(
     private var cachedReversePath: IntArray? = null
     private var sccValid = false
     private var sccId: IntArray = EMPTY_INT_ARRAY
+    private var sccOrder: IntArray = EMPTY_INT_ARRAY
+    private var sccStart: IntArray = EMPTY_INT_ARRAY
     private var sccNodes: IntArray = EMPTY_INT_ARRAY
     private var sccEnd: IntArray = EMPTY_INT_ARRAY
+    private val dirtySccNodes = IntArrayList()
+    private val dirtySccRoots = IntArrayList()
     private var components: StrongComponentScratch? = null
 
     var edgeCount: Int = source.size
@@ -97,13 +110,18 @@ internal class DifferenceEngine private constructor(
             activeNext = IntArray(nextSize) { if (it < prevNext.size) prevNext[it] else -1 }
             val prevPrev = activePrev
             activePrev = IntArray(nextSize) { if (it < prevPrev.size) prevPrev[it] else -1 }
+            tightGraph?.grow(nextSize)
+            tightSeed = null
+            tightSeedPos = 0
         }
         source[index] = sourceNode
         target[index] = targetNode
         strict[index] = isStrict
+        if (isStrict) hasStrictEdge = true
         edgeCount = index + 1
         if (!lane.appendEdge(index, bound, strict, system.weightRoom)) {
             lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
+            disableTightTracking()
             potentialRevision++
             invalidateBfs()
         }
@@ -113,8 +131,13 @@ internal class DifferenceEngine private constructor(
     fun appendDisequality(index: Int, bound: BigFraction) {
         if (!lane.appendDisequality(index, bound, system.weightRoom)) {
             lane = checkNotNull(lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound))
+            disableTightTracking()
             potentialRevision++
             invalidateBfs()
+        } else if (tightGraph == null && activeTrail.isEmpty() && lane is LongDifferenceLane) {
+            tightGraph = DifferenceTightGraph(numNodes, source.size)
+            tightSeed = null
+            tightSeedPos = 0
         }
     }
 
@@ -139,12 +162,19 @@ internal class DifferenceEngine private constructor(
         if (result == null) {
             lane = lane.promoted(edgeCount, strict, exactEdgeBound, exactDiseqBound)
                 ?: return DifferenceActivation.Abandoned
+            disableTightTracking()
             potentialRevision++
             invalidateBfs()
             return activateEdge(edge, level, stop)
         }
         if (result is DifferenceActivation.Consistent) {
             linkActive(edge, level)
+            if (result != DifferenceActivation.Consistent.Slack) {
+                val tight = tightGraph
+                if (tight != null && tight.link(edge, source[edge], target[edge]) && !sccValid) {
+                    components?.clear()
+                }
+            }
             // A slack edge, an intra-SCC tight edge, or an order-preserving inter-SCC tight edge
             // preserves the component labels and reverse topological order.
             if (result == DifferenceActivation.Consistent.Tight) invalidateScc()
@@ -187,6 +217,20 @@ internal class DifferenceEngine private constructor(
         }
         if (completion == DifferencePathCompletion.Abandoned) return DifferenceActivation.Abandoned
         return if (lane.shift(settledNodes, scratch, accounting)) {
+            val tight = tightGraph
+            if (tight != null) {
+                val updated = tight.updateAfterShift(
+                    settledNodes, scratch, source, target, activeHead, activeNext,
+                    strict, hasStrictEdge, lane as LongDifferenceLane, stop,
+                )
+                if (!updated) {
+                    tightGraph = null
+                    tightSeed = null
+                    tightSeedPos = 0
+                } else if (!sccValid) {
+                    components?.clear()
+                }
+            }
             potentialRevision++
             invalidateBfs()
             DifferenceActivation.Consistent.Tight
@@ -216,7 +260,7 @@ internal class DifferenceEngine private constructor(
             if (bfsNode < 0) {
                 if (stop()) return null
                 bfsNode = bfsQueue[bfsHead++]
-                bfsEdge = activeHead[bfsNode]
+                bfsEdge = tightGraph?.outHead?.get(bfsNode) ?: activeHead[bfsNode]
             }
             if (expandBfsNode(to, sameScc, stop, accounting)) {
                 return if (bfsFound) finishBfsPath(from, to, stop) else null
@@ -250,6 +294,8 @@ internal class DifferenceEngine private constructor(
     private fun expandBfsNode(to: Int, sameScc: Boolean, stop: ExecutionControl, accounting: WorkMeter?): Boolean {
         val x = bfsNode
         var e = bfsEdge
+        val tight = tightGraph
+        val nextArray = tight?.outNext ?: activeNext
         while (e >= 0) {
             accounting?.charge(1)
             if (stop()) {
@@ -257,10 +303,10 @@ internal class DifferenceEngine private constructor(
                 return true
             }
             val edge = e
-            e = activeNext[edge]
+            e = nextArray[edge]
             val y = target[edge]
             if (y in bfsVisited || (sameScc && sccId[y] != sccId[to])) continue
-            if (!lane.isTight(edge, x, y, accounting)) continue
+            if (tight == null && !lane.isTight(edge, x, y, accounting)) continue
             bfsVisited.add(y)
             bfsPred[y] = edge
             if (y == to) {
@@ -330,49 +376,185 @@ internal class DifferenceEngine private constructor(
         if (stop()) return false
         val tarjan = components ?: StrongComponentScratch(numNodes).also {
             components = it
-            sccId = IntArray(numNodes)
+            sccId = IntArray(numNodes) { node -> node }
+            sccOrder = IntArray(numNodes)
+            sccStart = IntArray(numNodes) { -1 }
             sccNodes = IntArray(numNodes)
             sccEnd = IntArray(numNodes)
         }
-        val accounting = stop.accounting
-        val count = resumeStrongComponents(
-            numNodes, tarjan, sccId,
-            sccNodes = sccNodes,
-            sccEnd = sccEnd,
-            stop = { stop() },
-            root = { accounting?.charge(1) },
-            first = { node -> activeHead[node] },
-            next = { _, edge -> activeNext[edge] },
-            target = { node, edge ->
-                accounting?.charge(1)
-                val head = target[edge]
-                if (lane.isTight(edge, node, head, accounting)) head else -1
-            },
-        )
-        if (count < 0) return false
+        val tight = tightGraph ?: (lane as? LongDifferenceLane)?.let { longLane ->
+            seedTightGraph(longLane, stop) ?: return false
+        }
+        val completed = if (tight != null) {
+            tight.resumeCoreStrongComponents(
+                tarjan, target, sccId, sccOrder, sccStart, sccEnd, sccNodes,
+                dirtySccNodes, dirtySccRoots, stop,
+            )
+        } else {
+            resumeActiveStrongComponents(tarjan, stop)
+        }
+        if (!completed) return false
         sccValid = true
         sccRevision++
         return true
     }
 
+    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private fun resumeActiveStrongComponents(tarjan: StrongComponentScratch, stop: ExecutionControl): Boolean {
+        if (tarjan.activeTotal != numNodes) tarjan.reset(numNodes)
+        val index = tarjan.index
+        val lowlink = tarjan.lowlink
+        val onStack = tarjan.onStack
+        val tarjanStack = tarjan.tarjanStack
+        val callStack = tarjan.callStack
+        val iterStack = tarjan.iterStack
+        val accounting = stop.accounting
+        var start = tarjan.start
+        var depth = tarjan.depth
+        var stackTop = tarjan.stackTop
+        var nextIndex = tarjan.nextIndex
+        var nextScc = tarjan.nextScc
+        var memberCount = tarjan.memberCount
+        var entered = -1
+        var budget = stop.unmeteredSteps()
+        var budgetStart = budget
+        while (true) {
+            if (depth < 0) {
+                while (start < numNodes && index[start] != -1) start++
+                if (start >= numNodes) {
+                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                    tarjan.clear()
+                    return true
+                }
+                if (budget > 0) {
+                    budget--
+                } else {
+                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                    if (stop()) {
+                        tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
+                        return false
+                    }
+                    budget = stop.unmeteredSteps()
+                    budgetStart = budget
+                }
+                accounting?.charge(1)
+                entered = start
+                start++
+            }
+            while (true) {
+                if (entered >= 0) {
+                    depth++
+                    callStack[depth] = entered
+                    iterStack[depth] = activeHead[entered]
+                    index[entered] = nextIndex
+                    lowlink[entered] = nextIndex
+                    nextIndex++
+                    tarjanStack[stackTop++] = entered
+                    onStack[entered] = true
+                    entered = -1
+                }
+                val v = callStack[depth]
+                var cursor = iterStack[depth]
+                var low = lowlink[v]
+                while (cursor >= 0) {
+                    if (budget > 0) {
+                        budget--
+                    } else {
+                        if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                        if (stop()) {
+                            lowlink[v] = low
+                            iterStack[depth] = cursor
+                            tarjan.save(start, depth, stackTop, nextIndex, nextScc, memberCount)
+                            return false
+                        }
+                        budget = stop.unmeteredSteps()
+                        budgetStart = budget
+                    }
+                    accounting?.charge(1)
+                    val edge = cursor
+                    cursor = activeNext[edge]
+                    val w = target[edge]
+                    val wIdx = index[w]
+                    if (wIdx != -1 && (!onStack[w] || wIdx >= low)) continue
+                    if (!lane.isTight(edge, v, w, accounting)) continue
+                    if (wIdx == -1) {
+                        entered = w
+                        break
+                    }
+                    low = wIdx
+                }
+                lowlink[v] = low
+                if (entered >= 0) {
+                    iterStack[depth] = cursor
+                } else {
+                    if (low == index[v]) {
+                        val sccStartPos = memberCount
+                        while (true) {
+                            val member = tarjanStack[--stackTop]
+                            onStack[member] = false
+                            sccId[member] = nextScc
+                            sccNodes[memberCount++] = member
+                            if (member == v) break
+                        }
+                        sccStart[nextScc] = sccStartPos
+                        sccEnd[nextScc] = memberCount
+                        nextScc++
+                    }
+                    depth--
+                    if (depth < 0) break
+                    val parent = callStack[depth]
+                    if (low < lowlink[parent]) lowlink[parent] = low
+                }
+            }
+        }
+    }
+
+    private fun seedTightGraph(longLane: LongDifferenceLane, stop: ExecutionControl): DifferenceTightGraph? {
+        val seed = tightSeed ?: DifferenceTightGraph(numNodes, source.size).also {
+            tightSeed = it
+            tightSeedPos = 0
+        }
+        tightSeedPos = seed.seedFromActive(
+            activeTrail, tightSeedPos, source, target, strict, hasStrictEdge, longLane, stop,
+        )
+        if (tightSeedPos < activeTrail.size) return null
+        tightGraph = seed
+        tightSeed = null
+        tightSeedPos = 0
+        return seed
+    }
+
+    private fun disableTightTracking() {
+        tightGraph = null
+        dirtySccNodes.clear()
+        dirtySccRoots.clear()
+        invalidateScc()
+    }
+
     private fun invalidateScc() {
         sccValid = false
         components?.clear()
+        tightSeed = null
+        tightSeedPos = 0
     }
 
     fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
 
     fun zeroReducedSccOf(node: Int): Int = sccId[node]
 
-    fun zeroReducedSccStart(scc: Int): Int = if (scc == 0) 0 else sccEnd[scc - 1]
+    fun zeroReducedSccStart(scc: Int): Int = if (sccStart[scc] >= 0) sccStart[scc] else numNodes + scc
 
-    fun zeroReducedSccEnd(scc: Int): Int = sccEnd[scc]
+    fun zeroReducedSccEnd(scc: Int): Int = if (sccStart[scc] >= 0) sccEnd[scc] else numNodes + scc + 1
 
-    fun zeroReducedSccNode(position: Int): Int = sccNodes[position]
+    fun zeroReducedSccNode(position: Int): Int = if (position < numNodes) sccNodes[position] else position - numNodes
 
-    // Tarjan labels components in reverse topological order, so an edge `u -> v` with
-    // `sccId[v] < sccId[u]` preserves that order and cannot close a zero-reduced cycle.
-    private fun preservesZeroReducedOrder(u: Int, v: Int): Boolean = sccValid && sccId[v] < sccId[u]
+    // Tarjan labels components in reverse topological order, so an edge `u -> v` moving strictly
+    // downward preserves that order and cannot close a zero-reduced cycle.
+    private fun preservesZeroReducedOrder(u: Int, v: Int): Boolean {
+        if (!sccValid) return false
+        val tight = tightGraph
+        return tight?.preservesOrder(u, v, sccOrder) ?: (sccId[v] < sccId[u])
+    }
 
     fun prepareOpenBucket(origin: Int, paths: DifferencePathScratch) {
         paths.prepare(origin, lane.exact)
@@ -622,15 +804,16 @@ internal class DifferenceEngine private constructor(
         }
         if (!violated) return base
         if (!ensureZeroReducedScc(stop)) return null
-        // Tarjan assigns SCC ids in reverse topological order of the zero-reduced active graph G_0:
-        // every edge u -> v in G_0 satisfies sccId[v] <= sccId[u], so shifting node v by +alpha * sccId[v]
+        val ranks = tightGraph?.denseRanks(sccOrder) ?: sccId
+        // Ranks assign SCCs in reverse topological order of the zero-reduced active graph G_0:
+        // every edge u -> v in G_0 satisfies ranks[v] <= ranks[u], so shifting node v by +alpha * ranks[v]
         // preserves every G_0 edge for all alpha > 0 while separating endpoints in distinct SCCs.
         var upperBound: BigFraction? = null
         for (i in 0 until activeTrail.size) {
             val e = activeTrail[i]
             val u = source[e]
             val v = target[e]
-            val dr = sccId[v] - sccId[u]
+            val dr = ranks[v] - ranks[u]
             if (dr <= 0) continue
             val w = exactEdgeBound(e)
             if (stop.stoppedAfter(exactWorkUnits(base[v], base[u]) + exactWorkUnits(w, base[v]))) return null
@@ -644,7 +827,7 @@ internal class DifferenceEngine private constructor(
             val s = diseqSource[dIdx]
             val t = diseqTarget[dIdx]
             val bound = diseqBound(dIdx)
-            val dr = sccId[t] - sccId[s]
+            val dr = ranks[t] - ranks[s]
             if (stop.stoppedAfter(exactWorkUnits(base[t], base[s]) + exactWorkUnits(bound, base[t]))) return null
             val gap = bound - (base[t] - base[s])
             if (dr == 0) {
@@ -663,9 +846,9 @@ internal class DifferenceEngine private constructor(
         } else {
             chooseDelta(upperBound, BigFraction.ONE)
         }
-        val zeroScc = sccId[zeroNode]
+        val zeroRank = ranks[zeroNode]
         return Array(numNodes) { i ->
-            val shift = sccId[i] - zeroScc
+            val shift = ranks[i] - zeroRank
             if (shift == 0) {
                 base[i]
             } else {
@@ -686,11 +869,16 @@ internal class DifferenceEngine private constructor(
         activeHead[u] = edge
         activeTrail.add(edge)
         activeLevels.add(level)
+        if (tightSeed != null) {
+            tightSeed = null
+            tightSeedPos = 0
+        }
         invalidateBfs()
     }
 
     private fun unlinkActive(edge: Int) {
         val u = source[edge]
+        val v = target[edge]
         val prev = activePrev[edge]
         val next = activeNext[edge]
         if (prev >= 0) activeNext[prev] = next else activeHead[u] = next
@@ -698,9 +886,14 @@ internal class DifferenceEngine private constructor(
         activePrev[edge] = -1
         activeNext[edge] = -1
         active[edge] = false
+        val tight = tightGraph
+        val wasTight = tight?.unlink(edge, u, v) ?: true
+        val sameScc = sccValid && sccId[u] == sccId[v]
         potentialRevision++
         invalidateBfs()
-        invalidateScc()
+        if (!sccValid || (wasTight && u != v && sameScc)) {
+            invalidateScc()
+        }
     }
 
     internal companion object {
@@ -722,6 +915,7 @@ internal class DifferenceEngine private constructor(
             val source = IntArray(edgeCount)
             val target = IntArray(edgeCount)
             val strict = BooleanArray(edgeCount)
+            var hasStrict = false
             for (i in 0 until edgeCount) {
                 if (stop.stoppedAfter(2)) return null
                 val edge = system.edges[i]
@@ -731,11 +925,13 @@ internal class DifferenceEngine private constructor(
                 source[i] = s
                 target[i] = t
                 strict[i] = edge.strict
+                if (edge.strict) hasStrict = true
             }
             val numNodes = system.numNodes
             if (stop.stoppedAfter(edgeCount * 6L + numNodes * 10L)) return null
             val lane = if (scale != null) {
                 val start = (prior?.lane as? LongDifferenceLane)?.takeIf { it.potential.size == numNodes }
+                if (start != null && prior.hasStrictEdge) hasStrict = true
                 LongDifferenceLane(
                     scale, strict,
                     start?.potentialEps?.copyOf() ?: LongArray(numNodes),
@@ -747,7 +943,7 @@ internal class DifferenceEngine private constructor(
                     LongArray(numNodes), Array(numNodes) { BigFraction.ZERO },
                 )
             }
-            return DifferenceEngine(system, source, target, strict, lane, exactEdgeBound, exactDiseqBound)
+            return DifferenceEngine(system, source, target, strict, lane, hasStrict, exactEdgeBound, exactDiseqBound)
         }
     }
 }
