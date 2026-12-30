@@ -508,6 +508,47 @@ class RevisedSimplexTest {
         assertTrue(result.warmStarted)
     }
 
+    @Test
+    fun `recession check accepts scaled ray with binary64 ftran noise on coupled row`() {
+        val builder = LpBuilder()
+        val x = builder.addRealVar(-2.0, Double.POSITIVE_INFINITY)
+        val y = builder.addRealVar(Double.NEGATIVE_INFINITY, -1.0, cost = 1.0)
+        val r = builder.addRealVar(-1.0, Double.POSITIVE_INFINITY)
+        val s = builder.addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
+        val p52 = (1L shl 52).toDouble()
+        val p51 = (1L shl 51).toDouble()
+        builder.addRealRow(intArrayOf(x, r), doubleArrayOf(p52, 1.7 * p52), Relation.EQ, 0.0)
+        builder.addRealRow(intArrayOf(y, x), doubleArrayOf(1.0, -35.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(x, y, s), doubleArrayOf(-1.0, 1.0, 1.0), Relation.GE, -1.0)
+        builder.addRealRow(intArrayOf(y, r, s), doubleArrayOf(p51, p51, -1.8 * p51), Relation.LE, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model).use { solver ->
+            assertNull(solver.solve())
+            assertEquals(LpFloatTermination.UNBOUNDED_CANDIDATE, solver.lastTermination)
+            assertNotNull(solver.floatRecession)
+            assertTrue(solver.scalingMetrics.applied)
+        }
+    }
+
+    @Test
+    fun `unscaled solve declines false optimum on denominator cleared unbounded row`() {
+        val builder = LpBuilder()
+        val v0 = builder.addRealVar(0.0, Double.POSITIVE_INFINITY)
+        val v1 = builder.addRealVar(0.0, 2.0)
+        val v2 = builder.addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+        val p52 = (1L shl 52).toDouble()
+        builder.addRealRow(intArrayOf(v2, v0, v1), doubleArrayOf(1.0, -1.0, -19.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(v2), doubleArrayOf(-1.0), Relation.LE, -4.0)
+        builder.addRealRow(intArrayOf(v0, v1), doubleArrayOf(p52, -1.2 * p52), Relation.GE, 0.0)
+        val model = builder.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
+            assertNull(solver.solve())
+            assertTrue(solver.lastTermination != LpFloatTermination.OPTIMAL_CANDIDATE)
+        }
+    }
+
     private fun halfIntegralModel(): LpModel {
         val b = LpBuilder()
         val x = b.addVar(0, 5, cost = 1)

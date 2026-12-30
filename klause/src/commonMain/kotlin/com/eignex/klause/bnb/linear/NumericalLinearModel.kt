@@ -27,6 +27,8 @@ import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.TABLEAU_CUT_MAX_COEFF
+import com.eignex.klause.lp.engine.TABLEAU_CUT_MIN_COEFF
 import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
@@ -38,7 +40,15 @@ import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.solver.validation.withMargin
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_SCALE_EXPONENT
+import com.eignex.klause.util.MIN_SCALE_EXPONENT
+import com.eignex.klause.util.roundedBinaryLog
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.times
+import com.eignex.util.numbers.toDouble
+import kotlin.math.abs
 import kotlin.uuid.Uuid
 
 internal class NumericalLinearModel private constructor(
@@ -54,6 +64,8 @@ internal class NumericalLinearModel private constructor(
     val distinct: List<NumericalDistinct>,
     private val columnModel: BooleanColumnModel?,
 ) {
+    private val hasPositiveTolerance: Boolean = problem.semantics.effective.feasibilityTolerance?.isExact == false
+
     fun coordinate(integer: Int) = SourceCoordinate(SourceCoordinate.Kind.Integer, integer)
 
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? {
@@ -125,7 +137,14 @@ internal class NumericalLinearModel private constructor(
                 if (stop()) return null
                 val before = rows.size
                 row.emit(booleans, rows)
-                for (i in before until rows.size) exponents.add(row.rowExponent)
+                for (i in before until rows.size) {
+                    val (normalized, shift) = normalizePowerOfTwo(rows[i])
+                    rows[i] = normalized
+                    val exponent = if (hasPositiveTolerance) {
+                        (row.rowExponent + shift).coerceIn(MIN_SCALE_EXPONENT, MAX_SCALE_EXPONENT)
+                    } else 0
+                    exponents.add(exponent)
+                }
             }
         }
         for (global in distinct) {
@@ -386,4 +405,31 @@ internal class NumericalLinearModel private constructor(
                 xors, distinct, columnModel)
         }
     }
+}
+
+// Scales out extreme power-of-two factors (such as binary64 denominator clearing on exact MIP rows) while
+// preserving exact rational semantics and paired opposite equality rows.
+@Suppress("ReturnCount")
+private fun normalizePowerOfTwo(inequality: ExactRationalInequality): Pair<ExactRationalInequality, Int> {
+    var maxAbs = 0.0
+    for (coeff in inequality.coefficients) {
+        val mag = abs(coeff.toDouble())
+        if (!mag.isFinite()) return inequality to 0
+        if (mag > maxAbs) maxAbs = mag
+    }
+    if (maxAbs == 0.0 || maxAbs in TABLEAU_CUT_MIN_COEFF..TABLEAU_CUT_MAX_COEFF) return inequality to 0
+    val shift = roundedBinaryLog(maxAbs).coerceIn(MIN_SCALE_EXPONENT, MAX_SCALE_EXPONENT)
+    if (shift == 0) return inequality to 0
+    val factor = if (shift > 0) {
+        BigFraction.of(BIG_ONE, BIG_ONE shl shift)
+    } else {
+        BigFraction.ofInteger(BIG_ONE shl -shift)
+    }
+    val scaled = ExactRationalInequality(
+        inequality.columns,
+        inequality.coefficients.map { it * factor },
+        inequality.rhs * factor,
+        inequality.strict,
+    )
+    return scaled to shift
 }

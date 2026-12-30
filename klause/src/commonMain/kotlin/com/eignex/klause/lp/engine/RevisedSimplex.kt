@@ -1352,6 +1352,12 @@ internal class RevisedSimplex(
     override val hasRetainedFactors: Boolean
         get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
 
+    override fun discardRetainedBasis() {
+        if (activeSolve != null) return
+        basisLifecycle.kept = false
+        basicValueCache.invalidate()
+    }
+
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
         if (!basisLifecycle.kept || !basisLifecycle.factorized || !headingsMatchStatuses(basicVar, status)) return null
@@ -2086,6 +2092,12 @@ internal class RevisedSimplex(
         checkedDuals: DoubleArray? = null,
     ): CoreStepOutcome {
         val result = optimal(beta, checkedDuals)
+        if ((model.exactState == null || numericalMode) && !unscaledSlackDualFeasible(result.duals)) {
+            clearNumericalPublication()
+            basisLifecycle.kept = false
+            numericalFailure = true
+            return CoreStepOutcome.Done(null)
+        }
         val updates = solver().updateCount
         val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
         val depth = model.exactState?.depth ?: 0
@@ -3074,7 +3086,39 @@ internal class RevisedSimplex(
         return stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
     }
 
+    // On an unscaled solve, a slack column has unit matrix entry against `rowMaxAbs[i]`, so a tiny
+    // wrong-sign slack reduced cost `d_{n+i}` translates into `|d_{n+i}| * rowMaxAbs[i]` in structural units.
+    @Suppress("ReturnCount")
+    private fun unscaledSlackDualFeasible(duals: DoubleArray): Boolean {
+        if (numerical.applied) return true
+        for (i in 0 until m) {
+            val j = n + i
+            if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+            val rowScale = rowMaxAbs[i]
+            if (rowScale <= 1.0) continue
+            val reduced = cost(j) - duals[i]
+            if (!reduced.isFinite()) return false
+            val scaledViolation = when (status[j]) {
+                VarStatus.AT_LOWER -> -reduced * rowScale
+                VarStatus.AT_UPPER -> reduced * rowScale
+                VarStatus.FREE -> abs(reduced) * rowScale
+                else -> 0.0
+            }
+            if (!scaledViolation.isFinite() || scaledViolation > tolerance) return false
+        }
+        return true
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private suspend fun recessionFitsRows(ray: DoubleArray): Boolean {
+        var rayMaxAbs = 0.0
+        for (v in ray) {
+            val a = abs(v)
+            if (!a.isFinite()) return false
+            if (a > rayMaxAbs) rayMaxAbs = a
+        }
+        if (rayMaxAbs == 0.0) return false
+        val relativeTol = recessionRowResidualTolerance(feasibilityTolerance)
         for (i in 0 until m) {
             val from = rowPtr[i]
             val to = rowPtr[i + 1]
@@ -3091,7 +3135,10 @@ internal class RevisedSimplex(
                 total += term
                 magnitude += abs(term)
             }
-            if (!magnitude.isFinite() || abs(total) > (rowSize + 4.0) * UNIT_ROUNDOFF * magnitude) return false
+            if (magnitude == 0.0) continue
+            val rowScale = maxOf(magnitude, rowMaxAbs[i] * rayMaxAbs)
+            val limit = maxOf((rowSize + 4.0) * UNIT_ROUNDOFF * magnitude, relativeTol * rowScale)
+            if (!magnitude.isFinite() || !rowScale.isFinite() || abs(total) > limit) return false
         }
         return !cancellation()
     }

@@ -9,6 +9,11 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.objective.toLinearObjective
+import com.eignex.klause.solver.open.OpenTheoryExecution
+import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryRequest
+import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -112,5 +117,67 @@ class MpsCompilerSolveTest {
                 BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
             )
         }
+    }
+
+    @Test
+    fun `mixed integer unbounded model with decimal coefficients should report unbounded`() {
+        val model = MpsModel(
+            name = "unbounded_mixed_decimal",
+            sense = ObjectiveDirection.MINIMIZE,
+            objective = MpsObjective("obj", intArrayOf(1), doubleArrayOf(1.0), 0.0),
+            variables = listOf(
+                MpsVar("x", integer = true, lower = -2.0, upper = null),
+                MpsVar("y", integer = true, lower = null, upper = -1.0),
+                MpsVar("r", integer = false, lower = -1.0, upper = null),
+                MpsVar("s", integer = false, lower = null, upper = null),
+            ),
+            constraints = listOf(
+                MpsConstraint("C1", intArrayOf(0, 2), doubleArrayOf(1.0, 1.7), lower = 0.0, upper = 0.0),
+                MpsConstraint("C2", intArrayOf(1, 0), doubleArrayOf(1.0, -35.0), lower = null, upper = 0.0),
+                MpsConstraint("C3", intArrayOf(0, 1, 3), doubleArrayOf(-1.0, 1.0, 1.0), lower = -1.0, upper = null),
+                MpsConstraint("C4", intArrayOf(1, 2, 3), doubleArrayOf(1.0, 1.0, -1.8), lower = null, upper = 0.0),
+            ),
+        )
+        val compiled = model.toProblem()
+        val request = OpenTheoryRequest(
+            compiled.model,
+            compiled.objective?.toLinearObjective(),
+            maximize = compiled.maximize,
+        )
+        val result = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(request, TheoryParams(openWorkLimit = 100_000L)),
+        ).result
+
+        assertIs<OpenTheoryOptimum.Unbounded>(result)
+    }
+
+    @Test
+    fun `all integer unbounded model with decimal coefficients should report unbounded`() {
+        val model = MpsModel(
+            name = "unbounded_int_decimal",
+            sense = ObjectiveDirection.MAXIMIZE,
+            objective = MpsObjective("obj", intArrayOf(2), doubleArrayOf(1.0), 0.0),
+            variables = listOf(
+                MpsVar("v0", integer = true, lower = 0.0, upper = null),
+                MpsVar("v1", integer = true, lower = 0.0, upper = 2.0),
+                MpsVar("v2", integer = true, lower = 0.0, upper = null),
+            ),
+            constraints = listOf(
+                MpsConstraint("C1", intArrayOf(2, 0, 1), doubleArrayOf(1.0, -1.0, -19.0), lower = null, upper = 0.0),
+                MpsConstraint("C2", intArrayOf(2), doubleArrayOf(-0.3), lower = null, upper = -1.0),
+                MpsConstraint("C3", intArrayOf(0, 1), doubleArrayOf(1.0, -1.2), lower = 0.0, upper = null),
+            ),
+        )
+        val compiled = model.toProblem()
+        val request = OpenTheoryRequest(
+            compiled.model,
+            compiled.objective?.toLinearObjective(),
+            maximize = compiled.maximize,
+        )
+        val result = assertIs<OpenTheoryExecution.Optimize>(
+            OpenTheoryPipeline.execute(request, TheoryParams(openWorkLimit = 100_000L)),
+        ).result
+
+        assertIs<OpenTheoryOptimum.Unbounded>(result)
     }
 }
