@@ -140,7 +140,8 @@ class SmtWordsTest {
     fun `a repeated disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(or p q)")
 
     @Test
-    fun `a repeated exclusive disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(xor p q)")
+    fun `a repeated exclusive disjunction should reuse one auxiliary variable`() =
+        assertRepetitionAddsNoVariable("(xor p q)")
 
     @Test
     fun `a repeated conditional should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(ite p q r)")
