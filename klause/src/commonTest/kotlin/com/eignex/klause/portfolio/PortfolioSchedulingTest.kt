@@ -102,14 +102,21 @@ class PortfolioSchedulingTest {
 
     @Test
     fun `a silent complete arm should reach its first witness despite a competing bandit preference`() {
+        val clock = TestTimeSource()
         val slices = IntArray(2)
         val workers = listOf(
-            trackingWorker("preferred", 0, ScriptedSearch({ false }) { slices[0]++ }),
-            trackingWorker("finder", 1, ScriptedSearch({ it == 2 }) { slices[1]++ }),
+            trackingWorker("preferred", 0, ScriptedSearch({ false }) {
+                slices[0]++
+                clock += 10.milliseconds
+            }),
+            trackingWorker("finder", 1, ScriptedSearch({ it == 2 }) {
+                slices[1]++
+                clock += 10.milliseconds
+            }),
         )
         val bandit = fixedBandit(2, arm = 0)
 
-        val result = Portfolio(workers, bandit).use {
+        val result = Portfolio(workers, bandit).also { it.runTimeSource = clock }.use {
             it.minimize(ExecutionControl { slices.sum() >= 8 })
         }
 
