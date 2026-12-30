@@ -429,7 +429,7 @@ class OznEvaluatorTest {
         val twoDimOut = OznEvaluator(OznParser(OznLexer(twoDim).tokenize()).parse()).render(
             mapOf("flat" to OznValue.ArrayV(listOf(1L, 2L, 3L, 4L, 5L, 1L).map(OznValue::IntV))),
         )
-        assertEquals("a = \n[| 1, 2, 3\n | 4, 5, 1\n |];\n", twoDimOut)
+        assertEquals(listOf("a = ", "[| 1, 2, 3", " | 4, 5, 1", " |];", "").joinToString("\n"), twoDimOut)
 
         val customOneDim = """
             output ["a = ", let {
@@ -458,7 +458,10 @@ class OznEvaluatorTest {
         val customTwoDimOut = OznEvaluator(OznParser(OznLexer(customTwoDim).tokenize()).parse()).render(
             mapOf("flat" to OznValue.ArrayV(listOf(1L, 2L, 3L, 4L).map(OznValue::IntV))),
         )
-        assertEquals("a = \n[|    10: 11: \n | 2:  1,  2\n | 3:  3,  4\n |];\n", customTwoDimOut)
+        assertEquals(
+            listOf("a = ", "[|    10: 11: ", " | 2:  1,  2", " | 3:  3,  4", " |];", "").joinToString("\n"),
+            customTwoDimOut,
+        )
     }
 
     @Test
@@ -496,7 +499,14 @@ class OznEvaluatorTest {
                 "cs" to OznValue.ArrayV(listOf(OznValue.IntV(1), OznValue.IntV(2))),
             ),
         )
-        assertEquals("c = 'a b';\ns = {Red, 'if'};\ncs = [Red, 'a b'];\n", rendered)
+        assertEquals(
+            """
+                c = 'a b';
+                s = {Red, 'if'};
+                cs = [Red, 'a b'];
+            """.trimIndent() + "\n",
+            rendered,
+        )
 
         val ctorOzn = """
             output ["e = ", _toString_E(e, true, false), ";\n"];
@@ -523,7 +533,8 @@ class OznEvaluatorTest {
             output [
                 f(1), " ", f(true), " ", f(1.5), " ", f("ok"), " ",
                 coerce(1), " ", f(asFloat(1)), " ", showFirst([1]), " ",
-                show(asFloatArray([2])), " ", pickEmpty([])
+                show(asFloatArray([2])), " ", pickEmpty([]), " ",
+                forwardOpt(1), " ", forwardDeopt(1), " ", pickOpt(returnOpt())
             ];
             function string : f(int: x) = "int";
             function string : f(bool: x) = "bool";
@@ -535,8 +546,13 @@ class OznEvaluatorTest {
             function array [int] of float : asFloatArray(array [int] of int: xs) = xs;
             function string : pickEmpty(array [int] of int: xs) = "nonopt";
             function string : pickEmpty(array [int] of opt int: xs) = "opt";
+            function string : pickOpt(int: x) = "int";
+            function string : pickOpt(opt int: x) = "opt";
+            function string : forwardOpt(opt int: x) = pickOpt(x);
+            function string : forwardDeopt(opt int: x) = pickOpt(deopt(x));
+            function opt int : returnOpt() = 1;
         """.trimIndent()
-        assertEquals("int bool float string float float 1.0 [2.0] nonopt\n", render(overloaded))
+        assertEquals("int bool float string float float 1.0 [2.0] nonopt opt int opt\n", render(overloaded))
 
         val ambiguous = """
             output [g(1)];

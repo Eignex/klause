@@ -13,9 +13,12 @@ internal sealed interface OznType {
 
 internal data class OznParam(val name: String, val type: OznType)
 
-// A declared type is not retained for variables: the evaluator drives everything off the initializer.
 internal sealed interface OznItem {
-    data class VarDecl(val name: String, val initializer: OznExpr?) : OznItem
+    data class VarDecl(
+        val name: String,
+        val initializer: OznExpr?,
+        val type: OznType = OznType.Any,
+    ) : OznItem
     data class FunDecl(
         val name: String,
         val params: List<OznParam>,

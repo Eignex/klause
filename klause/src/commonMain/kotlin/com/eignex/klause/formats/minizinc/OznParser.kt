@@ -73,12 +73,12 @@ internal class OznParser(private val tokens: List<OznToken>) {
     }
 
     private fun parseVarDecl(): OznItem.VarDecl {
-        parseType()
+        val type = parseType()
         expectPunct(":")
         val name = expectIdent()
         skipAnnotations()
         val init = if (acceptPunct("=")) parseExpr() else null
-        return OznItem.VarDecl(name, init)
+        return OznItem.VarDecl(name, init, type)
     }
 
     private fun skipAnnotations() {
@@ -132,10 +132,10 @@ internal class OznParser(private val tokens: List<OznToken>) {
             acceptKeyword("string") -> OznType.String
             else -> {
                 val expr = parseExpr()
-                if (isAny || (expr is OznExpr.Ident && expr.name.startsWith("$"))) {
-                    OznType.Any
-                } else {
-                    OznType.Int
+                when {
+                    isAny || (expr is OznExpr.Ident && expr.name.startsWith("$")) -> OznType.Any
+                    isFloatTypeExpr(expr) -> OznType.Float
+                    else -> OznType.Int
                 }
             }
         }
@@ -487,6 +487,13 @@ internal class OznParser(private val tokens: List<OznToken>) {
         }
         return value
     }
+}
+
+private fun isFloatTypeExpr(expr: OznExpr): Boolean = when (expr) {
+    is OznExpr.FloatLit -> true
+    is OznExpr.Unary -> isFloatTypeExpr(expr.operand)
+    is OznExpr.Range -> isFloatTypeExpr(expr.lo) || isFloatTypeExpr(expr.hi)
+    else -> false
 }
 
 /** Raised when parsing or evaluating MiniZinc `.ozn` output fails. */

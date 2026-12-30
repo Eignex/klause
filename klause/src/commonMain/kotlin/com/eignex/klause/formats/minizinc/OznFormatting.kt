@@ -106,7 +106,7 @@ private fun formatGeneral(args: List<OznValue>, cancellation: ExecutionControl):
     3 -> {
         val width = requireInt("format", args[0])
         val precision = requireInt("format", args[1])
-        when (val value = args[2]) {
+        when (val value = unwrapOpt(args[2])) {
             is OznValue.FloatV -> formatFloat(width, precision, value.value, cancellation)
             is OznValue.IntV -> {
                 if (precision < 0L) throw OznParseException("format: negative precision $precision")
@@ -137,7 +137,7 @@ private fun formatJustifyString(args: List<OznValue>, cancellation: ExecutionCon
 }
 
 private fun requireString(name: String, value: OznValue): String =
-    (value as? OznValue.StringV)?.value ?: throw OznParseException("$name: expected string, got $value")
+    (unwrapOpt(value) as? OznValue.StringV)?.value ?: throw OznParseException("$name: expected string, got $value")
 
 private fun formatTruncatedString(
     width: Long,
@@ -157,11 +157,11 @@ private fun requireArity(name: String, args: List<OznValue>, expected: Int) {
 }
 
 private fun requireInt(name: String, value: OznValue): Long =
-    (value as? OznValue.IntV)?.value ?: throw OznParseException("$name: expected integer, got $value")
+    (unwrapOpt(value) as? OznValue.IntV)?.value ?: throw OznParseException("$name: expected integer, got $value")
 
-private fun requireFloat(name: String, value: OznValue): Double = when (value) {
-    is OznValue.FloatV -> value.value
-    is OznValue.IntV -> value.value.toDouble()
+private fun requireFloat(name: String, value: OznValue): Double = when (val raw = unwrapOpt(value)) {
+    is OznValue.FloatV -> raw.value
+    is OznValue.IntV -> raw.value.toDouble()
     else -> throw OznParseException("$name: expected float, got $value")
 }
 
@@ -228,6 +228,8 @@ internal fun stringifyForShow(v: OznValue, cancellation: ExecutionControl = Exec
 
         OznValue.AbsentV -> "<>"
 
+        is OznValue.OptV -> stringifyForShow(v.value, cancellation)
+
         is OznValue.RangeV -> "${v.lo}..${v.hi}"
 
         is OznValue.SetV -> {
@@ -252,13 +254,13 @@ private fun stringifyFloatForShow(value: Double): String {
 }
 
 internal fun stringify2d(v: OznValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
-    val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
+    val a = (unwrapOpt(v) as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
         ?: throw OznParseException("show2d: expected 2D array, got $v")
     return render2dGrid(a, cancellation) { stringifyForShow(it, cancellation) }
 }
 
 internal fun stringify3d(v: OznValue, cancellation: ExecutionControl = ExecutionControl.Never): String {
-    val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 3 }
+    val a = (unwrapOpt(v) as? OznValue.ArrayV)?.takeIf { it.axes.size == 3 }
         ?: throw OznParseException("show3d: expected 3D array, got $v")
     checkOznWork(a.elements.size.toLong(), cancellation)
     return a.elements.joinToString(", ", "[", "]") { stringifyForShow(it, cancellation) }
@@ -269,6 +271,7 @@ internal fun stringifyForOutput(
     v: OznValue,
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): String = when (v) {
+    is OznValue.OptV -> stringifyForOutput(v.value, cancellation)
     is OznValue.StringV -> v.value
     is OznValue.ArrayV -> if (v.axes.size == 1) {
         checkOznWork(v.elements.size.toLong(), cancellation)
@@ -294,6 +297,8 @@ private fun stringifyJson(v: OznValue, cancellation: ExecutionControl): String {
         is OznValue.StringV -> quoteJsonString(v.value)
 
         OznValue.AbsentV -> "null"
+
+        is OznValue.OptV -> stringifyJson(v.value, cancellation)
 
         is OznValue.RangeV -> when {
             v.lo > v.hi -> "{\"set\": []}"
@@ -404,6 +409,8 @@ private fun stringifyDzn(v: OznValue, cancellation: ExecutionControl): String {
 
         OznValue.AbsentV -> "<>"
 
+        is OznValue.OptV -> stringifyDzn(v.value, cancellation)
+
         is OznValue.ArrayV -> {
             checkOznWork(v.elements.size.toLong(), cancellation)
             val oneBased1d = v.axes.size == 1 && v.elements.isNotEmpty() &&
@@ -422,7 +429,7 @@ private fun stringifyDzn(v: OznValue, cancellation: ExecutionControl): String {
 }
 
 private fun stringify2dDzn(v: OznValue, cancellation: ExecutionControl): String {
-    val a = (v as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
+    val a = (unwrapOpt(v) as? OznValue.ArrayV)?.takeIf { it.axes.size == 2 }
         ?: throw OznParseException("show2dDzn: expected 2D array, got $v")
     val oneBased = a.axes[0].lo == 1L && a.axes[1].lo == 1L
     return if (oneBased) {
@@ -487,7 +494,7 @@ private fun isPlainDznIdentifier(name: String): Boolean {
 }
 
 private fun requireStringArray(name: String, value: OznValue, dimensions: Int): Pair<OznValue.ArrayV, List<String>> {
-    val array = (value as? OznValue.ArrayV)?.takeIf { it.axes.size == dimensions }
+    val array = (unwrapOpt(value) as? OznValue.ArrayV)?.takeIf { it.axes.size == dimensions }
         ?: throw OznParseException("$name: expected ${dimensions}D string array, got $value")
     return array to array.elements.map { requireString(name, it) }
 }
