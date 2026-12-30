@@ -1,6 +1,7 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.ir.Term
+import com.eignex.klause.presolve.CandidateSweep
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixPassResult
@@ -21,6 +22,188 @@ import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
+
+// Resumable state for matrix sparsification across short work grants, retaining equality magnitudes,
+// cost estimates, premise pivots, candidate scans and active row-subtraction cursors while the matrix
+// stays free of external edits.
+internal class SparsifyResume : SweepResume() {
+    internal data class RatioKey(val scale: Long, val multiplier: Long)
+
+    private val prepStop = MatrixChangeCursor()
+    internal var prepInitialized: Boolean = false
+
+    // Phase 1: equality scan and safe coefficient magnitudes.
+    internal var eqScanSlotCount: Int = 0
+    internal var eqScanNextSlot: Int = 0
+    internal var eqMagRowRef: MatrixRow.LongRow? = null
+    internal var eqMagTermIdx: Int = 0
+    internal var eqMagAcc: Long = 0L
+    internal val equalities = IntArrayList()
+    internal val equalityMagnitudes = LongArrayList()
+    internal var eqScanDone: Boolean = false
+
+    // Phase 2: cheapest-first cost estimates.
+    internal var estimates: LongArray = LongArray(0)
+    internal var estEqIdx: Int = 0
+    internal var estTermIdx: Int = 0
+    internal var estAcc: Long = 0L
+    internal var estDone: Boolean = false
+    internal val eqIndexBySlot = MutableIntIntMap()
+
+    // Per-sweep sets retained across grants of one sweep.
+    internal val rewritten = IntHashSet()
+    internal val retained = IntHashSet()
+
+    // Active premise state.
+    internal var activePremiseSlot: Int = -1
+    internal var activeEqRowRef: MatrixRow.LongRow? = null
+    internal var activeEqMag: Long = 0L
+    internal val pivots = MutableIntLongMap()
+    internal var pivotTermIdx: Int = 0
+    internal var pivotsDone: Boolean = false
+    internal val seen = IntHashSet()
+    internal var premiseTermIdx: Int = 0
+
+    // Cached candidate posting snapshot for (activePremiseSlot, candTermIdx).
+    internal var candTermIdx: Int = -1
+    internal val candidates = IntArrayList()
+    internal var candCollectIdx: Int = 0
+    internal var candCollectListSize: Int = 0
+    internal var candCollectDone: Boolean = false
+    internal val candCollectCursor = MatrixChangeCursor()
+    internal var candIdx: Int = 0
+
+    // Active target state for candidates[candIdx].
+    internal var activeTargetSlot: Int = -1
+    internal var activeTargetRowRef: MatrixRow.LongRow? = null
+    internal var targetMagTermIdx: Int = 0
+    internal var targetMagAcc: Long = 0L
+    internal var targetMagDone: Boolean = false
+
+    internal val ratioCounts = LinkedHashMap<RatioKey, Int>()
+    internal var ratioTermIdx: Int = 0
+    internal var ratioCountDone: Boolean = false
+    internal val orderedScales = LongArrayList()
+    internal val orderedMultipliers = LongArrayList()
+    internal var ratioIdx: Int = 0
+
+    // Active row-subtraction merge cursor.
+    internal var subActive: Boolean = false
+    internal var subI: Int = 0
+    internal var subJ: Int = 0
+    internal var subFillIn: Int = 0
+    internal val subOutRefs = IntArrayList()
+    internal val subOutCoeffs = LongArrayList()
+
+    override val hasPending: Boolean
+        get() = super.hasPending || prepInitialized
+
+    fun isValidFor(matrix: PresolveMatrix): Boolean =
+        prepInitialized && matrix.changeLog.unchangedSince(prepStop, ints = true)
+
+    fun startPrep(matrix: PresolveMatrix) {
+        clear()
+        prepInitialized = true
+        eqScanSlotCount = matrix.slotCount
+        matrix.syncCursor(prepStop)
+    }
+
+    fun recordPrepStop(matrix: PresolveMatrix) {
+        matrix.syncCursor(prepStop)
+    }
+
+    fun beginPremise(slot: Int, eqRow: MatrixRow.LongRow, eqMag: Long) {
+        clearPremise()
+        activePremiseSlot = slot
+        activeEqRowRef = eqRow
+        activeEqMag = eqMag
+    }
+
+    fun beginTarget(slot: Int, targetRow: MatrixRow.LongRow) {
+        clearTarget()
+        activeTargetSlot = slot
+        activeTargetRowRef = targetRow
+    }
+
+    fun beginSubtract() {
+        subActive = true
+        subI = 0
+        subJ = 0
+        subFillIn = 0
+        subOutRefs.clear()
+        subOutCoeffs.clear()
+    }
+
+    fun clearSubtract() {
+        subActive = false
+        subI = 0
+        subJ = 0
+        subFillIn = 0
+        subOutRefs.clear()
+        subOutCoeffs.clear()
+    }
+
+    fun clearTarget() {
+        activeTargetSlot = -1
+        activeTargetRowRef = null
+        targetMagTermIdx = 0
+        targetMagAcc = 0L
+        targetMagDone = false
+        ratioCounts.clear()
+        ratioTermIdx = 0
+        ratioCountDone = false
+        orderedScales.clear()
+        orderedMultipliers.clear()
+        ratioIdx = 0
+        clearSubtract()
+    }
+
+    fun clearCandidates() {
+        candTermIdx = -1
+        candidates.clear()
+        candCollectIdx = 0
+        candCollectListSize = 0
+        candCollectDone = false
+        candCollectCursor.reset()
+        candIdx = 0
+    }
+
+    fun clearPremise() {
+        activePremiseSlot = -1
+        activeEqRowRef = null
+        activeEqMag = 0L
+        pivots.clear()
+        pivotTermIdx = 0
+        pivotsDone = false
+        seen.clear()
+        premiseTermIdx = 0
+        clearCandidates()
+        clearTarget()
+    }
+
+    override fun clear() {
+        super.clear()
+        prepStop.reset()
+        prepInitialized = false
+        eqScanSlotCount = 0
+        eqScanNextSlot = 0
+        eqMagRowRef = null
+        eqMagTermIdx = 0
+        eqMagAcc = 0L
+        equalities.clear()
+        equalityMagnitudes.clear()
+        eqScanDone = false
+        estimates = LongArray(0)
+        estEqIdx = 0
+        estTermIdx = 0
+        estAcc = 0L
+        estDone = false
+        eqIndexBySlot.clear()
+        rewritten.clear()
+        retained.clear()
+        clearPremise()
+    }
+}
 
 // The contracting counterpart of `AffineSingletons`: given a definition y = B + sum(A_j * x_j), a row containing
 // the whole sub-sum at a common multiplier k has k * sum(A_j * x_j) replaced by k * y, shrinking its arity.
@@ -137,101 +320,360 @@ internal object LinearSubSumAggregation {
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: SweepResume = SweepResume(),
+        resume: SparsifyResume = SparsifyResume(),
     ): MatrixPassResult {
         matrix.resultWithoutPass(cursor, control, empty = matrix.numIntVars < 1, resuming = resume.hasPending)
             ?.let { return it }
 
         val maxScale = matrix.tuning.subSumMaxScale
         val work = Work(control)
-        val equalities = IntArrayList()
-        val equalityMagnitudes = LongArrayList()
-        for (slot in 0 until matrix.slotCount) {
-            if (!matrix.isLive(slot)) continue
-            if (!work.visit()) return MatrixPassResult.INTERRUPTED
-            val row = matrix.rowOrNull(slot) ?: continue
-            if (!isSparsifiableEquality(row, matrix.columns)) continue
-            val longRow = row as MatrixRow.LongRow
-            PresolveMatrix.recordRowVisit(control, 1L)
-            val mag = rowMagnitudeIfSafe(longRow, work) ?: continue
-            if (work.stopped) return MatrixPassResult.INTERRUPTED
-            equalities.add(slot)
-            equalityMagnitudes.add(mag)
+        if (!resume.isValidFor(matrix)) resume.startPrep(matrix)
+
+        if (!resume.eqScanDone && !scanSparsifiableEqualities(matrix, control, work, resume)) {
+            resume.recordPrepStop(matrix)
+            return MatrixPassResult.INTERRUPTED
         }
-        if (equalities.isEmpty()) {
+        if (resume.equalities.isEmpty()) {
             resume.clear()
             matrix.syncCursor(cursor)
             return MatrixPassResult.UNCHANGED
         }
-
-        val occ = matrix.occurrences
-        // Order equalities cheapest-first so dense blocks cannot starve independent cheap sparsifications.
-        val estimates = LongArray(equalities.size) { Long.MAX_VALUE }
-        for (e in 0 until equalities.size) {
-            if (!work.visit()) return MatrixPassResult.INTERRUPTED
-            val eqRow = matrix.rowOrNull(equalities[e]) as? MatrixRow.LongRow ?: continue
-            var est = 0L
-            for (term in 0 until eqRow.size) {
-                if (!work.visit()) return MatrixPassResult.INTERRUPTED
-                val deg = occ.intDegree(Term.intVar(eqRow.refs[term])).toLong()
-                est += deg * (1L + 2L * eqRow.size)
-            }
-            estimates[e] = est
+        if (!resume.estDone && !estimateSparsifyCosts(matrix, work, resume)) {
+            resume.recordPrepStop(matrix)
+            return MatrixPassResult.INTERRUPTED
         }
-        val eqIndexBySlot = MutableIntIntMap(equalities.size)
-        for (e in 0 until equalities.size) eqIndexBySlot.put(equalities[e], e)
-        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(estimates) { equalities[it] } }
 
-        val rewritten = IntHashSet()
-        val retained = IntHashSet()
+        val sweep = resume.begin(matrix, ints = true) { cheapestFirst(resume.estimates) { resume.equalities[it] } }
         val completed = sweep.visitAll { premiseSlot ->
-            if (!work.visit()) return@visitAll false
-            val e = eqIndexBySlot.getOrDefault(premiseSlot, -1)
-            if (e < 0 || premiseSlot in rewritten) return@visitAll true
-            val eqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow ?: return@visitAll true
-            val eqMag = equalityMagnitudes[e]
-            val pivots = MutableIntLongMap(eqRow.size)
-            for (term in 0 until eqRow.size) {
-                if (!work.visit()) return@visitAll false
-                pivots.put(Term.intVar(eqRow.refs[term]), eqRow.coeffs[term])
-            }
-            val seen = IntHashSet()
-            for (term in 0 until eqRow.size) {
-                if (!work.visit() || matrix.infeasible) break
-                val variable = Term.intVar(eqRow.refs[term])
-                val candidates = matrix.liveIntSlots(variable, ExecutionControl.Never)
-                for (targetSlot in candidates) {
-                    if (!work.visit() || matrix.infeasible) break
-                    if (targetSlot == premiseSlot || targetSlot in rewritten ||
-                        targetSlot in retained || !seen.add(targetSlot)
-                    ) {
-                        continue
-                    }
-                    val targetRow = matrix.rowOrNull(targetSlot) ?: continue
-                    if (!isSparsifiableTarget(targetRow, matrix.columns) ||
-                        eqRow.size > targetRow.size + 1
-                    ) {
-                        continue
-                    }
-                    PresolveMatrix.recordRowVisit(control, 1L)
-                    val targetLong = targetRow as MatrixRow.LongRow
-                    val targetMag = rowMagnitudeIfSafe(targetLong, work) ?: continue
-                    val replacement = sparsifyMatrixRow(
-                        targetLong, targetMag, eqRow, eqMag, pivots, maxScale, work,
-                    ) ?: continue
-                    val foldEmpty = replacement.size == 0
-                    matrix.replaceRow(
-                        targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
-                    )
-                    rewritten.add(targetSlot)
-                    retained.add(premiseSlot)
-                    sweep.markChanged()
-                }
-            }
-            !work.stopped && !matrix.infeasible
+            visitSparsifyPremise(matrix, control, work, resume, premiseSlot, maxScale, sweep)
         }
         // A refuted matrix leaves nothing to resume.
-        return resume.end(matrix, cursor, sweep, completed || matrix.infeasible)
+        val done = completed || matrix.infeasible
+        val result = resume.end(matrix, cursor, sweep, done)
+        if (!done) resume.recordPrepStop(matrix)
+        return result
+    }
+
+    @Suppress("ReturnCount")
+    private fun scanSparsifiableEqualities(
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        work: Work,
+        resume: SparsifyResume,
+    ): Boolean {
+        while (resume.eqScanNextSlot < resume.eqScanSlotCount) {
+            val slot = resume.eqScanNextSlot
+            if (resume.eqMagRowRef == null) {
+                if (!matrix.isLive(slot)) {
+                    resume.eqScanNextSlot = slot + 1
+                    continue
+                }
+                if (!work.visit()) return false
+                val row = matrix.rowOrNull(slot)
+                if (!isSparsifiableEquality(row, matrix.columns)) {
+                    resume.eqScanNextSlot = slot + 1
+                    continue
+                }
+                PresolveMatrix.recordRowVisit(control, 1L)
+                resume.eqMagRowRef = row as MatrixRow.LongRow
+                resume.eqMagTermIdx = 0
+                resume.eqMagAcc = 0L
+            }
+            val longRow = checkNotNull(resume.eqMagRowRef)
+            var safe = true
+            while (resume.eqMagTermIdx < longRow.size) {
+                if (!work.visit()) return false
+                val c = longRow.coeffs[resume.eqMagTermIdx]
+                if (!withinGuard(c)) {
+                    safe = false
+                    break
+                }
+                resume.eqMagAcc = maxOf(resume.eqMagAcc, abs(c))
+                resume.eqMagTermIdx++
+            }
+            if (safe) {
+                resume.equalities.add(slot)
+                resume.equalityMagnitudes.add(resume.eqMagAcc)
+            }
+            resume.eqMagRowRef = null
+            resume.eqMagTermIdx = 0
+            resume.eqMagAcc = 0L
+            resume.eqScanNextSlot = slot + 1
+        }
+        resume.eqScanDone = true
+        return true
+    }
+
+    private fun estimateSparsifyCosts(
+        matrix: PresolveMatrix,
+        work: Work,
+        resume: SparsifyResume,
+    ): Boolean {
+        val occ = matrix.occurrences
+        val count = resume.equalities.size
+        if (resume.estimates.size != count) {
+            resume.estimates = LongArray(count) { Long.MAX_VALUE }
+            resume.estEqIdx = 0
+            resume.estTermIdx = 0
+            resume.estAcc = 0L
+        }
+        while (resume.estEqIdx < count) {
+            val e = resume.estEqIdx
+            val eqRow = matrix.rowOrNull(resume.equalities[e]) as? MatrixRow.LongRow
+            if (eqRow == null) {
+                resume.estEqIdx = e + 1
+                resume.estTermIdx = 0
+                resume.estAcc = 0L
+                continue
+            }
+            while (resume.estTermIdx < eqRow.size) {
+                if (!work.visit()) return false
+                val deg = occ.intDegree(Term.intVar(eqRow.refs[resume.estTermIdx])).toLong()
+                resume.estAcc += deg * (1L + 2L * eqRow.size)
+                resume.estTermIdx++
+            }
+            resume.estimates[e] = resume.estAcc
+            resume.estEqIdx = e + 1
+            resume.estTermIdx = 0
+            resume.estAcc = 0L
+        }
+        resume.eqIndexBySlot.clear()
+        for (e in 0 until count) resume.eqIndexBySlot.put(resume.equalities[e], e)
+        resume.estDone = true
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun visitSparsifyPremise(
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        work: Work,
+        resume: SparsifyResume,
+        premiseSlot: Int,
+        maxScale: Long,
+        sweep: CandidateSweep,
+    ): Boolean {
+        val liveEqRow = matrix.rowOrNull(premiseSlot) as? MatrixRow.LongRow
+        val resumingPremise = resume.activePremiseSlot == premiseSlot &&
+            liveEqRow != null &&
+            resume.activeEqRowRef === liveEqRow
+        if (!resumingPremise) {
+            if (!work.visit()) return false
+            val e = resume.eqIndexBySlot.getOrDefault(premiseSlot, -1)
+            if (e < 0 || premiseSlot in resume.rewritten || liveEqRow == null) return true
+            resume.beginPremise(premiseSlot, liveEqRow, resume.equalityMagnitudes[e])
+        }
+        val eqRow = checkNotNull(resume.activeEqRowRef)
+        val eqMag = resume.activeEqMag
+        if (!resume.pivotsDone) {
+            while (resume.pivotTermIdx < eqRow.size) {
+                if (!work.visit()) return false
+                val t = resume.pivotTermIdx++
+                resume.pivots.put(Term.intVar(eqRow.refs[t]), eqRow.coeffs[t])
+            }
+            resume.pivotsDone = true
+        }
+        while (resume.premiseTermIdx < eqRow.size) {
+            if (matrix.infeasible) return false
+            val term = resume.premiseTermIdx
+            val variable = Term.intVar(eqRow.refs[term])
+            if (!ensureSparsifyCandidates(matrix, resume, term, variable, work)) return false
+            if (!scanSparsifyCandidates(matrix, control, work, resume, premiseSlot, eqRow, eqMag, maxScale, sweep)) {
+                return false
+            }
+            resume.clearCandidates()
+            resume.premiseTermIdx = term + 1
+        }
+        resume.clearPremise()
+        return !work.stopped && !matrix.infeasible
+    }
+
+    private fun ensureSparsifyCandidates(
+        matrix: PresolveMatrix,
+        resume: SparsifyResume,
+        term: Int,
+        variable: Int,
+        work: Work,
+    ): Boolean {
+        if (resume.candTermIdx != term) {
+            resume.clearCandidates()
+            resume.clearTarget()
+            resume.candTermIdx = term
+        }
+        if (resume.candCollectDone) return true
+        val raw = matrix.occurrences.rawIntSlotList(variable)
+        val canResume = resume.candCollectIdx > 0 &&
+            matrix.changeLog.unchangedSince(resume.candCollectCursor) &&
+            raw != null &&
+            raw.size == resume.candCollectListSize
+        val list = if (canResume) {
+            raw
+        } else {
+            resume.candidates.clear()
+            resume.candCollectIdx = 0
+            val prepared = matrix.occurrences.prepareIntSlotList(variable, matrix)
+            resume.candCollectListSize = prepared?.size ?: 0
+            matrix.syncCursor(resume.candCollectCursor)
+            prepared
+        }
+        if (list != null) {
+            while (resume.candCollectIdx < list.size) {
+                if (!work.visit()) return false
+                val s = list[resume.candCollectIdx++]
+                if (matrix.isLive(s)) resume.candidates.add(s)
+            }
+        }
+        resume.candCollectDone = true
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun scanSparsifyCandidates(
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        work: Work,
+        resume: SparsifyResume,
+        premiseSlot: Int,
+        eqRow: MatrixRow.LongRow,
+        eqMag: Long,
+        maxScale: Long,
+        sweep: CandidateSweep,
+    ): Boolean {
+        while (resume.candIdx < resume.candidates.size) {
+            if (matrix.infeasible) return false
+            val targetSlot = resume.candidates[resume.candIdx]
+            if (resume.activeTargetSlot != targetSlot) {
+                if (!work.visit()) return false
+                if (targetSlot == premiseSlot || targetSlot in resume.rewritten ||
+                    targetSlot in resume.retained || !resume.seen.add(targetSlot)
+                ) {
+                    resume.candIdx++
+                    continue
+                }
+                val targetRow = matrix.rowOrNull(targetSlot)
+                if (targetRow == null ||
+                    !isSparsifiableTarget(targetRow, matrix.columns) ||
+                    eqRow.size > targetRow.size + 1
+                ) {
+                    resume.candIdx++
+                    continue
+                }
+                PresolveMatrix.recordRowVisit(control, 1L)
+                resume.beginTarget(targetSlot, targetRow as MatrixRow.LongRow)
+            }
+            val targetLong = matrix.rowOrNull(targetSlot) as? MatrixRow.LongRow
+            if (targetLong == null || targetLong !== resume.activeTargetRowRef) {
+                resume.clearTarget()
+                resume.candIdx++
+                continue
+            }
+            if (!processSparsifyTarget(
+                    matrix, resume, premiseSlot, eqRow, eqMag, targetSlot, targetLong, maxScale, work, sweep,
+                )
+            ) {
+                return false
+            }
+            resume.clearTarget()
+            resume.candIdx++
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun processSparsifyTarget(
+        matrix: PresolveMatrix,
+        resume: SparsifyResume,
+        premiseSlot: Int,
+        eqRow: MatrixRow.LongRow,
+        eqMag: Long,
+        targetSlot: Int,
+        targetLong: MatrixRow.LongRow,
+        maxScale: Long,
+        work: Work,
+        sweep: CandidateSweep,
+    ): Boolean {
+        if (!resume.targetMagDone) {
+            while (resume.targetMagTermIdx < targetLong.size) {
+                if (!work.visit()) return false
+                val c = targetLong.coeffs[resume.targetMagTermIdx]
+                if (!withinGuard(c)) return true
+                resume.targetMagAcc = maxOf(resume.targetMagAcc, abs(c))
+                resume.targetMagTermIdx++
+            }
+            resume.targetMagDone = true
+        }
+        if (!resume.ratioCountDone) {
+            if (!collectSparsifyRatios(targetLong, maxScale, work, resume)) return false
+        }
+        while (resume.ratioIdx < resume.orderedScales.size) {
+            val rIdx = resume.ratioIdx
+            if (!resume.subActive) {
+                if (!work.visit()) return false
+                resume.beginSubtract()
+            }
+            val replacement = subtractMatrixEquality(
+                targetLong,
+                resume.targetMagAcc,
+                eqRow,
+                eqMag,
+                resume.orderedScales[rIdx],
+                resume.orderedMultipliers[rIdx],
+                maxScale,
+                work,
+                resume,
+            )
+            if (work.stopped) return false
+            if (replacement != null) {
+                val foldEmpty = replacement.size == 0
+                matrix.replaceRow(
+                    targetSlot, replacement, foldSingleVar = foldEmpty, control = ExecutionControl.Never,
+                )
+                resume.rewritten.add(targetSlot)
+                resume.retained.add(premiseSlot)
+                sweep.markChanged()
+                return true
+            }
+            resume.clearSubtract()
+            resume.ratioIdx = rIdx + 1
+        }
+        return true
+    }
+
+    private fun collectSparsifyRatios(
+        target: MatrixRow.LongRow,
+        maxScale: Long,
+        work: Work,
+        resume: SparsifyResume,
+    ): Boolean {
+        while (resume.ratioTermIdx < target.size) {
+            if (!work.visit()) return false
+            val term = resume.ratioTermIdx++
+            val variable = Term.intVar(target.refs[term])
+            val pivot = resume.pivots.getOrDefault(variable, 0L)
+            if (pivot == 0L) continue
+            val coefficient = target.coeffs[term]
+            val divisor = gcdMagnitude(coefficient, pivot).toLong()
+            val scale = abs(pivot) / divisor
+            if (scale > maxScale) continue
+            val multiplier = (coefficient / divisor) * if (pivot < 0L) -1L else 1L
+            val key = SparsifyResume.RatioKey(scale, multiplier)
+            resume.ratioCounts[key] = (resume.ratioCounts[key] ?: 0) + 1
+        }
+        resume.ratioCountDone = true
+        resume.orderedScales.clear()
+        resume.orderedMultipliers.clear()
+        if (resume.ratioCounts.size == 1) {
+            val only = resume.ratioCounts.keys.first()
+            resume.orderedScales.add(only.scale)
+            resume.orderedMultipliers.add(only.multiplier)
+        } else if (resume.ratioCounts.size > 1) {
+            for (entry in resume.ratioCounts.entries.sortedByDescending { it.value }) {
+                resume.orderedScales.add(entry.key.scale)
+                resume.orderedMultipliers.add(entry.key.multiplier)
+            }
+        }
+        resume.ratioIdx = 0
+        return true
     }
 
     // --- Helpers ---
@@ -255,17 +697,6 @@ internal object LinearSubSumAggregation {
         if (!isSparsifiableTarget(row, columns)) return false
         val longRow = row as MatrixRow.LongRow
         return !longRow.excluded && longRow.isPoint
-    }
-
-    private fun rowMagnitudeIfSafe(row: MatrixRow.LongRow, work: Work): Long? {
-        var magnitude = 0L
-        for (k in 0 until row.size) {
-            if (!work.visit()) return null
-            val c = row.coeffs[k]
-            if (!withinGuard(c)) return null
-            magnitude = maxOf(magnitude, abs(c))
-        }
-        return magnitude
     }
 
     private fun collectMatrixDefinitions(matrix: PresolveMatrix, work: Work): List<Definition> {
@@ -391,46 +822,7 @@ internal object LinearSubSumAggregation {
         null
     }
 
-    @Suppress("LongParameterList")
-    private fun sparsifyMatrixRow(
-        target: MatrixRow.LongRow,
-        targetMag: Long,
-        equality: MatrixRow.LongRow,
-        equalityMag: Long,
-        pivots: MutableIntLongMap,
-        maxScale: Long,
-        work: Work,
-    ): MatrixRow? {
-        val ratioCounts = LinkedHashMap<Pair<Long, Long>, Int>()
-        for (term in 0 until target.size) {
-            if (!work.visit()) return null
-            val variable = Term.intVar(target.refs[term])
-            val pivot = pivots.getOrDefault(variable, 0L)
-            if (pivot == 0L) continue
-            val coefficient = target.coeffs[term]
-            val divisor = gcdMagnitude(coefficient, pivot).toLong()
-            val scale = abs(pivot) / divisor
-            if (scale > maxScale) continue
-            val multiplier = (coefficient / divisor) * if (pivot < 0L) -1L else 1L
-            val key = scale to multiplier
-            ratioCounts[key] = (ratioCounts[key] ?: 0) + 1
-        }
-        if (ratioCounts.isEmpty()) return null
-        val ordered = if (ratioCounts.size == 1) {
-            ratioCounts.keys
-        } else {
-            ratioCounts.entries.sortedByDescending { it.value }.map { it.key }
-        }
-        for ((scale, multiplier) in ordered) {
-            if (!work.visit()) return null
-            subtractMatrixEquality(
-                target, targetMag, equality, equalityMag, scale, multiplier, maxScale, work,
-            )?.let { return it }
-        }
-        return null
-    }
-
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "ReturnCount")
     private fun subtractMatrixEquality(
         target: MatrixRow.LongRow,
         targetMag: Long,
@@ -440,15 +832,15 @@ internal object LinearSubSumAggregation {
         multiplier: Long,
         maxScale: Long,
         work: Work,
+        resume: SparsifyResume,
     ): MatrixRow? = try {
         val growthLimit = minOf(SUB_SUM_OVERFLOW_GUARD, maxScale * maxOf(targetMag, equalityMag))
-        val outRefs = IntArrayList(target.size + equality.size)
-        val outCoeffs = LongArrayList(target.size + equality.size)
-        var i = 0
-        var j = 0
-        var fillIn = 0
-        while (i < target.size || j < equality.size) {
+        val outRefs = resume.subOutRefs
+        val outCoeffs = resume.subOutCoeffs
+        while (resume.subI < target.size || resume.subJ < equality.size) {
             if (!work.visit()) return null
+            val i = resume.subI
+            val j = resume.subJ
             val ref: Int
             val coeff: Long
             val isFillIn: Boolean
@@ -460,25 +852,25 @@ internal object LinearSubSumAggregation {
                     ref = target.refs[i]
                     coeff = mulExact(scale, target.coeffs[i])
                     isFillIn = false
-                    i++
+                    resume.subI = i + 1
                 }
                 i >= target.size ||
                     MatrixRow.canonicalOrderKey(equality.refs[j]) < MatrixRow.canonicalOrderKey(target.refs[i]) -> {
                     ref = equality.refs[j]
                     coeff = subExact(0L, mulExact(multiplier, equality.coeffs[j]))
                     isFillIn = true
-                    j++
+                    resume.subJ = j + 1
                 }
                 else -> {
                     ref = target.refs[i]
                     coeff = subExact(mulExact(scale, target.coeffs[i]), mulExact(multiplier, equality.coeffs[j]))
                     isFillIn = false
-                    i++
-                    j++
+                    resume.subI = i + 1
+                    resume.subJ = j + 1
                 }
             }
             if (coeff != 0L) {
-                if (isFillIn) fillIn++
+                if (isFillIn) resume.subFillIn++
                 if (coeff !in -growthLimit..growthLimit) return null
                 outRefs.add(ref)
                 outCoeffs.add(coeff)
@@ -486,7 +878,7 @@ internal object LinearSubSumAggregation {
         }
         // Avoid introducing dependencies on new columns except when the replacement
         // is unary and can immediately restrict that column. The equality remains live.
-        if (outRefs.size >= target.size || (fillIn > 0 && outRefs.size > 1)) {
+        if (outRefs.size >= target.size || (resume.subFillIn > 0 && outRefs.size > 1)) {
             null
         } else {
             val eqBound = equality.lower
