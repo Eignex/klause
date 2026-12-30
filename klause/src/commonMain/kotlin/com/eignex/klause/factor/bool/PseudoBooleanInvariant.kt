@@ -111,52 +111,44 @@ internal class PseudoBooleanInvariant(
         if (pbHolds(sum, op, bound)) return
         val curDist = pbDistance(sum, op, bound)
         val weights = words.coefficients
-        forEachRepairIndex(state, literals.size) { i ->
-            val lit = literals[i]
-            val v = Lit.variable(lit)
-            val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val weight = weights.at(i)
-            val change = if (isTrue) -weight else weight
-            if (pbDistance(sum + change, op, bound) <= curDist) sink.addChannelingBoolFlip(state, v)
+        val boolVars = source.boolVars
+        forEachRepairIndex(state, boolVars.size) { i ->
+            val v = boolVars[i]
+            val signed = signedForVar(v, weights)
+            val change = if (state.assignment.boolValue(v)) -signed else signed
+            if (change != 0L && pbDistance(sum + change, op, bound) <= curDist) sink.addChannelingBoolFlip(state, v)
         }
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (literals.size < 2) return
+        val boolVars = source.boolVars
+        if (boolVars.isEmpty()) return
         val sum = state.longPayload[factorId]
         val weights = words.coefficients
-        val trueByWeight = MutableLongObjectMap<IntArrayList>()
-        val falseByWeight = MutableLongObjectMap<IntArrayList>()
-        val hasSlack = when (op) {
-            PbOp.LE -> sum < bound
-            PbOp.GE -> sum > bound
-            PbOp.EQ -> false
-        }
-        forEachRepairIndex(state, literals.size) { i ->
-            val lit = literals[i]
-            val v = Lit.variable(lit)
-            val isTrue = Lit.evaluate(lit, state.assignment.boolValue(v))
-            val weight = weights.at(i)
-            if (hasSlack) {
-                val change = if (isTrue) -weight else weight
-                if (pbHolds(sum + change, op, bound)) sink.addBoolFlip(v)
+        val decreasingByDelta = MutableLongObjectMap<IntArrayList>()
+        val increasingByDelta = MutableLongObjectMap<IntArrayList>()
+        forEachRepairIndex(state, boolVars.size) { i ->
+            val v = boolVars[i]
+            val signed = signedForVar(v, weights)
+            val change = if (state.assignment.boolValue(v)) -signed else signed
+            if (pbHolds(sum + change, op, bound)) sink.addBoolFlip(v)
+            if (change < 0L) {
+                decreasingByDelta.getOrPut(-change) { IntArrayList() }.add(v)
+            } else if (change > 0L) {
+                increasingByDelta.getOrPut(change) { IntArrayList() }.add(v)
             }
-            val effW = signed(lit, weight)
-            val bucket = if (isTrue) trueByWeight else falseByWeight
-            bucket.getOrPut(effW) { IntArrayList() }.add(v)
         }
         var proposed = 0
-        trueByWeight.forEach { w, trueVars ->
+        decreasingByDelta.forEach { delta, decreasingVars ->
             if (proposed < BOOL_PAIR_PROPOSAL_CAP) {
-                val falseVars = falseByWeight[w]
-                if (falseVars != null) {
-                    for (i in 0 until trueVars.size) {
-                        for (j in 0 until falseVars.size) {
-                            if (trueVars[i] == falseVars[j]) continue
+                val increasingVars = increasingByDelta[delta]
+                if (increasingVars != null) {
+                    for (i in 0 until decreasingVars.size) {
+                        for (j in 0 until increasingVars.size) {
                             sink.addCompound(
                                 listOf(
-                                    BoolFlip(trueVars[i]),
-                                    BoolFlip(falseVars[j]),
+                                    BoolFlip(decreasingVars[i]),
+                                    BoolFlip(increasingVars[j]),
                                 ),
                             )
                             proposed++

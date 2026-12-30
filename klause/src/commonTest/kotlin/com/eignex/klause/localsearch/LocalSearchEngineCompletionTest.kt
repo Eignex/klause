@@ -489,6 +489,43 @@ class LocalSearchEngineCompletionTest {
         assertTrue(shortCalls > 0)
         assertEquals(shortCalls, longCalls)
     }
+
+    @Test
+    fun `mixed integer optimization should resume a paused leaf simplex across slices without restarting it`() {
+        val problem = mixedProblem(finiteMinimum = 2)
+        var queries = 0
+        var opened = false
+        val context = LpSolveContext(onQuery = {
+            queries++
+            opened = true
+        })
+        LeafRealCompletion(problem, realObjective, null, context = context).use { leaf ->
+            val search = LocalSearchEngine(
+                LocalSearchModel.open(problem),
+                greedyRepairOnRestart = false,
+                completion = leaf,
+            )
+            val initial = Sample(BooleanArray(0), longArrayOf(2), doubleArrayOf(0.0))
+            val params = LocalSearchParams(randomSeed = 7L, maxInstructions = 20, initialAssignment = initial)
+            val found = mutableListOf<Sample>()
+
+            search.resumable(realObjective, params).use { handle ->
+                val slice = SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, pause = Cancellation { opened })
+                assertNull(handle.runSlice(slice) { found += it.sample })
+                val queriesAtPause = queries
+                assertTrue(found.isEmpty())
+                assertTrue(queriesAtPause > 0)
+
+                opened = false
+                handle.runSlice(slice) { found += it.sample }
+
+                assertEquals(queriesAtPause, queries)
+                val point = found.single()
+                assertEquals(2L, point.intValue(0))
+                assertEquals(listOf(BigFraction.ofDouble(0.5)!!), point.exactReals)
+            }
+        }
+    }
 }
 
 private fun mixedProblem(finiteMinimum: Int? = null): Problem = Problem(

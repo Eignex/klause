@@ -22,6 +22,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
@@ -331,5 +332,40 @@ class LeafRealCompletionTest {
     @Test
     fun `a candidate infeasible beyond the slack should be refuted`() {
         assertIs<Completion.Refuted>(completeGap(0.99))
+    }
+
+    @Test
+    fun `mixed leaf completion should reuse retained LP solver state across candidates`() {
+        val reusable = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 3.5),
+            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            intDomains = arrayOf(IntDomain(0, 5)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val factory = RecordingLpEngineFactory()
+        var queries = 0
+        val context = LpSolveContext(engineFactory = factory, onQuery = { queries++ })
+        LeafRealCompletion(reusable, objective = null, toleranceCheck = null, context = context).use { completion ->
+            val first = assertIs<Completion.Witness>(completion.complete(candidate(2, 0.4), ExecutionControl.Never))
+            val buildsAfterFirst = factory.calls.size
+            val queriesAfterFirst = queries
+            val second = assertIs<Completion.Witness>(completion.complete(candidate(3, 0.4), ExecutionControl.Never))
+            assertEquals(BigFraction.ofDouble(1.5), first.sample.exactReals?.single())
+            assertEquals(BigFraction.ofDouble(0.5), second.sample.exactReals?.single())
+            assertTrue(buildsAfterFirst > 0)
+            assertEquals(buildsAfterFirst, factory.calls.size)
+            assertTrue(queries > queriesAfterFirst)
+        }
+    }
+
+    @Test
+    fun `openContinuous should provide a resumable cursor on mixed integer models`() {
+        LeafRealCompletion(problem, objective = null).use { completion ->
+            val cursor = assertNotNull(completion.openContinuous(candidate(2, 0.4), ExecutionControl.Never))
+            val result = cursor.complete()
+
+            assertEquals(BigFraction.ofDouble(0.5), assertIs<Completion.Witness>(result).sample.exactReals?.single())
+        }
     }
 }

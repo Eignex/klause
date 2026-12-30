@@ -78,6 +78,8 @@ class FactorExecutionCapabilitiesTest {
         val objective = continuous.copy(propagationCheck = AssignmentCheckCapability.UNSUPPORTED)
         val redundant = filtering.copy(scoring = ScoringCapability.INERT,
             assignmentCheck = AssignmentCheckCapability.REDUNDANT)
+        val gaussianParity = filtering.copy(scoring = ScoringCapability.INERT,
+            assignmentCheck = AssignmentCheckCapability.UNSUPPORTED)
         val wide = List(3) { WideAffineInt(mapOf(it to BIG_ONE), BIG_ZERO) }
         val real = ArrayMinMax.real(2, intArrayOf(0, 1), max = true)
         val factors = listOf(
@@ -157,7 +159,7 @@ class FactorExecutionCapabilitiesTest {
                 longArrayOf(1),
                 MutableObjectiveBound(0),
             ) to objective,
-            GaussianXor(listOf(Xor(literals, 1))) to redundant,
+            GaussianXor(listOf(Xor(literals, 1))) to gaussianParity,
             SymmetryHandling(listOf(intArrayOf(1, 0) to intArrayOf(1, 0))) to redundant,
             Abs(0, 1) to domainLp,
             Abs(wide[0], wide[1]) to boundsLp,
