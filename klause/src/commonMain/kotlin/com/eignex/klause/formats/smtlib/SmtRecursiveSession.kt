@@ -309,7 +309,14 @@ private inline fun forEachSymbol(root: SExpr, cancellation: ExecutionControl, ac
 private class InterpretedRecursionModel(
     private val checked: SmtSessionModel,
     private val interpretations: List<SExpr>,
-) : SmtSessionModel by checked {
+) : SmtSessionModel by checked, IncrementalAbstractModel {
+    override fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int =
+        if (checked is IncrementalAbstractModel) checked.syncAbstractValues(synced, accept)
+        else {
+            checked.abstractValues().forEach { (name, sort) -> accept(name, sort) }
+            0
+        }
+
     override fun render(): String {
         val response = SExprReader(checked.render()).readAll().single() as SExpr.SList
         return SExpr.SList(response.items + interpretations).smtText()

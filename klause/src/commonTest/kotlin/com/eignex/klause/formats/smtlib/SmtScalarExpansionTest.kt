@@ -60,4 +60,42 @@ class SmtScalarExpansionTest {
 
         assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
     }
+
+    @Test
+    fun `parameterized definitions forming a deep diamond should stay linear during scalar expansion`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(define-sort B () Bool)")
+            appendLine("(declare-const b B)")
+            appendLine("(define-fun f0 ((x B)) B (not x))")
+            for (i in 1..depth) appendLine("(define-fun f$i ((x B)) B (and (f${i - 1} x) (f${i - 1} x)))")
+            appendLine("(assert (f$depth b))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val parsed = admitSmt(script, cancellation = control)
+
+        assertIs<OpenTheoryResult.Sat>(parsed.solveSource())
+    }
+
+    @Test
+    fun `repeated calls with unused partial logarithm arguments should reject undefined domains`() {
+        assertSolves<OpenTheoryResult.Unsat>(
+            """
+                (define-fun first ((a Real) (b Real)) Real a)
+                (assert (= (first 1.0 (log (- 1.0))) (first 1.0 (log (- 1.0)))))
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `repeated guarded calls with unused partial logarithm arguments should stay satisfiable`() {
+        assertSolves<OpenTheoryResult.Sat>(
+            """
+                (define-fun first ((a Real) (b Real)) Real a)
+                (assert (ite false (= (first 1.0 (log (- 1.0))) (first 1.0 (log (- 1.0)))) true))
+            """.trimIndent(),
+        )
+    }
 }

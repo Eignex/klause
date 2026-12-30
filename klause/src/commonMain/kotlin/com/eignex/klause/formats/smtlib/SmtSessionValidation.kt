@@ -94,8 +94,15 @@ internal fun smtSessionScope(
     control: ExecutionControl,
     retainTerms: Boolean = false,
     allowSolverSymbols: Boolean = false,
+    trackUndo: Boolean = false,
 ): SmtLibScope {
-    val scope = SmtLibScope(control, allowSolverSymbols, retainTerms = retainTerms, retainDeclarations = true)
+    val scope = SmtLibScope(
+        control,
+        allowSolverSymbols,
+        retainTerms = retainTerms,
+        retainDeclarations = true,
+        trackUndo = trackUndo,
+    )
     var used: MutableSet<String>? = null
     var next = 0
     fun fresh(): SExpr.Atom {
@@ -136,17 +143,6 @@ private fun recursiveDeclaration(definition: List<SExpr>): SExpr.SList {
 
 internal data class SmtSessionQueries(val terms: List<SExpr>, val definitions: List<SExpr.SList>,
     val scope: SmtLibScope)
-
-internal fun prepareSmtSessionQueries(
-    commands: List<SExpr>,
-    queries: List<SExpr>,
-    control: ExecutionControl,
-    abstractValues: Map<String, SmtSort> = emptyMap(),
-): SmtSessionQueries {
-    val scope = smtSessionScope(commands, control)
-    abstractValues.forEach { (name, sort) -> scope.modelValue(name, sort) }
-    return prepareSmtSessionQueries(scope, queries, control)
-}
 
 internal fun prepareSmtSessionQueries(
     scope: SmtLibScope,
