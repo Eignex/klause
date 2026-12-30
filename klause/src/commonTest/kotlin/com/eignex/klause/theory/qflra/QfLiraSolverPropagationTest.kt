@@ -456,4 +456,25 @@ class QfLiraSolverPropagationTest {
             )
         }
     }
+
+    @Test
+    fun `partial linear propagation should still deduce from column bounds when affine slack is unbounded`() {
+        val model = freeRealProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(1), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 4.0),
+            numBoolVars = 3,
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(3, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertNull(session.boolValue(2))
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertEquals(true, session.boolValue(2))
+        }
+    }
 }
