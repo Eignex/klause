@@ -1580,7 +1580,7 @@ internal class SmtLibIncrementalBackend(
 
         fun arrayValueFor(sort: SmtSort.Array, rep: Int): SmtValue.Array {
             arrayRepValues[sort to rep]?.let { return it }
-            fun constant() = SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
+            fun constant() = SmtValue.Array(sort, defaultValueFor(sort.element), smtArrayEntries(ArrayList()))
             val result = if (rep in buildingArrayReps) {
                 constant()
             } else {
@@ -1592,24 +1592,43 @@ internal class SmtLibIncrementalBackend(
                     val baseArray = if (extendsBase) arrayValueFor(sort, baseRep) else constant()
                     val elsewhere = termModel.arrayDefault(rep)
                     val default = if (elsewhere == null) baseArray.default else valueOfTerm(elsewhere, sort.element)
-                    val entryMap = LinkedHashMap<SmtValue, SmtValue>()
-                    for ((k, v) in baseArray.entries) entryMap[k] = v
-                    for (sel in selectsByArrayRep[rep].orEmpty()) {
-                        val idxVal = valueOfTerm(sel.index, sort.index)
-                        val elemVal = valueOfTerm(sel.result, sort.element)
-                        entryMap[idxVal] = elemVal
+                    if (extendsBase && elsewhere == null) {
+                        var updated = baseArray
+                        for (sel in selectsByArrayRep[rep].orEmpty()) {
+                            val idxVal = valueOfTerm(sel.index, sort.index)
+                            val elemVal = valueOfTerm(sel.result, sort.element)
+                            if (termSession.recordsClauses || elemVal != default || updated.entries.isNotEmpty()) {
+                                updated = smtArrayStore(updated, idxVal, elemVal)
+                            }
+                        }
+                        if (store != null) {
+                            val idxVal = valueOfTerm(store.index, sort.index)
+                            val elemVal = valueOfTerm(store.value, sort.element)
+                            if (termSession.recordsClauses || elemVal != default || updated.entries.isNotEmpty()) {
+                                updated = smtArrayStore(updated, idxVal, elemVal)
+                            }
+                        }
+                        updated
+                    } else {
+                        val entryMap = LinkedHashMap<SmtValue, SmtValue>()
+                        for ((k, v) in baseArray.entries) entryMap[k] = v
+                        for (sel in selectsByArrayRep[rep].orEmpty()) {
+                            val idxVal = valueOfTerm(sel.index, sort.index)
+                            val elemVal = valueOfTerm(sel.result, sort.element)
+                            entryMap[idxVal] = elemVal
+                        }
+                        if (store != null) {
+                            val idxVal = valueOfTerm(store.index, sort.index)
+                            val elemVal = valueOfTerm(store.value, sort.element)
+                            entryMap[idxVal] = elemVal
+                        }
+                        val entries = ArrayList<Pair<SmtValue, SmtValue>>(entryMap.size)
+                        for ((k, v) in entryMap) {
+                            // A recording session lists every element that the script reads.
+                            if (termSession.recordsClauses || v != default) entries.add(k to v)
+                        }
+                        SmtValue.Array(sort, default, smtArrayEntries(entries))
                     }
-                    if (store != null) {
-                        val idxVal = valueOfTerm(store.index, sort.index)
-                        val elemVal = valueOfTerm(store.value, sort.element)
-                        entryMap[idxVal] = elemVal
-                    }
-                    val entries = ArrayList<Pair<SmtValue, SmtValue>>(entryMap.size)
-                    for ((k, v) in entryMap) {
-                        // A recording session lists every element that the script reads.
-                        if (termSession.recordsClauses || v != default) entries.add(k to v)
-                    }
-                    SmtValue.Array(sort, default, entries)
                 } finally {
                     buildingArrayReps.remove(rep)
                 }

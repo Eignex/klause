@@ -438,9 +438,7 @@ internal class SmtFixedModel(
             "exp", "log", "sin", "cos" -> real(arithmetic.function(
                 ExactRealFunction.valueOf(name.uppercase()), exact(args.single())))
             "select" -> select(args[0] as SmtValue.Array, args[1])
-            "store" -> (args[0] as SmtValue.Array).let { array ->
-                array.copy(entries = StoredEntries.of(array.entries).append(args[1] to args[2]))
-            }
+            "store" -> smtArrayStore(args[0] as SmtValue.Array, args[1], args[2])
             else -> null
         }
         if (result != null) return result
@@ -871,25 +869,4 @@ private sealed interface FixedFrame {
     data class Match(val cases: SExpr.SList) : FixedFrame
     data class Coerce(val sort: SmtSort) : FixedFrame
     class Return(val caller: FixedActivation, val call: FixedCall) : FixedFrame
-}
-
-// Appending to the longest list of a chain extends the storage the chain shares, so n stores take linear space.
-private class StoredEntries(
-    private val storage: ArrayList<Pair<SmtValue, SmtValue>>, override val size: Int,
-) : AbstractList<Pair<SmtValue, SmtValue>>() {
-    override fun get(index: Int): Pair<SmtValue, SmtValue> {
-        if (index !in 0 until size) throw IndexOutOfBoundsException("index $index of $size entries")
-        return storage[index]
-    }
-
-    fun append(entry: Pair<SmtValue, SmtValue>): StoredEntries {
-        val extended = if (storage.size == size) storage else ArrayList(storage.subList(0, size))
-        extended.add(entry)
-        return StoredEntries(extended, size + 1)
-    }
-
-    companion object {
-        fun of(entries: List<Pair<SmtValue, SmtValue>>): StoredEntries =
-            entries as? StoredEntries ?: StoredEntries(ArrayList(entries), entries.size)
-    }
 }
