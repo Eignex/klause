@@ -164,6 +164,12 @@ internal class SpatialExpressionGraph(
 ) {
     val numColumns: Int get() = columns.size
 
+    // Marks the placeholder columns that presolve substituted out; their bounds say nothing about the source.
+    fun eliminatedColumns(): BooleanArray = BooleanArray(numColumns).also { mask ->
+        for (def in eliminatedLinearDefs) if (def.targetColumn in mask.indices) mask[def.targetColumn] = true
+        for ((_, _, product) in eliminatedProducts) if (product in mask.indices) mask[product] = true
+    }
+
     fun withColumns(newColumns: List<SpatialColumnSpec>): SpatialExpressionGraph {
         require(newColumns.size == columns.size) { "column count mismatch: ${newColumns.size} != ${columns.size}" }
         return SpatialExpressionGraph(

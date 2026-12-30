@@ -1405,13 +1405,7 @@ private fun buildLocalSearchProblem(
     val cols = presolvedBuild.graph.columns
     // Spatial presolve pins eliminated alias/product placeholder columns to [0, 0] after substituting them out;
     // never copy those placeholder pins back onto the uneliminated local-search problem.
-    val eliminated = BooleanArray(cols.size)
-    for (def in presolvedBuild.graph.eliminatedLinearDefs) {
-        if (def.targetColumn in eliminated.indices) eliminated[def.targetColumn] = true
-    }
-    for ((_, _, colW) in presolvedBuild.graph.eliminatedProducts) {
-        if (colW in eliminated.indices) eliminated[colW] = true
-    }
+    val eliminated = presolvedBuild.graph.eliminatedColumns()
     var tightenedReals = false
     val realLo = reducedSource.realLower.copyOf()
     val realHi = reducedSource.realUpper.copyOf()

@@ -72,3 +72,19 @@ internal class QuadraticControl(
         }
     }
 }
+
+internal fun QuadraticControl.dot(left: List<BigFraction>, right: List<BigFraction>): BigFraction {
+    require(left.size == right.size)
+    var value = BigFraction.ZERO
+    for (i in left.indices) {
+        val l = left[i]
+        val r = right[i]
+        if (l.isZero || r.isZero) {
+            step()
+            continue
+        }
+        exactStep(l, r)
+        value += l * r
+    }
+    return value
+}

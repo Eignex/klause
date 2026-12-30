@@ -9,7 +9,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         control.step()
         require(point.size == model.dimension)
         val hessian = model.hessian
-        var value = model.constant + dot(model.linear, point)
+        var value = model.constant + control.dot(model.linear, point)
         for (i in point.indices) {
             control.step()
             val pi = point[i]
@@ -31,7 +31,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
 
     fun feasible(rows: List<QuadraticRow>, point: List<BigFraction>): Boolean = control.operation {
         control.step()
-        return@operation rows.all { it.relation.holds((dot(it.coefficients, point) - it.rhs).signum()) }
+        return@operation rows.all { it.relation.holds((control.dot(it.coefficients, point) - it.rhs).signum()) }
     }
 
     fun bound(
@@ -54,7 +54,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
             }
             val rowCoeffs = List(rows.size) { rows[it].coefficients }
             for (i in point.indices) {
-                var gradient = linear[i] + dot(hessian[i], point)
+                var gradient = linear[i] + control.dot(hessian[i], point)
                 for (j in rows.indices) {
                     val mult = multipliers[j]
                     if (mult.isZero) continue
@@ -70,7 +70,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
                 val mult = multipliers[i]
                 if (mult.isZero) continue
                 control.exactStep(mult)
-                value += mult * (dot(rowCoeffs[i], point) - rows[i].rhs)
+                value += mult * (control.dot(rowCoeffs[i], point) - rows[i].rhs)
             }
             control.poll()
             return@operation CheckedQuadraticBound(model, value, certificate)
@@ -100,7 +100,7 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         }
         if (!feasible(model, point)) return@operation null
         for (row in model.rows) {
-            val residual = dot(row.coefficients, anchor) - row.rhs
+            val residual = control.dot(row.coefficients, anchor) - row.rhs
             if (row.relation == QuadraticRowRelation.EQ && !residual.isZero) return@operation null
             if (row.relation != QuadraticRowRelation.EQ && residual.signum() > 0) return@operation null
         }
@@ -121,17 +121,17 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         control.step()
         if (direction.size != model.dimension || !feasible(model, base)) return@operation null
         for (row in model.rows) {
-            val slope = dot(row.coefficients, direction)
+            val slope = control.dot(row.coefficients, direction)
             if (row.relation == QuadraticRowRelation.EQ && !slope.isZero) return@operation null
             if (row.relation != QuadraticRowRelation.EQ && slope.signum() > 0) return@operation null
         }
         val hessian = model.hessian
         var curvature = BigFraction.ZERO
-        var slope = dot(model.linear, direction)
+        var slope = control.dot(model.linear, direction)
         for (i in direction.indices) {
             control.exactStep(direction[i])
-            curvature += direction[i] * dot(hessian[i], direction)
-            slope += direction[i] * dot(hessian[i], base)
+            curvature += direction[i] * control.dot(hessian[i], direction)
+            slope += direction[i] * control.dot(hessian[i], base)
         }
         if (curvature.signum() > 0 || (curvature.isZero && slope.signum() >= 0)) return@operation null
         control.poll()
@@ -171,21 +171,5 @@ internal class QuadraticCertification(private val control: QuadraticControl = Qu
         }
         control.poll()
         return@operation true
-    }
-
-    private fun dot(left: List<BigFraction>, right: List<BigFraction>): BigFraction {
-        require(left.size == right.size)
-        var value = BigFraction.ZERO
-        for (i in left.indices) {
-            val l = left[i]
-            val r = right[i]
-            if (l.isZero || r.isZero) {
-                control.step()
-                continue
-            }
-            control.exactStep(l, r)
-            value += l * r
-        }
-        return value
     }
 }

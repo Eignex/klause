@@ -13,6 +13,7 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.DerivedSourceArm
+import com.eignex.klause.solver.execution.containingCancellation
 import com.eignex.klause.solver.execution.placesOf
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -193,9 +194,7 @@ private fun List<SourceSolveArm>.beside(
 }
 
 internal fun PolynomialTheoryParams.boundTo(invocation: PreparedSourceInvocation): PolynomialTheoryParams = copy(
-    cancellation = cancellation.withAccounting(
-        if (cancellation.accounting != null) cancellation else invocation.cancellation,
-    ).includingStop(invocation.cancellation),
+    cancellation = invocation.containingCancellation(cancellation),
     timeout = timeout.includingStop(invocation.containingDeadline(timeout)),
 )
 

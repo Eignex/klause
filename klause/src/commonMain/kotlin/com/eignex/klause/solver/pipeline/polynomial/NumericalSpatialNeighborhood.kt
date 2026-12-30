@@ -47,14 +47,7 @@ internal class NumericalSpatialNeighborhood(
     private val readCutoff: () -> Double,
     private val readExactCutoff: () -> BigFraction?,
 ) : NeighborhoodRepair, AutoCloseable {
-    private val eliminated: BooleanArray = BooleanArray(build.graph.numColumns).also { mask ->
-        for (def in build.graph.eliminatedLinearDefs) {
-            if (def.targetColumn in mask.indices) mask[def.targetColumn] = true
-        }
-        for ((_, _, colW) in build.graph.eliminatedProducts) {
-            if (colW in mask.indices) mask[colW] = true
-        }
-    }
+    private val eliminated: BooleanArray = build.graph.eliminatedColumns()
 
     private val discreteCols: IntArray = build.graph.columns.indices.filter { col ->
         if (eliminated[col]) return@filter false
