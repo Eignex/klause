@@ -414,16 +414,10 @@ internal class OznEvaluator(items: List<OznItem>) {
         ctx.work.charge(1L)
         val locals = HashMap<String, OznValue>(target.params.size)
         for (i in target.params.indices) {
-            val param = target.params[i]
-            val arg = args[i]
-            locals[param.name] = if (param.kind == OznParamKind.FLOAT && arg is OznValue.IntV) {
-                OznValue.FloatV(arg.value.toDouble())
-            } else {
-                arg
-            }
+            locals[target.params[i].name] = coerceValue(args[i], target.params[i].kind)
         }
         val callCtx = Context(ctx.bindings, locals, ctx.globals, ctx.evaluatingGlobals, ctx.work)
-        return eval(checkNotNull(target.body), callCtx)
+        return coerceValue(eval(checkNotNull(target.body), callCtx), target.returnKind)
     }
 
     private fun reshapeArray(name: String, args: List<OznValue>): OznValue.ArrayV {
@@ -761,6 +755,9 @@ private fun matchOverloadScore(params: List<OznParam>, args: List<OznValue>): In
     }
     return score
 }
+
+private fun coerceValue(value: OznValue, kind: OznParamKind): OznValue =
+    if (kind == OznParamKind.FLOAT && value is OznValue.IntV) OznValue.FloatV(value.value.toDouble()) else value
 
 private fun unicodeCodePointCount(text: String): Int {
     var count = 0

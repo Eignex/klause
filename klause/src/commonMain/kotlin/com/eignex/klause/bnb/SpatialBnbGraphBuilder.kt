@@ -993,7 +993,10 @@ internal object SpatialBnbGraphBuilder {
                     }
                     Linear.Reification.IMPLIED -> guardSides(activator, left, right)
                     Linear.Reification.EQUIVALENT -> {
-                        guard(Lit.negate(activator), makeRow(accepted.point, accepted.point))
+                        guard(
+                            Lit.negate(activator),
+                            makeRow(accepted.point, accepted.point, withSlack = readsSlack),
+                        )
                         guardSides(activator, left, right)
                     }
                 }

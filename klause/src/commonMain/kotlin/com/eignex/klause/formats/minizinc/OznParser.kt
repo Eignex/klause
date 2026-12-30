@@ -46,7 +46,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseFunDecl(): OznItem.FunDecl {
         expectKeyword("function")
-        parseType()
+        val (returnKind, _) = parseType()
         expectPunct(":")
         val name = expectIdent()
         expectPunct("(")
@@ -61,7 +61,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
         expectPunct(")")
         skipAnnotations()
         val body = if (acceptPunct("=")) parseExpr() else null
-        return OznItem.FunDecl(name, params, body)
+        return OznItem.FunDecl(name, params, body, returnKind)
     }
 
     private fun parseParam(): OznParam {
