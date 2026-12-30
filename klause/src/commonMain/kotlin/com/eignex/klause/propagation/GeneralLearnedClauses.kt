@@ -1261,6 +1261,5 @@ internal class GeneralLearnedClauses(private val state: PropagationState) {
         private const val LIT_FALSE = 2
 
         private const val BINARY_FLAG = 0x80000000L
-
     }
 }

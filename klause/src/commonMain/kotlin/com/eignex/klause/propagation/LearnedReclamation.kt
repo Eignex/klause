@@ -96,21 +96,19 @@ internal fun <T> PropagationState.withLearnedOwnershipBudget(budget: Reclamation
     return operation()
 }
 
-internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation): Boolean {
-    return try {
-        nativeEngine?.sweepRetiredMetadata(budget)
-        nativeEngine?.sweepRetiredWatches(budget)
-        sweepRetiredGeneralIntegerRows(budget)
-        sweepRetiredGeneralMetadata(budget)
-        if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
-        if (nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
-        sweepRetiredGeneralWatches(budget)
-        generalLearnedClauses?.sweepRetired(budget)
-        generalPbRows?.sweepRetiredWatches(budget)
-        true
-    } catch (_: ReclamationPreparation.Deferred) {
-        false
-    }
+internal fun PropagationState.sweepRetiredLearnedMemory(budget: ReclamationPreparation): Boolean = try {
+    nativeEngine?.sweepRetiredMetadata(budget)
+    nativeEngine?.sweepRetiredWatches(budget)
+    sweepRetiredGeneralIntegerRows(budget)
+    sweepRetiredGeneralMetadata(budget)
+    if (nativeEngine == null && learned.retiredCount > 0) trimLearnedCandidates(learned.capCandidates, budget)
+    if (nativeEngine == null) initializedWatches?.pos?.releaseReservations(budget)
+    sweepRetiredGeneralWatches(budget)
+    generalLearnedClauses?.sweepRetired(budget)
+    generalPbRows?.sweepRetiredWatches(budget)
+    true
+} catch (_: ReclamationPreparation.Deferred) {
+    false
 }
 
 internal fun PropagationState.prepareReclamation(
