@@ -353,21 +353,21 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
-    fun `second watch tie should keep a tied literal past slot zero when a later literal outranks it`() {
+    fun `second watch tie should keep the earliest tied literal when a later literal outranks it`() {
         val cases = listOf(
             WatchTieCase(
                 clause = intArrayOf(0, 2, 4),
                 trueLiterals = intArrayOf(4),
                 falseLiterals = intArrayOf(),
-                expectedWatches = intArrayOf(4, 2),
-                unwatched = 0,
+                expectedWatches = intArrayOf(4, 0),
+                unwatched = 2,
             ),
             WatchTieCase(
                 clause = intArrayOf(0, 6, 2, 4),
                 trueLiterals = intArrayOf(4),
                 falseLiterals = intArrayOf(6),
-                expectedWatches = intArrayOf(4, 2),
-                unwatched = 0,
+                expectedWatches = intArrayOf(4, 0),
+                unwatched = 2,
             ),
             WatchTieCase(
                 clause = intArrayOf(0, 6, 4, 2),
@@ -380,8 +380,8 @@ class WatchedLiteralPoolTest {
                 clause = intArrayOf(0, 2, 4),
                 trueLiterals = intArrayOf(),
                 falseLiterals = intArrayOf(0, 2),
-                expectedWatches = intArrayOf(4, 2),
-                unwatched = 0,
+                expectedWatches = intArrayOf(4, 0),
+                unwatched = 2,
             ),
         )
 
@@ -406,52 +406,51 @@ class WatchedLiteralPoolTest {
     }
 
     @Test
-    fun `short grants should preserve second watch tie ordering across paused wide clause attachment`() {
-        var work = 0L
-        val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { work += it })
-        val host = TrailWatchHost()
-        val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
-        val clause = IntArray(width) { 2 * it }
-        for (i in 2 until width - 1) host.assignLiteral(clause[i] xor 1)
-        host.assignLiteral(clause.last())
-        val clauseId = store.add(clause, lbd = 1)
-        val trailSize = host.trail.boolTrail.size
-
-        work = 0L
-        assertIs<ComponentResult.Indeterminate>(
-            store.attach(
-                clauseId,
-                host,
-                cancelled = { work >= CANCELLATION_POLL_MAX_INTERVAL },
-                trailSize = trailSize,
-            ),
-        )
-        var completed = false
-        for (grant in 1..16) {
-            work = 0L
-            val result = store.attach(
-                clauseId,
-                host,
-                cancelled = { work >= CANCELLATION_POLL_MAX_INTERVAL },
-                trailSize = trailSize,
-            )
-            if (result is ComponentResult.Consistent) {
-                completed = true
-                break
+    fun `short grants should preserve earliest second watch tie across paused wide clause attachment`() {
+        for (falsifiedTie in listOf(false, true)) {
+            var work = 0L
+            val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { work += it })
+            val host = TrailWatchHost()
+            val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
+            val clause = IntArray(width) { 2 * it }
+            if (falsifiedTie) {
+                host.trail.enter(SearchDecision.Bool(clause[2] xor 1))
+                for (i in 2 until width - 1) host.assignLiteral(clause[i] xor 1)
+                host.trail.enter(SearchDecision.Bool(clause[0] xor 1))
+                host.assignLiteral(clause[0] xor 1)
+                host.assignLiteral(clause[1] xor 1)
+            } else {
+                for (i in 2 until width - 1) host.assignLiteral(clause[i] xor 1)
+                host.assignLiteral(clause.last())
             }
+            val clauseId = store.add(clause, lbd = 1)
+            val trailSize = host.trail.boolTrail.size
+            val budget = { work >= CANCELLATION_POLL_MAX_INTERVAL }
+
+            work = 0L
+            assertIs<ComponentResult.Indeterminate>(store.attach(clauseId, host, budget, trailSize))
+            var completed = false
+            for (grant in 1..16) {
+                work = 0L
+                if (store.attach(clauseId, host, budget, trailSize) is ComponentResult.Consistent) {
+                    completed = true
+                    break
+                }
+            }
+
+            assertTrue(completed)
+            val ordered = store.explanationOf(clauseId).literals
+            assertEquals(clause.last(), ordered[0])
+            assertEquals(clause[0], ordered[1])
+            if (falsifiedTie) assertEquals(listOf(clause.last()), host.impliedLiterals)
+
+            val verifyHost = TrailWatchHost()
+            verifyHost.assignLiteral(clause[1] xor 1)
+            for (i in 2 until width) verifyHost.assignLiteral(clause[i] xor 1)
+            assertIs<ComponentResult.Consistent>(store.propagate(clause[1], verifyHost, verifyHost.trail))
+            assertTrue(verifyHost.impliedLiterals.isEmpty())
+            assertIs<ComponentResult.Consistent>(store.propagate(clause.last(), verifyHost, verifyHost.trail))
+            assertEquals(listOf(clause[0]), verifyHost.impliedLiterals)
         }
-
-        assertTrue(completed)
-        val ordered = store.explanationOf(clauseId).literals
-        assertEquals(clause.last(), ordered[0])
-        assertEquals(clause[1], ordered[1])
-
-        val verifyHost = TrailWatchHost()
-        verifyHost.assignLiteral(clause[0] xor 1)
-        for (i in 2 until width) verifyHost.assignLiteral(clause[i] xor 1)
-        assertIs<ComponentResult.Consistent>(store.propagate(clause[0], verifyHost, verifyHost.trail))
-        assertTrue(verifyHost.impliedLiterals.isEmpty())
-        assertIs<ComponentResult.Consistent>(store.propagate(clause.last(), verifyHost, verifyHost.trail))
-        assertEquals(listOf(clause[1]), verifyHost.impliedLiterals)
     }
 }
