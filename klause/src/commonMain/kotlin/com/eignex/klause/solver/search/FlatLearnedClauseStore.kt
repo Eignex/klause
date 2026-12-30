@@ -580,20 +580,6 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    @Suppress("LongParameterList")
-    private fun orderLearnedWatches(
-        id: Int,
-        start: Int,
-        end: Int,
-        host: ClauseWatchHost,
-        cancelled: () -> Boolean,
-        trailSize: Int,
-        meter: WorkMeter?,
-    ): Boolean = orderWatches(
-        start, end, host, stopped = cancelled, order = watchOrder, clause = id,
-        trailSize = trailSize, charge = { meter?.charge(it) },
-    )
-
     fun attach(
         id: Int,
         host: ClauseWatchHost,
@@ -605,8 +591,13 @@ internal class FlatLearnedClauseStore(
         val slot = slotOf(id)
         val start = page.start[slot]
         val len = page.length[slot]
+        val end = start + len
         meter?.charge(if (len == 1) 4L else 8L)
-        if (!orderLearnedWatches(id, start, start + len, host, cancelled, trailSize, meter)) {
+        if (!orderWatches(
+                start, end, host, stopped = cancelled, order = watchOrder, clause = id,
+                trailSize = trailSize, charge = { meter?.charge(it) },
+            )
+        ) {
             return ComponentResult.Indeterminate
         }
         val l0 = literalPool[physical(start)]
@@ -677,7 +668,11 @@ internal class FlatLearnedClauseStore(
         // Fund watch replacement before reordering so a work stop leaves literalPool and watch lists aligned.
         if (len > 2) meter?.charge(4L)
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
-        if (!orderLearnedWatches(id, start, start + len, host, cancelled, trailSize, meter)) {
+        if (!orderWatches(
+                start, start + len, host, stopped = cancelled, order = watchOrder, clause = id,
+                trailSize = trailSize, charge = { meter?.charge(it) },
+            )
+        ) {
             return ComponentResult.Indeterminate
         }
         val new0 = literalPool[physical(start)]
@@ -871,11 +866,13 @@ internal class FlatLearnedClauseStore(
     private fun noteUsed(id: Int) {
         val page = pageOf(id)
         val slot = slotOf(id)
-        // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
-        val tier = page.tier[slot]
-        if (tier == TIER_CORE) return
         page.usedEpoch[slot] = useEpoch
-        if (tier != TIER_MID_USED) moveBucket(id, TIER_MID_USED, page.lbd[slot])
+        val lbd = page.lbd[slot]
+        if ((page.flags[slot].toInt() and FLAG_PERMANENT) == 0 && page.length[slot] > 1 &&
+            lbd > glueLbd && page.tier[slot] != TIER_MID_USED
+        ) {
+            moveBucket(id, TIER_MID_USED, lbd)
+        }
     }
 
     private fun imply(id: Int, literal: Int, host: ClauseWatchHost): ComponentResult {
