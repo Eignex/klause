@@ -172,24 +172,10 @@ internal fun TabuFilter.filterSink(
 ) {
     output.clear()
     val n = sink.size
-    if (tenure <= 0 || n == 0) {
-        for (i in 0 until n) output.add(i)
-        return
-    }
-    var anyTabu = false
-    for (i in 0 until n) {
-        if (state.tabu.isTabooAt(sink, i, tenure)) {
-            anyTabu = true
-            break
+    if (tenure > 0) {
+        for (i in 0 until n) {
+            if (!state.tabu.isTabooAt(sink, i, tenure) || aspiration.admitsTabuAt(state, sink, i)) output.add(i)
         }
-    }
-    if (!anyTabu) {
-        for (i in 0 until n) output.add(i)
-        return
-    }
-    for (i in 0 until n) {
-        val isTabu = state.tabu.isTabooAt(sink, i, tenure)
-        if (!isTabu || aspiration.admitsTabuAt(state, sink, i)) output.add(i)
     }
     if (output.size == 0) {
         for (i in 0 until n) output.add(i)

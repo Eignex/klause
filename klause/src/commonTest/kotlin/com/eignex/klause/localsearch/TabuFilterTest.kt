@@ -36,6 +36,17 @@ class TabuFilterTest {
     }
 
     @Test
+    fun `a tabu second part should exclude the whole compound when another move is available`() {
+        val state = smallState()
+        val allowed = Move.BoolFlip(1)
+        val compound = Move.Compound(listOf(allowed, Move.BoolFlip(0)))
+
+        val out = TabuFilter(tenure = 1).admitted(state, listOf(allowed, compound))
+
+        assertEquals(listOf<Move>(allowed), out)
+    }
+
+    @Test
     fun `filter should fall back to the full set when every move is tabu`() {
         val state = smallState()
         val filter = TabuFilter(tenure = 10)
