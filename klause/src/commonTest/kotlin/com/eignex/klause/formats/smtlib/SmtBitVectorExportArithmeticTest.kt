@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class SmtBitVectorExportArithmeticTest {
     @Test
@@ -50,6 +51,41 @@ class SmtBitVectorExportArithmeticTest {
         )
 
         assertEquals(SmtValue.Integer("19"), parsed.modelValues().getValue("n"))
+    }
+
+    @Test
+    fun `a script introducing bitvectors only by integer conversion should solve through snapshot admission`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
+
+            val admitted = admitSmt(script)
+
+            assertEquals(1L, assertIs<SmtValue.Integer>(admitted.modelValues().getValue("x")).value.toLong().mod(256L))
+        }
+    }
+
+    @Test
+    fun `a contradictory integer to bitvector conversion should refute snapshot admission`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) " +
+                "(assert (= x 2)) (check-sat)"
+
+            assertIs<OpenTheoryResult.Unsat>(admitSmt(script).solveSource())
+        }
+    }
+
+    @Test
+    fun `a script introducing bitvectors only by integer conversion should solve in an incremental session`() {
+        for (operator in listOf("int_to_bv", "int2bv")) {
+            val script = "(declare-const x Int) (assert (= ((_ $operator 8) x) ((_ $operator 8) 1))) (check-sat)"
+
+            assertEquals(listOf("sat"), nativeReplies(script))
+        }
+    }
+
+    @Test
+    fun `a pure integer script should not trigger bitvector export`() {
+        assertNull(exportOrNull("(declare-const x Int) (assert (= x 1)) (check-sat)"))
     }
 
     @Test

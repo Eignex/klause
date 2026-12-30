@@ -83,6 +83,11 @@ class CongruenceClosureComponent : SearchComponent {
     private val pendingPropA = IntArrayList()
     private val pendingPropB = IntArrayList()
     private var nextPropagation = 0
+    private val pendingBoolLits = IntArrayList()
+    private val pendingBoolLevels = IntArrayList()
+    private val pendingBoolNext = IntArrayList()
+    private val pendingBoolEnds = IntArrayList()
+    private var pendingBoolHead = 0
     private var pendingConflict: SearchExplanation? = null
     private var rootDistinctConflict: SearchExplanation? = null
 
@@ -339,16 +344,13 @@ class CongruenceClosureComponent : SearchComponent {
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         this.context = context
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        val bucket = eqWatchesByBoolVar[decision.literal ushr 1] ?: return ComponentResult.Consistent
-        if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
-        syncLevel(context.decisionLevel)
-        val conflict = applyBoolLiteralBucket(bucket, decision.literal, context.decisionLevel)
-        return if (conflict != null) ComponentResult.Conflict(conflict) else ComponentResult.Consistent
+        return applyBoolLiteral(decision.literal, context)
     }
 
     override fun retract(decisionLevel: Int) {
         pendingConflict = null
         clearPendingPropagations()
+        retractPendingBoolDeliveries(decisionLevel)
         var top = watchUndoLevel.size - 1
         while (top >= 0 && watchUndoLevel[top] > decisionLevel) {
             when (watchUndoKind[top]) {
@@ -430,14 +432,16 @@ class CongruenceClosureComponent : SearchComponent {
         }
         lateDistinctConstants.retractLate(decisionLevel) { indexDistinctAtLevel(it.term, it.group, decisionLevel) }
         for (listener in retractListeners) listener(decisionLevel)
-        if (cc.hasPendingMerges() || pendingRecheckWatches.size > 0) context?.requestPropagation()
+        if (cc.hasPendingMerges() || pendingRecheckWatches.size > 0 || hasPendingBoolDeliveries()) {
+            context?.requestPropagation()
+        }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
         if (pendingConflict == null && rootDistinctConflict == null && !pendingInitRecheck &&
             pendingRecheckWatches.size == 0 && pendingUnconditionalCount == 0 &&
-            !cc.hasPendingMerges() && pendingPropLits.size == 0
+            !hasPendingBoolDeliveries() && !cc.hasPendingMerges() && pendingPropLits.size == 0
         ) {
             return ComponentResult.Consistent
         }
@@ -463,7 +467,11 @@ class CongruenceClosureComponent : SearchComponent {
             }
             pendingUnconditionalCount = 0
         }
-        while (cc.hasPendingMerges() || pendingPropLits.size > 0) {
+        while (hasPendingBoolDeliveries() || cc.hasPendingMerges() || pendingPropLits.size > 0) {
+            if (hasPendingBoolDeliveries()) {
+                val delivered = drainPendingBoolDeliveries(context)
+                if (delivered !is ComponentResult.Consistent) return delivered
+            }
             if (cc.hasPendingMerges()) {
                 val ok = cc.propagate(
                     charge = ::chargeContext,
@@ -486,7 +494,8 @@ class CongruenceClosureComponent : SearchComponent {
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
         if (pendingConflict == null && !pendingInitRecheck && pendingRecheckWatches.size == 0 &&
-            pendingUnconditionalCount == 0 && !cc.hasPendingMerges() && pendingPropLits.size == 0
+            pendingUnconditionalCount == 0 && !hasPendingBoolDeliveries() &&
+            !cc.hasPendingMerges() && pendingPropLits.size == 0
         ) {
             return ComponentCheck.Feasible
         }
@@ -736,23 +745,100 @@ class CongruenceClosureComponent : SearchComponent {
         pendingPropB.clear()
     }
 
-    private fun applyBoolLiteral(literal: Int, level: Int): SearchExplanation? {
-        val bucket = eqWatchesByBoolVar[literal ushr 1] ?: return null
-        return applyBoolLiteralBucket(bucket, literal, level)
+    private fun hasPendingBoolDeliveries(): Boolean = pendingBoolHead < pendingBoolLits.size
+
+    private fun clearPendingBoolDeliveries() {
+        pendingBoolHead = 0
+        pendingBoolLits.clear()
+        pendingBoolLevels.clear()
+        pendingBoolNext.clear()
+        pendingBoolEnds.clear()
     }
 
-    private fun applyBoolLiteralBucket(bucket: ArrayList<Int>, literal: Int, level: Int): SearchExplanation? {
-        for (i in bucket.indices) {
-            val watchIndex = bucket[i]
+    private fun advancePendingBoolHead() {
+        pendingBoolHead++
+        if (pendingBoolHead == pendingBoolLits.size) clearPendingBoolDeliveries()
+    }
+
+    private fun retractPendingBoolDeliveries(decisionLevel: Int) {
+        if (!hasPendingBoolDeliveries()) return
+        var end = pendingBoolLevels.size
+        while (end > pendingBoolHead && pendingBoolLevels[end - 1] > decisionLevel) end--
+        if (end <= pendingBoolHead) {
+            clearPendingBoolDeliveries()
+        } else if (end < pendingBoolLevels.size) {
+            pendingBoolLits.truncateTo(end)
+            pendingBoolLevels.truncateTo(end)
+            pendingBoolNext.truncateTo(end)
+            pendingBoolEnds.truncateTo(end)
+        }
+    }
+
+    private fun enqueueBoolDelivery(literal: Int, bucketSize: Int, level: Int) {
+        for (i in pendingBoolHead until pendingBoolLits.size) {
+            if (pendingBoolLits[i] == literal) return
+        }
+        pendingBoolLits.add(literal)
+        pendingBoolLevels.add(level)
+        pendingBoolNext.add(0)
+        pendingBoolEnds.add(bucketSize)
+    }
+
+    private fun applyBoolLiteral(literal: Int, context: SearchContext): ComponentResult {
+        val bucket = eqWatchesByBoolVar[literal ushr 1] ?: return ComponentResult.Consistent
+        enqueueBoolDelivery(literal, bucket.size, context.decisionLevel)
+        return drainPendingBoolDeliveries(context)
+    }
+
+    private fun drainPendingBoolDeliveries(context: SearchContext): ComponentResult {
+        if (!hasPendingBoolDeliveries()) return ComponentResult.Consistent
+        if (context.executionControls.cancellation.pollStop()) return ComponentResult.Indeterminate
+        while (pendingBoolHead < pendingBoolLits.size) {
+            val head = pendingBoolHead
+            val literal = pendingBoolLits[head]
+            val level = pendingBoolLevels[head]
+            val bucket = eqWatchesByBoolVar[literal ushr 1]
+            val end = if (bucket == null) 0 else minOf(pendingBoolEnds[head], bucket.size)
+            val start = pendingBoolNext[head]
+            if (bucket == null || start >= end) {
+                advancePendingBoolHead()
+                continue
+            }
+            syncLevel(level)
+            val result = drainBoolBucket(bucket, literal, level, end, context)
+            if (result !is ComponentResult.Consistent) return result
+        }
+        clearPendingBoolDeliveries()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainBoolBucket(
+        bucket: ArrayList<Int>,
+        literal: Int,
+        level: Int,
+        end: Int,
+        context: SearchContext,
+    ): ComponentResult {
+        var i = pendingBoolNext[pendingBoolHead]
+        while (i < end) {
+            val watchIndex = bucket[i++]
             val watch = eqWatches[watchIndex]
             if (literal == watch.literal) {
                 cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             } else if (watch.reified && literal == (watch.literal xor 1)) {
                 val conflict = assertDisequality(watchIndex, level)
-                if (conflict != null) return conflict
+                if (conflict != null) {
+                    chargeContext(1L)
+                    retractPendingBoolDeliveries(level - 1)
+                    clearPendingPropagations()
+                    return ComponentResult.Conflict(conflict)
+                }
             }
+            pendingBoolNext[pendingBoolHead] = i
+            if (i == end) advancePendingBoolHead()
+            if (context.cancelledAfterStep()) return ComponentResult.Indeterminate
         }
-        return null
+        return ComponentResult.Consistent
     }
 
     private fun drainPropagations(context: SearchContext): ComponentResult {
@@ -773,10 +859,10 @@ class CongruenceClosureComponent : SearchComponent {
                 return res
             }
             // SearchSession skips self-delivery of implied literals, so activate peer watches on this variable.
-            val peerConflict = applyBoolLiteral(literal, context.decisionLevel)
-            if (peerConflict != null) {
-                clearPendingPropagations()
-                return ComponentResult.Conflict(peerConflict)
+            val peerResult = applyBoolLiteral(literal, context)
+            if (peerResult !is ComponentResult.Consistent) {
+                if (peerResult is ComponentResult.Conflict) clearPendingPropagations()
+                return peerResult
             }
         }
         clearPendingPropagations()
