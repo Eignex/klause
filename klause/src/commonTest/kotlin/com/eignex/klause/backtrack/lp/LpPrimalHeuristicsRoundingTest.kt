@@ -558,8 +558,7 @@ class LpPrimalHeuristicsRoundingTest {
                 objective,
                 LpParams(
                     lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false, rootMaxWork = 100_000L),
-                    tuning = lpTuning,
-                ),
+                ).withTuning(lpTuning),
                 SolveStatsSink("unproductive-root-rounding-$productive"),
                 LpSolveContext(factory, numericalDeductions = true),
             ).use { engine ->
