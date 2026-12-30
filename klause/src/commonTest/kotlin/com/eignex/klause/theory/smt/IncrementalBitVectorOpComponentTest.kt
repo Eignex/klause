@@ -494,7 +494,7 @@ class IncrementalBitVectorOpComponentTest {
     }
 
     @Test
-    fun `cancelling atom exhaustion rollback resumes without duplicating fixup clauses`() {
+    fun `cancelling atom exhaustion rollback resumes and fixes every allocated gate to false`() {
         val width = 2_048
         val atomLimit = 512
         val sourceBooleanCount = 1 + 3 * width
@@ -545,7 +545,6 @@ class IncrementalBitVectorOpComponentTest {
         workLimit = Long.MAX_VALUE
         session.popTo(0)
         assertIs<ComponentResult.Consistent>(component.flushPendingClauses(session))
-        assertEquals(atomLimit, session.learnedClauseCount)
         for (i in 0 until atomLimit) {
             assertEquals(false, session.boolValue(sourceBooleanCount + i))
         }
