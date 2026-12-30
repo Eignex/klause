@@ -86,14 +86,15 @@ internal class ExactContinuationBoundUpdate(
 // Logical columns are implicit units. All lists belong to the immutable import checkpoint.
 @Suppress("LongParameterList")
 internal class ExactContinuationInput private constructor(
-    val columns: List<List<Pair<Int, BigFraction>>>,
-    val rhs: List<BigFraction>,
-    val lower: List<BigFraction?>,
-    val upper: List<BigFraction?>,
-    val headings: List<Int>,
-    val statuses: List<ContinuationStatus>,
-    val lowerStrict: List<Boolean>,
-    val upperStrict: List<Boolean>,
+    columns: List<List<Pair<Int, BigFraction>>>,
+    rhs: List<BigFraction>,
+    lower: List<BigFraction?>,
+    upper: List<BigFraction?>,
+    headings: List<Int>,
+    statuses: List<ContinuationStatus>,
+    lowerStrict: List<Boolean>,
+    upperStrict: List<Boolean>,
+    copyLists: Boolean,
 ) {
     constructor(
         columns: List<List<Pair<Int, BigFraction>>>,
@@ -105,18 +106,27 @@ internal class ExactContinuationInput private constructor(
         lowerStrict: List<Boolean> = emptyList(),
         upperStrict: List<Boolean> = emptyList(),
     ) : this(
-        columns = columns.map { it.toList() },
-        rhs = rhs.toList(),
-        lower = lower.toList(),
-        upper = upper.toList(),
-        headings = headings.toList(),
-        statuses = statuses.toList(),
-        lowerStrict = lowerStrict.toList(),
-        upperStrict = upperStrict.toList(),
+        columns = columns,
+        rhs = rhs,
+        lower = lower,
+        upper = upper,
+        headings = headings,
+        statuses = statuses,
+        lowerStrict = lowerStrict,
+        upperStrict = upperStrict,
+        copyLists = true,
     )
 
-    val n = columns.size
-    val m = rhs.size
+    val columns = if (copyLists) columns.map { it.toList() } else columns
+    val rhs = if (copyLists) rhs.toList() else rhs
+    val lower = if (copyLists) lower.toList() else lower
+    val upper = if (copyLists) upper.toList() else upper
+    val headings = if (copyLists) headings.toList() else headings
+    val statuses = if (copyLists) statuses.toList() else statuses
+    val lowerStrict = if (copyLists) lowerStrict.toList() else lowerStrict
+    val upperStrict = if (copyLists) upperStrict.toList() else upperStrict
+    val n = this.columns.size
+    val m = this.rhs.size
     val total = n + m
     val hasStrictSides = this.lowerStrict.any { it } || this.upperStrict.any { it }
 
@@ -133,6 +143,7 @@ internal class ExactContinuationInput private constructor(
         statuses = statuses,
         lowerStrict = update.lowerStrict,
         upperStrict = update.upperStrict,
+        copyLists = false,
     )
 }
 
@@ -324,6 +335,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     }
 
     // Rebinds only the variable bounds on an already-ready tableau without re-copying or re-validating the matrix.
+    @Suppress("ThrowsCount")
     fun resumeBounds(
         update: ExactContinuationBoundUpdate,
         limits: ExactContinuationLimits = ExactContinuationLimits(),

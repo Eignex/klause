@@ -149,7 +149,7 @@ internal fun continueRetainedExactLp(
     limits: ExactContinuationLimits,
     fullEffort: Boolean,
     allowStrict: Boolean = false,
-    shortPivots: Int = 20,
+    shortPivots: Int = EXACT_CONTINUATION_SHORT_PIVOTS,
 ): LpContinuationVerification? {
     val previous = cache.state ?: return null
     val session = cache.continuation ?: return null
@@ -325,7 +325,7 @@ internal fun continueExactLp(
     cache: LpExactContinuationCache = LpExactContinuationCache(),
     cancellation: ExecutionControl = ExecutionControl.Never,
     limits: ExactContinuationLimits = ExactContinuationLimits(),
-    shortPivots: Int = 20,
+    shortPivots: Int = EXACT_CONTINUATION_SHORT_PIVOTS,
     fullEffort: Boolean = true,
     targetMetrics: ExactContinuationMetrics = ExactContinuationMetrics(),
     allowStrict: Boolean = false,
