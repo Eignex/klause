@@ -1,7 +1,6 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
@@ -19,6 +18,7 @@ import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.objectiveBoundOverlay
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective

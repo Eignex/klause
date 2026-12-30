@@ -1,16 +1,16 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.internals.linearLazyReason
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.factor.table.ElementPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.factor.arithmetic.internals.linearLazyReason
+import com.eignex.klause.propagation.factor.bool.ClausePropagator
+import com.eignex.klause.propagation.factor.bool.PseudoBooleanPropagator
+import com.eignex.klause.propagation.factor.table.ElementPropagator
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap

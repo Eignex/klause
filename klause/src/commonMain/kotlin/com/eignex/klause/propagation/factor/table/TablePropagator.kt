@@ -1,0 +1,1289 @@
+package com.eignex.klause.propagation.factor.table
+
+import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
+import com.eignex.klause.factor.table.TABLE_MAX_BITSET_SPAN
+import com.eignex.klause.factor.table.TABLE_RETAINED_COLUMNS
+import com.eignex.klause.factor.table.TABLE_RETAINED_WORDS
+import com.eignex.klause.factor.table.TABLE_SUPPORT_INDEX_MIN_TUPLES
+import com.eignex.klause.factor.table.internals.ExtensionalSupportIndex
+import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntSpan
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.overlapsRange
+import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.ExtensionalSupportCounts
+import com.eignex.klause.propagation.ExtensionalSupportProvider
+import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.InterruptiblePropagator
+import com.eignex.klause.propagation.LAZY_PAYLOAD
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RETAINED_REASON_TERMS
+import com.eignex.klause.propagation.carvedAt
+import com.eignex.klause.propagation.domainAt
+import com.eignex.klause.propagation.excludeIntValues
+import com.eignex.klause.propagation.excludeInteriorIntValues
+import com.eignex.klause.propagation.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.propagation.factor.table.internals.IntervalHistories
+import com.eignex.klause.propagation.factor.table.internals.TablePausedSweep
+import com.eignex.klause.propagation.factor.table.internals.TableStr2State
+import com.eignex.klause.propagation.factor.table.internals.firstSetBit
+import com.eignex.klause.propagation.factor.table.internals.lastSetBit
+import com.eignex.klause.propagation.factor.table.internals.setBitRange
+import com.eignex.klause.propagation.factor.table.internals.supportsFunded
+import com.eignex.klause.propagation.funded
+import com.eignex.klause.propagation.lazyReasonSlots
+import com.eignex.klause.propagation.longAt
+import com.eignex.klause.propagation.putLong
+import com.eignex.klause.propagation.restrictIntToSurvivors
+import com.eignex.klause.util.mergeIntervals
+import com.eignex.util.arrays.binarySearchLong
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableLongIntMap
+
+internal class TablePropagator(
+    private val xs: IntArray,
+    private val tuples: LongArray,
+    private val arity: Int,
+    private val numTuples: Int,
+    private val hi: LongArray?,
+    // Shared by a group's rows over one relation, so later rows with the same column bounds skip re-sweeping.
+    private val groupCache: TableGroupCache? = null,
+) : InterruptiblePropagator, ExtensionalSupportProvider {
+
+    private val unarySupports = boundedUnarySupports()
+    private val supportCache = groupCache ?: TableGroupCache(arity, tuples, hi)
+
+    override val expensiveBake: Boolean get() = unarySupports == null
+
+    override fun interrupted(state: PropagationState, factorId: Int) {
+        val s = state.refPayload[factorId] as? TableStr2State ?: return
+        s.started = false
+        s.resumeNext = true
+    }
+
+    override fun supportCounts(
+        state: PropagationState,
+        factorId: Int,
+        variable: Int,
+        values: LongArray,
+        visit: () -> Boolean,
+    ): ExtensionalSupportCounts? {
+        val support = state.refPayload[factorId] as? TableStr2State ?: return null
+        if (hi != null || !support.started || support.numValid == 0) return null
+        var col = -1
+        for (i in xs.indices) {
+            if (!visit()) return null
+            if (xs[i] == variable) {
+                col = i
+                break
+            }
+        }
+        if (col < 0) return null
+        val index = support.index
+        val counts = IntArray(values.size)
+        if (index != null) {
+            if (!support.baselineMatches(visit)) return null
+            val live = requireNotNull(support.live)
+            for (i in values.indices) {
+                counts[i] = index.columns[col].countLive(values[i], { live[it] }, visit) ?: return null
+            }
+        } else {
+            for (i in 0 until support.numValid) {
+                if (!visit()) return null
+                val candidate = values.binarySearchLong(cellLo(support.validTuples[i], col))
+                if (candidate >= 0) counts[candidate]++
+            }
+        }
+        return ExtensionalSupportCounts(counts, support.numValid)
+    }
+
+    private fun cellLo(row: Int, col: Int): Long = tuples[row * arity + col]
+    private fun cellHi(row: Int, col: Int): Long = hi?.get(row * arity + col) ?: tuples[row * arity + col]
+
+    // Keep short-circuit scans on primitive indices even when explaining every discarded tuple.
+    private inline fun allIndices(size: Int, matches: (Int) -> Boolean): Boolean {
+        for (i in 0 until size) if (!matches(i)) return false
+        return true
+    }
+
+    private fun boundedUnarySupports(): LongArray? {
+        if (arity != 1 || numTuples > DEFAULT_DOMAIN_WALK_CAP) return null
+        val supports = LongArrayList()
+        for (row in 0 until numTuples) {
+            val lo = cellLo(row, 0)
+            val upper = cellHi(row, 0)
+            val distance = upper - lo
+            if (upper < lo || distance < 0 || distance >= DEFAULT_DOMAIN_WALK_CAP - supports.size) return null
+            var value = lo
+            while (true) {
+                supports.add(value)
+                if (value == upper) break
+                value++
+            }
+        }
+        val values = supports.toLongArray()
+        values.sort()
+        var kept = 0
+        for (value in values) {
+            if (kept == 0 || values[kept - 1] != value) values[kept++] = value
+        }
+        return values.copyOf(kept)
+    }
+
+    // STR2 is hole-aware GAC, so it watches every event kind.
+    override val initialIntEventWatches: IntArray = IntEvent.allEventWatches(xs)
+
+    override val consumesIntEventDelta: Boolean = true
+
+    override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
+        if (state.undoLogging) supportLoss(state, -1, state.undo.size) else collectHoleAndBoundAntecedents(state, xs)
+
+    override fun explain(
+        state: PropagationState,
+        factorId: Int,
+        payload: IntArray,
+        atTrail: Int,
+        atLevel: Int,
+    ): IntArray {
+        if (payload.size == 1) return supportLoss(state, payload[0], atTrail)
+        val value = longAt(payload, 2)
+        return groundSupportLoss(state, payload[0], payload[1], value, atTrail)
+    }
+
+    // The conclusion identifies the ground cells that lost support. Other values' surviving tuples
+    // cannot justify this deduction, so they need no historical support reconstruction.
+    private fun groundSupportLoss(state: PropagationState, col: Int, kind: Int, value: Long, atTrail: Int): IntArray {
+        val snapshot = ExplanationSnapshot(state, xs, atTrail)
+        val out = LitSet()
+        if (kind != VALUE) columnLiterals(state, col, snapshot, out)
+        val pick = IntArrayList()
+        visitRemovedRows(state, col, kind, value) { row ->
+            state.checkFiniteWork()
+            if (kind != VALUE && cellAt(state, row, col, snapshot, null) == Cell.KILLED) return@visitRemovedRows
+            var chosen = Lit.NONE
+            var killed = false
+            for (c in 0 until arity) {
+                state.checkFiniteWork()
+                if (c == col) continue
+                pick.clear()
+                if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
+                killed = true
+                if (pick.size == 0 || out.has(pick[0])) {
+                    chosen = Lit.NONE
+                    break
+                }
+                if (chosen == Lit.NONE) chosen = pick[0]
+            }
+            check(killed) { "a removed ground value must have no historical support" }
+            if (chosen != Lit.NONE) out.add(chosen)
+        }
+        return out.toArray()
+    }
+
+    private fun visitRemovedRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
+        if ((kind == LOWER && value == Long.MIN_VALUE) || (kind == UPPER && value == Long.MAX_VALUE)) return
+        val lower = if (kind == LOWER) Long.MIN_VALUE else if (kind == UPPER) value + 1 else value
+        val upper = if (kind == UPPER) Long.MAX_VALUE else if (kind == LOWER) value - 1 else value
+        val column = supportCache.supports { state.checkFiniteWork() }?.columns?.get(col)
+        if (column != null) {
+            column.forEachRow(lower, upper, visit) { state.checkFiniteWork() }
+        } else {
+            for (row in 0 until numTuples) {
+                state.checkFiniteWork()
+                if (cellLo(row, col) in lower..upper) visit(row)
+            }
+        }
+    }
+
+    // Reason for `col`'s prune at `atTrail`, or for running out of tuples when `col` = -1: the column's own domain,
+    // and for each ruled-out tuple that held a removed value one column that ruled it out, preferring one already
+    // cited, else the one needing fewest literals.
+    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray {
+        if (numTuples > RETAINED_REASON_TERMS) return supportLoss(state, col, atTrail, IntArrayList())
+        val ruledOut = state.tableReasonRows ?: IntArrayList()
+        // A nested explanation must not overwrite the outer scan's rows.
+        state.tableReasonRows = null
+        return try {
+            supportLoss(state, col, atTrail, ruledOut)
+        } finally {
+            ruledOut.clear()
+            state.tableReasonRows = ruledOut
+        }
+    }
+
+    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int, ruledOut: IntArrayList): IntArray {
+        val snapshot = ExplanationSnapshot(state, xs, atTrail)
+        val out = LitSet()
+        if (col >= 0) columnLiterals(state, col, snapshot, out)
+        val keptLo = if (hi != null && col >= 0) LongArrayList() else null
+        val keptHi = if (hi != null && col >= 0) LongArrayList() else null
+        val groundSupport = if (hi == null && col >= 0) LongHashSet() else null
+        for (row in 0 until numTuples) {
+            state.checkFiniteWork()
+            if (col >= 0 && cellAt(state, row, col, snapshot, null) == Cell.KILLED) continue
+            val stood = allIndices(arity) { c -> c == col || cellAt(state, row, c, snapshot, null) == Cell.LIVE }
+            when {
+                !stood -> ruledOut.add(row)
+
+                groundSupport != null -> groundSupport.add(cellLo(row, col))
+
+                keptLo != null && keptHi != null -> {
+                    keptLo.add(maxOf(cellLo(row, col), snapshot.minima[col]))
+                    keptHi.add(minOf(cellHi(row, col), snapshot.maxima[col]))
+                }
+
+                // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
+                else -> for (c in 0 until arity) columnLiterals(state, c, snapshot, out)
+            }
+        }
+        val support = if (keptLo != null && keptHi != null) {
+            mergeIntervals(keptLo, keptHi) { state.checkFiniteWork() }
+        } else {
+            null
+        }
+        val pick = IntArrayList()
+        for (k in 0 until ruledOut.size) {
+            state.checkFiniteWork()
+            val row = ruledOut[k]
+            if (col >= 0) {
+                val supported = if (groundSupport != null) {
+                    cellLo(row, col) in groundSupport
+                } else {
+                    requireNotNull(support).covers(
+                        maxOf(cellLo(row, col), snapshot.minima[col]),
+                        minOf(cellHi(row, col), snapshot.maxima[col]),
+                    )
+                }
+                if (supported) continue
+            }
+            var covered = false
+            var best = -1
+            var bestCost = Int.MAX_VALUE
+            for (c in 0 until arity) {
+                state.checkFiniteWork()
+                if (c == col) continue
+                pick.clear()
+                if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
+                val alreadyCited = allIndices(pick.size) {
+                    state.checkFiniteWork()
+                    out.has(pick[it])
+                }
+                if (alreadyCited) {
+                    covered = true
+                    break
+                }
+                if (pick.size < bestCost) {
+                    best = c
+                    bestCost = pick.size
+                }
+            }
+            if (covered) continue
+            pick.clear()
+            cellAt(state, row, best, snapshot, pick)
+            for (i in 0 until pick.size) {
+                state.checkFiniteWork()
+                out.add(pick[i])
+            }
+        }
+        return out.toArray()
+    }
+
+    private enum class Cell { LIVE, KILLED }
+
+    // When the cell missed column c's historical domain, adds the literals saying so: the bound it fell past and
+    // each interior exclusion on the path. Root facts need no literal.
+    @Suppress("NOTHING_TO_INLINE") // The support scan checks endpoints without collecting literals.
+    private inline fun cellAt(
+        state: PropagationState,
+        row: Int,
+        c: Int,
+        snapshot: ExplanationSnapshot,
+        into: IntArrayList?,
+    ): Cell {
+        state.checkFiniteWork()
+        val lo = cellLo(row, c)
+        val hiC = hi?.get(row * arity + c) ?: lo
+        val min = snapshot.minima[c]
+        val max = snapshot.maxima[c]
+        if (hiC < min || lo > max) {
+            if (into != null) {
+                val root = state.rootDomains[xs[c]]
+                if (hiC < min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
+                if (lo > max && lo <= root.max) into.add(snapshot.upperLiteral(c))
+            }
+            return Cell.KILLED
+        }
+        // A cell covering either endpoint has a witness even in a sparse domain.
+        if (lo <= min || hiC >= max) return Cell.LIVE
+        return interiorCell(c, lo, hiC, snapshot, into)
+    }
+
+    private fun interiorCell(
+        c: Int,
+        lo: Long,
+        hiC: Long,
+        snapshot: ExplanationSnapshot,
+        into: IntArrayList?,
+    ): Cell {
+        val d = snapshot.domains[c]
+        if (lo == hiC) {
+            if (lo in d) return Cell.LIVE
+            val hole = snapshot.hole(c, lo, into != null)
+            if (hole == CARVED_LATER) return Cell.LIVE
+            if (hole >= 0) into?.add(hole)
+            return Cell.KILLED
+        }
+        if (d.overlapsRange(lo, hiC)) return Cell.LIVE
+        val history = snapshot.intervals[xs[c]]
+        if (history.hasLaterHole(lo, hiC)) return Cell.LIVE
+        if (into != null) history.cite(lo, hiC) { into.add(it) }
+        return Cell.KILLED
+    }
+
+    // Historical bounds above the root and the holes carved on the path inside them.
+    private fun columnLiterals(state: PropagationState, col: Int, snapshot: ExplanationSnapshot, out: LitSet) {
+        val v = xs[col]
+        val root = state.rootDomains[v]
+        val d = snapshot.domains[col]
+        if (d.min > root.min) out.add(snapshot.lowerLiteral(col))
+        if (d.max < root.max) out.add(snapshot.upperLiteral(col))
+        if (d.holeCount > 0) snapshot.intervals[v].cite(d.min, d.max, out::add)
+    }
+
+    // One explanation is synchronous, so its historical reads are stable. Keeping this cache local
+    // avoids carrying domain references or carve positions across subsequent propagation and undo.
+    private class ExplanationSnapshot(
+        private val state: PropagationState,
+        private val xs: IntArray,
+        private val atTrail: Int,
+    ) {
+        val intervals = IntervalHistories(state, atTrail)
+        val minima = LongArray(xs.size)
+        val maxima = LongArray(xs.size)
+        val domains = Array(xs.size) { col ->
+            state.checkFiniteWork()
+            val domain = state.domainAt(xs[col], atTrail)
+            minima[col] = domain.min
+            maxima[col] = domain.max
+            domain
+        }
+        private val firstKey = LongArray(xs.size)
+        private val firstHole = IntArray(xs.size) { UNKNOWN }
+        private val holes = arrayOfNulls<MutableLongIntMap>(xs.size)
+        private val lower = IntArray(xs.size) { -1 }
+        private val upper = IntArray(xs.size) { -1 }
+
+        fun lowerLiteral(col: Int): Int {
+            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
+            return lower[col]
+        }
+
+        fun upperLiteral(col: Int): Int {
+            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
+            return upper[col]
+        }
+
+        // Keep one hole inline per column. A lookup without a citation must not intern an atom.
+        // Nonnegative entries are literals, negative entries describe the historical membership.
+        fun hole(col: Int, value: Long, cite: Boolean): Int {
+            val first = firstHole[col] == UNKNOWN || firstKey[col] == value
+            var entry = if (first) firstHole[col] else holes[col]?.getOrDefault(value, UNKNOWN) ?: UNKNOWN
+            if (entry == UNKNOWN) {
+                val pos = state.carvedAt(xs[col], value)
+                entry = when {
+                    pos < 0 -> UNRECORDED
+                    pos > atTrail -> CARVED_LATER
+                    else -> UNCITED
+                }
+            } else if (entry != UNCITED || !cite) {
+                return entry
+            }
+            if (entry == UNCITED && cite) entry = Lit.make(state.atomVarEq(xs[col], value), true)
+            if (first) {
+                firstKey[col] = value
+                firstHole[col] = entry
+            } else {
+                val cache = holes[col] ?: MutableLongIntMap().also { holes[col] = it }
+                cache.put(value, entry)
+            }
+            return entry
+        }
+    }
+
+    private class LitSet {
+        private var first = Lit.NONE
+        private var seen: IntHashSet? = null
+        private var lits: IntArrayList? = null
+
+        fun has(lit: Int) = first == lit || seen?.contains(lit) == true
+
+        fun add(lit: Int) {
+            if (first == lit) return
+            if (first == Lit.NONE) {
+                first = lit
+                return
+            }
+            val rest = seen ?: IntHashSet().also { seen = it }
+            if (rest.add(lit)) {
+                val out = lits ?: IntArrayList().also {
+                    it.add(first)
+                    lits = it
+                }
+                out.add(lit)
+            }
+        }
+
+        fun toArray(): IntArray = lits?.toIntArray() ?: if (first == Lit.NONE) intArrayOf() else intArrayOf(first)
+    }
+
+    // STR2 (Lecoutre, "STR2: optimized simple tabular reduction for table constraints", Constraints 16(4), 2011,
+    // https://doi.org/10.1007/s10601-011-9107-6) over a sparse set of live tuples whose size
+    // `TableStr2State.numValid` is trailed, so a pop restores it in O(1). A short-support cell is feasible when its
+    // interval meets the live domain, and supports every live value it covers.
+    @Suppress("ReturnCount")
+    override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        state.finiteWork.begin()
+        val payload = state.refPayload[factorId]
+        val existing = payload as? TableStr2State
+        val paused = existing?.pausedSweep
+        if (paused != null && paused.steps != null) {
+            if (paused.valid(state, factorId)) {
+                existing.started = false
+                val ok = paused.advance(state, requireNotNull(paused.steps))
+                existing.resumeNext = false
+                if (ok && state.hasIntEventDirtyVars(factorId)) state.propEnq(factorId)
+                return ok
+            }
+            paused.drop()
+            existing.resumeNext = true
+        }
+        val dirty = state.drainIntEventDirtyVars(factorId)
+        if ((existing?.started ?: (payload === NoopStarted)) && dirty.isEmpty()) return true
+        // Unary supports are unconditional facts. Root folding retains them without walking the span;
+        // search pruning uses STR2 to preserve its bound and hole explanations.
+        val supports = unarySupports
+        if (supports != null && state.currentLevel == 0 && !state.undoLogging) {
+            val ok = state.restrictIntToSurvivors(xs[0], supports)
+            if (ok) state.refPayload[factorId] = NoopStarted
+            return ok
+        }
+        // The bitset support map is sized to the column span; wider columns take the value-keyed path.
+        val bitsetEligible = allIndices(arity) { col ->
+            val d = state.intDomains[xs[col]]
+            d.min >= Int.MIN_VALUE.toLong() && d.max <= Int.MAX_VALUE.toLong() && d.max - d.min < TABLE_MAX_BITSET_SPAN
+        }
+        // Under full contiguous domains, whether the sweep prunes is a function of (relation, column bounds), so
+        // once one row of a group records a no-prune verdict, siblings with the same bounds skip their sweep. A
+        // hole could remove a value's only support, so contiguity is required.
+        val gc = groupCache
+        if (gc != null && bitsetEligible && gc.matchesNoop { state.intDomains[xs[it]] }) {
+            // No live set: each row would otherwise allocate its own O(numTuples) index, which dominates peak
+            // memory on the largest tables.
+            if (existing == null) state.refPayload[factorId] = NoopStarted
+            return true
+        }
+        val s = existing ?: prepareLiveSet(state, factorId, payload as? ColdPrepare)
+        if (s.resumeNext) return propagateResumable(state, factorId, s, bitsetEligible)
+        return propagateDirect(state, s, bitsetEligible)
+    }
+
+    private fun propagateDirect(state: PropagationState, s: TableStr2State, bitsetEligible: Boolean): Boolean {
+        try {
+            val gc = groupCache
+            var contiguous = false
+            var mins: LongArray? = null
+            var maxs: LongArray? = null
+            if (gc != null && bitsetEligible && !gc.hasNoop) {
+                contiguous = true
+                mins = LongArray(arity)
+                maxs = LongArray(arity)
+                for (col in 0 until arity) {
+                    state.checkFiniteWork()
+                    val d = state.intDomains[xs[col]]
+                    mins[col] = d.min
+                    maxs[col] = d.max
+                    if (d.holeCount != 0L) contiguous = false
+                }
+            }
+            val ok = if (bitsetEligible) propagateBitset(state, s) else propagateWide(state, s)
+            if (ok) {
+                s.commit()
+                if (gc != null && contiguous && mins != null && maxs != null) {
+                    gc.recordIfUnchanged(mins, maxs) { col ->
+                        state.checkFiniteWork()
+                        state.intDomains[xs[col]]
+                    }
+                }
+            }
+            return ok
+        } catch (stop: FinitePropagationInterrupted) {
+            s.started = false
+            s.resumeNext = true
+            throw stop
+        }
+    }
+
+    private fun propagateResumable(
+        state: PropagationState,
+        factorId: Int,
+        s: TableStr2State,
+        bitsetEligible: Boolean,
+    ): Boolean {
+        val paused = s.ensurePausedSweep()
+        paused.snapshotDomains(state)
+        val pass = iterator<Boolean?> {
+            yield(runResumableSweep(state, s, paused, bitsetEligible))
+        }
+        s.started = false
+        val ok = paused.advance(state, pass)
+        s.resumeNext = false
+        if (ok && state.hasIntEventDirtyVars(factorId)) state.propEnq(factorId)
+        return ok
+    }
+
+    private suspend fun SequenceScope<Boolean?>.runResumableSweep(
+        state: PropagationState,
+        s: TableStr2State,
+        paused: TablePausedSweep,
+        bitsetEligible: Boolean,
+    ): Boolean {
+        val gc = groupCache
+        var contiguous = false
+        var mins: LongArray? = null
+        var maxs: LongArray? = null
+        if (gc != null && bitsetEligible && !gc.hasNoop) {
+            contiguous = true
+            mins = LongArray(arity)
+            maxs = LongArray(arity)
+            for (col in 0 until arity) {
+                funded { state.checkFiniteWork() }
+                val d = state.intDomains[xs[col]]
+                mins[col] = d.min
+                maxs[col] = d.max
+                if (d.holeCount != 0L) contiguous = false
+            }
+        }
+        val ok = if (bitsetEligible) {
+            propagateBitsetFunded(state, s, paused)
+        } else {
+            propagateWideFunded(state, s, paused)
+        }
+        if (ok) {
+            s.run { commitFunded() }
+            if (gc != null && contiguous && mins != null && maxs != null) {
+                gc.recordIfUnchanged(mins, maxs, onStep = { funded { state.checkFiniteWork() } }) {
+                    state.intDomains[xs[it]]
+                }
+            }
+        }
+        return ok
+    }
+
+    // Persists cold support-index construction and row-index filling across short grants. Neither depends on
+    // current domains or trail state, so partial progress survives wakes and undo.
+    private inner class ColdPrepare(private val state: PropagationState) {
+        private var indexDone = hi != null || numTuples < TABLE_SUPPORT_INDEX_MIN_TUPLES || supportCache.isPrepared
+        private var index: ExtensionalSupportIndex? =
+            if (hi == null && numTuples >= TABLE_SUPPORT_INDEX_MIN_TUPLES && supportCache.isPrepared) {
+                supportCache.preparedIndex()
+            } else {
+                null
+            }
+        private var indexSteps: Iterator<Boolean?>? = null
+        private var validTuples: IntArray? = null
+        private var nextRow = 0
+        private var paused = false
+
+        fun advance(): TableStr2State {
+            if (!indexDone) {
+                val steps = indexSteps ?: iterator<Boolean?> {
+                    index = supportsFunded(supportCache, state)
+                    yield(true)
+                }.also { indexSteps = it }
+                if (steps.next() == null) {
+                    paused = true
+                    throw FinitePropagationInterrupted()
+                }
+                indexSteps = null
+                indexDone = true
+            }
+            val rows = validTuples ?: IntArray(numTuples).also { validTuples = it }
+            while (nextRow < numTuples) {
+                try {
+                    state.checkFiniteWork()
+                } catch (stop: FinitePropagationInterrupted) {
+                    paused = true
+                    throw stop
+                }
+                rows[nextRow] = nextRow
+                nextRow++
+            }
+            val fresh = TableStr2State(rows, numTuples, state, xs, index)
+            if (paused) fresh.resumeNext = true
+            return fresh
+        }
+    }
+
+    // Every tuple starts live: a row reaching here has filtered nothing yet.
+    private fun prepareLiveSet(state: PropagationState, factorId: Int, pending: ColdPrepare?): TableStr2State {
+        val prep = pending ?: ColdPrepare(state).also { state.refPayload[factorId] = it }
+        val fresh = prep.advance()
+        state.refPayload[factorId] = fresh
+        return fresh
+    }
+
+    private inline fun rowFeasible(state: PropagationState, row: Int, poll: () -> Unit): Boolean {
+        for (col in 0 until arity) {
+            poll()
+            val domain = state.intDomains[xs[col]]
+            val lo = cellLo(row, col)
+            val upper = cellHi(row, col)
+            if (lo == upper) {
+                if (lo !in domain) return false
+            } else if (!domain.overlapsRange(lo, upper)) return false
+        }
+        return true
+    }
+
+    internal class BitsetScratch(val capacity: Int) {
+        val domLo = LongArray(capacity)
+        val domHi = LongArray(capacity)
+        val supportBits = arrayOfNulls<LongArray>(capacity)
+        val wordCounts = IntArray(capacity)
+        val remainingSupports = IntArray(capacity)
+        val fullySupported = BooleanArray(capacity)
+        val removeBuf = LongArrayList()
+        var allocatedWords = 0L
+            private set
+
+        fun resetColumn(col: Int, d: IntDomain) {
+            domLo[col] = d.min
+            domHi[col] = d.max
+            remainingSupports[col] = d.valueCount.toInt()
+            fullySupported[col] = false
+            // The forward and reverse scans visit exactly the current span, including after undo.
+            val words = ((d.max - d.min + 64) ushr 6).toInt()
+            wordCounts[col] = words
+            val bits = supportBits[col]
+            if (bits != null && bits.size >= words) {
+                bits.fill(0L, 0, words)
+            } else {
+                allocatedWords += words - (bits?.size ?: 0)
+                supportBits[col] = LongArray(words)
+            }
+        }
+    }
+
+    private fun propagateBitset(state: PropagationState, s: TableStr2State): Boolean {
+        val delta = s.beginSweep()
+        val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
+        state.tableBitsetScratch = null
+        val status = sweepBitsetSupportsDirect(state, s, scratch, delta)
+        val ok = when (status) {
+            SWEEP_CONFLICT -> false
+            SWEEP_ALL_SUPPORTED -> true
+            else -> pruneBitsetColumnsDirect(state, scratch)
+        }
+        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
+            state.tableBitsetScratch = scratch
+        }
+        return ok
+    }
+
+    private fun sweepBitsetSupportsDirect(
+        state: PropagationState,
+        s: TableStr2State,
+        scratch: BitsetScratch,
+        delta: Boolean,
+    ): Int = sweepBitsetSupports(
+        state = state,
+        s = s,
+        scratch = scratch,
+        delta = delta,
+        poll = { state.checkFiniteWork() },
+        rebuildLive = { s.rebuildLive() },
+    )
+
+    private fun pruneBitsetColumnsDirect(state: PropagationState, scratch: BitsetScratch): Boolean =
+        pruneBitsetColumns(
+            state = state,
+            scratch = scratch,
+            poll = { state.checkFiniteWork() },
+            coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
+            tightenBounds = { col, minSup, maxSup, sharedReason ->
+                tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
+            },
+            exclude = { col, values, sharedReason -> excludeUnsupported(state, col, values, sharedReason) },
+        )
+
+    private suspend fun SequenceScope<Boolean?>.propagateBitsetFunded(
+        state: PropagationState,
+        s: TableStr2State,
+        paused: TablePausedSweep,
+    ): Boolean {
+        val delta = s.run { beginSweepFunded() }
+        val scratch = state.tableBitsetScratch?.takeIf { it.capacity >= arity } ?: BitsetScratch(arity)
+        state.tableBitsetScratch = null
+        val status = sweepBitsetSupports(
+            state = state,
+            s = s,
+            scratch = scratch,
+            delta = delta,
+            poll = { funded { state.checkFiniteWork() } },
+            rebuildLive = { s.run { rebuildLiveFunded() } },
+        )
+        val ok = when (status) {
+            SWEEP_CONFLICT -> false
+            SWEEP_ALL_SUPPORTED -> true
+            else -> pruneBitsetColumns(
+                state = state,
+                scratch = scratch,
+                poll = { funded { state.checkFiniteWork() } },
+                coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
+                tightenBounds = { col, minSup, maxSup, sharedReason ->
+                    tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
+                },
+                exclude = { col, values, sharedReason ->
+                    excludeUnsupportedFunded(state, paused, col, values, sharedReason)
+                },
+            )
+        }
+        if (scratch.capacity <= TABLE_RETAINED_COLUMNS && scratch.allocatedWords <= TABLE_RETAINED_WORDS) {
+            state.tableBitsetScratch = scratch
+        }
+        return ok
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private inline fun sweepBitsetSupports(
+        state: PropagationState,
+        s: TableStr2State,
+        scratch: BitsetScratch,
+        delta: Boolean,
+        poll: () -> Unit,
+        rebuildLive: () -> Unit,
+    ): Int {
+        val domLo = scratch.domLo
+        val domHi = scratch.domHi
+        val supportBits = scratch.supportBits
+        val remainingSupports = scratch.remainingSupports
+        // A cell whose interval covers the whole domain supports every value of that column.
+        val fullySupported = scratch.fullySupported
+        for (col in 0 until arity) {
+            poll()
+            scratch.resetColumn(col, state.intDomains[xs[col]])
+        }
+        val anyValid = sweepRows(state, s, delta, poll) { row ->
+            for (col in 0 until arity) {
+                poll()
+                if (fullySupported[col]) continue
+                val lo = cellLo(row, col)
+                val hiC = cellHi(row, col)
+                if (lo <= domLo[col] && hiC >= domHi[col]) {
+                    fullySupported[col] = true
+                    continue
+                }
+                // Bits over non-domain offsets are harmless: the prune consults only in-domain positions.
+                val bits = requireNotNull(supportBits[col])
+                val first = (maxOf(lo, domLo[col]) - domLo[col]).toInt()
+                val last = (minOf(hiC, domHi[col]) - domLo[col]).toInt()
+                if (first == last) {
+                    val word = first ushr 6
+                    val mask = 1L shl (first and 63)
+                    if (bits[word] and mask == 0L) {
+                        bits[word] = bits[word] or mask
+                        // Ground cells contribute only live values; the count includes sparse domains.
+                        if (hi == null && --remainingSupports[col] == 0) fullySupported[col] = true
+                    }
+                } else {
+                    setBitRange(bits, first, last, poll)
+                }
+            }
+        }
+        if (!delta) rebuildLive()
+        if (!anyValid) return SWEEP_CONFLICT
+        if (allIndices(arity) { fullySupported[it] }) return SWEEP_ALL_SUPPORTED
+        return SWEEP_NEEDS_PRUNE
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private inline fun pruneBitsetColumns(
+        state: PropagationState,
+        scratch: BitsetScratch,
+        poll: () -> Unit,
+        coarseReason: () -> IntArray?,
+        tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
+        exclude: (Int, LongArray, IntArray?) -> Boolean,
+    ): Boolean {
+        val domLo = scratch.domLo
+        val domHi = scratch.domHi
+        val supportBits = scratch.supportBits
+        val fullySupported = scratch.fullySupported
+        // Without undo logging no lazy reason is recorded, so one coarse sweep reason covers every deduction.
+        val needsCoarse = state.currentLevel != 0 && !state.undoLogging
+        val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
+        var coarse: IntArray? = UNCOMPUTED_COARSE
+        val wordCounts = scratch.wordCounts
+        val removeBuf = scratch.removeBuf
+        for (col in 0 until arity) {
+            poll()
+            if (fullySupported[col]) continue
+            val bits = requireNotNull(supportBits[col])
+            val words = wordCounts[col]
+            val firstSet = firstSetBit(bits, words, poll)
+            if (firstSet < 0) return false
+            val lastSet = lastSetBit(bits, words, poll)
+            val colLo = domLo[col]
+            val colHi = domHi[col]
+            val minSup = colLo + firstSet
+            val maxSup = colLo + lastSet
+            val v = xs[col]
+            var dom = state.intDomains[v]
+            var sharedReason: IntArray? = null
+            if (minSup > dom.min || maxSup < dom.max) {
+                if (needsCoarse) {
+                    if (coarse === UNCOMPUTED_COARSE) coarse = coarseReason()
+                    sharedReason = coarse
+                } else if (needsInterval) {
+                    sharedReason = intervalReason(state, col)
+                }
+                if (!tightenBounds(col, minSup, maxSup, sharedReason)) return false
+                dom = state.intDomains[v]
+            }
+            removeBuf.clear()
+            dom.values.forEachValue { value ->
+                poll()
+                if (value in colLo..colHi) {
+                    val off = (value - colLo).toInt()
+                    if (((bits[off ushr 6] ushr (off and 63)) and 1L) == 0L) removeBuf.add(value)
+                } else {
+                    removeBuf.add(value)
+                }
+            }
+            if (!removeBuf.isEmpty()) {
+                if (sharedReason == null) {
+                    if (needsCoarse) {
+                        if (coarse === UNCOMPUTED_COARSE) coarse = coarseReason()
+                        sharedReason = coarse
+                    } else if (needsInterval) {
+                        sharedReason = intervalReason(state, col)
+                    }
+                }
+                if (!exclude(col, removeBuf.toLongArray(), sharedReason)) return false
+            }
+        }
+        return true
+    }
+
+    // Visits every live row and swaps the others out of the valid prefix. False when no row is left.
+    private inline fun sweepRows(
+        state: PropagationState,
+        s: TableStr2State,
+        delta: Boolean,
+        poll: () -> Unit,
+        visit: (row: Int) -> Unit,
+    ): Boolean {
+        var numValid = s.numValid
+        var i = 0
+        while (i < numValid) {
+            poll()
+            val row = s.validTuples[i]
+            val feasible = if (delta) {
+                requireNotNull(s.live)[row ushr 6] and (1L shl (row and 63)) != 0L
+            } else {
+                rowFeasible(state, row, poll)
+            }
+            if (feasible) {
+                visit(row)
+                i++
+                continue
+            }
+            if (!delta) s.rejectRow(row)
+            val last = numValid - 1
+            if (i != last) {
+                s.validTuples[i] = s.validTuples[last]
+                s.validTuples[last] = row
+            }
+            numValid = last
+        }
+        // The sparse-set permutation restores every removed row when the prefix size is undone.
+        s.numValid = numValid
+        return numValid > 0
+    }
+
+    // Keeps wide supports compact: ground tables hash points, interval tables record clipped intervals without
+    // enumerating their integers.
+    private class WideSupports(
+        arity: Int,
+        hasIntervals: Boolean,
+    ) {
+        val domLo = LongArray(arity)
+        val domHi = LongArray(arity)
+        val minSup = LongArray(arity) { Long.MAX_VALUE }
+        val maxSup = LongArray(arity) { Long.MIN_VALUE }
+        val fullySupported = BooleanArray(arity)
+        val ground = if (hasIntervals) null else arrayOfNulls<LongHashSet>(arity)
+        val intervalLo = if (hasIntervals) arrayOfNulls<LongArrayList>(arity) else null
+        val intervalHi = if (hasIntervals) arrayOfNulls<LongArrayList>(arity) else null
+
+        inline fun initDomains(state: PropagationState, xs: IntArray, poll: () -> Unit) {
+            for (col in xs.indices) {
+                poll()
+                val d = state.intDomains[xs[col]]
+                domLo[col] = d.min
+                domHi[col] = d.max
+            }
+        }
+
+        fun addCell(col: Int, lo: Long, hi: Long) {
+            if (fullySupported[col]) return
+            val dLo = domLo[col]
+            val dHi = domHi[col]
+            if (lo <= dLo && hi >= dHi) {
+                fullySupported[col] = true
+                return
+            }
+            val a = maxOf(lo, dLo)
+            val b = minOf(hi, dHi)
+            if (a < minSup[col]) minSup[col] = a
+            if (b > maxSup[col]) maxSup[col] = b
+            val groundSets = ground
+            if (groundSets != null) {
+                val set = groundSets[col] ?: LongHashSet().also { groundSets[col] = it }
+                set.add(a)
+            } else {
+                addInterval(col, a, b, dLo, dHi)
+            }
+        }
+
+        private fun addInterval(col: Int, a: Long, b: Long, dLo: Long, dHi: Long) {
+            val los = requireNotNull(intervalLo).let { arr -> arr[col] ?: LongArrayList().also { arr[col] = it } }
+            val his = requireNotNull(intervalHi).let { arr -> arr[col] ?: LongArrayList().also { arr[col] = it } }
+            val last = los.size - 1
+            if (last >= 0 && los[last] <= a && (his[last] == Long.MAX_VALUE || a <= his[last] + 1L)) {
+                if (b > his[last]) his[last] = b
+                if (los[last] == dLo && his[last] == dHi) fullySupported[col] = true
+            } else {
+                los.add(a)
+                his.add(b)
+            }
+        }
+
+        inline fun collectUnsupported(col: Int, walkable: IntSpan, poll: () -> Unit): LongArrayList {
+            val toRemove = LongArrayList()
+            val groundSets = ground
+            if (groundSets != null) {
+                val sup = requireNotNull(groundSets[col])
+                walkable.forEachValue { value ->
+                    poll()
+                    if (value !in sup) toRemove.add(value)
+                }
+                return toRemove
+            }
+            val los = requireNotNull(requireNotNull(intervalLo)[col])
+            val his = requireNotNull(requireNotNull(intervalHi)[col])
+            val survivors = mergeIntervals(los, his, poll)
+            val mergedLo = survivors.lo
+            val mergedHi = survivors.hi
+            val count = mergedLo.size
+            var idx = 0
+            walkable.forEachValue { value ->
+                poll()
+                while (idx < count && mergedHi[idx] < value) {
+                    poll()
+                    idx++
+                }
+                if (idx >= count || value < mergedLo[idx]) toRemove.add(value)
+            }
+            return toRemove
+        }
+    }
+
+    // Interval-keyed supports for columns outside Int range or too wide for a bitset.
+    private fun propagateWide(state: PropagationState, s: TableStr2State): Boolean {
+        val delta = s.beginSweep()
+        return sweepWide(
+            state = state,
+            s = s,
+            delta = delta,
+            poll = { state.checkFiniteWork() },
+            rebuildLive = { s.rebuildLive() },
+            coarseReason = { collectHoleAndBoundAntecedents(state, xs) },
+            tightenBounds = { col, minSup, maxSup, sharedReason ->
+                tightenColumnBounds(state, col, minSup, maxSup, sharedReason)
+            },
+            exclude = { col, values, sharedReason -> excludeUnsupported(state, col, values, sharedReason) },
+        )
+    }
+
+    private suspend fun SequenceScope<Boolean?>.propagateWideFunded(
+        state: PropagationState,
+        s: TableStr2State,
+        paused: TablePausedSweep,
+    ): Boolean {
+        val delta = s.run { beginSweepFunded() }
+        return sweepWide(
+            state = state,
+            s = s,
+            delta = delta,
+            poll = { funded { state.checkFiniteWork() } },
+            rebuildLive = { s.run { rebuildLiveFunded() } },
+            coarseReason = { funded { collectHoleAndBoundAntecedents(state, xs) } },
+            tightenBounds = { col, minSup, maxSup, sharedReason ->
+                tightenColumnBoundsFunded(state, paused, col, minSup, maxSup, sharedReason)
+            },
+            exclude = { col, values, sharedReason ->
+                excludeUnsupportedFunded(state, paused, col, values, sharedReason)
+            },
+        )
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private inline fun sweepWide(
+        state: PropagationState,
+        s: TableStr2State,
+        delta: Boolean,
+        poll: () -> Unit,
+        rebuildLive: () -> Unit,
+        coarseReason: () -> IntArray?,
+        tightenBounds: (Int, Long, Long, IntArray?) -> Boolean,
+        exclude: (Int, LongArray, IntArray?) -> Boolean,
+    ): Boolean {
+        val supports = WideSupports(arity, hi != null)
+        supports.initDomains(state, xs, poll)
+        val anyValid = sweepRows(state, s, delta, poll) { row ->
+            for (col in 0 until arity) {
+                poll()
+                supports.addCell(col, cellLo(row, col), cellHi(row, col))
+            }
+        }
+        if (!delta) rebuildLive()
+        if (!anyValid) return false
+        val needsCoarse = state.currentLevel != 0 && !state.undoLogging
+        val needsInterval = state.currentLevel != 0 && state.undoLogging && hi != null
+        var coarse: IntArray? = UNCOMPUTED_COARSE
+        for (col in 0 until arity) {
+            poll()
+            if (supports.fullySupported[col]) continue
+            // A valid row leaves every column at least one supported value.
+            val v = xs[col]
+            val minSup = supports.minSup[col]
+            val maxSup = supports.maxSup[col]
+            var dom = state.intDomains[v]
+            var sharedReason: IntArray? = null
+            if (minSup > dom.min || maxSup < dom.max) {
+                if (needsCoarse) {
+                    if (coarse === UNCOMPUTED_COARSE) coarse = coarseReason()
+                    sharedReason = coarse
+                } else if (needsInterval) {
+                    sharedReason = intervalReason(state, col)
+                }
+                if (!tightenBounds(col, minSup, maxSup, sharedReason)) return false
+                dom = state.intDomains[v]
+            }
+            // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are
+            // singletons.
+            val walkable = dom.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: continue
+            val values = supports.collectUnsupported(col, walkable, poll)
+            if (!values.isEmpty()) {
+                if (sharedReason == null) {
+                    if (needsCoarse) {
+                        if (coarse === UNCOMPUTED_COARSE) coarse = coarseReason()
+                        sharedReason = coarse
+                    } else if (needsInterval) {
+                        sharedReason = intervalReason(state, col)
+                    }
+                }
+                if (!exclude(col, values.toLongArray(), sharedReason)) return false
+            }
+        }
+        return true
+    }
+
+    private fun tightenColumnBounds(
+        state: PropagationState,
+        col: Int,
+        minSup: Long,
+        maxSup: Long,
+        sharedReason: IntArray?,
+    ): Boolean {
+        val v = xs[col]
+        val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
+        if (minSup > state.intDomains[v].min) {
+            val reason = if (perValue) groundReason(state, col, LOWER, minSup) else sharedReason
+            if (!state.tightenIntMin(v, minSup, reason)) return false
+        }
+        if (maxSup < state.intDomains[v].max) {
+            val reason = if (perValue) groundReason(state, col, UPPER, maxSup) else sharedReason
+            if (!state.tightenIntMax(v, maxSup, reason)) return false
+        }
+        return true
+    }
+
+    private suspend fun SequenceScope<Boolean?>.tightenColumnBoundsFunded(
+        state: PropagationState,
+        paused: TablePausedSweep,
+        col: Int,
+        minSup: Long,
+        maxSup: Long,
+        sharedReason: IntArray?,
+    ): Boolean {
+        val v = xs[col]
+        val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
+        if (minSup > state.intDomains[v].min) {
+            val reason = if (perValue) groundReason(state, col, LOWER, minSup) else sharedReason
+            if (!commitMutation(state, paused, v) { state.tightenIntMin(v, minSup, reason) }) return false
+        }
+        if (maxSup < state.intDomains[v].max) {
+            val reason = if (perValue) groundReason(state, col, UPPER, maxSup) else sharedReason
+            if (!commitMutation(state, paused, v) { state.tightenIntMax(v, maxSup, reason) }) return false
+        }
+        return true
+    }
+
+    private suspend inline fun SequenceScope<Boolean?>.commitMutation(
+        state: PropagationState,
+        paused: TablePausedSweep,
+        v: Int,
+        mutation: () -> Boolean,
+    ): Boolean = try {
+        val ok = mutation()
+        if (ok) paused.recordOwnDomain(v, state.intDomains[v])
+        ok
+    } catch (_: FinitePropagationInterrupted) {
+        check(state.pendingFiniteMutation != null)
+        paused.recordOwnDomain(v, state.intDomains[v])
+        yield(null)
+        true
+    }
+
+    private fun excludeUnsupported(
+        state: PropagationState,
+        col: Int,
+        values: LongArray,
+        sharedReason: IntArray?,
+    ): Boolean {
+        val v = xs[col]
+        val d = state.intDomains[v]
+        val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
+        // Repeated coordinates can expose an endpoint after another column has pruned the same variable.
+        if (values.size == 1 || values.first() <= d.min || values.last() >= d.max) {
+            for (value in values) {
+                state.checkFiniteWork()
+                val reason = if (perValue) groundReason(state, col, VALUE, value) else sharedReason
+                if (!state.excludeIntValue(v, value, reason)) return false
+            }
+            return true
+        }
+        if (!perValue) {
+            return state.excludeIntValues(v, values, sharedReason)
+        }
+        return state.excludeInteriorIntValues(v, values) { value -> groundReason(state, col, VALUE, value) }
+    }
+
+    private suspend fun SequenceScope<Boolean?>.excludeUnsupportedFunded(
+        state: PropagationState,
+        paused: TablePausedSweep,
+        col: Int,
+        values: LongArray,
+        sharedReason: IntArray?,
+    ): Boolean {
+        val v = xs[col]
+        val d = state.intDomains[v]
+        val perValue = hi == null && state.currentLevel != 0 && state.undoLogging
+        // Repeated coordinates can expose an endpoint after another column has pruned the same variable.
+        if (values.size == 1 || values.first() <= d.min || values.last() >= d.max) {
+            for (value in values) {
+                funded { state.checkFiniteWork() }
+                val reason = if (perValue) groundReason(state, col, VALUE, value) else sharedReason
+                if (!commitMutation(state, paused, v) { state.excludeIntValue(v, value, reason) }) return false
+            }
+            return true
+        }
+        return excludeBatchFunded(state, paused, col, values, sharedReason, perValue)
+    }
+
+    private suspend fun SequenceScope<Boolean?>.excludeBatchFunded(
+        state: PropagationState,
+        paused: TablePausedSweep,
+        col: Int,
+        values: LongArray,
+        sharedReason: IntArray?,
+        perValueReasons: Boolean,
+    ): Boolean {
+        val v = xs[col]
+        var offset = 0
+        var batchSize = values.size
+        while (offset < values.size) {
+            val end = minOf(values.size, offset + batchSize)
+            if (end - offset == 1) {
+                funded { state.checkFiniteWork() }
+                val value = values[offset]
+                val reason = if (perValueReasons) groundReason(state, col, VALUE, value) else sharedReason
+                if (!commitMutation(state, paused, v) { state.excludeIntValue(v, value, reason) }) return false
+                offset = end
+                continue
+            }
+            val slice = if (offset == 0 && end == values.size) values else values.copyOfRange(offset, end)
+            val ok = try {
+                if (perValueReasons) {
+                    state.excludeInteriorIntValues(v, slice) { value -> groundReason(state, col, VALUE, value) }
+                } else {
+                    state.excludeIntValues(v, slice, sharedReason)
+                }
+            } catch (_: FinitePropagationInterrupted) {
+                if (state.pendingFiniteMutation != null) {
+                    paused.recordOwnDomain(v, state.intDomains[v])
+                    offset = end
+                } else if (batchSize > 1) {
+                    batchSize = maxOf(1, batchSize ushr 1)
+                }
+                yield(null)
+                continue
+            }
+            if (!ok) return false
+            paused.recordOwnDomain(v, state.intDomains[v])
+            offset = end
+        }
+        return true
+    }
+
+    private fun groundReason(state: PropagationState, col: Int, kind: Int, value: Long): IntArray {
+        val out = state.lazyReasonSlots(GROUND_PAYLOAD_SIZE)
+        out[LAZY_PAYLOAD] = col
+        out[LAZY_PAYLOAD + 1] = kind
+        putLong(out, LAZY_PAYLOAD + 2, value)
+        return out
+    }
+
+    private fun intervalReason(state: PropagationState, col: Int): IntArray {
+        val out = state.lazyReasonSlots(INTERVAL_PAYLOAD_SIZE)
+        out[LAZY_PAYLOAD] = col
+        return out
+    }
+
+    private companion object {
+        const val UNKNOWN = -4
+        const val UNRECORDED = -3
+        const val CARVED_LATER = -2
+        const val UNCITED = -1
+        const val LOWER = 0
+        const val UPPER = 1
+        const val VALUE = 2
+        const val GROUND_PAYLOAD_SIZE = 4
+        const val INTERVAL_PAYLOAD_SIZE = 1
+        const val SWEEP_CONFLICT = -1
+        const val SWEEP_ALL_SUPPORTED = 0
+        const val SWEEP_NEEDS_PRUNE = 1
+        val UNCOMPUTED_COARSE = IntArray(0)
+    }
+}
+
+// Marks a started table with no STR2 live set yet; the first fire that must sweep replaces it.
+private object NoopStarted

@@ -14,6 +14,7 @@ import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.CONTINUOUS_ENFORCEMENT
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.PropagationCapability
+import com.eignex.klause.propagation.factor.table.RealElementPropagator
 
 /** Selects a deductive implementation from immutable source data; null refuses the finite route. */
 fun interface PropagationProjectionProvider {

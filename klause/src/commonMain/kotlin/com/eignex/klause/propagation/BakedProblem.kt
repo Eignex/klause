@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.BooleanSourceLayout
 import com.eignex.klause.ir.EffectiveSourceSemantics
@@ -13,6 +14,7 @@ import com.eignex.klause.ir.defaultIrSemantics
 import com.eignex.klause.ir.withStorage
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
@@ -283,4 +285,13 @@ class BakedProblem internal constructor(
             skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
         )
     }
+}
+
+internal fun objectiveBoundOverlay(
+    problem: BakedProblem,
+    objective: LinearObjective,
+): Pair<BakedProblem, MutableObjectiveBound>? {
+    val bound = MutableObjectiveBound(objective.constant)
+    val factor = ObjectiveBoundFactor.of(objective, bound) ?: return null
+    return BakedProblem.withObjectiveBound(problem, factor) to bound
 }
