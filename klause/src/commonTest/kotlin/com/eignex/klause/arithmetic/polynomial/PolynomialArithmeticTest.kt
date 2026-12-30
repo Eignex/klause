@@ -522,7 +522,7 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `multi step charging should match single step work and stop at a work limit`() {
+    fun `multi step charging should match equivalent single step work`() {
         for (insideOperation in listOf(false, true)) {
             val singleBudget = ArithmeticBudget(ExecutionControl.Never, 1_000L)
             val single = PolynomialArithmetic(singleBudget).also { singleBudget.execution = it.execution }
@@ -536,7 +536,12 @@ class PolynomialArithmeticTest {
                 bulk.steps(256L)
             }
             assertEquals(singleBudget.spent, bulkBudget.spent)
+        }
+    }
 
+    @Test
+    fun `multi step charging should stop when a tight work limit is exhausted`() {
+        for (insideOperation in listOf(false, true)) {
             val tightBudget = ArithmeticBudget(ExecutionControl.Never, 50L)
             val tight = PolynomialArithmetic(tightBudget).also { tightBudget.execution = it.execution }
             assertFailsWith<PolynomialInterrupted> {
