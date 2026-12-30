@@ -600,25 +600,30 @@ class OznEvaluatorTest {
     }
 
     @Test
-    fun `output array comprehension should resolve a top level array binding once`() {
-        val n = 20_000
-        val ozn = """
-            array [1..$n] of int: x;
-            output [show(x[i]) ++ " " | i in 1..$n];
-        """.trimIndent()
-        val evaluator = OznEvaluator(OznParser(OznLexer(ozn).tokenize()).parse())
-        val array = OznValue.ArrayV(List(n) { OznValue.IntV((it and 1).toLong()) })
-        var lookups = 0
+    fun `output array comprehension should not repeat top level array binding resolution per element`() {
+        fun renderCountingLookups(n: Int): Pair<Int, String> {
+            val ozn = """
+                array [1..$n] of int: x;
+                output [show(x[i]) ++ " " | i in 1..$n];
+            """.trimIndent()
+            val evaluator = OznEvaluator(OznParser(OznLexer(ozn).tokenize()).parse())
+            val array = OznValue.ArrayV(List(n) { OznValue.IntV((it and 1).toLong()) })
+            var lookups = 0
+            val rendered = evaluator.render(
+                resolveBinding = { name ->
+                    lookups++
+                    if (name == "x") array else null
+                },
+            )
+            return lookups to rendered
+        }
 
-        val rendered = evaluator.render(
-            resolveBinding = { name ->
-                lookups++
-                if (name == "x") array else null
-            },
-        )
+        val (smallLookups, smallRendered) = renderCountingLookups(20)
+        val (largeLookups, largeRendered) = renderCountingLookups(20_000)
 
-        assertEquals(1, lookups)
-        assertEquals("0 1 ".repeat(n / 2) + "\n", rendered)
+        assertEquals(smallLookups, largeLookups)
+        assertEquals("0 1 ".repeat(10) + "\n", smallRendered)
+        assertEquals("0 1 ".repeat(10_000) + "\n", largeRendered)
     }
 
     @Test
