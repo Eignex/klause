@@ -189,7 +189,7 @@ internal class EmaSearchRestart(
     private val slowAlpha: Double = EMA_RESTART_SLOW_ALPHA,
     private val restartMargin: Double = EMA_RESTART_MARGIN,
     private val blockingFactor: Double = EMA_RESTART_BLOCKING_FACTOR,
-    private val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
+    internal val warmupConflicts: Int = EMA_RESTART_WARMUP_CONFLICTS,
 ) : SearchRestartPolicy {
     init {
         require(fastAlpha in 0.0..1.0 && fastAlpha > 0.0) { "fastAlpha must be in (0, 1], got $fastAlpha" }
@@ -199,15 +199,18 @@ internal class EmaSearchRestart(
         require(warmupConflicts >= 0) { "warmupConflicts must be non-negative, got $warmupConflicts" }
     }
 
+    // Biased moving sums paired with cumulative weights `1 - (1 - alpha)^n` so early conflicts are
+    // debiased to their true weighted mean instead of letting conflict #1 dominate the slow EMA.
     private var fastLbd = 0.0
+    private var fastWeight = 0.0
     private var slowLbd = 0.0
     private var slowTrail = 0.0
+    private var slowWeight = 0.0
     private var totalConflicts = 0L
     private var conflictsSinceRestart = 0L
     private var restartRequested = false
 
     override fun beginRun() {
-        conflictsSinceRestart = 0L
         restartRequested = false
     }
 
@@ -216,26 +219,24 @@ internal class EmaSearchRestart(
         conflictsSinceRestart++
         val lbdValue = maxOf(1, lbd).toDouble()
         val trailValue = trailSize.toDouble()
-        if (totalConflicts == 1L) {
-            fastLbd = lbdValue
-            slowLbd = lbdValue
-            slowTrail = trailValue
-        } else {
-            fastLbd += fastAlpha * (lbdValue - fastLbd)
-            slowLbd += slowAlpha * (lbdValue - slowLbd)
-            slowTrail += slowAlpha * (trailValue - slowTrail)
-        }
+        fastLbd += fastAlpha * (lbdValue - fastLbd)
+        fastWeight += fastAlpha * (1.0 - fastWeight)
+        slowLbd += slowAlpha * (lbdValue - slowLbd)
+        slowTrail += slowAlpha * (trailValue - slowTrail)
+        slowWeight += slowAlpha * (1.0 - slowWeight)
         if (totalConflicts < warmupConflicts || conflictsSinceRestart < warmupConflicts) return
-        if (trailValue > blockingFactor * slowTrail) {
+        if (trailValue > blockingFactor * (slowTrail / slowWeight)) {
             restartRequested = false
             return
         }
-        restartRequested = fastLbd * restartMargin > slowLbd
+        restartRequested = (fastLbd / fastWeight) * restartMargin > (slowLbd / slowWeight)
     }
 
     override fun shouldRestart(decisionsThisRun: Long): Boolean = restartRequested
 
     override fun onRestart() {
+        fastLbd = 0.0
+        fastWeight = 0.0
         conflictsSinceRestart = 0L
         restartRequested = false
     }
