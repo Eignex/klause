@@ -362,7 +362,7 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `resuming subsumption across disjoint clauses and shared postings should stay bounded`() {
+    fun `resuming subsumption across disjoint clauses should stay bounded without suffix copies`() {
         val disjointCount = 256
         val disjoint = List(disjointCount) { i -> clause(4 * i, 4 * i + 2) }
         val disjointProblem = Problem(2 * disjointCount, 0, emptyArray(), disjoint)
@@ -386,8 +386,10 @@ class OriginalClauseSubsumptionTest {
         assertTrue(disjointDone)
         assertEquals(disjointCount, disjointMatrix.liveSlotCount)
         assertTrue(totalDisjointSpent < disjointCount * 100L)
+    }
 
-        // Shared posting list on variable 0 with a subsumed clause at the tail.
+    @Test
+    fun `resuming subsumption across a shared posting should reuse cached peer entries`() {
         val sharedCount = 128
         val sharedClauses = ArrayList<Clause>(sharedCount + 2)
         sharedClauses.add(clause(0, 2))

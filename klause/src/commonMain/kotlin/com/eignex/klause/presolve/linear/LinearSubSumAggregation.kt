@@ -477,7 +477,7 @@ internal object LinearSubSumAggregation {
             if (matrix.infeasible) return false
             val term = resume.premiseTermIdx
             val variable = Term.intVar(eqRow.refs[term])
-            if (!ensureSparsifyCandidates(matrix, resume, term, variable, work)) return false
+            if (!ensureSparsifyCandidates(matrix, resume, premiseSlot, eqRow, term, variable, work)) return false
             if (!scanSparsifyCandidates(matrix, control, work, resume, premiseSlot, eqRow, eqMag, maxScale, sweep)) {
                 return false
             }
@@ -488,9 +488,12 @@ internal object LinearSubSumAggregation {
         return !work.stopped && !matrix.infeasible
     }
 
+    @Suppress("LongParameterList")
     private fun ensureSparsifyCandidates(
         matrix: PresolveMatrix,
         resume: SparsifyResume,
+        premiseSlot: Int,
+        eqRow: MatrixRow.LongRow,
         term: Int,
         variable: Int,
         work: Work,
@@ -520,7 +523,19 @@ internal object LinearSubSumAggregation {
             while (resume.candCollectIdx < list.size) {
                 if (!work.visit()) return false
                 val s = list[resume.candCollectIdx++]
-                if (matrix.isLive(s)) resume.candidates.add(s)
+                if (s == premiseSlot || !matrix.isLive(s) ||
+                    s in resume.rewritten || s in resume.retained || !resume.seen.add(s)
+                ) {
+                    continue
+                }
+                val targetRow = matrix.rowOrNull(s)
+                if (targetRow == null ||
+                    !isSparsifiableTarget(targetRow, matrix.columns) ||
+                    eqRow.size > targetRow.size + 1
+                ) {
+                    continue
+                }
+                resume.candidates.add(s)
             }
         }
         resume.candCollectDone = true
@@ -543,10 +558,7 @@ internal object LinearSubSumAggregation {
             if (matrix.infeasible) return false
             val targetSlot = resume.candidates[resume.candIdx]
             if (resume.activeTargetSlot != targetSlot) {
-                if (!work.visit()) return false
-                if (targetSlot == premiseSlot || targetSlot in resume.rewritten ||
-                    targetSlot in resume.retained || !resume.seen.add(targetSlot)
-                ) {
+                if (targetSlot == premiseSlot || targetSlot in resume.rewritten || targetSlot in resume.retained) {
                     resume.candIdx++
                     continue
                 }
