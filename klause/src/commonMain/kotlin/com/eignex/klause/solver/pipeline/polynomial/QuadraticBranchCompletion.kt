@@ -19,12 +19,10 @@ import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialCondition
-import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 
 internal sealed interface QuadraticBranchResult {
@@ -72,7 +70,6 @@ internal class QuadraticBranchCompletion(
         if (isPureDiscreteTrivial && proposed.lower.isEmpty() && proposed.upper.isEmpty()) {
             return evaluatePureDiscrete(finite, proposed, cancellation)
         }
-        tryCandidatePoint(finite, proposed, cancellation)?.let { return it }
         return prepare(finite, proposed, cancellation, feasibilityOnly = true).finish()
     }
 
@@ -144,53 +141,6 @@ internal class QuadraticBranchCompletion(
         } catch (stop: PolynomialResourceLimit) {
             native.decline(stop.resource)
             QuadraticBranchResult.Unknown
-        }
-    }
-
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    private fun tryCandidatePoint(
-        finite: Sample,
-        proposed: PolynomialCondition,
-        cancellation: ExecutionControl,
-    ): QuadraticBranchResult? {
-        if (model.service.realCount == 0 || model.service.realCount != model.source.numRealVars ||
-            finite.numRealVars < model.source.numRealVars
-        ) return null
-        val localArithmetic = PolynomialArithmetic(JoinedStop(native.polynomial) { cancellation }, limits)
-        val localAlgebraic = AlgebraicArithmetic(localArithmetic)
-        return try {
-            localArithmetic.step()
-            val reals = List(model.service.realCount) { id ->
-                localArithmetic.step()
-                val value = BigFraction.ofDouble(finite.approximateRealValue(id)) ?: return null
-                proposed.lower[id]?.let { if (value < it) return null }
-                proposed.upper[id]?.let { if (value > it) return null }
-                localAlgebraic.rational(value)
-            }
-            val coordinates = reals.withIndex().associate { it.index to it.value }
-            val normalized = PolynomialFormula.normalize(model.service.formula, localArithmetic)
-            val atomTruths = IntArray(normalized.atoms.size) { index ->
-                localArithmetic.step()
-                val atom = normalized.atoms[index]
-                val sign = localAlgebraic.sign(localAlgebraic.evaluate(atom.polynomial, coordinates))
-                if (atom.holds(sign)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-            }
-            val boolTruths = IntArray(model.service.boolCount) { id ->
-                localArithmetic.step()
-                if (proposed.bools[id] ?: finite.boolValue(id)) PolynomialFormula.TRUE else PolynomialFormula.FALSE
-            }
-            if (normalized.truth(boolTruths, atomTruths, localArithmetic) != PolynomialFormula.TRUE) return null
-            val assignment = QfNraAssignment(
-                BooleanArray(model.service.boolCount) { proposed.bools[it] ?: finite.boolValue(it) },
-                reals,
-            )
-            val point = capture(assignment, finite, localAlgebraic)
-            QuadraticBranchResult.Limit(point, point.value, QuadraticEngineDerivation.Condition(proposed))
-        } catch (_: PolynomialInterrupted) {
-            null
-        } catch (stop: PolynomialResourceLimit) {
-            native.decline(stop.resource)
-            null
         }
     }
 

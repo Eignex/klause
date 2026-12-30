@@ -67,13 +67,9 @@ internal fun QuadraticCandidates.activeRowGuesses(model: QuadraticModel, point: 
     }.distinct()
 
 internal fun tryConvexCompactOptimum(
-    atoms: List<PolynomialAtom>,
-    objective: Polynomial,
-    dimension: Int,
-    arithmetic: PolynomialArithmetic,
+    model: QuadraticModel,
     control: QuadraticControl,
 ): CheckedQuadraticOptimum? {
-    val model = compactQuadraticModel(atoms, objective, dimension, arithmetic, control) ?: return null
     val candidates = QuadraticCandidates(control)
     val checker = QuadraticCertification(control)
     return candidates.solveConvexExact(model, checker, QUADRATIC_ACTIVE_ROW_GUESSES)

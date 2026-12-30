@@ -468,7 +468,7 @@ private suspend fun <R : Any> SequenceScope<R?>.buildCompactAssignment(
     return QfNraAssignment(bools, reals)
 }
 
-@Suppress("LongParameterList", "ReturnCount")
+@Suppress("LongParameterList")
 private suspend fun <R : Any> SequenceScope<R?>.handleCompactOutcome(
     outcome: CompactAffineOutcome,
     conditioned: PolynomialRealFormula,
@@ -484,42 +484,40 @@ private suspend fun <R : Any> SequenceScope<R?>.handleCompactOutcome(
     proof: (SourceDerivation) -> SourceDerivation,
     onFeasible: ((QfNraAssignment) -> Unit)?,
     feasibilityOnly: Boolean,
-): QuadraticRelaxationResult? {
-    return when (outcome) {
-        is CompactAffineOutcome.Optimal -> {
-            val assignment = buildCompactAssignment(
-                outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-            )
-            verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
-            val convex = ConvexPolynomialOptimum(conditioned, objective, assignment, outcome.cert, condition.bools)
-            QuadraticRelaxationResult.Minimum(
-                assignment, algebraic.rational(outcome.value), true,
-                proof(QuadraticEngineDerivation.Convex(convex)),
-            )
-        }
-        CompactAffineOutcome.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
-        is CompactAffineOutcome.Unbounded -> {
-            val assignment = buildCompactAssignment(
-                outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-            )
-            verifyExactAssignment(conditioned, objective, boolCount, assignment, null, arithmetic, algebraic)
-            QuadraticRelaxationResult.Unbounded(assignment, proof(QuadraticEngineDerivation.Condition(condition)))
-        }
-        is CompactAffineOutcome.FeasiblePoint -> {
-            val assignment = buildCompactAssignment(
-                outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
-            )
-            verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
-            onFeasible?.invoke(assignment)
-            if (feasibilityOnly) {
-                QuadraticRelaxationResult.Minimum(
-                    assignment, algebraic.rational(outcome.value), false,
-                    proof(QuadraticEngineDerivation.Condition(condition)),
-                )
-            } else null
-        }
-        CompactAffineOutcome.Undecided -> null
+): QuadraticRelaxationResult? = when (outcome) {
+    is CompactAffineOutcome.Optimal -> {
+        val assignment = buildCompactAssignment(
+            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
+        )
+        verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
+        val convex = ConvexPolynomialOptimum(conditioned, objective, assignment, outcome.cert, condition.bools)
+        QuadraticRelaxationResult.Minimum(
+            assignment, algebraic.rational(outcome.value), true,
+            proof(QuadraticEngineDerivation.Convex(convex)),
+        )
     }
+    CompactAffineOutcome.Infeasible -> QuadraticRelaxationResult.Infeasible(condition)
+    is CompactAffineOutcome.Unbounded -> {
+        val assignment = buildCompactAssignment(
+            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
+        )
+        verifyExactAssignment(conditioned, objective, boolCount, assignment, null, arithmetic, algebraic)
+        QuadraticRelaxationResult.Unbounded(assignment, proof(QuadraticEngineDerivation.Condition(condition)))
+    }
+    is CompactAffineOutcome.FeasiblePoint -> {
+        val assignment = buildCompactAssignment(
+            outcome.point, boolCount, numericCount, condition, freeVars, fixed, reduction, arithmetic, algebraic,
+        )
+        verifyExactAssignment(conditioned, objective, boolCount, assignment, outcome.value, arithmetic, algebraic)
+        onFeasible?.invoke(assignment)
+        if (feasibilityOnly) {
+            QuadraticRelaxationResult.Minimum(
+                assignment, algebraic.rational(outcome.value), false,
+                proof(QuadraticEngineDerivation.Condition(condition)),
+            )
+        } else null
+    }
+    CompactAffineOutcome.Undecided -> null
 }
 
 @Suppress("LongParameterList", "ReturnCount")
@@ -552,7 +550,7 @@ private fun solveCompactAffine(
     }
     if (compactModel != null) {
         val convex = try {
-            tryConvexCompactOptimum(remappedAtoms, remappedObj, n, arithmetic, quadControl)
+            tryConvexCompactOptimum(compactModel, quadControl)
         } catch (stop: QuadraticInterrupted) {
             if (stop.reason != QuadraticStop.MATRIX_LIMIT) throw stop
             null
