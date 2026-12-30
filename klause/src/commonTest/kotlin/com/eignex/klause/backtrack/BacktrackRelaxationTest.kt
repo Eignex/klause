@@ -18,14 +18,26 @@ class BacktrackRelaxationTest {
     private fun standalone(problem: Problem): BacktrackSolver =
         BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
 
+    private fun realVariableProblem(): Problem = Problem(
+        numBoolVars = 0,
+        numIntVars = 0,
+        intDomains = emptyArray(),
+        factors = arrayOf(
+            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+        ),
+        numRealVars = 1,
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(2.0),
+    )
+
     @Test
     fun `standalone backtrack should prove discrete optimality without a relaxation provider`() {
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 2,
-            intDomains = arrayOf(IntDomain.range(0L, 5L), IntDomain.range(0L, 5L)),
+            intDomains = arrayOf(IntDomain(0L, 5L), IntDomain(0L, 5L)),
             factors = arrayOf(
-                Linear.int(intArrayOf(0, 1), longArrayOf(1L, 1L), LinearOp.GE, 4L),
+                Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.GE, 4L),
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 3L))
@@ -41,16 +53,16 @@ class BacktrackRelaxationTest {
             numBoolVars = 0,
             numIntVars = 4,
             intDomains = arrayOf(
-                IntDomain.range(0L, 10L),
-                IntDomain.range(0L, 10L),
-                IntDomain.range(0L, 10L),
-                IntDomain.range(0L, 10L),
+                IntDomain(0L, 10L),
+                IntDomain(0L, 10L),
+                IntDomain(0L, 10L),
+                IntDomain(0L, 10L),
             ),
             factors = arrayOf(
-                Cumulative.fixed(intArrayOf(0, 1, 2), longArrayOf(2L, 2L, 2L), longArrayOf(1L, 1L, 1L), 1L),
-                Linear.int(intArrayOf(0, 3), longArrayOf(1L, -1L), LinearOp.LE, -2L),
-                Linear.int(intArrayOf(1, 3), longArrayOf(1L, -1L), LinearOp.LE, -2L),
-                Linear.int(intArrayOf(2, 3), longArrayOf(1L, -1L), LinearOp.LE, -2L),
+                Cumulative(intArrayOf(0, 1, 2), longArrayOf(2L, 2L, 2L), longArrayOf(1L, 1L, 1L), 1L),
+                Linear(longArrayOf(1L, -1L), intArrayOf(3, 0), LinearOp.GE, 2L),
+                Linear(longArrayOf(1L, -1L), intArrayOf(3, 1), LinearOp.GE, 2L),
+                Linear(longArrayOf(1L, -1L), intArrayOf(3, 2), LinearOp.GE, 2L),
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
@@ -59,20 +71,13 @@ class BacktrackRelaxationTest {
     }
 
     @Test
-    fun `standalone backtrack should leave real-variable problems undecided without a relaxation provider`() {
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 0,
-            intDomains = emptyArray(),
-            factors = arrayOf(
-                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(2.0),
-        )
-        assertIs<SolveResult.Unknown>(standalone(problem).solve())
+    fun `standalone satisfaction should leave real problems undecided without a relaxation`() {
+        assertIs<SolveResult.Unknown>(standalone(realVariableProblem()).solve())
+    }
+
+    @Test
+    fun `standalone optimization should leave real problems undecided without a relaxation`() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        assertIs<MinimizeResult.Unknown>(standalone(problem).minimize(objective))
+        assertIs<MinimizeResult.Unknown>(standalone(realVariableProblem()).minimize(objective))
     }
 }
