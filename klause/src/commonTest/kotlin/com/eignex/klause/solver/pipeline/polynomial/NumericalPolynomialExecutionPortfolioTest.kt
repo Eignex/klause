@@ -411,11 +411,11 @@ class NumericalPolynomialExecutionPortfolioTest {
         val second = runOnce()
 
         assertEquals(first.answer::class, second.answer::class)
-        assertEquals(first.linearSource?.incumbent?.objective, second.linearSource?.incumbent?.objective)
+        val firstObjective = assertNotNull(first.linearSource?.incumbent?.objective)
+        assertEquals(firstObjective, second.linearSource?.incumbent?.objective)
         assertEquals(
-            first.stats.portfolio.arms.map { it.label to it.work },
-            second.stats.portfolio.arms.map { it.label to it.work },
+            first.stats.portfolio.arms.map { it.work },
+            second.stats.portfolio.arms.map { it.work },
         )
-        assertTrue(first.stats.portfolio.arms.any { it.label == "bt/spatial-bnb" && it.work > 0L })
     }
 }

@@ -21,7 +21,6 @@ import com.eignex.klause.solver.source.SourcePointCompletion
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.countingAdmitted
 
 internal class QuadraticStrategyAdapters(
     private val request: PolynomialTheoryRequest,
@@ -88,9 +87,9 @@ internal class QuadraticStrategyAdapters(
     // Extends the points of a source arm to samples in the coordinates this route publishes.
     private fun pointCompletion(slot: PortfolioWorkerSlot, scope: QuadraticNativeScope): SourcePointCompletion {
         val stop = scope.polynomial or slot.cancellation
-        val completion = polynomialPointCompletion(stop) { onWork ->
+        val completion = polynomialPointCompletion(stop) {
             val invocation = model.service.invocation(QfNraParams(
-                stop.countingAdmitted(onWork), maximumWork = null, polynomialLimits = params.polynomialLimits,
+                stop, maximumWork = null, polynomialLimits = params.polynomialLimits,
                 bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
             ))
             slot.own(AutoCloseable {

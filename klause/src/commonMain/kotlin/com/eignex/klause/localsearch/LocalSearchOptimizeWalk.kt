@@ -209,10 +209,10 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             yield(null)
             window.expire()
         }
-        if (params.nodeBudget?.allowance?.movesLeft() == 0L) break
+        if (liveCompletion == null && params.nodeBudget?.allowance?.movesLeft() == 0L) break
         if (window.isDue()) {
             if (params.cancellation()) awaitResumption()
-            if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
+            if (cancelled || (liveCompletion == null && params.nodeBudget?.allowance?.movesLeft() == 0L)) break
             window.open()
         }
         if (checkInitialCompletion && totalFlips >= nextMoveCompletion) {
@@ -271,7 +271,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
             // descent step is negligible against the step's own cost.
             if (params.cancellation()) awaitResumption()
-            if (cancelled || params.nodeBudget?.allowance?.movesLeft() == 0L) break
+            if (cancelled || (liveCompletion == null && params.nodeBudget?.allowance?.movesLeft() == 0L)) break
             // Score the live assignment without copying it; the snapshot is taken only on a strict
             // improvement, so the steady state allocates nothing per iteration.
             if (completer != null && liveCompletion == null) {
@@ -368,7 +368,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     if (moved) completionMisses++
                 }
             }
-            if (totalFlips >= maxFlips || unboundedEmpty) break
+            if (totalFlips >= maxFlips || unboundedEmpty || params.nodeBudget?.allowance?.movesLeft() == 0L) break
             val completionsSpent = completionMisses > feasibleResampleCap
             if (state.cost != 0L && !completionsSpent) continue
             when (feasibleMode) {
