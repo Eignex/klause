@@ -164,7 +164,9 @@ internal class PolynomialConditional(
 
 internal class PolynomialSourceInterrupted : RuntimeException("polynomial source lowering interrupted")
 
-internal class PolynomialSourceRepresentationDeclined(message: String) : RuntimeException(message)
+internal open class PolynomialSourceRepresentationDeclined(message: String) : RuntimeException(message)
+
+internal class RecordedClauseLimitExceeded(message: String) : PolynomialSourceRepresentationDeclined(message)
 
 internal fun ExecutionControl.polynomialSourceCheckpoint(units: Long = 0) {
     if (pollStop()) throw PolynomialSourceInterrupted()

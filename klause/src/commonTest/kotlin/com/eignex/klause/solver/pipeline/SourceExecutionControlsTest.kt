@@ -2,9 +2,11 @@ package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.formats.smtlib.SmtLib
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.LinearSourceObjective
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
@@ -13,9 +15,12 @@ import com.eignex.klause.ir.sourceTerms
 import com.eignex.klause.ir.sourceVariable
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveRequest
+import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.execution.assertPolynomial
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -25,6 +30,7 @@ import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.buildPortfolioScenario
@@ -240,5 +246,20 @@ class SourceExecutionControlsTest {
     @Test
     fun `open linear source execution should refuse the settings of the calling application`() {
         assertRefusesCallerSettings(SourceExecutionKind.LINEAR, "(declare-const x Real) (assert (> x 0))")
+    }
+
+    @Test
+    fun `explicit presolve policy should allow declined preparation to report unknown without config error`() {
+        val unrepresentable = SmtLib.parse("(declare-const x (_ BitVec 10000000000)) (assert (= x x)) (check-sat)")
+        val invocation =
+            prepareSource(SourceAttachment(unrepresentable, ProblemSettings()), engine = FiniteEngine.MIXED)
+
+        val request = SourceExecutionRequest(
+            invocation,
+            SourceExecutionPolicy(explicitPresolve = true),
+            presolveConfig = PresolveConfig.DEFAULT,
+        )
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertDeclined(SourceSetup.execute(request)))
     }
 }

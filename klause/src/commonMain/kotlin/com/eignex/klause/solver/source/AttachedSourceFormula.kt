@@ -7,6 +7,7 @@ import com.eignex.klause.ir.PolynomialRealProblem
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.TranscendentalProblem
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryRequest
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
@@ -33,6 +34,10 @@ internal sealed interface AttachedSourceFormula {
     class Functions(val problem: TranscendentalProblem) : AttachedSourceFormula {
         override val source: SourceSemanticsOwner get() = problem
     }
+
+    class Session(val session: SourceNativeSession) : AttachedSourceFormula {
+        override val source: SourceSemanticsOwner get() = session
+    }
 }
 
 internal fun prepareNativeSource(
@@ -46,6 +51,7 @@ internal fun prepareNativeSource(
         is AttachedSourceFormula.Polynomial -> formula.problem.totalRealCount.toLong() + formula.problem.totalBoolCount
         is AttachedSourceFormula.IntegerPolynomial -> formula.problem.numericCount.toLong() + formula.problem.boolCount
         is AttachedSourceFormula.Functions -> formula.problem.numericCount.toLong() + formula.problem.boolCount
+        is AttachedSourceFormula.Session -> 1L
     }
     stop.charge(visits)
     if (stop()) return request.declined(stopReason(stop))
@@ -77,6 +83,12 @@ internal fun prepareNativeSource(
             TranscendentalTheoryRequest(formula.problem,
                 formula.problem.prepareExecutionPlan(request.providers, stop).bindObjective(request)),
         )
+
+        is AttachedSourceFormula.Session -> if (request.objective != null || request.quadraticObjective != null) {
+            request.declined(TerminationReason.Unsupported, "native session route supports only its embedded objective")
+        } else {
+            SourceProblemRoute.NativeSession(formula.session)
+        }
     }
     return if (stop()) request.declined(stopReason(stop)) else route
 }

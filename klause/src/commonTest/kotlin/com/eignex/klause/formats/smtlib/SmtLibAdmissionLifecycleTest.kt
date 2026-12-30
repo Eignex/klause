@@ -5,17 +5,23 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
+import com.eignex.klause.solver.source.ExecutionOption
+import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceExecutionKind
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
+import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -247,6 +253,121 @@ class SmtLibAdmissionLifecycleTest {
         val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
         val problem = assertIs<SmtLibProblem>(ready.metadata)
         assertIs<OpenTheoryResult.Sat>(problem.solveSource())
+    }
+
+    @Test
+    fun `wide bitvector multiplication past the recorded clause limit should route to the lazy session and solve`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+
+        assertEquals(SourceExecutionKind.SESSION, invocation.executionKind)
+        val satisfied = assertIs<SourceAnswer.Satisfied>(result.answer)
+        val problem = assertIs<SmtLibProblem>(invocation.deferredMetadata)
+        val model = problem.reconstructSessionModel(satisfied.point)
+        assertEquals("true", model.evaluate(SExprReader("(= (bvmul x y) (_ bv0 512))").readAll().single()))
+        assertEquals(2, problem.reconstructModel(satisfied.point).values.size)
+    }
+
+    @Test
+    fun `disabling the source session arm should decline a wide bitvector script cleanly`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.sourceArm(false))),
+        )
+
+        assertEquals(TerminationReason.RepresentationDeclined, assertDeclined(result))
+    }
+
+    @Test
+    fun `caller supplied objective on wide bitvector session route should decline as unsupported`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(
+            SourceAttachment(wide, ProblemSettings()),
+            operation = ExecutionOperation.OPTIMIZE,
+            engine = FiniteEngine.MIXED,
+            objective = LinearObjective(constant = 1L),
+        )
+
+        assertEquals(TerminationReason.Unsupported, invocation.declineReason)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+        assertEquals(TerminationReason.Unsupported, assertDeclined(result))
+    }
+
+    @Test
+    fun `polymorphic wide bitvector past the recorded clause limit should route to the lazy session and solve`() {
+        val wide = SmtLib.parse(
+            "(declare-sort-parameter A) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        val result = SourceSetup.execute(SourceExecutionRequest(invocation))
+
+        assertEquals(SourceExecutionKind.SESSION, invocation.executionKind)
+        val satisfied = assertIs<SourceAnswer.Satisfied>(result.answer)
+        val problem = assertIs<SmtLibProblem>(invocation.deferredMetadata)
+        val model = problem.reconstructSessionModel(satisfied.point)
+        assertEquals("true", model.evaluate(SExprReader("(= (bvmul x y) (_ bv0 512))").readAll().single()))
+    }
+
+    @Test
+    fun `zero decision limit on wide bitvector session route should still refute root contradiction`() {
+        val wide = SmtLib.parse(
+            "(set-logic QF_BV) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (assert false) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(ExecutionOption.maxDecisions(0L))),
+        )
+
+        assertEquals(SourceAnswer.Infeasible, result.answer)
+    }
+
+    @Test
+    fun `cancellation during polymorphic witness reconstruction should return cancelled cleanly`() {
+        val wide = SmtLib.parse(
+            "(declare-sort-parameter A) " +
+                "(declare-const x (_ BitVec 512)) (declare-const y (_ BitVec 512)) " +
+                "(assert (= (bvmul x y) (_ bv0 512))) (check-sat)",
+        )
+        val invocation = prepareSource(SourceAttachment(wide, ProblemSettings()), engine = FiniteEngine.MIXED)
+        var totalPolls = 0
+        val counting = ExecutionControl {
+            totalPolls++
+            false
+        }
+        assertIs<SourceAnswer.Satisfied>(
+            SourceSetup.execute(SourceExecutionRequest(invocation, ExecutionOptions(), cancellation = counting)).answer,
+        )
+
+        var polls = 0
+        val stopAtReconstruction = ExecutionControl { ++polls >= totalPolls }
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(invocation, ExecutionOptions(), cancellation = stopAtReconstruction),
+        )
+
+        assertIs<SourceAnswer.Undecided>(result.answer)
+        assertEquals(TerminationReason.Cancelled, result.reason)
     }
 
     @Test

@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.lowering.RecordedClauseLimitExceeded
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
@@ -49,7 +50,15 @@ internal fun prepareSmtDocument(
         cancellation.polynomialSourceCheckpoint(1)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
-        val lowered = exportSmtBitVectors(polymorphic, settings, cancellation, semantics) ?: lowerSmtReduction(
+        val lowered = try {
+            exportSmtBitVectors(polymorphic, settings, cancellation, semantics)
+        } catch (exceeded: RecordedClauseLimitExceeded) {
+            if (session != null || semantics.hasOverrides) {
+                return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
+            }
+            val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
+            return DeferredSourceOutcome.Ready(attachment = deferred.source, metadata = deferred)
+        } ?: lowerSmtReduction(
             expandSmtScalars(polymorphic, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
             semantics, boundCancellation,
         )

@@ -203,8 +203,8 @@ internal fun PreparedLinearSource.bind(route: SourceProblemRoute): SourceProblem
 
         is SourceProblemRoute.UnsupportedOpen -> route.copy(preparedPlan = bound(route.preparedPlan))
 
-        is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions, is SourceProblemRoute.Declined,
-        SourceProblemRoute.Refuted -> route
+        is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions, is SourceProblemRoute.NativeSession,
+        is SourceProblemRoute.Declined, SourceProblemRoute.Refuted -> route
     }
 }
 

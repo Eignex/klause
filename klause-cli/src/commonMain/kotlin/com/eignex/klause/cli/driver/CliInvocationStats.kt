@@ -55,7 +55,11 @@ internal fun cliInvocationStats(context: RunContext, rendering: SourceRendering)
                 kind == SourceExecutionKind.LINEAR ->
                     requireNotNull(rendering.invocation.theoryPipeline).name.lowercase()
 
-                kind in setOf(SourceExecutionKind.HEURISTIC, SourceExecutionKind.REFUTED) -> null
+                kind in setOf(
+                    SourceExecutionKind.HEURISTIC,
+                    SourceExecutionKind.REFUTED,
+                    SourceExecutionKind.SESSION,
+                ) -> null
 
                 kind == SourceExecutionKind.FUNCTIONS -> "transcendental"
 
@@ -105,6 +109,7 @@ private fun SourceRendering.ExactSource.nativePipelineName(kind: SourceExecution
     return when (kind) {
         SourceExecutionKind.NONLINEAR_INTEGER -> "nonlinear-integer-theory"
         SourceExecutionKind.FUNCTIONS -> "transcendental-theory"
+        SourceExecutionKind.SESSION -> "smt-incremental"
         else -> "polynomial-theory"
     }
 }

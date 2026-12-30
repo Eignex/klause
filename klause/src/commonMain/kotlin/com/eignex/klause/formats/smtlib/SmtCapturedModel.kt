@@ -27,6 +27,12 @@ internal class SmtCapturedModel(
     private val sourceModel by lazy { SmtSourceModel(parts.declarations) }
     private val fixed by lazy { interpretation(cancellation) }
 
+    val model: SmtSourceModel get() = sourceModel
+
+    fun partsSnapshot(): SmtModelParts = parts
+
+    fun under(control: ExecutionControl): SmtSessionModel = interpretation(control)
+
     private fun interpretation(control: ExecutionControl): SmtFixedModel {
         val retained = SmtRetainedValues(parts.captured, parts.freeSorts, parts.datatypes, control)
         return SmtFixedModel(modelCommands(), sourceModel, retained, control)

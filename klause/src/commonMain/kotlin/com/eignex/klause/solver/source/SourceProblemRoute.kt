@@ -66,6 +66,9 @@ internal sealed interface SourceProblemRoute {
         override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
+    // Native session search over an unlowered source whose eager lowering outgrew its clause budget.
+    class NativeSession(val session: SourceNativeSession) : SourceProblemRoute
+
     // A source whose preparation was interrupted or that no route accepts, with the reason it stays undecided.
     class Declined(
         val reason: TerminationReason,
@@ -123,6 +126,8 @@ internal val SourceProblemRoute.reportedName: String
         }
 
         is SourceProblemRoute.IntegerPolynomial, is SourceProblemRoute.Functions -> "native-formula"
+
+        is SourceProblemRoute.NativeSession -> "session"
 
         is SourceProblemRoute.UnsupportedOpen -> "unsupported"
 
@@ -413,6 +418,7 @@ internal fun SourceSetupRequest.declined(
         is AttachedSourceFormula.Linear -> SourceExecutionKind.LINEAR
         is AttachedSourceFormula.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
         is AttachedSourceFormula.Functions -> SourceExecutionKind.FUNCTIONS
+        is AttachedSourceFormula.Session -> SourceExecutionKind.SESSION
         is AttachedSourceFormula.Polynomial, null -> SourceExecutionKind.POLYNOMIAL
     },
 )

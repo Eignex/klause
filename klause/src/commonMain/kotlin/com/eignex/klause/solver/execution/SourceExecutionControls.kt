@@ -75,14 +75,16 @@ internal fun bindSourceExecutionControls(
     }
     val prepareOnly = reader[ExecutionOption.dryRunPresolve] == true
     val sourceArm = reader[ExecutionOption.sourceArm] != false
-    // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
-    if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
-        kind != SourceExecutionKind.FINITE
-    ) {
-        pipelineConfigError("dry-run-presolve requires finite execution of a linear source")
+    if (invocation.declineReason == null) {
+        // A linear source qualifies native results in its own units; only its finite lowering has a preparation view.
+        if (prepareOnly && invocation.source.formula is AttachedSourceFormula.Linear &&
+            kind != SourceExecutionKind.FINITE
+        ) {
+            pipelineConfigError("dry-run-presolve requires finite execution of a linear source")
+        }
+        policy.validate(kind, invocation.request.engine, presolveTuned, prepareOnly, basePresolve,
+            invocation.canonicalPolynomial)
     }
-    policy.validate(kind, invocation.request.engine, presolveTuned, prepareOnly, basePresolve,
-        invocation.canonicalPolynomial)
     val explicitPresolve = basePresolve.takeIf { presolveConfig != null || presolveTuned }
     val resolvedPresolve = explicitPresolve
     val owner = if (cancellation.accounting != null) cancellation else invocation.cancellation
@@ -161,6 +163,7 @@ internal fun bindSourceExecutionControls(
         alnsIterations = iterations,
     )
     val linear = kind in setOf(SourceExecutionKind.LINEAR, SourceExecutionKind.HEURISTIC)
+    val session = kind == SourceExecutionKind.SESSION
     val theory = if (linear) {
         val defaults = TheoryParams()
         TheoryParams(
@@ -173,11 +176,18 @@ internal fun bindSourceExecutionControls(
             timeout = timeout, cancellation = stop, nodeBudget = budget,
             alnsIterations = iterations, randomSeed = seed, maxFlips = flips, maxInstructions = instructions,
         ).withSourceLpLimits(reader, options.tuning.lp)
+    } else if (session) {
+        val defaults = TheoryParams()
+        TheoryParams(
+            openWorkLimit = reader.defaulted(ExecutionOption.openWorkLimit, defaults.openWorkLimit) ?: Long.MAX_VALUE,
+            maxDecisions = decisions,
+            timeout = timeout, cancellation = stop, nodeBudget = budget, randomSeed = seed,
+        )
     } else {
         TheoryParams(nodeBudget = budget, randomSeed = seed, timeout = timeout, cancellation = stop)
     }
     val functionDefaults = TranscendentalTheoryParams()
-    val polynomial = if (linear) {
+    val polynomial = if (linear || session) {
         PolynomialTheoryParams(strategy = strategy)
     } else {
         val defaults = PolynomialTheoryParams()

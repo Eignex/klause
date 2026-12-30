@@ -22,6 +22,9 @@ enum class SourceExecutionKind {
 
     /** Exact real functions with their native source and resource diagnostics. */
     FUNCTIONS,
+
+    /** Native session search over the unlowered source. */
+    SESSION,
 }
 
 /** Execution family of the selected route, read without allocating a worker or changing the source plan. */
@@ -32,6 +35,8 @@ val PreparedSourceInvocation.executionKind: SourceExecutionKind
         is SourceProblemRoute.IntegerPolynomial -> SourceExecutionKind.NONLINEAR_INTEGER
 
         is SourceProblemRoute.Functions -> SourceExecutionKind.FUNCTIONS
+
+        is SourceProblemRoute.NativeSession -> SourceExecutionKind.SESSION
 
         is SourceProblemRoute.Declined -> selected.kind
 

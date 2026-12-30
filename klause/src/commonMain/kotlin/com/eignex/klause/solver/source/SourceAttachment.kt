@@ -79,6 +79,9 @@ class SourceAttachment private constructor(
     constructor(problem: TranscendentalProblem, settings: ProblemSettings) :
         this(null, AttachedSourceFormula.Functions(problem), emptyList(), null, settings)
 
+    internal constructor(session: SourceNativeSession, settings: ProblemSettings) :
+        this(null, AttachedSourceFormula.Session(session), emptyList(), null, settings)
+
     /** Attach a parsed source whose lowering runs during budgeted source preparation. */
     constructor(
         source: DeferredSource,
@@ -103,6 +106,7 @@ class SourceAttachment private constructor(
         deferredSource != null -> deferredSource.embeddedObjectiveSense
         formula is AttachedSourceFormula.Linear -> formula.problem.objective?.sense
         formula is AttachedSourceFormula.Functions -> formula.problem.takeIf { it.hasObjective }?.objectiveSense
+        formula is AttachedSourceFormula.Session -> formula.session.embeddedObjectiveSense
         else -> weightedClauses?.let { ObjectiveSense.MINIMIZE }
     }
 

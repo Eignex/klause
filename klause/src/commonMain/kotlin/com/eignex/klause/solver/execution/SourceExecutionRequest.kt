@@ -218,8 +218,10 @@ class SourceExecutionRequest private constructor(
         if (invocation.request.engine == FiniteEngine.FIXED && cores > 1) {
             throw PipelineConfigException("engine 'fixed' is single-core; use 'backtrack' for a parallel pool")
         }
-        policy.validate(invocation.executionKind, invocation.request.engine, prepareOnly = prepareOnly,
-            presolveConfig = presolveConfig,
-            canonicalPolynomial = invocation.canonicalPolynomial)
+        if (invocation.declineReason == null) {
+            policy.validate(invocation.executionKind, invocation.request.engine, prepareOnly = prepareOnly,
+                presolveConfig = presolveConfig,
+                canonicalPolynomial = invocation.canonicalPolynomial)
+        }
     }
 }

@@ -392,7 +392,7 @@ private fun SourceSetupRequest.scoredRoute(
     )
 
     is SourceProblemRoute.OpenTheory, is SourceProblemRoute.Polynomial, is SourceProblemRoute.IntegerPolynomial,
-    is SourceProblemRoute.Functions ->
+    is SourceProblemRoute.Functions, is SourceProblemRoute.NativeSession ->
         unscoredRoute(TerminationReason.Unsupported)
 }
 

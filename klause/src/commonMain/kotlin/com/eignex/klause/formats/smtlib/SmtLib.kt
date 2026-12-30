@@ -11,6 +11,7 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.open.NativeSessionAssignment
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
@@ -84,9 +85,13 @@ data class SmtLibProblem(
     fun reconstructModel(
         assignment: OpenTheoryAssignment,
         cancellation: ExecutionControl = ExecutionControl.Never,
-    ): SmtSourceModel = reconstructSmtModel(this, assignment::boolValue, assignment::intValue,
-        { assignment.smtRealValue(it, cancellation) }, cancellation,
-        { assignment.smtExactRealValue(it, cancellation) })
+    ): SmtSourceModel = if (assignment is NativeSessionAssignment) {
+        (assignment.payload as SmtSessionWitness).model
+    } else {
+        reconstructSmtModel(this, assignment::boolValue, assignment::intValue,
+            { assignment.smtRealValue(it, cancellation) }, cancellation,
+            { assignment.smtExactRealValue(it, cancellation) })
+    }
 
     /** Reconstruct a checked sample, retaining arbitrary integers and exact real authority. */
     fun reconstructModel(sample: Sample, cancellation: ExecutionControl = ExecutionControl.Never): SmtSourceModel =

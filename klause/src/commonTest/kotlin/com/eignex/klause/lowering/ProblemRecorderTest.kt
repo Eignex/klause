@@ -13,6 +13,7 @@ import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -148,6 +149,40 @@ class ProblemRecorderTest {
         recorder.distinct(IntArray(3) { Term.ofIntVar(columns[it]) })
 
         assertContentEquals(columns, assertIs<AllDifferent>(recorder.factors().single()).vars)
+    }
+
+    @Test
+    fun `recording past the clause limit should decline while allowing satisfied clauses and refutations`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never, maxClauses = 2, maxClauseLiterals = 16)
+        val a = recorder.allocate()
+        val b = recorder.allocate()
+        val c = recorder.allocate()
+
+        assertTrue(recorder.add(intArrayOf(a)))
+        assertTrue(recorder.add(intArrayOf(b, c)))
+        assertTrue(recorder.add(intArrayOf(a, b)))
+        assertFalse(recorder.add(intArrayOf(a xor 1)))
+        assertFailsWith<RecordedClauseLimitExceeded> {
+            recorder.add(intArrayOf(b xor 1, c xor 1))
+        }
+        assertEquals(2, recorder.factors().size)
+    }
+
+    @Test
+    fun `recording past the clause literal limit should decline while counting only kept literals`() {
+        val recorder = ProblemRecorder(ExecutionControl.Never, maxClauses = 8, maxClauseLiterals = 4)
+        val a = recorder.allocate()
+        val b = recorder.allocate()
+        val c = recorder.allocate()
+        val d = recorder.allocate()
+
+        assertTrue(recorder.add(intArrayOf(a)))
+        assertTrue(recorder.add(intArrayOf(a xor 1, b, c)))
+        assertFailsWith<RecordedClauseLimitExceeded> {
+            recorder.add(intArrayOf(b, c, d))
+        }
+        assertTrue(recorder.add(intArrayOf(d)))
+        assertEquals(3, recorder.factors().size)
     }
 
     private fun numbers(vararg values: Long): List<BigFraction> = values.map { BigFraction.of(it, 1) }

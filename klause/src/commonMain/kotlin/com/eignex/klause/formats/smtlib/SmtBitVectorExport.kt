@@ -217,7 +217,7 @@ private fun holdsSmtWords(commands: List<SExpr>, cancellation: ExecutionControl)
 }
 
 // A query under assumptions ends its script, so it asks what a query after their assertion would.
-private fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
+internal fun withAssumptionsAsserted(commands: List<SExpr>): List<SExpr> = commands.flatMap { command ->
     if (command.headText != "check-sat-assuming") listOf(command)
     else ((command as SExpr.SList).items[1] as SExpr.SList).items.map { smtForm("assert", it) }
 }
