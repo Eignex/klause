@@ -108,6 +108,8 @@ private class SmtScalarExpansion(private val input: SmtReduction, cancellation: 
         return intern(SExpr.Atom("ite"), listOf(intern(SExpr.Atom("and"), domains), value, value))
     }
 
+    override fun callKey(value: Term): Any = value.id
+
     override fun cacheable(value: Term): Boolean = !value.partial
 
     // A constant for a shared value keeps the script from growing with its expansion.

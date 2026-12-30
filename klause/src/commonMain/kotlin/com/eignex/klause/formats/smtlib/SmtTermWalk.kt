@@ -56,6 +56,8 @@ internal abstract class SmtTermWalk<T : Any, S>(
         class Run(val action: () -> Unit, guard: SExpr?) : Work(guard)
     }
 
+    private data class MacroCall<S>(val macro: SmtMacro<S>, val arguments: List<Any>)
+
     // Whether any walked term may contain a `let`, whose bindings then need a sharing analysis.
     private var hasLet = false
 
@@ -65,7 +67,7 @@ internal abstract class SmtTermWalk<T : Any, S>(
 
     private val work = ArrayDeque<Work>()
     private val values = ArrayDeque<T>()
-    private val nullaryMacros = HashMap<SmtMacro<S>, T>()
+    private val cachedMacros = HashMap<MacroCall<S>, T>()
     private var scope = Scope<T>(0, SmtBindingUsage.EMPTY)
 
     // The value of a lexical literal, or `null` when [node] is a symbol.
@@ -82,6 +84,9 @@ internal abstract class SmtTermWalk<T : Any, S>(
 
     // Names a value that is about to be used more than once.
     protected open fun share(value: T): T = value
+
+    // Cache key for a macro argument; subclasses with recursive AST values override this to avoid tree traversal.
+    protected open fun callKey(value: T): Any = value
 
     protected open fun cacheable(value: T): Boolean = true
 
@@ -163,15 +168,29 @@ internal abstract class SmtTermWalk<T : Any, S>(
         }
     }
 
-    // Expands [macro] with [arguments] evaluated in the caller's scope.
+    // Expands [macro] with [arguments] evaluated in the caller's scope, reusing unguarded calls with equal arguments.
     protected fun call(macro: SmtMacro<S>, arguments: List<SExpr>) {
         if (arguments.size != macro.parameters.size) smtUnsupported("wrong macro arity")
+        if (arguments.isEmpty()) return callNullary(macro)
         withOperands(arguments) { evaluated ->
             val bound = evaluated.mapIndexed { index, argument ->
                 val coerced = coerce(argument, macro.sorts[index])
                 if (macro.usage.sharedParams[index]) share(coerced) else coerced
             }
+            val key = if (guard == null) MacroCall(macro, bound.map(::callKey)) else null
+            val cached = key?.let(cachedMacros::get)
+            if (cached != null) {
+                push(if (retainsDomains) retain(cached, evaluated) else cached)
+                return@withOperands
+            }
             retainLater(evaluated)
+            if (key != null) {
+                defer {
+                    val value = share(values.removeLast())
+                    if (cacheable(value)) cachedMacros[key] = value
+                    push(value)
+                }
+            }
             enter(macro)
             bind(macro.parameters, bound)
         }
@@ -181,10 +200,11 @@ internal abstract class SmtTermWalk<T : Any, S>(
     protected fun callNullary(macro: SmtMacro<S>) {
         if (macro.parameters.isNotEmpty()) smtUnsupported("wrong macro arity")
         if (guard == null) {
-            nullaryMacros[macro]?.let { return push(it) }
+            val key = MacroCall(macro, emptyList())
+            cachedMacros[key]?.let { return push(it) }
             defer {
                 val value = share(values.removeLast())
-                if (cacheable(value)) nullaryMacros[macro] = value
+                if (cacheable(value)) cachedMacros[key] = value
                 push(value)
             }
         }

@@ -22,7 +22,7 @@ internal class SmtCapturedModel(
     capture: () -> SmtModelParts,
     private val modelCommands: () -> List<SExpr.SList>,
     private val cancellation: ExecutionControl,
-) : SmtSessionModel {
+) : SmtSessionModel, IncrementalAbstractModel {
     private val parts by lazy(capture)
     private val sourceModel by lazy { SmtSourceModel(parts.declarations) }
     private val fixed by lazy { interpretation(cancellation) }
@@ -52,6 +52,8 @@ internal class SmtCapturedModel(
     override fun render(): String = SExprReader(sourceModel.toSmtLib()).readAll().single().smtText()
     override fun evaluate(term: SExpr): String = fixed.evaluate(term)
     override fun abstractValues(): Map<String, SmtSort> = fixed.abstractValues()
+    override fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int =
+        fixed.syncAbstractValues(synced, accept)
     override fun withRecursiveDefinitions(source: List<SExpr>): SmtSessionModel? =
         fixed.withRecursiveDefinitions(source)
 }

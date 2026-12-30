@@ -28,6 +28,10 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.coroutines.cancellation.CancellationException
 
+internal interface IncrementalAbstractModel {
+    fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int
+}
+
 internal class SmtFixedModel(
     private val source: List<SExpr>,
     private val model: SmtSourceModel,
@@ -36,7 +40,7 @@ internal class SmtFixedModel(
     private val originalSource: SmtSourceSnapshot? = null,
     // Whether the source is a reduced one, whose reductions declared constants of their own.
     private val allowSolverSymbols: Boolean = false,
-) : SmtSessionModel {
+) : SmtSessionModel, IncrementalAbstractModel {
     private class Definition(
         val parameters: List<String>, val declaration: SmtSourceDeclaration, val body: SExpr,
     )
@@ -58,9 +62,23 @@ internal class SmtFixedModel(
     private val constructors = HashSet<String>()
     private val selectors = HashMap<String, List<Pair<String, Int>>>()
     private val authorities = HashMap<SmtValue.Real, ExactRealValue>()
-    private val queryValues = ArrayList<SmtValue>()
+    private val knownAbstractValues = LinkedHashMap<String, SmtSort>()
+    private val abstractValueOrder = ArrayList<Pair<String, SmtSort>>()
+    private val modelCompositeKeys = HashSet<IdentityKey>()
+    private var abstractsInitialized = false
+    private var queryScopeInitialized = false
     private val arithmetic by lazy { smtExactArithmetic(control) }
-    private val sourceScope by lazy { smtSessionScope(source, control, allowSolverSymbols = allowSolverSymbols) }
+    private val sourceScope by lazy {
+        smtSessionScope(source, control, allowSolverSymbols = allowSolverSymbols, trackUndo = !allowSolverSymbols)
+    }
+    private val queryScope by lazy {
+        val scope = if (allowSolverSymbols) smtSessionScope(source, control, trackUndo = true) else sourceScope
+        for ((name, sort) in ensureAbstractValues()) {
+            scope.modelValue(name, sort)
+        }
+        queryScopeInitialized = true
+        scope
+    }
     private val declaredNames by lazy { sourceScope.declarations.map { symbol(it.name) }.toSet() }
     private val schemas: Map<String, SmtSourceDeclaration> by lazy {
         val typed = originalSource?.typed?.symbols.orEmpty().filter { it.definition == null }.map { it.declaration }
@@ -141,23 +159,81 @@ internal class SmtFixedModel(
 
     override fun render(): String = SExprReader(model.toSmtLib()).readAll().single().smtText()
 
-    override fun abstractValues(): Map<String, SmtSort> = buildMap {
+    override fun abstractValues(): Map<String, SmtSort> = ensureAbstractValues()
+
+    override fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int {
+        ensureAbstractValues()
+        for (index in synced until abstractValueOrder.size) {
+            val (name, sort) = abstractValueOrder[index]
+            accept(name, sort)
+        }
+        return abstractValueOrder.size
+    }
+
+    private fun ensureAbstractValues(): Map<String, SmtSort> {
+        if (!abstractsInitialized) {
+            abstractsInitialized = true
+            for ((_, value) in model.values) {
+                recordAbstractValues(value, rememberComposites = true)
+            }
+        }
+        return knownAbstractValues
+    }
+
+    private fun recordAbstractValues(root: SmtValue, rememberComposites: Boolean = false) {
+        when (root) {
+            is SmtValue.Boolean, is SmtValue.Integer, is SmtValue.Real, is SmtValue.BitVector -> return
+            is SmtValue.Uninterpreted -> {
+                recordAbstractIdentity(root.identity, root.sort)
+                return
+            }
+            else -> Unit
+        }
+        val rootKey = IdentityKey(root)
+        if (!rememberComposites && rootKey in modelCompositeKeys) return
         val work = ArrayDeque<SmtValue>()
-        model.values.forEach { work += it.second }
-        work.addAll(queryValues)
+        val visited = HashSet<IdentityKey>()
+        work.addLast(root)
         while (work.isNotEmpty()) {
+            checkpoint()
             val value = work.removeLast()
-            if (value is SmtValue.Uninterpreted) put(symbol(value.identity), value.sort)
-            work.addAll(value.parts())
+            when (value) {
+                is SmtValue.Boolean, is SmtValue.Integer, is SmtValue.Real, is SmtValue.BitVector -> continue
+                is SmtValue.Uninterpreted -> recordAbstractIdentity(value.identity, value.sort)
+                else -> {
+                    val key = IdentityKey(value)
+                    if (!rememberComposites && key in modelCompositeKeys) continue
+                    if (!visited.add(key)) continue
+                    if (rememberComposites) modelCompositeKeys.add(key)
+                    work.addAll(value.parts())
+                }
+            }
+        }
+    }
+
+    private fun recordAbstractIdentity(identity: String, sort: SmtSort) {
+        val name = symbol(identity)
+        val previous = knownAbstractValues.put(name, sort)
+        if (previous != sort) {
+            abstractValueOrder.add(name to sort)
+            if (queryScopeInitialized) queryScope.modelValue(name, sort)
         }
     }
 
     override fun evaluate(term: SExpr): String = interruptible {
-        val query = prepareSmtSessionQueries(source, listOf(term), control, abstractValues())
-        val closed = sorted(smtWithDefinitions(query.terms.single(), query.definitions), query.scope)
-            ?: unavailable("query is not a closed well-sorted term")
+        val scope = queryScope
+        val mark = scope.mark()
+        val closed = try {
+            scope.withActiveModelValues {
+                val query = prepareSmtSessionQueries(scope, listOf(term), control)
+                sorted(smtWithDefinitions(query.terms.single(), query.definitions), scope)
+                    ?: unavailable("query is not a closed well-sorted term")
+            }
+        } finally {
+            scope.rollback(mark)
+        }
         val value = coerce(evaluateValue(closed), closed.sort)
-        queryValues += value
+        recordAbstractValues(value)
         value.toSmtLib()
     }
 

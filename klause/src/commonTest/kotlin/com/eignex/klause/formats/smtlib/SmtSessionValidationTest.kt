@@ -303,4 +303,89 @@ class SmtSessionValidationTest {
         assertTrue(replies[0].startsWith("(error "))
         assertEquals("sat", replies[1])
     }
+
+    @Test
+    fun `large get value batches over many declarations should stay within a linear work budget`() {
+        val count = 200
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 60_000L }, WorkMeter { work += it })
+        val replies = ArrayList<String>()
+        val sourceCommands = buildList {
+            for (i in 0 until count) {
+                add(SExpr.SList(listOf(SExpr.Atom("declare-const"), SExpr.Atom("x$i"), SExpr.Atom("Int"))))
+            }
+        }
+        val entries = List(count) { i ->
+            SmtSourceDeclaration("x$i", emptyList(), SmtSort.Int) to SmtValue.Integer(i.toString())
+        }
+        val unread = object : SmtModelValues {
+            override fun checkpoint(units: Long) = Unit
+            override fun boolean(name: String): Boolean = error(name)
+            override fun integer(name: String): String = error(name)
+            override fun real(name: String): String = error(name)
+            override fun value(name: String): SmtValue = error(name)
+        }
+        val session = SmtLibSession.forSnapshots({
+            SmtSessionResult("sat", SmtFixedModel(sourceCommands, SmtSourceModel(entries), unread, control))
+        }, replies::add, control)
+        val script = buildString {
+            appendLine("(set-option :produce-models true)")
+            for (i in 0 until count) appendLine("(declare-const x$i Int)")
+            appendLine("(check-sat)")
+            append("(get-value (")
+            for (i in 0 until count) append(" x$i")
+            appendLine("))")
+            for (i in 0 until 50) appendLine("(get-value (x$i))")
+        }
+
+        session.execute(SExprReader(script))
+
+        assertEquals(52, replies.size)
+        assertEquals("sat", replies[0])
+        assertTrue(replies[1].startsWith("((x0 0) (x1 1)"))
+        assertEquals("((x49 49))", replies.last())
+        assertTrue(work < 60_000L)
+    }
+
+    @Test
+    fun `model abstract values and query definitions should invalidate when the model changes`() {
+        val sort = SmtSort.Uninterpreted("U")
+        var checkIndex = 0
+        val replies = sessionReplies("""
+            (set-option :produce-models true)
+            (declare-sort U 0)
+            (declare-const a U)
+            (push 1)
+            (check-sat)
+            (get-value ((! (= @u0 a) :named same_u0)))
+            (get-value (same_u0))
+            (pop 1)
+            (check-sat)
+            (get-value (@u0))
+            (get-value (same_u0))
+            (get-value (@u1))
+            (assert (= a a))
+            (check-sat)
+            (get-value (@u1))
+            (get-value (@u2))
+        """.trimIndent()) {
+            val id = "@u${checkIndex++}"
+            object : SmtSessionModel {
+                override fun render(): String = "()"
+                override fun evaluate(term: SExpr): String = id
+                override fun abstractValues(): Map<String, SmtSort> = mapOf(id to sort)
+            }
+        }
+
+        assertEquals("sat", replies[0])
+        assertEquals("(((! (= @u0 a) :named same_u0) @u0))", replies[1])
+        assertEquals("((same_u0 @u0))", replies[2])
+        assertEquals("sat", replies[3])
+        assertTrue(replies[4].startsWith("(error "))
+        assertTrue(replies[5].startsWith("(error "))
+        assertEquals("((@u1 @u1))", replies[6])
+        assertEquals("sat", replies[7])
+        assertTrue(replies[8].startsWith("(error "))
+        assertEquals("((@u2 @u2))", replies[9])
+    }
 }

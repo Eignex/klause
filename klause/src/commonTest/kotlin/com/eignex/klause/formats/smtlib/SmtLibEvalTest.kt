@@ -96,4 +96,80 @@ class SmtLibEvalTest {
         assertTrue(work < 50_000L)
         assertIs<OpenTheoryResult.Sat>(source.solveSource())
     }
+
+    @Test
+    fun `parameterized boolean definitions forming a deep diamond should stay linear`() {
+        val depth = 26
+        fun script(extra: String = "") = buildString {
+            appendLine("(declare-const b Bool)")
+            appendLine("(define-fun f0 ((x Bool)) Bool (not x))")
+            for (i in 1..depth) appendLine("(define-fun f$i ((x Bool)) Bool (and (f${i - 1} x) (f${i - 1} x)))")
+            appendLine("(assert (f$depth b))")
+            if (extra.isNotEmpty()) appendLine(extra)
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val satSource = admitSmt(script(), cancellation = control)
+        val unsatSource = admitSmt(script("(assert b)"), cancellation = control)
+
+        assertTrue(work < 50_000L)
+        assertIs<OpenTheoryResult.Sat>(satSource.solveSource())
+        assertIs<OpenTheoryResult.Unsat>(unsatSource.solveSource())
+    }
+
+    @Test
+    fun `parameterized arithmetic definitions with ite and real promotion should share repeated calls`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(declare-const x Int)")
+            appendLine("(declare-const r Real)")
+            appendLine("(define-fun step ((a Int)) Int (ite (= a 0) 1 2))")
+            appendLine("(define-fun g0 ((a Int)) Int (step a))")
+            for (i in 1..depth) appendLine("(define-fun g$i ((a Int)) Int (ite (= (g${i - 1} a) 1) (g${i - 1} a) 2))")
+            appendLine("(assert (= (g$depth x) 1))")
+            appendLine("(assert (= r (+ (g$depth x) 0.5)))")
+            appendLine("(assert (= r 1.5))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 100_000L }, WorkMeter { work += it })
+
+        val source = admitSmt(script, cancellation = control)
+
+        assertTrue(work < 100_000L)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
+    }
+
+    @Test
+    fun `parameterized helper caching should distinguish shadowed arguments and caller scopes`() {
+        val source = admitSmt(
+            """
+                (declare-const x Int)
+                (define-fun addx ((p Int)) Int (+ x p))
+                (assert (= x 1))
+                (assert (let ((x 2)) (= (+ (addx x) (addx 3) (addx 2)) 10)))
+                (assert (= (addx x) 2))
+            """.trimIndent(),
+        )
+
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
+    }
+
+    @Test
+    fun `parameterized definitions forming a deep diamond should stay linear in polynomial lowering`() {
+        val depth = 26
+        val script = buildString {
+            appendLine("(declare-const x Real)")
+            appendLine("(define-fun p0 ((v Real)) Real (* v v))")
+            for (i in 1..depth) appendLine("(define-fun p$i ((v Real)) Real (- (p${i - 1} v) (* 0.5 (p${i - 1} v))))")
+            appendLine("(assert (> (p$depth x) 0.0))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 50_000L }, WorkMeter { work += it })
+
+        val source = admitSmt(script, cancellation = control)
+
+        assertTrue(work < 50_000L)
+        assertIs<OpenTheoryResult.Sat>(source.solveSource())
+    }
 }
