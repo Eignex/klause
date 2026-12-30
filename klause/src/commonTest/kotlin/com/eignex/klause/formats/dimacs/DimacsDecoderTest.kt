@@ -227,19 +227,28 @@ class DimacsDecoderTest {
         val ready = assertIs<DeferredSourceOutcome.Ready>(parsed.prepare(settings))
         val weighted = assertNotNull(ready.attachment.weightedClauses)
         assertEquals(BigFraction.ONE, weighted.evaluateCost(Sample(booleanArrayOf(false, false), longArrayOf())))
-        val dropped = assertIs<DeferredSourceOutcome.Ready>(
-            WcnfDocument(
-                numOriginalBoolVars = 2,
-                hardClauses = emptyList(),
-                softClauses = listOf(
-                    WeightedCnfClause(0L, intArrayOf(Lit.make(0, true))),
-                    WeightedCnfClause(2L, intArrayOf(Lit.make(1, true), Lit.make(1, false))),
-                ),
-                triviallyUnsat = false,
-                fixedCost = 0L,
-            ).prepare(settings),
+    }
+
+    @Test
+    fun `zero weight and tautological soft clauses should be dropped without activating variables`() {
+        val settings = KlauseConfig.current.problemSettings()
+        val doc = WcnfDocument(
+            numOriginalBoolVars = 2,
+            hardClauses = emptyList(),
+            softClauses = listOf(
+                WeightedCnfClause(0L, intArrayOf(Lit.make(0, true))),
+                WeightedCnfClause(2L, intArrayOf(Lit.make(1, true), Lit.make(1, false))),
+            ),
+            triviallyUnsat = false,
+            fixedCost = 0L,
         )
-        assertEquals(0, assertNotNull(dropped.attachment.weightedClauses).problem.numBoolVars)
+
+        val ready = assertIs<DeferredSourceOutcome.Ready>(doc.prepare(settings))
+        val weighted = assertNotNull(ready.attachment.weightedClauses)
+
+        assertEquals(0, weighted.numSoftClauses)
+        assertEquals(0, weighted.problem.numBoolVars)
+        assertEquals(BigFraction.ZERO, weighted.evaluateCost(Sample(booleanArrayOf(false, false), longArrayOf())))
     }
 
     @Test

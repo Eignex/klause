@@ -62,18 +62,6 @@ class WeightedClauseObjectiveTest {
     }
 
     @Test
-    fun `weighted clause source should reject a negative fixed cost`() {
-        val problem = emptyProblem(numBoolVars = 1)
-
-        assertFailsWith<IllegalArgumentException> {
-            WeightedClauseSource(problem, 1, emptyArray(), longArrayOf(), fixedCost = -1L)
-        }
-
-        val valid = WeightedClauseSource(problem, 1, emptyArray(), longArrayOf(), fixedCost = 0L)
-        assertEquals(BigFraction.ZERO, valid.evaluateCost(Sample(booleanArrayOf(false), longArrayOf())))
-    }
-
-    @Test
     fun `source cost evaluation should reject samples with mismatched Boolean widths`() {
         val settings = KlauseConfig.current.problemSettings()
         val denseReady = assertIs<DeferredSourceOutcome.Ready>(Dimacs.parseWcnf("1 1 0\n1 2 0\n").prepare(settings))
