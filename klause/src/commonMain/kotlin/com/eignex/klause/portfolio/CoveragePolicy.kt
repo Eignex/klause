@@ -88,8 +88,8 @@ internal class CoveragePolicy(
         val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
         armWork[arm] += charge
         chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
-        pendingIncompleteArm = if (workers[arm].family.observable && !failed && !claim.preparing &&
-            !claim.turnCapped && claim.fault == null
+        pendingIncompleteArm = if (workers[arm].family.observable && arm !in settings.incumbentProbeArms &&
+            !failed && !claim.preparing && !claim.turnCapped && claim.fault == null
         ) {
             arm
         } else {
@@ -160,9 +160,12 @@ internal class CoveragePolicy(
                 if (workers[arm].family.observable) incomplete += spent
             }
         }
-        if (!hasCompleteProofPeer || total <= 0.0 || incomplete <= cap * total) return eligible
+        val lag = if (workScheduled) baseSliceWork.toDouble()
+        else settings.slices.probeMillis.milliseconds.inWholeNanoseconds.toDouble()
+        if (!hasCompleteProofPeer || total <= lag || incomplete <= cap * total) return eligible
         val filtered = eligible.filter {
             !workers[it].family.observable || armWork[it] == 0.0 ||
+                it in settings.incumbentProbeArms ||
                 minShares.getOrElse(it) { 0.0 } > 0.0 ||
                 (incumbentElapsed == null && preIncumbentShares.getOrElse(it) { 0.0 } > 0.0)
         }

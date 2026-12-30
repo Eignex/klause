@@ -187,7 +187,9 @@ class CoveragePolicyTest {
                 elapsed[0] += 100L
                 clock += 100.milliseconds
             }),
-            trackingWorker("ls", 1, ls).also { it.family = ArmFamily.LocalSearch },
+            PortfolioWorker.ofMinimize("ls", 1, countsInstructions = true, resumable = { ls }) { _, _, _, _ ->
+                error("the retained handle must resume")
+            },
         )
 
         Portfolio(workers, fixedBandit(2, 1), reseedStaleThreshold = 0).also {
