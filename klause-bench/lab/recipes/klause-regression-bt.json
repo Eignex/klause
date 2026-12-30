@@ -1,12 +1,11 @@
 {
-  "name": "klause-reference-ls",
-  "description": "Daily local-search check on the rebalanced 500-case reference-v3 cohort at 60 s, to track the LS engine on its own.",
+  "name": "klause-regression-bt",
+  "description": "Daily backtracking check on the rebalanced 500-case reference-v3 cohort at 60 s, to track the CP engine on its own.",
   "base": {},
   "tags": [
     "local"
   ],
-  "priority": 0,
-  "confirm": true,
+  "priority": -2,
   "repository": "Eignex/klause",
   "bench": {
     "manifest": "klause-bench/lab/bench.json",
@@ -15,7 +14,7 @@
       "parameters": {
         "selections": "[{\"set\":\"reference-v3\"}]",
         "timeout-ms": "60000",
-        "engines": "ls"
+        "engines": "cp"
       }
     },
     "referenceFilters": {}

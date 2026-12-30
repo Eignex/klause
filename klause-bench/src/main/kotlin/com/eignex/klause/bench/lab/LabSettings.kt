@@ -49,6 +49,11 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
         require(comparisonSeries.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")))
         require(selections.all { it.isNotEmpty() && it.keys.all { key -> key in SELECTORS } })
+        for (selection in selections) {
+            for (key in listOf("max", "per-family")) selection[key]?.let { require(it.toInt() > 0) }
+            selection["seed"]?.toLong()
+            selection["shard"]?.let(::parseShard)
+        }
         val unknown = parameters.keys.filterNot {
             it in SELECTORS || it in OPTIONS || it.startsWith("param.") || it.startsWith("tune.")
         }
@@ -69,6 +74,7 @@ internal data class LabSettings(val parameters: Map<String, String>) {
         }
         for (key in listOf("max", "per-family")) parameters[key]?.let { require(it.toInt() > 0) }
         parameters["seed"]?.toLong()
+        parameters["shard"]?.let(::parseShard)
         parameters.filterKeys { it.startsWith("param.") }.forEach { (key, value) ->
             require(key !in setOf("param.source-validation", "param.source-validation-gzip")) {
                 "$key is a lab control; use bench.sourceValidation outside bench.request.parameters"
@@ -160,12 +166,25 @@ internal data class LabSettings(val parameters: Map<String, String>) {
             return setOf("platform:$platform", "arch:$architecture")
         }
 
+        internal fun parseShard(spec: String): Pair<Int, Int> {
+            val parts = spec.split('/')
+            require(parts.size == 2) { "shard must have form <index>/<count> (1-based), got '$spec'" }
+            val index = parts[0].toIntOrNull()
+            val count = parts[1].toIntOrNull()
+            require(index != null && count != null && count >= 2 && index in 1..count) {
+                "shard must have form <index>/<count> with count >= 2 and 1 <= index <= count, got '$spec'"
+            }
+            return index to count
+        }
+
         private const val DEFAULT_HEAP_MIB = 2560L
         private const val MIN_HEAP_MIB = 512L
         private const val HEADROOM_MIB = 512L
         private const val MIN_MEMORY_MIB = MIN_HEAP_MIB + HEADROOM_MIB
         private val PASSED_THROUGH = setOf("lp", "presolve", "exact", "verbose", "jvm-tier")
-        val SELECTORS = setOf("suite", "set", "name", "category", "tag", "kind", "per-family", "seed", "max", "balance")
+        val SELECTORS = setOf(
+            "suite", "set", "name", "category", "tag", "kind", "per-family", "seed", "max", "balance", "shard",
+        )
         private val OPTIONS = setOf(
             "input-only", "selections", "engines", "solver-seeds", "repeats", "cpus", "memory-mib", "timeout-ms", "lp",
             "presolve", "exact", "debug", "verbose", "measurement", "heap-mib", "gc", "compile-timeout-sec",

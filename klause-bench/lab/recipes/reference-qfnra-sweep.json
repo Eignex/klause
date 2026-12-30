@@ -1,6 +1,6 @@
 {
   "name": "reference-qfnra-sweep",
-  "description": "QF_NRA references for the regression schedules and sweep sets: Z3 and cvc5 at 60 s on one core, the budget the klause-reference schedules run at, over the frozen polynomial-real suites (beside the 10 s Z3 baseline of reference-qfnra) and up to 100 per family of the SMT-LIB QF_NRA archive.",
+  "description": "QF_NRA references for the regression schedules and sweep sets: Z3 and cvc5 at 60 s on one core, the budget the klause-regression schedules run at, over the frozen polynomial-real suites (beside the 10 s Z3 baseline of reference-qfnra) and up to 100 per family of the SMT-LIB QF_NRA archive.",
   "base": {
     "backend": "reference",
     "timeout": "60000"
