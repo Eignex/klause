@@ -489,4 +489,223 @@ class FlatLearnedClauseStoreTest {
         assertEquals(24, store.size)
         assertTrue(permanentIds.none(store::isRetired))
     }
+
+    @Test
+    fun `sparse duplicate detection should scale linearly in clause length`() {
+        fun duplicateWork(len: Int): Long {
+            var work = 0L
+            val store = FlatLearnedClauseStore(0, WorkMeter { work += it })
+            val clause = IntArray(len) { if (it == len - 1) LEARNED_MAX_DENSE_EQ_LITERAL else it * 2 }
+            assertTrue(store.add(clause, lbd = 4) >= 0)
+            val reversed = clause.reversedArray()
+            work = 0L
+            assertEquals(-1, store.add(reversed, lbd = 4))
+            assertEquals(1, store.size)
+            return work
+        }
+
+        val smallLen = 400
+        val largeLen = 3_200
+        val smallWork = duplicateWork(smallLen)
+        val largeWork = duplicateWork(largeLen)
+
+        assertTrue(largeWork < smallWork * 16L)
+        assertTrue(largeWork < largeLen.toLong() * 10L)
+    }
+
+    @Test
+    fun `sparse duplicate detection should preserve literal multiplicities`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val sparse = LEARNED_MAX_DENSE_EQ_LITERAL
+
+        assertTrue(store.add(intArrayOf(sparse, sparse, 2, 4), lbd = 2) >= 0)
+        assertEquals(-1, store.add(intArrayOf(4, sparse, 2, sparse), lbd = 2))
+        assertTrue(store.add(intArrayOf(sparse, 2, 2, 4), lbd = 2) >= 0)
+        assertTrue(store.add(intArrayOf(sparse, sparse, 2, 6), lbd = 2) >= 0)
+
+        assertTrue(store.add(intArrayOf(0, 0, 2, 4), lbd = 2) >= 0)
+        assertEquals(-1, store.add(intArrayOf(4, 0, 2, 0), lbd = 2))
+        assertTrue(store.add(intArrayOf(0, 2, 2, 4), lbd = 2) >= 0)
+
+        assertTrue(store.add(intArrayOf(-2, 0, 2), lbd = 2) >= 0)
+        assertEquals(-1, store.add(intArrayOf(2, -2, 0), lbd = 2))
+        assertTrue(store.add(intArrayOf(-2, 0, 4), lbd = 2) >= 0)
+    }
+
+    @Test
+    fun `stopped sparse comparison should leave the store unchanged and succeed on retry`() {
+        var remaining = Long.MAX_VALUE
+        val store = FlatLearnedClauseStore(0, WorkMeter {
+            remaining -= it
+            if (remaining < 0L) throw SharedReclamationBudget.Stopped()
+        })
+        val len = 1_500
+        val clause = IntArray(len) { if (it == 0) LEARNED_MAX_DENSE_EQ_LITERAL else it * 2 }
+        assertTrue(store.add(clause, lbd = 4) >= 0)
+        val reversed = clause.reversedArray()
+
+        remaining = len.toLong() + 200L
+        assertFailsWith<SharedReclamationBudget.Stopped> { store.add(reversed, lbd = 4) }
+        assertEquals(1, store.size)
+
+        remaining = len.toLong() * 10L
+        assertEquals(-1, store.add(reversed, lbd = 4))
+        assertEquals(1, store.size)
+    }
+
+    @Test
+    fun `rechecking ternary clauses sharing a falsified watch should keep all watches sound`() {
+        var work = 0L
+        val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { work += it })
+        val setupHost = TrailWatchHost()
+        val count = 1_500
+        val shared = 0
+        val ids = IntArray(count) { i ->
+            val a = (2 * i + 2) * 2
+            val b = (2 * i + 3) * 2
+            store.add(intArrayOf(shared, a, b), lbd = 3).also {
+                assertIs<ComponentResult.Consistent>(store.attach(it, setupHost))
+            }
+        }
+        val tailBinaryLit = (2 * count + 10) * 2
+        val tailBinary = store.add(intArrayOf(shared, tailBinaryLit), lbd = 2)
+        assertIs<ComponentResult.Consistent>(store.attach(tailBinary, setupHost))
+
+        val recheckHost = TrailWatchHost()
+        recheckHost.assignLiteral(shared xor 1)
+        work = 0L
+        for (id in ids) {
+            val before = work
+            assertIs<ComponentResult.Consistent>(store.recheck(id, recheckHost))
+            assertTrue(work - before < 32L)
+        }
+        assertTrue(work < count.toLong() * 32L)
+
+        assertImplied(store, shared, setOf(tailBinaryLit))
+        for (idx in intArrayOf(0, count / 2, count - 1)) {
+            val a = (2 * idx + 2) * 2
+            val b = (2 * idx + 3) * 2
+            val hostA = TrailWatchHost()
+            hostA.assignLiteral(shared xor 1)
+            hostA.assignLiteral(a xor 1)
+            assertIs<ComponentResult.Consistent>(store.propagate(a, hostA, hostA.trail))
+            assertEquals(listOf(b), hostA.impliedLiterals)
+
+            val hostB = TrailWatchHost()
+            hostB.assignLiteral(shared xor 1)
+            hostB.assignLiteral(b xor 1)
+            assertIs<ComponentResult.Consistent>(store.propagate(b, hostB, hostB.trail))
+            assertEquals(listOf(a), hostB.impliedLiterals)
+        }
+    }
+
+    @Test
+    fun `recheck should keep watch positions aligned across watch moves swaps duplicates and reclamation`() {
+        val store = FlatLearnedClauseStore(glueLbd = 0)
+        val setupHost = TrailWatchHost()
+        val sparse = MAX_DENSE_CLAUSE_LITERAL + 4
+
+        // Cover single-watch replacement (keeping slot 0 or slot 1), double-watch replacement,
+        // binary swap, duplicate literals, and sparse watch removal.
+        val keep0 = store.add(intArrayOf(2, 0, 10), lbd = 4)
+        val keep1 = store.add(intArrayOf(0, 4, 12), lbd = 4)
+        val bothMove = store.add(intArrayOf(0, 6, 14, 16), lbd = 4)
+        val binarySwap = store.add(intArrayOf(0, 18), lbd = 1)
+        val dupClause = store.add(intArrayOf(0, 0, 20, 22), lbd = 1)
+        val sparseClause = store.add(intArrayOf(sparse, 24, 26), lbd = 1)
+        val liveIds = intArrayOf(keep0, keep1, bothMove, binarySwap, dupClause, sparseClause)
+        for (id in liveIds) assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+        // Move live clauses across LBD buckets and promote to permanent before rechecking their watches.
+        store.noteUsedInConflict(keep0, setupHost)
+        store.addPermanent(intArrayOf(0, 4, 12), lbd = 4)
+        store.noteUsedInConflict(bothMove, setupHost)
+
+        val retireBudget = unboundedBudget()
+        repeat(LEARNED_COMPACTION_MIN_RETIRED) { i ->
+            val id = store.add(intArrayOf(0, (i + 100) * 2), lbd = 4)
+            assertIs<ComponentResult.Consistent>(store.attach(id, setupHost))
+            store.retire(id, retireBudget)
+        }
+
+        val host = TrailWatchHost()
+        host.assignLiteral(1) // falsify 0
+        host.assignLiteral(7) // falsify 6
+        host.assignLiteral(sparse xor 1) // falsify sparse
+        for (id in liveIds) assertIs<ComponentResult.Consistent>(store.recheck(id, host))
+
+        var rounds = 0
+        while (store.shouldReclaim() && rounds < 200) {
+            stepReclamation(store, allowance = 64L)
+            rounds++
+        }
+        assertFalse(store.reclaimActive)
+
+        assertImplied(store, 0, setOf(18))
+        assertImplied(store, sparse, emptySet())
+
+        val verifyKeep0 = TrailWatchHost()
+        verifyKeep0.assignLiteral(1)
+        verifyKeep0.assignLiteral(11)
+        assertIs<ComponentResult.Consistent>(store.propagate(10, verifyKeep0, verifyKeep0.trail))
+        assertEquals(listOf(2), verifyKeep0.impliedLiterals)
+
+        val verifyBoth = TrailWatchHost()
+        verifyBoth.assignLiteral(1)
+        verifyBoth.assignLiteral(7)
+        verifyBoth.assignLiteral(15)
+        assertIs<ComponentResult.Consistent>(store.propagate(14, verifyBoth, verifyBoth.trail))
+        assertEquals(listOf(16), verifyBoth.impliedLiterals)
+
+        val verifyDup = TrailWatchHost()
+        verifyDup.assignLiteral(1)
+        verifyDup.assignLiteral(21)
+        assertIs<ComponentResult.Consistent>(store.propagate(20, verifyDup, verifyDup.trail))
+        assertEquals(listOf(22), verifyDup.impliedLiterals)
+
+        val verifySparse = TrailWatchHost()
+        verifySparse.assignLiteral(sparse xor 1)
+        verifySparse.assignLiteral(25)
+        assertIs<ComponentResult.Consistent>(store.propagate(24, verifySparse, verifySparse.trail))
+        assertEquals(listOf(26), verifySparse.impliedLiterals)
+    }
+
+    @Test
+    fun `cancelled or work stopped recheck should leave existing watches intact for retry`() {
+        var remaining = Long.MAX_VALUE
+        val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter {
+            remaining -= it
+            if (remaining < 0L) throw SharedReclamationBudget.Stopped()
+        })
+        val setupHost = TrailWatchHost()
+        val wideLen = 4 * CANCELLATION_POLL_MAX_INTERVAL
+        val wideLits = IntArray(wideLen) { it * 2 }
+        val wideId = store.add(wideLits, lbd = 4)
+        val ternaryId = store.add(intArrayOf(0, 10_000, 10_002), lbd = 3)
+        assertIs<ComponentResult.Consistent>(store.attach(wideId, setupHost))
+        assertIs<ComponentResult.Consistent>(store.attach(ternaryId, setupHost))
+
+        val host = TrailWatchHost()
+        host.assignLiteral(1) // falsify literal 0
+
+        // Cancellation mid-orderWatches returns Indeterminate and keeps original watches untouched.
+        var polls = 0
+        assertIs<ComponentResult.Indeterminate>(store.recheck(wideId, host, cancelled = { ++polls >= 1 }))
+        assertEquals(1, polls)
+
+        // Work stop during recheck leaves ternary watches intact so retry completes cleanly.
+        remaining = 1L
+        assertFailsWith<SharedReclamationBudget.Stopped> { store.recheck(ternaryId, host) }
+        remaining = Long.MAX_VALUE
+
+        // Retrying both succeeds and moves their watches off literal 0.
+        assertIs<ComponentResult.Consistent>(store.recheck(wideId, host))
+        assertIs<ComponentResult.Consistent>(store.recheck(ternaryId, host))
+        assertImplied(store, 0, emptySet())
+
+        val verifyTernary = TrailWatchHost()
+        verifyTernary.assignLiteral(1)
+        verifyTernary.assignLiteral(10_001)
+        assertIs<ComponentResult.Consistent>(store.propagate(10_000, verifyTernary, verifyTernary.trail))
+        assertEquals(listOf(10_002), verifyTernary.impliedLiterals)
+    }
 }

@@ -55,7 +55,7 @@ internal abstract class WatchedLiteralPool(
 
     protected open fun physical(index: Int): Int = index
 
-    protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean) {
+    protected fun addWatch(literal: Int, blocker: Int, clause: Int, binary: Boolean): Int {
         val list = if (literal in 0 until denseLimit) {
             if (literal >= denseWatches.size) {
                 val nextSize = maxOf(literal + 1, denseWatches.size * 2, LEARNED_INITIAL_WATCH_TABLE_SIZE)
@@ -66,28 +66,63 @@ internal abstract class WatchedLiteralPool(
         } else {
             checkNotNull(sparseList(literal, create = true))
         }
+        val pos = list.size
         list.add(packWatch(blocker, clause, binary))
+        return pos
     }
 
     // Among falsified literals the deepest is preferred: it is unassigned first, so the watch stays
-    // valid after a backjump.
-    protected inline fun orderWatches(start: Int, end: Int, host: ClauseWatchHost, charge: (Long) -> Unit) {
-        val slots = minOf(2, end - start)
-        for (slot in 0 until slots) {
-            var best = start + slot
-            var bestRank = watchRank(literalPool[physical(best)], host)
-            for (candidate in start + slot + 1 until end) {
-                charge(1L)
-                val rank = watchRank(literalPool[physical(candidate)], host)
-                if (rank > bestRank) {
-                    best = candidate
-                    bestRank = rank
-                }
+    // valid after a backjump. Leaves [literalPool] unchanged if [stopped] interrupts or [charge] throws.
+    protected inline fun orderWatches(
+        start: Int,
+        end: Int,
+        host: ClauseWatchHost,
+        stopped: () -> Boolean = { false },
+        charge: (Long) -> Unit,
+    ): Boolean {
+        if (end - start <= 1) return true
+        var steps = 0
+        var best0 = start
+        var best0Rank = watchRank(literalPool[physical(start)], host)
+        for (candidate in start + 1 until end) {
+            if (++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                if (stopped()) return false
+                steps = 1
             }
-            val swapped = literalPool[physical(start + slot)]
-            literalPool[physical(start + slot)] = literalPool[physical(best)]
-            literalPool[physical(best)] = swapped
+            charge(1L)
+            val rank = watchRank(literalPool[physical(candidate)], host)
+            if (rank > best0Rank) {
+                best0 = candidate
+                best0Rank = rank
+            }
         }
+        var best1 = start + 1
+        var best1Rank = watchRank(literalPool[physical(if (best1 == best0) start else best1)], host)
+        for (candidate in start + 2 until end) {
+            if (++steps > CANCELLATION_POLL_MAX_INTERVAL) {
+                if (stopped()) return false
+                steps = 1
+            }
+            charge(1L)
+            val source = if (candidate == best0) start else candidate
+            val rank = watchRank(literalPool[physical(source)], host)
+            if (rank > best1Rank) {
+                best1 = candidate
+                best1Rank = rank
+            }
+        }
+        swapLiterals(start, best0)
+        swapLiterals(start + 1, best1)
+        return true
+    }
+
+    protected fun swapLiterals(a: Int, b: Int) {
+        if (a == b) return
+        val pa = physical(a)
+        val pb = physical(b)
+        val tmp = literalPool[pa]
+        literalPool[pa] = literalPool[pb]
+        literalPool[pb] = tmp
     }
 
     // A stopped scan may leave holes between the compacted prefix and the unread suffix.
@@ -129,6 +164,9 @@ internal abstract class WatchedLiteralPool(
         conflict: (Int) -> ComponentResult,
         scan: WatchScan? = null,
         stopped: () -> Boolean = { false },
+        onSwapWatches: (Int, Int) -> Unit = { _, _ -> },
+        onWatchReplaced: (Int, Int) -> Unit = { _, _ -> },
+        onWatchMoved: (Long, Int, Int) -> Unit = { _, _, _ -> },
     ): ComponentResult {
         val resume = scan?.list === watching
         var source = if (resume) checkNotNull(scan).source else 0
@@ -161,6 +199,7 @@ internal abstract class WatchedLiteralPool(
                 if (literalPool[physical(start)] == falsified) {
                     literalPool[physical(start)] = literalPool[physical(start + 1)]
                     literalPool[physical(start + 1)] = falsified
+                    onSwapWatches(clause, source)
                 }
                 val other = literalPool[physical(start)]
                 val otherTruth = if (other == blocker) blockerTruth else truth(other)
@@ -181,7 +220,8 @@ internal abstract class WatchedLiteralPool(
                         literalPool[physical(start + 1)] = moved
                         literalPool[physical(position)] = falsified
                         charge(2L)
-                        addWatch(moved, blocker = other, clause = clause, binary = false)
+                        val addedPos = addWatch(moved, blocker = other, clause = clause, binary = false)
+                        onWatchReplaced(clause, addedPos)
                         if (scan != null) watching[source] = DEAD_WATCH
                         source++
                         offset = 0
@@ -194,7 +234,10 @@ internal abstract class WatchedLiteralPool(
                 return scan.pause(watching, source, target)
             }
             if (target != source || retained != entry) watching[target] = retained
-            if (scan != null && target != source) watching[source] = DEAD_WATCH
+            if (target != source) {
+                onWatchMoved(retained, source, target)
+                if (scan != null) watching[source] = DEAD_WATCH
+            }
             target++
             source++
             offset = 0
@@ -207,8 +250,11 @@ internal abstract class WatchedLiteralPool(
                     steps = 1
                 }
                 charge(1L)
-                watching[target++] = watching[source]
+                val movedEntry = watching[source]
+                watching[target] = movedEntry
+                onWatchMoved(movedEntry, source, target)
                 if (scan != null) watching[source] = DEAD_WATCH
+                target++
                 source++
             }
             watching.truncateTo(target)
