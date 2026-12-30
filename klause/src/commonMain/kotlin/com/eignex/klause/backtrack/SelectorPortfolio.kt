@@ -1,9 +1,14 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.IntConflictLiteralSelector
+import com.eignex.klause.backtrack.selector.IntConflictLiteralValuePolicy
 import com.eignex.klause.backtrack.selector.PrimitiveUnassignSelector
 import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.allowsIntConflictLiteralBranching
+import com.eignex.klause.backtrack.selector.asIntConflictLiteralSelector
+import com.eignex.klause.backtrack.selector.guidedIntValueOrNull
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.backtrack.selector.primitiveUnassign
@@ -11,6 +16,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.IntBranchChoice
+import com.eignex.klause.solver.search.IntConflictLiteralBuffer
+import com.eignex.klause.solver.search.IntLiteralOpenPredicate
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
 import com.eignex.kumulant.bandit.univariate.UCB1
@@ -48,11 +56,21 @@ internal class SelectorPortfolio(
 
     val current: Arm get() = arms[currentArm]
 
-    val variableSelector: VariableSelector = object : VariableSelector, SelectorNeeds, PrimitiveUnassignSelector {
+    val variableSelector: VariableSelector = object :
+        VariableSelector,
+        SelectorNeeds,
+        PrimitiveUnassignSelector,
+        IntConflictLiteralSelector {
         private val trackingArms: Array<VariableSelector> =
             arms.mapNotNull { it.variableSelector.takeIf(VariableSelector::tracksUnassign) }.toTypedArray()
         private val trackingPrimitives: Array<PrimitiveUnassignSelector> =
             Array(trackingArms.size) { trackingArms[it].primitiveUnassign() }
+
+        private val literalArms: Array<IntConflictLiteralSelector?> =
+            Array(arms.size) { arms[it].variableSelector.asIntConflictLiteralSelector() }
+
+        override val supportsIntConflictLiterals: Boolean
+            get() = literalArms[currentArm]?.supportsIntConflictLiterals == true
 
         override val needsConflictFactors: Boolean = arms.any { it.variableSelector.needsConflictFactors() }
         override val needsPropagationImplied: Boolean = arms.any { it.variableSelector.needsPropagationImplied() }
@@ -60,7 +78,39 @@ internal class SelectorPortfolio(
 
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
+
+        override fun onSessionCreated(session: PropagationSession) {
+            for (arm in arms) arm.variableSelector.onSessionCreated(session)
+        }
+
+        override fun onSessionAttached(session: PropagationSession) {
+            for (lit in literalArms) lit?.onSessionAttached(session)
+        }
+
         override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)
+
+        override fun pickBranch(
+            session: PropagationSession,
+            rng: Random,
+            allowIntLiterals: Boolean,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): IntBranchChoice? {
+            val litSelector = literalArms[currentArm]
+            return if (litSelector != null) {
+                litSelector.pickBranch(session, rng, allowIntLiterals, out, openPredicate)
+            } else {
+                current.variableSelector.pick(session, rng)?.let(out::setVariable)
+            }
+        }
+
+        override fun pickOpenIntLiteralForVar(
+            session: PropagationSession,
+            varId: Int,
+            out: IntBranchChoice,
+            openPredicate: IntLiteralOpenPredicate,
+        ): Boolean = literalArms[currentArm]?.pickOpenIntLiteralForVar(session, varId, out, openPredicate) == true
+
         override fun onConflict(varRef: VarRef) {
             conflicts++
             current.variableSelector.onConflict(varRef)
@@ -72,6 +122,23 @@ internal class SelectorPortfolio(
         override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {
             conflicts++
             current.variableSelector.onConflict(varRef, unsat)
+        }
+        override fun onConflictWithLiterals(
+            varRef: VarRef?,
+            conflict: BranchingConflict,
+            unsat: PropagationResult.Unsat?,
+            intLiterals: IntConflictLiteralBuffer?,
+        ) {
+            conflicts++
+            val litSelector = literalArms[currentArm]
+            when {
+                litSelector != null -> litSelector.onConflictWithLiterals(varRef, conflict, unsat, intLiterals)
+                varRef != null && unsat != null -> current.variableSelector.onConflict(varRef, unsat)
+                else -> current.variableSelector.onConflict(varRef, conflict)
+            }
+        }
+        override fun onCommitIntLiteral(varId: Int, isEq: Boolean, threshold: Long, preferFirst: Boolean) {
+            literalArms[currentArm]?.onCommitIntLiteral(varId, isEq, threshold, preferFirst)
         }
         override fun onCommit(varRef: VarRef) = current.variableSelector.onCommit(varRef)
         override fun onPropagation(implied: PropagationResult.Implied) = current.variableSelector.onPropagation(implied)
@@ -94,7 +161,10 @@ internal class SelectorPortfolio(
         }
     }
 
-    val valueSelector: ValueSelector = object : ValueSelector {
+    val valueSelector: ValueSelector = object : ValueSelector, IntConflictLiteralValuePolicy {
+        override fun allowsIntConflictLiteralBranching(): Boolean =
+            current.valueSelector.allowsIntConflictLiteralBranching()
+        override fun guidedIntValue(varId: Int): Long? = current.valueSelector.guidedIntValueOrNull(varId)
         override fun fresh() = this
         override fun values(session: PropagationSession, varRef: VarRef, rng: Random) =
             current.valueSelector.values(session, varRef, rng)

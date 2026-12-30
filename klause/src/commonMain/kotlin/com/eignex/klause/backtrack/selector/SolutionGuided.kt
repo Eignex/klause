@@ -13,6 +13,11 @@ import kotlin.random.Random
  * (https://doi.org/10.1007/978-3-319-98334-9_7).
  */
 class SolutionGuided(private val base: ValueSelector) : ValueSelector {
+    internal val baseSelector: ValueSelector get() = base
+
+    internal fun guidedIntValue(varId: Int): Long? = ints?.let { saved ->
+        if (varId in saved.indices) saved[varId] else null
+    }
 
     override fun fresh() = SolutionGuided(base.fresh())
 

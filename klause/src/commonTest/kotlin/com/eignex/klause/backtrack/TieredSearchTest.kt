@@ -34,6 +34,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 class TieredSearchTest {
 
@@ -157,8 +158,14 @@ class TieredSearchTest {
 
         session.popLast()
 
-        val restored = assertIs<SearchDecision.IntAtMost>(assertNotNull(brancher.nextBranch(context)).first())
-        assertEquals(2, restored.variable)
+        val restored = assertNotNull(brancher.nextBranch(context)).first()
+        val restoredVar = when (restored) {
+            is SearchDecision.IntAtMost -> restored.variable
+            is SearchDecision.IntAtLeast -> restored.variable
+            is SearchDecision.IntEqual -> restored.variable
+            else -> fail("expected integer decision, got $restored")
+        }
+        assertEquals(2, restoredVar)
     }
 
     @Test

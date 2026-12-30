@@ -596,6 +596,9 @@ class SearchSession(
         unassignListener = listener
     }
 
+    internal fun registeredIntegerBound(literal: Int): SearchIntegerBound? =
+        atoms?.assertion(literal)?.payload as? SearchIntegerBound
+
     /** Retract all decisions above [decisionLevel] in reverse trail order. */
     fun popTo(decisionLevel: Int) {
         retractTo(decisionLevel)
