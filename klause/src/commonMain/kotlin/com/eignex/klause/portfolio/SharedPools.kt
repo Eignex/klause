@@ -3,7 +3,6 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LocalSearchPreparation
-import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.SharedPropagationIndexes
 import com.eignex.klause.solution.Sample
@@ -19,6 +18,7 @@ import com.eignex.klause.solver.incumbent.ModelEvidenceVerifier
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Publication
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 

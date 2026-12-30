@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -41,10 +42,10 @@ class RevisedSimplexPricingTest {
 
         RevisedSimplex(model).use { solver ->
             solver.openSolve(LpFloatAllowance(completedWork - 1L, 100), retainFundingStop = true).use { cursor ->
-                assertEquals(LpSolveStep.Paused, cursor.advance())
+                assertEquals(WorkStep.Paused, cursor.advance())
                 assertEquals(LpFloatTermination.WORK, solver.lastTermination)
                 assertTrue(solver.promoteSolve(LpFloatAllowance(completedWork + 1L, 100)))
-                val step = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance())
+                val step = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance())
 
                 assertEquals(15.0, assertNotNull(step.value).objective)
             }

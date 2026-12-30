@@ -62,7 +62,6 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -125,6 +124,7 @@ import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.sumDown
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.collections.IntArrayList
@@ -2634,12 +2634,12 @@ internal class FiniteBnbAdapter(
             tuning: BnbTuning = BnbTuning.DEFAULT,
             lpTuning: LpTuning = LpTuning.DEFAULT,
             primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
-        ): LpSolveCursor<OpenOutcome> = LpSolveCursor {
+        ): WorkCursor<OpenOutcome> = WorkCursor {
             if (params.componentFactory != null ||
                 problem.requiresRealCompletionSearch() ||
                 problem.statesRealChoices()
             ) {
-                return@LpSolveCursor OpenOutcome.Unsupported
+                return@WorkCursor OpenOutcome.Unsupported
             }
             var resolved: LpPlan? = null
             val planning = sequence<Unit> {
@@ -2648,11 +2648,11 @@ internal class FiniteBnbAdapter(
                 }
             }
             planning.forEach {
-                if (stop()) return@LpSolveCursor OpenOutcome.Unsupported
+                if (stop()) return@WorkCursor OpenOutcome.Unsupported
                 checkpoint(work)
             }
             val plan = checkNotNull(resolved)
-            if (!plan.bounding) return@LpSolveCursor OpenOutcome.Unsupported
+            if (!plan.bounding) return@WorkCursor OpenOutcome.Unsupported
             val session = PropagationSession(problem, stop)
             var transferred = false
             try {
@@ -2661,7 +2661,7 @@ internal class FiniteBnbAdapter(
                     return outcome
                 }
                 if (session.isUnsatAtRoot || session.seed(params.assumptions) is PropagationResult.Unsat) {
-                    return@LpSolveCursor decline(OpenOutcome.Infeasible)
+                    return@WorkCursor decline(OpenOutcome.Infeasible)
                 }
                 checkpoint(work)
                 val rootCpLevel = session.decisionLevel
@@ -2676,7 +2676,7 @@ internal class FiniteBnbAdapter(
                 }
                 if (rootUnsat || session.fixpointCancelled || stop()) {
                     val ext = if (!stop()) boundSupplier() else Double.POSITIVE_INFINITY
-                    return@LpSolveCursor decline(
+                    return@WorkCursor decline(
                         if (rootUnsat && ext.isFinite()) OpenOutcome.ExhaustedByExternalCutoff(ext)
                         else OpenOutcome.Infeasible,
                     )
@@ -2716,7 +2716,7 @@ internal class FiniteBnbAdapter(
                     val more = try {
                         assembly.hasNext()
                     } catch (_: Throwable) {
-                        return@LpSolveCursor OpenOutcome.Unsupported
+                        return@WorkCursor OpenOutcome.Unsupported
                     }
                     checkpoint(charged)
                     if (!more) break
@@ -2724,13 +2724,13 @@ internal class FiniteBnbAdapter(
                 }
                 val relaxation = checkNotNull(built)
                 if (relaxation.model.n == 0 || relaxation.model.m == 0) {
-                    return@LpSolveCursor OpenOutcome.Unsupported
+                    return@WorkCursor OpenOutcome.Unsupported
                 }
                 val exactModel = relaxation.model.authoritativeModel()
-                    ?: return@LpSolveCursor OpenOutcome.Unsupported
+                    ?: return@WorkCursor OpenOutcome.Unsupported
                 checkpoint(work)
                 val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop)
-                    ?: return@LpSolveCursor OpenOutcome.Unsupported
+                    ?: return@WorkCursor OpenOutcome.Unsupported
                 checkpoint(work)
                 val pricing = LpPricingOptions()
                 val scopedSolver = LpScopedSolver(
@@ -2780,7 +2780,7 @@ internal class FiniteBnbAdapter(
                 adapter.exchangeCuts(stop)
                 adapter.pollPooledIncumbent()
                 transferred = true
-                return@LpSolveCursor OpenOutcome.Ready(adapter)
+                return@WorkCursor OpenOutcome.Ready(adapter)
             } finally {
                 if (!transferred) session.releaseRetainedState()
             }

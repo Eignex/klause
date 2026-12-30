@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.util.WorkStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -21,7 +22,7 @@ class RevisedSimplexLifecycleTest {
             close()
         }))
         val cursor = solver.openSolve()
-        assertIs<LpSolveStep.Paused>(cursor.advance(1L))
+        assertIs<WorkStep.Paused>(cursor.advance(1L))
 
         solver.close()
         solver.close()

@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,10 +63,10 @@ class LpSolveSessionTest {
         LpSolveSession(LpSolveContext(factory), componentSplit = false).use { owner ->
             owner.openSolveFloat(model, ExecutionControl.Never, sink.certificationObserver(LpRoute.STANDALONE),
                 { error("a stopped solve supplies no point") }, 0.0).use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance(1L))
+                assertIs<WorkStep.Paused>(cursor.advance(1L))
                 assertTrue(sink.standaloneWork > 0L)
 
-                assertNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value)
+                assertNull(assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value)
             }
         }
     }
@@ -84,10 +85,10 @@ class LpSolveSessionTest {
                 false
             }, 0.0).use { cursor ->
                 var step = cursor.advance(1L)
-                assertIs<LpSolveStep.Paused>(step)
-                repeat(64) { if (step is LpSolveStep.Paused) step = cursor.advance(1L) }
+                assertIs<WorkStep.Paused>(step)
+                repeat(64) { if (step is WorkStep.Paused) step = cursor.advance(1L) }
 
-                assertNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(step).value)
+                assertNull(assertIs<WorkStep.Completed<FloatLpResult?>>(step).value)
             }
         }
         assertEquals(1, proposals)
@@ -106,12 +107,12 @@ class LpSolveSessionTest {
             LpSolveSession(componentSplit = split).use { owner ->
                 owner.openSolve(model, observer = sink.certificationObserver()).use { cursor ->
                     var step = cursor.advance(1L)
-                    assertIs<LpSolveStep.Paused>(step)
+                    assertIs<WorkStep.Paused>(step)
                     assertTrue(sink.standaloneWork > 0L)
                     assertEquals(0.0, sink.snapshot().standalonePasses.sum + sink.snapshot().componentPasses.sum)
                     var pauses = 0
-                    while (step is LpSolveStep.Paused && pauses++ < 64) step = cursor.advance(1L)
-                    val actual = assertIs<LpSolveStep.Completed<CertifiedLpResult>>(step).value
+                    while (step is WorkStep.Paused && pauses++ < 64) step = cursor.advance(1L)
+                    val actual = assertIs<WorkStep.Completed<CertifiedLpResult>>(step).value
 
                     assertEquals(expected.verdict, actual.verdict)
                     assertEquals(baseline.standaloneWork, sink.standaloneWork)

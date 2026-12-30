@@ -3,16 +3,17 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.ScoringCapability
-import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.stats.CompletionRefutationStage
 import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.counting
 import com.eignex.util.numbers.saturatedAdd
 
@@ -103,19 +104,19 @@ internal suspend fun <T> SequenceScope<T?>.decide(
 
 // A paused simplex stays on this candidate. Charge the cumulative work once, even across many short slices.
 private suspend fun <T> SequenceScope<T?>.advanceCompletion(
-    cursor: LpSolveCursor<Completion>,
+    cursor: WorkCursor<Completion>,
     control: LocalSearchRunControl,
     moves: Long,
     report: (Long) -> Unit,
 ): Completion {
     control.pendingCompletion = cursor
     try {
-        fun spent() = if (cursor.work == 0L) 0L else LeafRealCompletion.movesFor(cursor.work.toDouble())
+        fun spent() = if (cursor.work == 0L) 0L else lpWorkToMoves(cursor.work.toDouble())
         while (!control.outOfMoves()) {
             val step = cursor.advance {
                 control.pauseCompletion() || saturatedAdd(moves, spent()) >= control.limit
             }
-            if (step is LpSolveStep.Completed) return step.value
+            if (step is WorkStep.Completed) return step.value
             val used = spent()
             control.shouldPause(saturatedAdd(moves, used))
             report(used)

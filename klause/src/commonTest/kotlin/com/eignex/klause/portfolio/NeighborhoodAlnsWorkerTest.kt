@@ -1,10 +1,10 @@
-package com.eignex.klause.meta.alns
+package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.Portfolio
-import com.eignex.klause.portfolio.PortfolioDiagnostics
+import com.eignex.klause.meta.alns.NeighborhoodAlns
+import com.eignex.klause.meta.alns.NeighborhoodRepair
+import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction

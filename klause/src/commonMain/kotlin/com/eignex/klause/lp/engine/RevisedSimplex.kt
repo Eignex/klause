@@ -87,7 +87,7 @@ internal class RevisedSimplex(
     ResumableLpSolver,
     LpDirectionalCostSolver,
     LpDirectionalBoundSolver {
-    private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
+    private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var solveStarted = false
     private var preparedCrashAttempted = false
     override val currentWork: Long get() = work.ops
@@ -1168,21 +1168,21 @@ internal class RevisedSimplex(
     override fun solve(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         val progress = SolveProgress()
-        return immediateLpSolve {
+        return immediateWork {
             runNumericalSolve(progress) { reset -> solveCore(warm, reuse = false, reset = reset, progress = progress) }
         }
     }
 
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> =
+    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> =
         openSolve(allowance, retainFundingStop, warm = null)
 
     override fun openSolve(
         allowance: LpFloatAllowance?,
         retainFundingStop: Boolean,
         warm: Basis?,
-    ): LpSolveCursor<FloatLpResult?> {
+    ): WorkCursor<FloatLpResult?> {
         check(activeSolve == null) { "LP solve is suspended" }
-        return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
+        return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val previous = solveControl.floatAllowance
             solveControl.floatAllowance = allowance
             solveControl.retainFundingStop = retainFundingStop
@@ -1235,7 +1235,7 @@ internal class RevisedSimplex(
     override fun resolveGated(enforced: BooleanArray): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         val progress = SolveProgress()
-        return immediateLpSolve {
+        return immediateWork {
             runNumericalSolve(progress) { reset ->
                 solveCore(null, reuse = true, enforced = enforced, reset = reset, progress = progress)
             }
@@ -1484,7 +1484,7 @@ internal class RevisedSimplex(
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
         withFloatAllowance(allowance) {
             val progress = SolveProgress()
-            immediateLpSolve {
+            immediateWork {
                 runNumericalSolve(progress) { reset ->
                     solveCore(null, reuse = true, reset = reset, progress = progress)
                 }
@@ -2947,7 +2947,7 @@ internal class RevisedSimplex(
     override fun solvePrimal(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         val progress = SolveProgress()
-        return immediateLpSolve {
+        return immediateWork {
             runNumericalSolve(progress) { reset -> solvePrimalCore(warm, reset = reset, progress = progress) }
         }
     }

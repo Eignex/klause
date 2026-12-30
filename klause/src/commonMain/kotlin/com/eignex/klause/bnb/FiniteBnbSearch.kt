@@ -11,8 +11,6 @@ import com.eignex.klause.engine.runWithin
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -28,6 +26,8 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
@@ -95,7 +95,7 @@ internal class FiniteBnbSearch(
         get() = fallback?.stats ?: fallbackSolve?.stats ?: buildStats()
 
     private val openingStop = MutableExecutionControl()
-    private var opening: LpSolveCursor<FiniteBnbAdapter.OpenOutcome>? = null
+    private var opening: WorkCursor<FiniteBnbAdapter.OpenOutcome>? = null
     private var prepared: FiniteBnbAdapter.OpenOutcome? = null
     private var openingWork = 0L
     private var openingConsumed = false
@@ -175,8 +175,8 @@ internal class FiniteBnbSearch(
             deadline?.hasPassedNow() == true || allowance.pause.isCancelled()
         }
         openingWork = cursor.work
-        if (step is LpSolveStep.Paused) return null
-        prepared = (step as LpSolveStep.Completed<FiniteBnbAdapter.OpenOutcome>).value
+        if (step is WorkStep.Paused) return null
+        prepared = (step as WorkStep.Completed<FiniteBnbAdapter.OpenOutcome>).value
         opening = null
         cursor.close()
         val millis = deadline?.let { -it.elapsedNow().inWholeMilliseconds } ?: Long.MAX_VALUE
@@ -189,7 +189,7 @@ internal class FiniteBnbSearch(
         )
     }
 
-    private fun beginOpening(): LpSolveCursor<FiniteBnbAdapter.OpenOutcome> =
+    private fun beginOpening(): WorkCursor<FiniteBnbAdapter.OpenOutcome> =
         FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,

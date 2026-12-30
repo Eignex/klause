@@ -7,8 +7,6 @@ import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.shaveVariableBounds
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
@@ -26,6 +24,8 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.workScheduled
@@ -202,19 +202,19 @@ private class ResidualRealComponent(
         solveContext,
     )
     private var completed: Sample? = null
-    private var pending: LpSolveCursor<ComponentCheck>? = null
+    private var pending: WorkCursor<ComponentCheck>? = null
 
     private fun discrete(): Sample = Sample(BooleanArray(problem.numBoolVars) { cp.session.boolValue(it) ?: false },
         LongArray(problem.numIntVars) { cp.session.intDomain(it).min })
 
     override fun check(context: SearchContext): ComponentCheck {
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        val cursor = pending ?: LpSolveCursor { checkLeaf(context) }.also { pending = it }
+        val cursor = pending ?: WorkCursor { checkLeaf(context) }.also { pending = it }
         val allowance = slice?.remainingLpWork?.invoke()
         if (allowance == 0L) return ComponentCheck.Paused
         return when (val step = cursor.advance(allowance ?: 0L, { allowance == null && context.cancelled() })) {
-            LpSolveStep.Paused -> ComponentCheck.Paused
-            is LpSolveStep.Completed -> {
+            WorkStep.Paused -> ComponentCheck.Paused
+            is WorkStep.Completed -> {
                 pending = null
                 cursor.close()
                 if (cancellation()) ComponentCheck.Indeterminate else step.value
@@ -222,7 +222,7 @@ private class ResidualRealComponent(
         }
     }
 
-    private suspend fun LpSolveCursor<ComponentCheck>.checkLeaf(context: SearchContext): ComponentCheck {
+    private suspend fun WorkCursor<ComponentCheck>.checkLeaf(context: SearchContext): ComponentCheck {
         completed = null
         if (context.cancelled()) return ComponentCheck.Indeterminate
         absCompletion?.let { return exactChoiceLeaf(it, context) }
@@ -249,7 +249,7 @@ private class ResidualRealComponent(
 
     // A choice the relaxation states as one closed region leaves its float point undecided when acceptance refuses it,
     // while a refutation of that region refutes every choice.
-    private suspend fun LpSolveCursor<ComponentCheck>.floatChoiceLeaf(
+    private suspend fun WorkCursor<ComponentCheck>.floatChoiceLeaf(
         check: (Sample) -> Boolean,
         context: SearchContext,
     ): ComponentCheck {

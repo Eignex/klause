@@ -26,7 +26,6 @@ import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
-import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -43,6 +42,7 @@ import com.eignex.klause.portfolio.SearchSessionClauseBridge
 import com.eignex.klause.portfolio.SharedClausePool
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.kind
+import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
 import com.eignex.klause.projection.selectedFactorProjections

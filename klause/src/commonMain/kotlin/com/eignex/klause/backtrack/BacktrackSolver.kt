@@ -16,7 +16,6 @@ import com.eignex.klause.engine.inSourceOrder
 import com.eignex.klause.engine.terminationReason
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
-import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -32,6 +31,7 @@ import com.eignex.klause.solution.NumberedBooleanScope
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

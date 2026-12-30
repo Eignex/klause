@@ -1,12 +1,11 @@
-package com.eignex.klause.meta.alns
+package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.InstructionSliced
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.portfolio.ArmFamily
-import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason

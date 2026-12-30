@@ -13,8 +13,6 @@ import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.lp.bounding.RootLpPoint
-import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -26,6 +24,8 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
+import com.eignex.klause.solver.search.RootLpPoint
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl

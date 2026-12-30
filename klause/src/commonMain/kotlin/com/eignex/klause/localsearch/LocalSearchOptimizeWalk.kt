@@ -8,7 +8,6 @@ import com.eignex.klause.localsearch.factor.objective.FloatObjectiveBoundInvaria
 import com.eignex.klause.localsearch.factor.objective.ObjectiveBoundInvariant
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
-import com.eignex.klause.lp.bounding.RootLpPoint
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
@@ -18,6 +17,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
+import com.eignex.klause.solver.search.RootLpPoint
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
@@ -388,7 +388,8 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
                     reportProgress()
                     yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
                     if (unboundedEmpty) break
-                    if (scorer == null && objective is LinearObjective && completer is LeafRealCompletion &&
+                    if (scorer == null && objective is LinearObjective &&
+                        completer is ResumableCandidateCompletion &&
                         completer.repeatsLinearLeaf(objective)
                     ) break
                     window.expire()

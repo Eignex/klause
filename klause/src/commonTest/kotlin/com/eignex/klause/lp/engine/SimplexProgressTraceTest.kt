@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -37,13 +38,13 @@ class SimplexProgressTraceTest {
             solver.profileTo { metrics, _ -> completions.add(metrics) }
             solver.openSolve().use { cursor ->
                 var step = cursor.advance(1L)
-                assertIs<LpSolveStep.Paused>(step)
-                while (step is LpSolveStep.Paused) {
+                assertIs<WorkStep.Paused>(step)
+                while (step is WorkStep.Paused) {
                     assertTrue(completions.isEmpty())
                     step = cursor.advance(1L)
                 }
 
-                val result = assertNotNull((step as LpSolveStep.Completed<FloatLpResult?>).value)
+                val result = assertNotNull((step as WorkStep.Completed<FloatLpResult?>).value)
 
                 assertEquals(expected.first.objective, result.objective)
                 assertEquals(expected.second, completions.single().workOps)

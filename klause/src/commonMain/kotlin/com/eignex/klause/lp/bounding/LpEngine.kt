@@ -61,11 +61,9 @@ import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedRows
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolveSession
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
@@ -100,6 +98,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.RootLpPoint
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
@@ -110,6 +110,8 @@ import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.runAll
@@ -165,7 +167,7 @@ internal class PendingRootSolve(
     val relaxation: LpRelaxation,
     val sourceProblem: Problem?,
     val solver: ResumableLpSolver,
-    val cursor: LpSolveCursor<FloatLpResult?>,
+    val cursor: WorkCursor<FloatLpResult?>,
     var reported: LpSolveMetrics,
     private val invocation: MutableExecutionControl,
     val continuation: Long,
@@ -179,7 +181,7 @@ internal class PendingRootSolve(
     val pausedTrialContinuation: Long?
         get() = pausedTrialAttempt?.let { continuation }
 
-    fun advance(quantum: Long, cancellation: ExecutionControl): LpSolveStep<FloatLpResult?> {
+    fun advance(quantum: Long, cancellation: ExecutionControl): WorkStep<FloatLpResult?> {
         if (attempts < Long.MAX_VALUE) attempts++
         invocation.delegate = cancellation
         return try {
@@ -1443,13 +1445,13 @@ internal class LpEngine(
     internal fun openLeafCertify(
         session: PropagationSession,
         toleranceCheck: ((Sample) -> Boolean)? = null,
-    ): LpSolveCursor<LeafRealResult> = LpSolveCursor {
+    ): WorkCursor<LeafRealResult> = WorkCursor {
         requireOpen()
         lpBackjump = null
         val relaxer = selectedSourceRelaxation ?: lpRelaxer
-            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = leafRelaxation(relaxer, session)
-            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val model = relaxation.model
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
@@ -1479,7 +1481,7 @@ internal class LpEngine(
             await(openRetryRefusedFloatLeaf(
                 relaxation, problem, baseSample, polishTarget,
                 params.cancellation, solveContext, pricingOptions, sink.lp,
-            ))?.let { return@LpSolveCursor it.also { res -> res.observeConsumption(sink.lp) } }
+            ))?.let { return@WorkCursor it.also { res -> res.observeConsumption(sink.lp) } }
         }
         when (certified.verdict) {
             LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
@@ -1498,7 +1500,7 @@ internal class LpEngine(
                     { leafSample(session, DoubleArray(problem.numRealVars)) }, params.cancellation, solveContext,
                     pricingOptions, sink.lp,
                 )
-                if (tolerant != null) return@LpSolveCursor await(tolerant)
+                if (tolerant != null) return@WorkCursor await(tolerant)
                 // The leaf only rejects; the next restart registers the pooled lemma as a permanent clause.
                 val clause = if (certified.floatInfeasibility != null) {
                     certified.floatInfeasibility.takeIf { it.isNotEmpty() }
@@ -1534,11 +1536,11 @@ internal class LpEngine(
     internal fun openLeafFloatCompletion(
         session: PropagationSession,
         toleranceCheck: (Sample) -> Boolean,
-    ): LpSolveCursor<Sample?> = LpSolveCursor {
+    ): WorkCursor<Sample?> = WorkCursor {
         requireOpen()
-        val check = toleranceCheck.floatingOptimumAcceptance() ?: return@LpSolveCursor null
-        val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@LpSolveCursor null
-        val relaxation = leafRelaxation(relaxer, session) ?: return@LpSolveCursor null
+        val check = toleranceCheck.floatingOptimumAcceptance() ?: return@WorkCursor null
+        val relaxer = selectedSourceRelaxation ?: lpRelaxer ?: return@WorkCursor null
+        val relaxation = leafRelaxation(relaxer, session) ?: return@WorkCursor null
         val model = relaxation.model
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val float = await(solver.openSolveFloat(
@@ -1547,7 +1549,7 @@ internal class LpEngine(
             sink.lp.certificationObserver(LpRoute.STANDALONE),
             { result -> check(leafSample(session, relaxation.floatReals(result.primal, problem))) },
             relaxation.objectiveConstant.toDouble(),
-        )) ?: return@LpSolveCursor null
+        )) ?: return@WorkCursor null
         sink.lp.observeComponentSplit(float.blocks)
         leafSample(session, relaxation.floatReals(float.primal, problem))
     }

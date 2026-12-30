@@ -15,7 +15,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.Sense
@@ -41,6 +40,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark
@@ -756,7 +756,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         val actual = solver.lastMetrics
         val delta = actual - pending.reported
         pending.reported = actual
-        if (step is LpSolveStep.Paused) {
+        if (step is WorkStep.Paused) {
             try {
                 if (sameRootScope) {
                     checkOrdinaryRootBound(relaxation, null, solver, cancellation, recordContinued = true)
@@ -793,7 +793,7 @@ private fun LpEngine.solveOrdinaryResumablePrimal(
         }
         if (pendingRootSolve === pending) takePendingRootSolve()
         return finishRootSolve(relaxation, solver, pending, { delta }, started, primal = false, sameRootScope,
-            cancellation, observeResult) { (step as LpSolveStep.Completed<FloatLpResult?>).value }
+            cancellation, observeResult) { (step as WorkStep.Completed<FloatLpResult?>).value }
     }
 }
 

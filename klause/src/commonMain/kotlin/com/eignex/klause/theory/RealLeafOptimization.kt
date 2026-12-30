@@ -24,8 +24,6 @@ import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpRefinementRequest
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.SourceLpFunding
@@ -42,6 +40,8 @@ import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
 import com.eignex.klause.solver.validation.RealOptimizationStop
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.counting
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
@@ -87,7 +87,7 @@ internal class RealLeafOptimization(
     private var infimum: BigFraction? = null
     private var nearest: List<BigFraction>? = null
     private var decided: RealOptimizationResult? = null
-    private var pending: LpSolveCursor<RealOptimizationResult>? = null
+    private var pending: WorkCursor<RealOptimizationResult>? = null
     private var invocation = ExecutionControl.Never
     private var caller = ExecutionControl.Never
     private val limits = context.exactContinuationLimits ?: CELL_CONTINUATION
@@ -118,10 +118,10 @@ internal class RealLeafOptimization(
         invocation = cancellation.counting { units ->
             work = if (units > Long.MAX_VALUE - work) Long.MAX_VALUE else work + units
         }
-        val cursor = pending ?: LpSolveCursor<RealOptimizationResult> {
+        val cursor = pending ?: WorkCursor<RealOptimizationResult> {
             while (decided == null) {
                 if (this@RealLeafOptimization.cancellation()) {
-                    return@LpSolveCursor undecided(RealOptimizationStop.CANCELLED)
+                    return@WorkCursor undecided(RealOptimizationStop.CANCELLED)
                 }
                 round()
                 if (decided == null && !this@RealLeafOptimization.cancellation()) checkpoint(spent)
@@ -130,8 +130,8 @@ internal class RealLeafOptimization(
         }.also { pending = it }
         return try {
             when (val step = cursor.advance(workLimit, shouldPause)) {
-                LpSolveStep.Paused -> RealOptimizationStep.Paused
-                is LpSolveStep.Completed -> {
+                WorkStep.Paused -> RealOptimizationStep.Paused
+                is WorkStep.Completed -> {
                     pending = null
                     cursor.close()
                     RealOptimizationStep.Completed(step.value)
@@ -152,7 +152,7 @@ internal class RealLeafOptimization(
         cursor?.close()
     }
 
-    private suspend fun LpSolveCursor<RealOptimizationResult>.round() {
+    private suspend fun WorkCursor<RealOptimizationResult>.round() {
         if (!encoded) {
             encoding = search.encoding(sample, cancellation)
             if (cancellation()) return
@@ -175,12 +175,12 @@ internal class RealLeafOptimization(
         }
         val found = prepared.openSearch(cutoff, cancellation, solveContext = context).use { cursor ->
             var step = cursor.advance(shouldPause = { shouldPause(spent) })
-            while (step is LpSolveStep.Paused) {
+            while (step is WorkStep.Paused) {
                 pauseAt(spent)
                 if (cancellation()) return
                 step = cursor.advance(shouldPause = { shouldPause(spent) })
             }
-            (step as LpSolveStep.Completed).value
+            (step as WorkStep.Completed).value
         }
         if (cancellation()) return
         if (found is AbsRealCompletion.Result.Witness) nearest = found.reals
@@ -248,7 +248,7 @@ internal class RealLeafOptimization(
     }
 
     // The exact optimum over the polyhedron of `model` that `point` selects, which contains `point`.
-    private suspend fun LpSolveCursor<RealOptimizationResult>.cellOptimum(
+    private suspend fun WorkCursor<RealOptimizationResult>.cellOptimum(
         model: Problem,
         point: List<BigFraction>,
         cancellation: ExecutionControl,

@@ -14,10 +14,8 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveSession
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ResumableLpSolver
@@ -35,7 +33,9 @@ import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyDoubleArray
@@ -56,25 +56,25 @@ internal fun ((Sample) -> Boolean)?.openLeafToleranceSolve(
     workLimit: Long? = null,
     fallbackFactors: IntArray = emptyIntArray(),
     retained: (LeafToleranceModel, Sample) -> LeafRealSolver? = { _, _ -> null },
-): LpSolveCursor<LeafRealResult>? {
+): WorkCursor<LeafRealResult>? {
     if (!context.numericalDeductions || !permitsToleranceOptimum()) return null
     val check = this as? FiniteSourceAcceptance ?: return null
     val model = check.leafToleranceModel ?: return null
-    return LpSolveCursor {
+    return WorkCursor {
         if (workLimit == 0L || cancellation()) {
-            return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         }
         val widened = model(cancellation)
-            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val leaf = sample()
         val pins = widened.reconstruct(leaf)
         retained(widened, pins)?.let { solver ->
-            return@LpSolveCursor toleranceResult(
+            return@WorkCursor toleranceResult(
                 solver, widened, leaf, pins, check, cancellation, workLimit, sink, fallbackFactors,
             )
         }
         val pinned = widened.problem.pinLeafIntegers(pins, cancellation)
-            ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         LeafRealSolver(pinned, widened.objective, sink, context, pricing).use { solver ->
             toleranceResult(solver, widened, leaf, pins, check, cancellation, workLimit, sink, fallbackFactors)
         }
@@ -90,7 +90,7 @@ internal fun openLeafInteriorPoint(
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
     onSetupWork: (Long) -> Unit,
-): LpSolveCursor<DoubleArray?> = LpSolveCursor {
+): WorkCursor<DoubleArray?> = WorkCursor {
     var setupWork = 0L
     val setup = cancellation.withAccounting(ExecutionControl(accounting = WorkMeter { units ->
         setupWork = saturatedAdd(setupWork, units)
@@ -98,16 +98,16 @@ internal fun openLeafInteriorPoint(
     val interior: LeafToleranceModel
     val pins: Sample
     val pinned = try {
-        interior = model(setup) ?: return@LpSolveCursor null
+        interior = model(setup) ?: return@WorkCursor null
         pins = interior.reconstruct(leaf)
         setup.charge(interior.problem.numIntVars.toLong() + interior.problem.numRealVars + interior.problem.numBoolVars)
-        interior.problem.pinLeafIntegers(pins, setup) ?: return@LpSolveCursor null
+        interior.problem.pinLeafIntegers(pins, setup) ?: return@WorkCursor null
     } finally {
         onSetupWork(setupWork)
     }
     // Carry the atomic build's debt across LP slices before starting the simplex.
     checkpoint(setupWork)
-    if (cancellation()) return@LpSolveCursor null
+    if (cancellation()) return@WorkCursor null
     var restored: DoubleArray? = null
     LeafRealSolver(pinned, interior.objective, sink, context, pricing).use { solver ->
         await(solver.openFloatPoint(pins, cancellation, onSetupWork) { point ->
@@ -130,7 +130,7 @@ private fun Problem.pinLeafIntegers(sample: Sample, cancellation: ExecutionContr
 }
 
 @Suppress("LongParameterList")
-private suspend fun LpSolveCursor<LeafRealResult>.toleranceResult(
+private suspend fun WorkCursor<LeafRealResult>.toleranceResult(
     solver: LeafRealSolver,
     widened: LeafToleranceModel,
     leaf: Sample,
@@ -192,7 +192,7 @@ internal class LeafRealSolver(
     private var integers = arrayOfNulls<IntDomain>(problem.numIntVars)
     private var nextWitness = 0L
     private var closed = false
-    private var activeSolve: LpSolveCursor<*>? = null
+    private var activeSolve: WorkCursor<*>? = null
     private var toleranceModel: LeafToleranceModel? = null
     private var toleranceSolver: LeafRealSolver? = null
 
@@ -222,7 +222,7 @@ internal class LeafRealSolver(
         workLimit: Long?,
         sink: LpStatsSink? = this.sink,
         fallbackFactors: IntArray = emptyIntArray(),
-    ): LpSolveCursor<LeafRealResult>? = toleranceCheck.openLeafToleranceSolve(
+    ): WorkCursor<LeafRealResult>? = toleranceCheck.openLeafToleranceSolve(
         { sample }, cancellation, context, pricing, sink, workLimit, fallbackFactors,
     ) { widened, pins ->
         if (pins.fitsLongIntegers() && !cancellation() && widened.problem.canRetainLeafIntegers()) {
@@ -303,19 +303,19 @@ internal class LeafRealSolver(
         sourceEncoding: LeafLinearEncoding? = null,
         sink: LpStatsSink? = this.sink,
         realPins: DoubleArray? = null,
-    ): LpSolveCursor<LeafRealResult> {
+    ): WorkCursor<LeafRealResult> {
         check(!closed && activeSolve == null) { "real leaf solver is closed or suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
-        return LpSolveCursor<LeafRealResult>(completed = { activeSolve = null }) {
-            if (cancellation()) return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
-            problem.emptyRealDomainLeaf()?.let { return@LpSolveCursor it }
+        return WorkCursor<LeafRealResult>(completed = { activeSolve = null }) {
+            if (cancellation()) return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            problem.emptyRealDomainLeaf()?.let { return@WorkCursor it }
             if (outOfBoundsPin(realPins)) {
-                return@LpSolveCursor LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
+                return@WorkCursor LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray())
             }
             val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding)
-                ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = relaxation(sample, cancellation, realPins = realPins)
-                ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+                ?: return@WorkCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val result = relaxation.solveLeaf(
                 problem, objective, sample, encoded, cancellation, toleranceCheck, context, sink, realPins,
                 solve = { floatAccept ->
@@ -334,7 +334,7 @@ internal class LeafRealSolver(
                 },
                 retryInfeasible = { fallbackFactors ->
                     openToleranceRetry(sample, cancellation, toleranceCheck, workLimit = null, sink, fallbackFactors)
-                        ?.let { return@LpSolveCursor await(it) }
+                        ?.let { return@WorkCursor await(it) }
                 },
                 polish = { target ->
                     await(openRetryRefusedFloatLeaf(
@@ -352,18 +352,18 @@ internal class LeafRealSolver(
         cancellation: ExecutionControl,
         onLayoutWork: (Long) -> Unit,
         accept: (DoubleArray) -> Boolean,
-    ): LpSolveCursor<Unit> {
+    ): WorkCursor<Unit> {
         check(!closed && activeSolve == null && context.numericalDeductions)
-        return LpSolveCursor<Unit>(completed = { activeSolve = null }) {
-            if (cancellation() || problem.hasEmptyRealDomain()) return@LpSolveCursor
+        return WorkCursor<Unit>(completed = { activeSolve = null }) {
+            if (cancellation() || problem.hasEmptyRealDomain()) return@WorkCursor
             var layoutWork = 0L
             val relaxation = try {
                 relaxation(sample, cancellation) { units -> layoutWork = saturatedAdd(layoutWork, units) }
             } finally {
                 onLayoutWork(layoutWork)
-            } ?: return@LpSolveCursor
+            } ?: return@WorkCursor
             checkpoint(layoutWork)
-            if (cancellation()) return@LpSolveCursor
+            if (cancellation()) return@WorkCursor
             await(solvers.openSolveFloat(
                 relaxation.model, cancellation, sink?.certificationObserver(LpRoute.STANDALONE),
                 { result -> accept(relaxation.floatReals(result.primal, problem)) },
@@ -750,7 +750,7 @@ internal fun openRetryRefusedFloatLeaf(
     context: LpSolveContext,
     pricing: LpPricingOptions,
     sink: LpStatsSink?,
-): LpSolveCursor<LeafRealResult?> = LpSolveCursor {
+): WorkCursor<LeafRealResult?> = WorkCursor {
     var completedWork = 0L
     polishRefusedFloatLeaf(
         relaxation, problem, sample, target, cancellation, context, pricing, workLimit = 0L,
@@ -773,14 +773,14 @@ internal fun openRetryRefusedFloatLeaf(
             if (solver is ResumableLpSolver) {
                 solver.openSolve(null).use { numerical ->
                     var step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
-                    while (step is LpSolveStep.Paused) {
+                    while (step is WorkStep.Paused) {
                         report(finished = false)
-                        if (cancellation()) return@LpSolveCursor null
+                        if (cancellation()) return@WorkCursor null
                         checkpoint(totalWork(solver.currentWork))
-                        if (cancellation()) return@LpSolveCursor null
+                        if (cancellation()) return@WorkCursor null
                         step = numerical.advance(shouldPause = { shouldPause(totalWork(solver.currentWork)) })
                     }
-                    (step as LpSolveStep.Completed).value
+                    (step as WorkStep.Completed).value
                 }
             } else {
                 solver.solve()

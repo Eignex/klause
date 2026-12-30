@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
@@ -31,6 +30,7 @@ import com.eignex.klause.theory.AbsRealCompletion.Result
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
 import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.counting
 import com.eignex.util.numbers.BigFraction
 
@@ -97,7 +97,7 @@ internal class PreparedLeafRealSearch(
         cancellation: ExecutionControl,
         controls: SearchExecutionControls = SearchExecutionControlAdapter(cancellation),
         solveContext: LpSolveContext = LpSolveContext.Production,
-    ): LpSolveCursor<Result> = LpSolveCursor {
+    ): WorkCursor<Result> = WorkCursor {
         var work = 0L
         val counted = cancellation.counting { units ->
             work = if (units > Long.MAX_VALUE - work) Long.MAX_VALUE else work + units
@@ -106,7 +106,7 @@ internal class PreparedLeafRealSearch(
             override val cancellation: ExecutionControl = counted
         }
         val factory = if (cutoff == null) base else base.withTrailingFactor(cutoff, counted)
-            ?: return@LpSolveCursor Result.Undecided
+            ?: return@WorkCursor Result.Undecided
         factory.open { assignment, values ->
             assignment.ints.forEachIndexed { id, value ->
                 values.contribute(SearchExactIntValue(SourceIntId(id)), value)
@@ -130,7 +130,7 @@ internal class PreparedLeafRealSearch(
                     var result = run.next()
                     while (result == SearchRunEvent.Paused) {
                         pauseAt(work)
-                        if (counted()) return@LpSolveCursor Result.Undecided
+                        if (counted()) return@WorkCursor Result.Undecided
                         result = run.next()
                     }
                     when (val found = result) {
@@ -139,7 +139,7 @@ internal class PreparedLeafRealSearch(
                         is SearchRunEvent.Satisfied -> {
                             val reals = List(realCount) { id ->
                                 found.model.valueOf(SearchExactRealValue(SourceRealId(id)))
-                                    ?: return@LpSolveCursor Result.Undecided
+                                    ?: return@WorkCursor Result.Undecided
                             }
                             if (counted()) Result.Undecided else Result.Witness(reals)
                         }
