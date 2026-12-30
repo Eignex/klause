@@ -14,8 +14,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.assignAndRecompute
@@ -35,9 +38,11 @@ import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -374,6 +379,69 @@ class SourceDrivenStrategyTest {
     fun `every rule should decline without candidates`() {
         for (rule in stochasticRules + AcceptanceRule.Greedy + AcceptanceRule.GreedyDescent) {
             assertTrue(feasiblePicks(rule).all { it == null }, "$rule")
+        }
+    }
+
+    @Test
+    fun `pick should stop scanning additional candidates once maxPickProbeWork is reached`() {
+        // Variable 0 appears in 20 violated rows; evaluating one candidate on var 0 records 20 factor visits.
+        val rows = Array<Factor>(20) {
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 3)
+        }
+        val problem = Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 3)), rows)
+        // Candidate 0 sets var 0 -> 1 (20 visits); candidate 1 sets var 0 -> 3 (better drop, 20 more visits).
+        val many = source(Pool.NoiseEligible) {
+            addIntSet(0, 1)
+            addIntSet(0, 3)
+        }
+        val strategy = SourceDrivenStrategy(
+            sources = listOf(ConfiguredSource(many)),
+            acceptance = AcceptanceRule.Greedy,
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
+
+        val uncapped = LocalSearchState(
+            problem.bake(), Random(0), LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100L),
+        )
+        uncapped.assignAndRecompute(0, 0)
+        assertEquals(Move.IntSet(0, 3), strategy.pickMove(uncapped))
+
+        val capped = LocalSearchState(
+            problem.bake(), Random(0), LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 10L),
+        )
+        capped.assignAndRecompute(0, 0)
+        assertEquals(Move.IntSet(0, 1), strategy.pickMove(capped))
+    }
+
+    @Test
+    fun `resumable work bounded slice should charge probe evaluation work and yield early`() {
+        // 500 factors on variable 0: 9 candidates per pick = 4,500 visits (> 1 node = 4,000 visits).
+        val rows = Array<Factor>(500) {
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 10)
+        }
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), rows)
+        val many = source(Pool.NoiseEligible) {
+            for (v in 1L..9L) addIntSet(0, v)
+        }
+        val engine = LocalSearchEngine(
+            LocalSearchModel.open(problem),
+            strategy = SourceDrivenStrategy(
+                sources = listOf(ConfiguredSource(many)),
+                acceptance = AcceptanceRule.Greedy,
+                feasibleDescent = FeasibleDescent.SelfOwned,
+            ),
+            greedyRepairOnRestart = false,
+            tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
+        )
+        engine.resumableSolve(LocalSearchParams(randomSeed = 0L, maxFlips = 1_000L)).use { handle ->
+            // Offer 1 node (4,000 inspection visits) with no wall-clock deadline; slow evaluation yields early.
+            val paused = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+            assertNull(paused)
+            assertTrue(
+                handle.auxiliaryWork >= 1L,
+                "expected probe evaluation work charged, got ${handle.auxiliaryWork}",
+            )
+            assertTrue(handle.stats.ls.moves.sum < 50.0, "expected early slice yield, got ${handle.stats.ls.moves.sum}")
         }
     }
 }

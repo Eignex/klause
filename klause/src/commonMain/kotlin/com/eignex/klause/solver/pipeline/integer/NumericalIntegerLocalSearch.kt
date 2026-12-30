@@ -27,6 +27,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -85,9 +86,19 @@ internal class NumericalIntegerLocalSearch(
         val verdict = if (checked is Verification.Accepted) {
             realScope.verify(source, point, tolerance, stop, integerRows = false)
         } else checked
+        val published = if (verdict is Verification.Accepted) {
+            realScope.publishableSample(source, point, tolerance, stop)
+        } else null
         val work = (scope.work - before).coerceAtLeast(1L)
         return when (verdict) {
-            is Verification.Accepted -> Completion.Witness(sample, work)
+            is Verification.Accepted -> if (published == null) {
+                Completion.Refuted(work = work)
+            } else {
+                val accepted = if (published === point) sample
+                else if (quadratic == null) published
+                else quadratic.completeLoweredSample(published, stop) ?: return Completion.Refuted(work = work)
+                Completion.Witness(accepted, work)
+            }
             is Verification.Rejected -> Completion.Refuted(work = work)
             is Verification.Indeterminate -> Completion.Undecided(work)
         }

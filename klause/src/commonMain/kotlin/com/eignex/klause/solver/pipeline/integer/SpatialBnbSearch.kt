@@ -41,6 +41,7 @@ import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.publishableSample
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.stats.LpRoute
@@ -263,7 +264,13 @@ private fun searchNumericalNonlinearInteger(
             fun checkSource(sample: Sample, checkStop: ExecutionControl): SpatialWitnessOutcome {
                 refusal(sample, checkStop)?.let { return it }
                 val projected = factorQuadratic?.projectSample(sample) ?: sample
-                val outcome = goal?.accept(sample, checkStop) ?: SpatialWitnessOutcome.Accepted(0.0, null, projected)
+                val published = realScope.publishableSample(source, projected, tol, checkStop)
+                    ?: return SpatialWitnessOutcome.Rejected
+                val candidate = if (published === projected) sample
+                else if (factorQuadratic == null) published
+                else factorQuadratic.completeLoweredSample(published, checkStop)
+                    ?: return SpatialWitnessOutcome.Rejected
+                val outcome = goal?.accept(candidate, checkStop) ?: SpatialWitnessOutcome.Accepted(0.0, null, published)
                 if (outcome is SpatialWitnessOutcome.Accepted) incumbent = outcome.witness as Sample
                 return outcome
             }

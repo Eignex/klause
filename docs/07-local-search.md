@@ -175,10 +175,12 @@ complete the reals with an LP in the model's arithmetic mode (floating point und
 tolerance or [exact](08-numbers.md)).
 
 Even a walk with positive violation may have made all the right discrete choices. Before
-its first solution an optimizing walk tries to complete those choices early. If repeated
-attempts fail as soon as the walk is allowed to try again, it doubles the repair interval
-so the walk has time to move away. A lower violation, a gap between attempts or a restart
-breaks the streak. The next interval then costs as much as the latest attempt.
+its first solution an optimizing walk tries to complete those choices early. After a failed
+attempt, it spaces the next attempt by the probe's move cost scaled with the remaining
+violation, and doubles that repair interval across consecutive non-improving attempts
+(including across restarts before a first solution is found) so repeated refutations do not
+starve feasibility repair. Cutting the best probed violation in half brings the interval
+back to the base repair allowance for the latest attempt.
 
 A linear leaf LP keeps its simplex state across portfolio turns and candidates, paying for
 the work done in each turn so partially solved leaves resume instead of starting over. If

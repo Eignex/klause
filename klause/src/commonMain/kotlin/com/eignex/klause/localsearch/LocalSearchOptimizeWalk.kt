@@ -24,6 +24,7 @@ import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
 import kotlin.math.abs
 
 // Per restart attempt the strategy fights to feasibility, then descends per its FeasibleDescent mode; the best
@@ -146,7 +147,7 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
     var completionMisses = 0
     val window = CancellationWindow(sink)
     var nextMoveCompletion = 0L
-    var lastCompletionCost = Long.MAX_VALUE
+    var bestCompletionCost = Long.MAX_VALUE
     var completionDelay = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
@@ -225,7 +226,10 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
         val anchor = restartAnchor()
         restartAndRepair(state, anchor, params, checkpoint, ::reportProgress, freshRootLpSeed(anchor))
         checkInitialCompletion = bestSample == null && completesStarts
-        completionDelay = 0L
+        if (bestSample != null) {
+            completionDelay = 0L
+            bestCompletionCost = Long.MAX_VALUE
+        }
         restartCount++
         flipsSinceRestart = 0
         totalFlips++
@@ -284,12 +288,22 @@ private suspend fun SequenceScope<MinimizeResult?>.runMinimizeLoop(
                         (decided is Completion.Undecided && (problem.numBoolVars > 0 || problem.numIntVars > 0))
                 }
                 if (decided !is Completion.Witness) {
-                    val work = totalFlips - before
-                    // Only back-to-back probes on a plateau compete with repair. A restart breaks the streak.
-                    completionDelay = if (before == nextMoveCompletion && state.cost >= lastCompletionCost) {
-                        maxOf(work, saturatedAdd(completionDelay, completionDelay))
-                    } else work
-                    lastCompletionCost = state.cost
+                    val work = (totalFlips - before).coerceAtLeast(1L)
+                    val multiplier = (1L + state.cost / state.tuning.infeasibleCompletionCostStep)
+                        .coerceAtMost(state.tuning.infeasibleCompletionMaxMultiplier)
+                    val baseDelay = saturatedMul(work, multiplier)
+                    val substantiallyImproved = state.cost <= bestCompletionCost / 2L
+                    // Back off exponentially across consecutive refuted probes until violation drops substantially;
+                    // restarts before the first witness keep the accumulated delay so LP refutations cannot thrash
+                    // repair moves.
+                    completionDelay = if (completionDelay > 0L && before >= nextMoveCompletion &&
+                        !substantiallyImproved
+                    ) {
+                        maxOf(baseDelay, saturatedAdd(completionDelay, completionDelay))
+                    } else {
+                        bestCompletionCost = minOf(bestCompletionCost, state.cost)
+                        baseDelay
+                    }
                     nextMoveCompletion = saturatedAdd(totalFlips, completionDelay)
                 }
                 if (liveCompletion == null && totalFlips >= maxFlips) continue

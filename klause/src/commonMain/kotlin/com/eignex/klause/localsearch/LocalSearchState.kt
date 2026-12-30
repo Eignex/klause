@@ -175,6 +175,7 @@ class LocalSearchState private constructor(
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null
+    internal var evalCheckpoint: LocalSearchCheckpoint? = null
     internal var chargeFactorRefreshes: Boolean = false
     internal var repairWork: WorkMeter? = null
 
@@ -656,21 +657,27 @@ class LocalSearchState private constructor(
     }
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.boolOccurrences[v]) {
+        val occurrences = projection.boolOccurrences[v]
+        probe.recordPickWork(occurrences.size)
+        for (factorId in occurrences) {
             checkScoringWork()
             action(factorId, factors[factorId].deltaIfBoolFlipped(this, factorId, v))
         }
     }
 
     internal inline fun forEachIntFactorDelta(v: Int, newValue: Long, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.intOccurrences[v]) {
+        val occurrences = projection.intOccurrences[v]
+        probe.recordPickWork(occurrences.size)
+        for (factorId in occurrences) {
             checkScoringWork()
             action(factorId, factors[factorId].deltaIfIntSet(this, factorId, v, newValue))
         }
     }
 
     internal inline fun forEachRealFactorDelta(v: Int, newValue: Double, action: (factorId: Int, delta: Int) -> Unit) {
-        for (factorId in projection.realOccurrences[v]) {
+        val occurrences = projection.realOccurrences[v]
+        probe.recordPickWork(occurrences.size)
+        for (factorId in occurrences) {
             checkScoringWork()
             action(factorId, factors[factorId].deltaIfRealSet(this, factorId, v, newValue))
         }

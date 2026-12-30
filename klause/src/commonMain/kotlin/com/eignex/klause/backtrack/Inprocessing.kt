@@ -9,6 +9,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
 import kotlin.time.TimeSource
 
 // One scheduled in-search simplification pass, run per arm at a safe root boundary on a bounded slice so a
@@ -56,6 +57,7 @@ internal class Inprocessing(
     private val passes: List<InprocessingPass>,
     private val cadence: Int,
     private var stats: SearchStatsSink? = null,
+    private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) {
     init {
         require(cadence >= 1) { "inprocessing cadence must be >= 1, got $cadence" }
@@ -68,6 +70,7 @@ internal class Inprocessing(
     private var restartsUntilRun = cadence
     private var nextPass = 0
     private var spent = 0L
+    private var ordinarySpent = 0L
     private var debt = 0L
     private var lastWork = 0L
     private var lastCount = 0
@@ -119,11 +122,18 @@ internal class Inprocessing(
         return result
     }
 
-    fun onRestart(session: PropagationSession, params: BacktrackParams): Boolean = atRoot(session, params, true)
+    fun onRestart(session: PropagationSession, params: BacktrackParams, conflicts: Long = -1L): Boolean =
+        atRoot(session, params, true, conflicts)
 
-    fun onRoot(session: PropagationSession, params: BacktrackParams): Boolean = atRoot(session, params, false)
+    fun onRoot(session: PropagationSession, params: BacktrackParams, conflicts: Long = -1L): Boolean =
+        atRoot(session, params, false, conflicts)
 
-    private fun atRoot(session: PropagationSession, params: BacktrackParams, restart: Boolean): Boolean {
+    private fun atRoot(
+        session: PropagationSession,
+        params: BacktrackParams,
+        restart: Boolean,
+        conflicts: Long,
+    ): Boolean {
         val beforeResume = session.work
         if (pendingRoot != null) {
             val elapsed = TimeSource.Monotonic.markNow()
@@ -140,6 +150,7 @@ internal class Inprocessing(
             val used = (session.work - beforeResume).coerceAtLeast(0L)
             remaining = (limit - used).coerceAtLeast(0L)
             spent = saturatedAdd(spent, used)
+            ordinarySpent = saturatedAdd(ordinarySpent, used)
             addDebt((used - limit).coerceAtLeast(0L))
             stats?.noteInprocessing("inprocessContinuationWork", used)
             stats.noteInprocessingDuration("inprocessContinuation", elapsed.elapsedNow().inWholeNanoseconds)
@@ -176,8 +187,19 @@ internal class Inprocessing(
         val intervalDue = params.inprocessingInterval > 0L && elapsed >= params.inprocessingInterval
         val growthDue = params.inprocessingGrowth > 0 &&
             session.learnedClauseCount.toLong() - lastCount >= params.inprocessingGrowth
-        val ordinaryDue = !warming && (restartDue || intervalDue || growthDue) &&
+        val requestedOrdinary = !warming && (restartDue || intervalDue || growthDue) &&
             elapsed >= params.inprocessingCooldown
+        val conflictAllowance = if (requestedOrdinary && conflicts >= 0L) {
+            val earned = saturatedAdd(
+                tuning.inprocessingInitialWork,
+                saturatedMul(conflicts, tuning.inprocessingWorkPerConflict),
+            )
+            (earned - ordinarySpent).coerceAtLeast(0L)
+        } else {
+            Long.MAX_VALUE
+        }
+        val ordinaryDue = requestedOrdinary && conflictAllowance > 0L &&
+            (ordinarySpent == 0L || conflictAllowance >= tuning.inprocessingMinConflictSliceWork)
         val initialDue = !ordinaryDue && passes.any { it.needsInitialRoot(session) }
         if (!ordinaryDue && !initialDue && passes.none { it.hasContinuation(session) }) return false
         if (ordinaryDue) {
@@ -185,7 +207,8 @@ internal class Inprocessing(
             lastCount = session.learnedClauseCount
         }
         val repaid = repayDebt(params.inprocessingWork)
-        val offered = params.inprocessingWork - repaid
+        val baseOffered = params.inprocessingWork - repaid
+        val offered = if (ordinaryDue) minOf(baseOffered, conflictAllowance) else baseOffered
         if (offered == 0L || params.cancellation() || session.cancelRequested) return false
         val trigger = when {
             initialDue -> "inprocessInitialRootTriggers"
@@ -225,6 +248,7 @@ internal class Inprocessing(
             val used = (session.work - start).coerceAtLeast(0L)
             remaining = (offered - used).coerceAtLeast(0L)
             spent = saturatedAdd(spent, used)
+            if (ordinaryDue) ordinarySpent = saturatedAdd(ordinarySpent, used)
             addDebt((used - offered).coerceAtLeast(0L))
             lastCount = session.learnedClauseCount
             stats.noteInprocessingDuration("inprocessSlice", duration.elapsedNow().inWholeNanoseconds)
@@ -251,6 +275,7 @@ internal class Inprocessing(
         this.stats = stats
         restartsUntilRun = cadence
         nextPass = 0
+        ordinarySpent = 0L
         lastWork = 0L
         lastCount = 0
         initialWork = -1L
@@ -284,7 +309,7 @@ internal class Inprocessing(
                 if (params.vivification) add(VivificationPass(tuning = tuning))
             }
             if (passes.isEmpty()) return null
-            return Inprocessing(passes, params.inprocessingCadence, stats)
+            return Inprocessing(passes, params.inprocessingCadence, stats, tuning)
         }
     }
 }

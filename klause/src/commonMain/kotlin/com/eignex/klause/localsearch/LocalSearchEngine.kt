@@ -327,6 +327,7 @@ internal class LocalSearchEngine(
         }
         state.phaseTimer = timing
         state.inspectionWork = checkpoint
+        state.evalCheckpoint = checkpoint
         state.chargeFactorRefreshes = params.cancellation.workScheduled
         state.repairWork = checkpoint?.repairWork
         state.violationSoftCap = params.violationSoftCap

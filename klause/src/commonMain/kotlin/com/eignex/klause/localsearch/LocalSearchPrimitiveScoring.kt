@@ -137,29 +137,37 @@ private fun LocalSearchState.refinedNetDelta(key: Long, operand: Long, useWeight
     val v = MoveSink.varOf(key)
     var sum = 0.0
     when {
-        MoveSink.isIntSet(key) -> for (fid in projection.intOccurrences[v]) {
-            checkScoringWork()
-            val f = factors[fid]
-            val d = if (f is RefinedViolationInvariant) {
-                f.refinedDeltaIfIntSet(this, fid, v, operand)
-            } else {
-                f.deltaIfIntSet(this, fid, v, operand).toDouble()
+        MoveSink.isIntSet(key) -> {
+            val occurrences = projection.intOccurrences[v]
+            probe.recordPickWork(occurrences.size)
+            for (fid in occurrences) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfIntSet(this, fid, v, operand)
+                } else {
+                    f.deltaIfIntSet(this, fid, v, operand).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
             }
-            if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
         MoveSink.isRealSet(key) -> forEachRealFactorDelta(v, Double.fromBits(operand)) { fid, delta ->
             val d = delta.toDouble()
             if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
-        else -> for (fid in projection.boolOccurrences[v]) {
-            checkScoringWork()
-            val f = factors[fid]
-            val d = if (f is RefinedViolationInvariant) {
-                f.refinedDeltaIfBoolFlipped(this, fid, v)
-            } else {
-                f.deltaIfBoolFlipped(this, fid, v).toDouble()
+        else -> {
+            val occurrences = projection.boolOccurrences[v]
+            probe.recordPickWork(occurrences.size)
+            for (fid in occurrences) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfBoolFlipped(this, fid, v)
+                } else {
+                    f.deltaIfBoolFlipped(this, fid, v).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
             }
-            if (d != 0.0) sum += if (w != null) w[fid] * d else d
         }
     }
     return sum
@@ -173,8 +181,11 @@ internal fun TabuFilter.filterSink(
     output.clear()
     val n = sink.size
     if (tenure > 0) {
+        val pickLimit = state.tuning.maxPickProbeWork
         for (i in 0 until n) {
-            if (!state.tabu.isTabooAt(sink, i, tenure) || aspiration.admitsTabuAt(state, sink, i)) output.add(i)
+            if (!state.tabu.isTabooAt(sink, i, tenure) ||
+                (state.probe.pickEvalWork < pickLimit && aspiration.admitsTabuAt(state, sink, i))
+            ) output.add(i)
         }
     }
     if (output.size == 0) {

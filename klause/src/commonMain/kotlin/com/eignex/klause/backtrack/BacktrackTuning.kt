@@ -46,6 +46,15 @@ internal data class BacktrackTuning(
     // Binary implications admitted from root probes (exceeding stops admitting further implications while
     // failed-literal units still run).
     val probeImplicationLimit: Int = 64,
+    // Conflict-funded ordinary inprocessing: starts with `inprocessingInitialWork` propagation visits (one default
+    // root-literal slice, so small models and early root imports run immediately) and earns
+    // `inprocessingWorkPerConflict` visits per search conflict so low-conflict, high-restart CP runs cannot spend
+    // hundreds of visits per failure. Once the initial slice is spent, a subsequent ordinary slice waits until at
+    // least `inprocessingMinConflictSliceWork` earned visits have accumulated; exceeding defers optional passes to
+    // a later restart or safe root without losing deductions.
+    val inprocessingInitialWork: Long = 8_192L,
+    val inprocessingWorkPerConflict: Long = 32L,
+    val inprocessingMinConflictSliceWork: Long = 1_024L,
     // Subsumption: caps clauses indexed in one slice; the round-robin cursor continues on the next restart.
     val subsumptionIndexClauses: Int = 1024,
     // Parity inprocessing: default work cap when BacktrackParams.inprocessingRootWork is unlimited (Long.MAX_VALUE),
@@ -108,6 +117,9 @@ internal data class BacktrackTuning(
         require(probeNeighborhoodLiterals >= 0) { "probeNeighborhoodLiterals must be non-negative" }
         require(rootLiteralLimit >= 1) { "rootLiteralLimit must be positive" }
         require(probeImplicationLimit >= 0) { "probeImplicationLimit must be non-negative" }
+        require(inprocessingInitialWork >= 0L) { "inprocessingInitialWork must be non-negative" }
+        require(inprocessingWorkPerConflict >= 0L) { "inprocessingWorkPerConflict must be non-negative" }
+        require(inprocessingMinConflictSliceWork >= 0L) { "inprocessingMinConflictSliceWork must be non-negative" }
         require(subsumptionIndexClauses >= 1) { "subsumptionIndexClauses must be positive" }
         require(parityWorkCap >= 0L) { "parityWorkCap must be non-negative" }
         require(parityMaxBytes >= 0L) { "parityMaxBytes must be non-negative" }

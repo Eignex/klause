@@ -18,6 +18,7 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.ExactIntSum
 import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.toDouble
 
 internal class LocalSearchProbe(
@@ -80,9 +81,26 @@ internal class LocalSearchProbe(
     private var scoringCountdown = 0
     private var scoringPolling: StopPolling? = null
     private var scoringWork: WorkMeter? = null
+    internal var pickEvalWork: Long = 0L
+        private set
+    private var currentEvalWork: Long = 0L
+
+    internal fun recordEvalWork(units: Int) {
+        if (units <= 0) return
+        if (active) currentEvalWork = saturatedAdd(currentEvalWork, units.toLong())
+        else recordPickWork(units)
+    }
+
+    internal fun recordPickWork(units: Int) {
+        if (units <= 0) return
+        val amount = units.toLong()
+        pickEvalWork = saturatedAdd(pickEvalWork, amount)
+        if (scoringWork == null) state.evalCheckpoint?.charge(amount)
+    }
 
     fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         scoring(cancellation, state.inspectionWork) {
+            pickEvalWork = 0L
             val timer = state.phaseTimer
             if (cancellation.pollStop()) return null
             val selected = if (timer == null) pick() else timer.measureScoringPick(pick)
@@ -283,6 +301,7 @@ internal class LocalSearchProbe(
     ): Evaluation {
         check(!active) { "local-search probes cannot be nested" }
         phase = Phase.PREPARING
+        currentEvalWork = 0L
         try {
             val oldCost = cost
             val revision = assignmentRevision
@@ -310,6 +329,7 @@ internal class LocalSearchProbe(
                 null
             }
             val affected = saveProbeCoordinates(move)
+            recordEvalWork(slots.size)
             touchedFactors.clear()
             touchedCumulative.clear()
             refiningCumulative = refineCumulative && hasCumulativeFactors
@@ -365,6 +385,12 @@ internal class LocalSearchProbe(
             }
         } finally {
             phase = Phase.IDLE
+            val work = currentEvalWork
+            currentEvalWork = 0L
+            if (work > 0L) {
+                pickEvalWork = saturatedAdd(pickEvalWork, work)
+                if (scoringWork == null) state.evalCheckpoint?.charge(work)
+            }
         }
     }
 

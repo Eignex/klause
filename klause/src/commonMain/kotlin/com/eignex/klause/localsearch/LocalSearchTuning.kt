@@ -148,6 +148,19 @@ internal data class LocalSearchTuning(
     // Real columns explored per continuous-manifold descent pick (8, matching `defaultArgminVars` and
     // `defaultPairSwapCap` to keep per-pick candidate scoring balanced); exceeding rotates the cursor.
     val continuousManifoldVarsPerPick: Int = 8,
+    // Refuted infeasible-state completion probe backoff: every `infeasibleCompletionCostStep` units of residual
+    // violation adds one extra repair-move multiple per probe work unit up to `infeasibleCompletionMaxMultiplier`,
+    // keeping small-violation starts at 1x while preventing high-violation MIP states from starving feasibility
+    // repair moves. Exceeding the max multiplier caps the base multiple while consecutive plateau probes still
+    // double exponentially until violation halves or feasibility is reached.
+    val infeasibleCompletionCostStep: Long = 16L,
+    val infeasibleCompletionMaxMultiplier: Long = 8L,
+    // Per-pick candidate-evaluation work budget (factor refreshes, occurrence scans, and saved/restored probe
+    // coordinates). Normal picks finish well below this cap; on very large CP models where a single probe touches
+    // thousands of factors or definitions, exceeding it stops scoring additional candidates for that pick (after at
+    // least one candidate is scored) and skips tabu aspiration probes, selecting from the candidates already
+    // evaluated so move throughput stays responsive without affecting soundness.
+    val maxPickProbeWork: Long = 16_384L,
 ) {
     init {
         validateCoreAndRepairs()
@@ -205,6 +218,9 @@ internal data class LocalSearchTuning(
             "continuousPolishObjectiveReprojRounds must be non-negative"
         }
         require(continuousManifoldVarsPerPick >= 1) { "continuousManifoldVarsPerPick must be positive" }
+        require(infeasibleCompletionCostStep >= 1L) { "infeasibleCompletionCostStep must be positive" }
+        require(infeasibleCompletionMaxMultiplier >= 1L) { "infeasibleCompletionMaxMultiplier must be positive" }
+        require(maxPickProbeWork >= 1L) { "maxPickProbeWork must be positive" }
     }
 
     companion object {

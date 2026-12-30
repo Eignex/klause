@@ -339,4 +339,30 @@ class InprocessingTest {
             assertEquals(true, context.boolValue(rootVariable))
         }
     }
+
+    @Test
+    fun `conflict funding should throttle ordinary inprocessing on low conflict high restart runs`() {
+        val pass = CountingPass(work = 100L)
+        val tuning = BacktrackTuning.DEFAULT.copy(
+            inprocessingInitialWork = 100L,
+            inprocessingWorkPerConflict = 10L,
+            inprocessingMinConflictSliceWork = 50L,
+        )
+        val loop = Inprocessing(listOf(pass), cadence = 1, tuning = tuning)
+        val session = session()
+        val params = BacktrackParams(randomSeed = 0L)
+
+        // First restart consumes the initial 100-work allowance.
+        loop.onRestart(session, params, conflicts = 0L)
+        assertEquals(1, pass.runs)
+
+        // Ten high-frequency restarts with only 4 conflicts earn 40 < 50 min slice work, so none run.
+        repeat(10) { loop.onRestart(session, params, conflicts = 4L) }
+        assertEquals(1, pass.runs)
+
+        // Reaching 5 conflicts earns 50 work and unlocks the next slice capped at 50 containing work.
+        loop.onRestart(session, params, conflicts = 5L)
+        assertEquals(2, pass.runs)
+        assertEquals(50L, pass.containingWork)
+    }
 }

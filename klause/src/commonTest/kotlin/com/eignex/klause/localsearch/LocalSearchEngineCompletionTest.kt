@@ -526,6 +526,72 @@ class LocalSearchEngineCompletionTest {
             }
         }
     }
+
+    @Test
+    fun `restarts before a first witness should retain completion backoff across refuted probes`() {
+        var step = 0L
+        val source = repairSource("restart-backoff-repair") {
+            step++
+            (step % 3L) + 1L
+        }
+        var probes = 0
+        val restart = object : RestartPolicy {
+            override fun shouldRestart(stepsSinceLastRestart: Int) = stepsSinceLastRestart >= 2
+            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                state.assignment.setInt(0, ((state.assignment.intValue(0) + 1L) % 3L) + 1L)
+                state.assignment.setReal(0, 0.0)
+                state.recompute()
+            }
+        }
+        val search = mixedSearch(
+            mixedProblem(),
+            source,
+            acceptance = AcceptanceRule.WalkSatNoise(1.0),
+            restartPolicy = restart,
+        ) { _, _ ->
+            probes++
+            Completion.Refuted(work = 10L)
+        }
+
+        val result = search.improvements(realObjective, startingAt(1, maxInstructions = 200), null).last()
+
+        assertIs<MinimizeResult.Unknown>(result)
+        // With doubling backoff retained across restarts (10 -> 20 -> 40 -> 80), at most 4 probes fit in 200 moves.
+        assertTrue(probes <= 4, "expected exponential backoff across restarts, got probes=$probes")
+    }
+
+    @Test
+    fun `high violation infeasible states should scale repair interval before re-probing completion`() {
+        val rows = Array<Factor>(32) {
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 2.5)
+        }
+        val highViolation = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 5)),
+            factors = rows,
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        var repairMoves = 0
+        val source = repairSource("high-violation-repair") {
+            repairMoves++
+            if (it == 1L) 0L else 1L
+        }
+        var probes = 0
+        val search = mixedSearch(highViolation, source, acceptance = AcceptanceRule.WalkSatNoise(1.0)) { _, _ ->
+            probes++
+            Completion.Refuted(work = 10L)
+        }
+
+        val result = search.improvements(realObjective, startingAt(1, maxInstructions = 100), null).last()
+
+        assertIs<MinimizeResult.Unknown>(result)
+        // At high cost (32+), the first refuted probe (work=10) earns >= 3x repair moves before re-probing.
+        assertTrue(probes <= 2, "expected high-cost throttling, got probes=$probes repairMoves=$repairMoves")
+        assertTrue(repairMoves >= 50, "expected repair moves to run instead of LP thrashing, got $repairMoves")
+    }
 }
 
 private fun mixedProblem(finiteMinimum: Int? = null): Problem = Problem(

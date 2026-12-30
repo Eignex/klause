@@ -62,8 +62,8 @@ internal abstract class FiniteTraversalPolicy(
     fun simplify(context: SearchContext, restarting: Boolean): SearchRunDisposition {
         learnedStore.run(state, maintenance, inprocessing?.retainsPublication == true, restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
-        val refresh = if (restarting) inprocessing?.onRestart(state, controls)
-        else inprocessing?.onRoot(state, controls)
+        val refresh = if (restarting) inprocessing?.onRestart(state, controls, restart.conflicts)
+        else inprocessing?.onRoot(state, controls, restart.conflicts)
         if (state.isUnsatAtRoot) return SearchRunDisposition.Exhausted
         if (refresh != true) return SearchRunDisposition.Continue
         return when (checkNotNull(inprocessing).refreshRoot(finite, context, controls)) {

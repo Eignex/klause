@@ -283,20 +283,24 @@ class SourceDrivenStrategy(
                     state.shaping.feasibilityGated && state.shaping.objective != null)
             )
         extraScore.clear()
-        if (altAdmitted.size > 0) {
+        val pickLimit = state.tuning.maxPickProbeWork
+        if (altAdmitted.size > 0 && state.probe.pickEvalWork < pickLimit) {
             gradeTogether(state, useFeasibleObjective, noisePool, scoreAdmitted, null)
             var bestPrimary = Double.POSITIVE_INFINITY
             for (i in 0 until noisePool.size) {
+                if (bestPrimary < Double.POSITIVE_INFINITY && state.probe.pickEvalWork >= pickLimit) break
                 val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
                 if (s < bestPrimary) bestPrimary = s
             }
             for (i in 0 until scoreAdmitted.size) {
+                if (bestPrimary < Double.POSITIVE_INFINITY && state.probe.pickEvalWork >= pickLimit) break
                 val s = state.scoreCandidate(scoreSink, scoreAdmitted[i], scoring, useFeasibleObjective)
                 if (s < bestPrimary) bestPrimary = s
             }
-            if (bestPrimary >= 0.0) {
+            if (bestPrimary >= 0.0 && state.probe.pickEvalWork < pickLimit) {
                 gradeTogether(state, useFeasibleObjective, null, null, altAdmitted)
                 for (i in 0 until altAdmitted.size) {
+                    if (i > 0 && state.probe.pickEvalWork >= pickLimit) break
                     val idx = altAdmitted[i]
                     if (state.scoreCandidate(alternativeSink, idx, scoring, useFeasibleObjective) < bestPrimary) {
                         extraScore.add(idx)
@@ -379,27 +383,31 @@ class SourceDrivenStrategy(
             probSatWeights = DoubleArray(n)
         }
         gradeTogether(state, useFeasibleObjective, noisePool, null, null)
+        val pickLimit = state.tuning.maxPickProbeWork
         var minScore = Double.POSITIVE_INFINITY
+        var scored = 0
         for (i in 0 until n) {
+            if (scored > 0 && state.probe.pickEvalWork >= pickLimit) break
             val s = state.scoreCandidate(noiseSink, noisePool[i], scoring, useFeasibleObjective)
             probSatScores[i] = s
             if (s < minScore) minScore = s
+            scored++
         }
         val shift = if (minScore < 0.0) -minScore else 0.0
         var total = 0.0
-        for (i in 0 until n) {
+        for (i in 0 until scored) {
             val w = (rule.eps + probSatScores[i] + shift).pow(-rule.cb)
             probSatWeights[i] = w
             total += w
         }
         val rng = state.rng
-        if (total == 0.0) return noiseSink.moveAt(noisePool[rng.nextInt(n)])
+        if (total == 0.0) return noiseSink.moveAt(noisePool[rng.nextInt(scored)])
         var draw = rng.nextDouble() * total
-        for (i in 0 until n) {
+        for (i in 0 until scored) {
             draw -= probSatWeights[i]
             if (draw <= 0.0) return noiseSink.moveAt(noisePool[i])
         }
-        return noiseSink.moveAt(noisePool[n - 1])
+        return noiseSink.moveAt(noisePool[scored - 1])
     }
 
     @Suppress("LongParameterList")
@@ -414,7 +422,9 @@ class SourceDrivenStrategy(
         val n = noisePool.size
         if (n == 0) return bestFromSinks(state, null, scorePool, altPool, useFeasibleObjective, false)
         val rng = state.rng
-        repeat(n) {
+        val pickLimit = state.tuning.maxPickProbeWork
+        for (attempt in 0 until n) {
+            if (attempt > 0 && state.probe.pickEvalWork >= pickLimit) break
             val idx = noisePool[rng.nextInt(n)]
             val delta = state.scoreCandidate(noiseSink, idx, scoring, useFeasibleObjective)
             if (delta <= 0.0 || rng.nextDouble() < exp(-delta / temperature)) return noiseSink.moveAt(idx)
@@ -471,6 +481,7 @@ class SourceDrivenStrategy(
         strictDescent: Boolean,
     ): Move? {
         val rng = state.rng
+        val pickLimit = state.tuning.maxPickProbeWork
         var bestSink: MoveSink? = null
         var bestIdx = -1
         var bestKey = Double.POSITIVE_INFINITY
@@ -478,6 +489,7 @@ class SourceDrivenStrategy(
         fun scan(sink: MoveSink, pool: IntArrayList?) {
             if (pool == null) return
             for (i in 0 until pool.size) {
+                if (bestSink != null && state.probe.pickEvalWork >= pickLimit) return
                 val idx = pool[i]
                 val k = state.scoreCandidate(sink, idx, scoring, useFeasibleObjective)
                 if (k < bestKey) {
