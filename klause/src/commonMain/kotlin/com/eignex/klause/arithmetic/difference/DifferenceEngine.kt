@@ -244,6 +244,56 @@ internal class DifferenceEngine private constructor(
     fun matchesDisequalityBound(s: Int, t: Int, index: Int): Boolean =
         lane.matchesDisequalityBound(s, t, index)
 
+    @Suppress("LongParameterList", "ReturnCount")
+    fun advanceConsistentSccDisequalities(
+        scc: Int,
+        sccEnd: Int,
+        nodePos: Int,
+        diseq: Int,
+        activeDiseqBySourceHead: IntArray,
+        activeDiseqBySourceNext: IntArray,
+        diseqTarget: IntArray,
+        stop: ExecutionControl,
+    ): Long {
+        if (!sccValid || nodePos >= sccEnd) return packSccCursor(nodePos, diseq)
+        if (sccStart[scc] < 0) {
+            val budget = stop.unmeteredSteps()
+            if (budget <= 0) return packSccCursor(nodePos, diseq)
+            val start = if (diseq >= 0) {
+                diseq
+            } else {
+                val head = activeDiseqBySourceHead[scc]
+                if (head < 0) {
+                    stop.consumeUnmeteredSteps(1)
+                    return packSccCursor(sccEnd, -1)
+                }
+                head
+            }
+            val next = lane.advanceConsistentDisequalityChain(
+                scc, scc, start, hasStrictEdge, sccId, activeDiseqBySourceNext, diseqTarget, stop,
+            )
+            return if (next < 0) packSccCursor(sccEnd, -1) else packSccCursor(nodePos, next)
+        }
+        return lane.advanceConsistentSccDisequalities(
+            scc, sccEnd, nodePos, diseq, hasStrictEdge, sccId, sccNodes,
+            activeDiseqBySourceHead, activeDiseqBySourceNext, diseqTarget, stop,
+        )
+    }
+
+    @Suppress("LongParameterList")
+    fun advanceConsistentActiveDisequalities(
+        start: Int,
+        activeDiseq: IntArrayList,
+        diseqSource: IntArray,
+        diseqTarget: IntArray,
+        stop: ExecutionControl,
+    ): Int {
+        if (!sccValid || start >= activeDiseq.size) return start
+        return lane.advanceConsistentActiveDisequalities(
+            start, activeDiseq.size, hasStrictEdge, sccId, activeDiseq, diseqSource, diseqTarget, stop,
+        )
+    }
+
     // BFS over active edges with zero reduced weight `(0, 0)`. Under a feasible potential every active
     // edge has non-negative reduced weight, so a zero-reduced-weight path from `from` to `to` exists
     // iff `x[to] - x[from] <= p[to] - p[from]` is entailed by the active edges.

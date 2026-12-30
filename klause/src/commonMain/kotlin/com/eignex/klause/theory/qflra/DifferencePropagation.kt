@@ -7,6 +7,8 @@ import com.eignex.klause.arithmetic.difference.DifferenceSystem
 import com.eignex.klause.arithmetic.difference.RealDifferenceDisequality
 import com.eignex.klause.arithmetic.difference.RealDifferenceEdge
 import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
+import com.eignex.klause.arithmetic.difference.unpackSccDiseq
+import com.eignex.klause.arithmetic.difference.unpackSccNodePos
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
@@ -474,25 +476,6 @@ internal class DifferencePropagation private constructor(
     }
 
     @Suppress("ReturnCount")
-    private fun checkAffectedNodeDisequalities(source: Int, scc: Int, stop: DifferenceGuardStop): ComponentResult? {
-        while (recheckDiseq >= 0) {
-            recheckDiseq = stop.advanceChainUnmetered(
-                recheckDiseq,
-                nextOf = { activeDiseqBySourceNext[it] },
-                matches = { disequalityConsistent(source, scc, it) },
-            )
-            if (recheckDiseq < 0) break
-            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
-            if (disequalityConsistent(source, scc, recheckDiseq)) {
-                recheckDiseq = activeDiseqBySourceNext[recheckDiseq]
-                continue
-            }
-            return buildDisequalityConflict(recheckDiseq, stop)
-        }
-        return null
-    }
-
-    @Suppress("ReturnCount")
     private fun checkAffectedSccs(stop: DifferenceGuardStop): ComponentResult? {
         if (!collectAffectedSccs(stop)) return ComponentResult.Indeterminate
         while (recheckSccPos < affectedSccs.size) {
@@ -510,22 +493,36 @@ internal class DifferencePropagation private constructor(
     private fun scanAffectedSccNodes(scc: Int, stop: DifferenceGuardStop): ComponentResult? {
         val sccEnd = engine.zeroReducedSccEnd(scc)
         while (recheckNodePos < sccEnd) {
+            val packed = engine.advanceConsistentSccDisequalities(
+                scc = scc,
+                sccEnd = sccEnd,
+                nodePos = recheckNodePos,
+                diseq = recheckDiseq,
+                activeDiseqBySourceHead = activeDiseqBySourceHead,
+                activeDiseqBySourceNext = activeDiseqBySourceNext,
+                diseqTarget = diseqTarget,
+                stop = stop,
+            )
+            recheckNodePos = unpackSccNodePos(packed)
+            recheckDiseq = unpackSccDiseq(packed)
+            if (recheckNodePos == sccEnd) break
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
             if (recheckDiseq < 0) {
-                recheckNodePos = stop.advanceUnmetered(recheckNodePos, sccEnd) { pos ->
-                    activeDiseqBySourceHead[engine.zeroReducedSccNode(pos)] < 0
-                }
-                if (recheckNodePos == sccEnd) break
-                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
                 val head = activeDiseqBySourceHead[engine.zeroReducedSccNode(recheckNodePos)]
                 if (head < 0) {
                     recheckNodePos++
                     continue
                 }
                 recheckDiseq = head
+            } else {
+                val source = engine.zeroReducedSccNode(recheckNodePos)
+                if (disequalityConsistent(source, scc, recheckDiseq)) {
+                    recheckDiseq = activeDiseqBySourceNext[recheckDiseq]
+                    if (recheckDiseq < 0) recheckNodePos++
+                    continue
+                }
+                return buildDisequalityConflict(recheckDiseq, stop)
             }
-            val conflict = checkAffectedNodeDisequalities(engine.zeroReducedSccNode(recheckNodePos), scc, stop)
-            if (conflict != null) return conflict
-            recheckNodePos++
         }
         return null
     }
@@ -541,7 +538,13 @@ internal class DifferencePropagation private constructor(
             resetRecheckProgress()
         }
         while (checkedDiseq < activeDiseq.size) {
-            checkedDiseq = stop.advanceUnmetered(checkedDiseq, activeDiseq.size, ::disequalityConsistent)
+            checkedDiseq = engine.advanceConsistentActiveDisequalities(
+                start = checkedDiseq,
+                activeDiseq = activeDiseq,
+                diseqSource = diseqSource,
+                diseqTarget = diseqTarget,
+                stop = stop,
+            )
             if (checkedDiseq == activeDiseq.size) break
             if (stop.stoppedAfter()) return ComponentResult.Indeterminate
             if (disequalityConsistent(checkedDiseq)) {
