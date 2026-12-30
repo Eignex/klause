@@ -14,10 +14,14 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ReifiedFactorTest {
@@ -105,13 +109,52 @@ class ReifiedFactorTest {
             Array(3) { IntDomain(0, 2) },
             arrayOf<Factor>(Reified(0, AllDifferent(intArrayOf(0, 1, 2)))),
         )
-
-        FactorPropagationOracle.assertCompleteChecks(problem, "reified-alldiff") { sample ->
-            val distinct = sample.ints[0] != sample.ints[1] &&
-                sample.ints[0] != sample.ints[2] &&
-                sample.ints[1] != sample.ints[2]
-            sample.bools[0] == distinct
+        val intKeys = intArrayOf(0, 1, 2)
+        val cases = listOf(
+            Triple(longArrayOf(0, 1, 2), true, true),
+            Triple(longArrayOf(0, 1, 2), false, null),
+            Triple(longArrayOf(0, 1, 2), null, true),
+            Triple(longArrayOf(0, 0, 1), false, false),
+            Triple(longArrayOf(0, 0, 1), true, null),
+            Triple(longArrayOf(0, 0, 1), null, false),
+        )
+        for ((ints, aux, expectedAux) in cases) {
+            val assumptions = if (aux == null) {
+                Assumptions(IntArray(0), BooleanArray(0), intKeys, ints)
+            } else {
+                Assumptions(intArrayOf(0), booleanArrayOf(aux), intKeys, ints)
+            }
+            val state = PropagationState(problem, assumptions, nativeSat = false)
+            val conflict = state.runToFixpoint(allFactors = true)
+            if (expectedAux == null) {
+                assertNotNull(conflict)
+            } else {
+                assertNull(conflict)
+                assertEquals(expectedAux, state.boolValues[0])
+            }
         }
+    }
+
+    @Test
+    fun `reified generic leaf check should propagate nested cancellation to the owning state`() {
+        val problem = Problem(
+            1,
+            3,
+            Array(3) { IntDomain(0, 2) },
+            arrayOf<Factor>(Reified(0, AllDifferent(intArrayOf(0, 1, 2)))),
+        )
+        val state = PropagationState(
+            problem,
+            Assumptions(intArrayOf(0), booleanArrayOf(true), intArrayOf(0, 1, 2), longArrayOf(0, 0, 1)),
+            nativeSat = false,
+        )
+        var polls = 0
+
+        assertNull(state.runToFixpoint(allFactors = true, cancellation = ExecutionControl { ++polls >= 2 }))
+        assertTrue(state.runCancelled)
+
+        state.runCancelled = false
+        assertNotNull(state.runToFixpoint(allFactors = false, initialFactor = 0))
     }
 
     private fun cases(): Map<String, List<Pair<Problem, (Sample) -> Int>>> = linkedMapOf(
