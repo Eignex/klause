@@ -35,29 +35,26 @@ internal open class MinimumRowActivity(
         return minimum <= bound && (slack >= widest || ((bound xor minimum) and (bound xor slack)) < 0L)
     }
 
-    // Sum term [term] at its live minimizing bound; false when that bound did not move.
-    fun advance(term: Int): Boolean {
-        val variable = vars[term]
-        val coefficient = coeffs[term]
-        val bound = if (variable >= 0) {
-            val domain = state.intDomains[variable]
-            minimizingBound(coefficient, domain.min, domain.max)
-        } else {
-            val b = rowBoolVar(variable)
-            if (state.boolAssignedAt(b)) {
-                if (state.boolValueAt(b)) 1L else 0L
-            } else {
-                if (coefficient > 0L) 0L else 1L
-            }
-        }
-        return move(term, bound)
+    fun advanceInt(term: Int): Boolean {
+        val domain = state.intDomains[vars[term]]
+        return move(term, minimizingBound(coeffs[term], domain.min, domain.max))
     }
+
+    // The Boolean watch fires only for the assignment that raises the least activity.
+    fun advanceBool(term: Int): Boolean = move(term, if (coeffs[term] < 0L) 0L else 1L)
 
     // Sum every term at its live bound. An interrupted sync stays unsynced with each moved term summed exactly.
     fun sync() {
         for (term in vars.indices) {
             state.checkFiniteWork()
-            advance(term)
+            val variable = vars[term]
+            if (variable >= 0) {
+                advanceInt(term)
+            } else {
+                val b = rowBoolVar(variable)
+                val value = if (state.boolAssignedAt(b)) state.boolValueAt(b) else coeffs[term] <= 0L
+                move(term, if (value) 1L else 0L)
+            }
         }
         if (synced) return
         log(SYNC, 0L)

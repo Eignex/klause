@@ -182,7 +182,7 @@ internal class LearnedIntegerPropagator(
             val boolVar = rowBoolVar(row.variables[index])
             if (state.boolAssignedAt(boolVar)) continue
             val reason = if (rootFact) null else explainWordRow(state, coeffs, index, mag - slack - 1L)
-            if (!state.pinBool(boolVar, c < 0L, reason)) return false
+            state.pinFreshBool(boolVar, c < 0L, reason)
         }
         for (index in boolTermCount until row.variables.size) {
             state.work++
@@ -240,7 +240,8 @@ internal class LearnedIntegerPropagator(
         if (!summed.synced) return true
         state.work++
         state.integerRowPropagationWork++
-        if (!summed.advance(term)) return false
+        val moved = if (term < boolTermCount) summed.advanceBool(term) else summed.advanceInt(term)
+        if (!moved) return false
         var unassigned = 0
         for (guard in row.guards) {
             when (state.integerGuardTruthAt(guard)) {
