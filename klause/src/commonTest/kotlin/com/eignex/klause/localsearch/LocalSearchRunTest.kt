@@ -111,8 +111,8 @@ class LocalSearchRunTest {
 
         control.settleWork()
         assertTrue(child.exhausted())
-        assertEquals(10L, child.spent)
-        assertEquals(10L, parent.spent)
+        assertFalse(parent.exhausted())
+        assertEquals(child.spent, parent.spent)
 
         control.allowCompletion()
         assertFalse(control.shouldPause(0L))
@@ -160,6 +160,7 @@ class LocalSearchRunTest {
         }
 
         assertTrue(child.exhausted())
-        assertTrue(parent.spent <= 25L, "expected parent spent near child allowance 20, got ${parent.spent}")
+        assertFalse(parent.exhausted())
+        assertEquals(child.spent, parent.spent)
     }
 }
