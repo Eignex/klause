@@ -19,6 +19,8 @@ class StrongComponentScratchTest {
         val expectedCount = labelStrongComponents(adj, total, StrongComponentScratch(total), expected) { it }
 
         val resumed = IntArray(total)
+        val sccNodes = IntArray(total)
+        val sccEnd = IntArray(total)
         val scratch = StrongComponentScratch(total)
         var calls = 0
         var count = -1
@@ -27,6 +29,8 @@ class StrongComponentScratchTest {
             calls++
             count = resumeStrongComponents(
                 total, scratch, resumed,
+                sccNodes = sccNodes,
+                sccEnd = sccEnd,
                 stop = { steps >= 1 },
                 root = { steps++ },
                 first = { node -> if (adj[node].isEmpty()) -1 else 0 },
@@ -41,6 +45,17 @@ class StrongComponentScratchTest {
         assertTrue(calls > 1)
         assertEquals(expectedCount, count)
         assertContentEquals(expected, resumed)
+        assertEquals(total, sccEnd[count - 1])
+        val seen = BooleanArray(total)
+        for (scc in 0 until count) {
+            val start = if (scc == 0) 0 else sccEnd[scc - 1]
+            for (pos in start until sccEnd[scc]) {
+                val node = sccNodes[pos]
+                assertEquals(scc, resumed[node])
+                seen[node] = true
+            }
+        }
+        assertTrue(seen.all { it })
     }
 
     @Test

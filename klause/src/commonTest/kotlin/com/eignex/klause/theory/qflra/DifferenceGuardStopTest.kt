@@ -32,4 +32,24 @@ class DifferenceGuardStopTest {
         repeat(DIFFERENCE_GUARD_POLL_INTERVAL - 3) { assertFalse(guard.isCancelled()) }
         assertTrue(guard.isCancelled())
     }
+
+    @Test
+    fun `an unmetered chain scan stops before the next cancellation poll and at a rejected node`() {
+        val next = IntArray(DIFFERENCE_GUARD_POLL_INTERVAL + 2) { it + 1 }
+        next[next.lastIndex] = -1
+        val operation = LinearOperationCancellation({ ExecutionControl.Never }) { true }
+        operation.begin()
+        val pollGuard = DifferenceGuardStop(SearchSession(emptyList()), operation)
+
+        val paused = pollGuard.advanceChainUnmetered(0, nextOf = { next[it] }) { true }
+
+        assertTrue(paused in 1 until DIFFERENCE_GUARD_POLL_INTERVAL)
+        assertTrue(pollGuard.isCancelled())
+
+        val rejectGuard = DifferenceGuardStop(SearchSession(emptyList()), operation)
+        val rejected = rejectGuard.advanceChainUnmetered(0, nextOf = { next[it] }) { it != 3 }
+
+        assertEquals(3, rejected)
+        assertFalse(rejectGuard.isCancelled())
+    }
 }
