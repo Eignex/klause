@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.linalg.SparseMatrix
+import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -600,6 +601,50 @@ class DualSimplexPhaseTest {
             assertEquals(1.0, result.primal[1], 1e-9)
             assertEquals(3.0, result.objective, 1e-9)
         }
+    }
+
+    @Test
+    fun `numerical dual solve should decline infeasibility when a small pivot can restore feasibility`() {
+        val model = smallPivotModel(yCost = 1.0, yUpper = 0.25)
+
+        val result = solveAndCertify(
+            model,
+            context = LpSolveContext.finite(numerical = true),
+            floatAccept = { true },
+            acceptFloatInfeasibility = true,
+        )
+
+        assertEquals(LpVerdict.INDETERMINATE, result.verdict)
+        assertNull(result.floatInfeasibility)
+    }
+
+    @Test
+    fun `numerical dual solve should decline optimality when a small pivot blocks the dual step`() {
+        val scale = (1L shl 26).toDouble()
+        val model = smallPivotModel(yCost = 8.0 * scale, yUpper = 2.0)
+
+        val numerical = solveAndCertify(
+            model,
+            context = LpSolveContext.finite(numerical = true),
+            floatAccept = { true },
+            acceptFloatInfeasibility = true,
+        )
+        val exact = solveAndCertify(model)
+
+        assertEquals(LpVerdict.INDETERMINATE, numerical.verdict)
+        assertNull(numerical.floatOptimum)
+        assertEquals(LpVerdict.ATTAINED_OPTIMUM, exact.verdict)
+        assertEquals(BigFraction.ofLong(1L shl 26), exact.witness?.objective)
+    }
+
+    private fun smallPivotModel(yCost: Double, yUpper: Double): LpModel {
+        val scale = (1L shl 26).toDouble()
+        return LpBuilder().apply {
+            val x = addRealVar(0.0, 2.0 * scale, cost = 1.0)
+            val y = addRealVar(0.0, yUpper, cost = yCost)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0 / scale, 1.0), Relation.GE, 1.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.LE, 2.0 * scale)
+        }.build(Sense.MINIMIZE)
     }
 
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {

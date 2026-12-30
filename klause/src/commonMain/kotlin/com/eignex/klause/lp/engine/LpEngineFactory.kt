@@ -29,6 +29,7 @@ internal interface LpEngineFactory {
         isolated: IntArray,
         numericalDeductions: Boolean = false,
         feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
+        queryAllowance: LpFloatAllowance? = null,
     ): RetainedComponentLpSolverCapability
 
     fun newTableauSolver(
@@ -96,8 +97,11 @@ private class ScalingLpEngineFactory(
         isolated: IntArray,
         numericalDeductions: Boolean,
         feasibilityTolerance: Double,
+        queryAllowance: LpFloatAllowance?,
     ): RetainedComponentLpSolverCapability =
-        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, tuning)
+        ComponentLpSolver(model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance, tuning).also {
+            it.queryAllowance = queryAllowance
+        }
 
     override fun newTableauSolver(
         model: LpModel,
