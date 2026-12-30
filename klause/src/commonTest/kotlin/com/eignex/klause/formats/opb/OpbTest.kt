@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBoolean
 import com.eignex.klause.factor.bool.Clause
@@ -7,6 +9,10 @@ import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.util.perCharSource
@@ -289,5 +295,34 @@ class OpbTest {
         }
 
         assertFailsWith<OpbFormatException> { Opb.parse(source) }
+    }
+
+    @Test
+    fun `aggressive presolve should preserve the optimum when an interchangeable variable merges into another`() {
+        val text = """
+            min: +1 x4 +2 x5 +1 x6 ;
+            -1 x2 +1 x1 >= 0 ;
+            -1 x3 +1 x1 >= 0 ;
+            -1 x1 +1 x2 +1 x3 >= 0 ;
+            -3 x2 -3 x3 -2 x4 -2 x5 -1 x6 >= -5 ;
+            +3 x1 +1 x4 +1 x5 +1 x6 >= 3 ;
+        """.trimIndent()
+        val out = prepare(text)
+        val objective = assertNotNull(out.objective)
+        val presolved = PresolvePipeline.run(
+            out.problem,
+            objective,
+            PresolveConfig.parse("aggressive"),
+            solutionSetSensitive = false,
+        )
+
+        val optimal = assertIs<MinimizeResult.Optimal>(
+            BacktrackSolver(presolved.problem.bake()).minimize(
+                assertNotNull(presolved.objective),
+                BacktrackParams(randomSeed = 0L),
+            ),
+        )
+        val reconstructed = presolved.reconstruct(optimal.sample)
+        assertEquals(0L, objective.evaluateLong(reconstructed))
     }
 }

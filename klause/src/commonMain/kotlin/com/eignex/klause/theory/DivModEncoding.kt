@@ -2,12 +2,14 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
+import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
@@ -15,6 +17,63 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.negate
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
+
+internal fun wideDivModLinearFormula(relation: DivMod): LinearEncodingFormula {
+    val dividend = checkNotNull(relation.wideDividend)
+    val quotient = checkNotNull(relation.wideQuotient)
+    val remainder = checkNotNull(relation.wideRemainder)
+    val divisor = checkNotNull(relation.constantDivisor)
+    fun affine(
+        operands: List<Pair<WideAffineInt, BigInt>>,
+        op: LinearOp,
+        bound: BigInt = BIG_ZERO,
+    ): LinearEncodingFormula {
+        val terms = LinkedHashMap<Int, BigInt>()
+        var constant = BIG_ZERO
+        for ((expression, scale) in operands) {
+            constant += expression.constant * scale
+            for ((variable, coefficient) in expression.coefficients) {
+                terms[variable] = (terms[variable] ?: BIG_ZERO) + coefficient * scale
+            }
+        }
+        val expr = EncodingAffineExpression(
+            terms.entries.filter { !it.value.isZero() }.map { (v, coeff) ->
+                EncodingLinearTerm.source(Term.ofIntVar(v), BigFraction.ofInteger(coeff))
+            },
+        )
+        return LinearEncodingFormula.Comparison(expr, op, BigFraction.ofInteger(bound - constant))
+    }
+    if (divisor.isZero()) return affine(emptyList(), LinearOp.EQ, BIG_ONE)
+    val limit = divisor.abs() - BIG_ONE
+    val rows = arrayListOf(
+        affine(listOf(dividend to BIG_ONE, quotient to divisor.negate(), remainder to BIG_ONE.negate()), LinearOp.EQ),
+        affine(listOf(remainder to BIG_ONE), LinearOp.LE, limit),
+    )
+    if (relation.convention == DivisionConvention.EUCLIDEAN) {
+        rows += affine(listOf(remainder to BIG_ONE), LinearOp.GE)
+    } else {
+        rows += affine(listOf(remainder to BIG_ONE), LinearOp.GE, limit.negate())
+        rows += LinearEncodingFormula.Or(
+            listOf(
+                LinearEncodingFormula.And(
+                    listOf(
+                        affine(listOf(dividend to BIG_ONE), LinearOp.GE),
+                        affine(listOf(remainder to BIG_ONE), LinearOp.GE),
+                    ),
+                ),
+                LinearEncodingFormula.And(
+                    listOf(
+                        affine(listOf(dividend to BIG_ONE), LinearOp.LE),
+                        affine(listOf(remainder to BIG_ONE), LinearOp.LE),
+                    ),
+                ),
+            ),
+        )
+    }
+    return LinearEncodingFormula.And(rows)
+}
 
 internal fun divModLinearFormula(relation: DivMod, divisor: BigInt): LinearEncodingFormula {
     fun row(terms: List<Pair<Int, BigInt>>, op: LinearOp, bound: BigInt = bigIntOf(0)): LinearEncodingFormula =
