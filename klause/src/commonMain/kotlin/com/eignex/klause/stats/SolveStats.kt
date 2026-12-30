@@ -292,6 +292,10 @@ data class PresolveEffortStats(
     val invocations: List<PresolveInvocationStats> = emptyList(),
     /** Factors visited to compute aggregate entry size; null without a meter. */
     val entrySizeVisits: Long? = null,
+    /** Cumulative wall time spent loading the presolve matrix. */
+    val matrixLoadNs: Long = 0L,
+    /** Rows normalized in parallel batches. */
+    val parallelMatrixRows: Long = 0L,
     /** Non-catalogue preparation costs, including work outside the phase allowance. */
     val preparationStages: List<PresolvePreparationStats> = emptyList(),
 ) {

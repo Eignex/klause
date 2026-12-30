@@ -21,5 +21,7 @@ fun PresolveConfig.effortStats(budget: PresolveBudget?, elapsed: Duration): Pres
         rootPropagationWork = budget?.rootPropagationWork,
         invocations = budget?.invocations.orEmpty(),
         entrySizeVisits = budget?.entrySizeVisits,
+        matrixLoadNs = budget?.matrixLoadNs ?: 0L,
+        parallelMatrixRows = budget?.parallelMatrixRows ?: 0L,
         preparationStages = budget?.preparationStages.orEmpty(),
     )

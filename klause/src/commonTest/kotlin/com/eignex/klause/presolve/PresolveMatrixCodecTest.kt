@@ -48,6 +48,62 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolveMatrixCodecTest {
+    @Test
+    fun `parallel matrix loading preserves source slots pins occurrences and charged work`() {
+        val n = 2 * MATRIX_BATCH_ROWS + 13
+        val rows = Array<Factor>(n) { i ->
+            when (i) {
+                140 -> Clause(intArrayOf(Lit.make(0, true)))
+                370 -> Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.LE, 4L)
+                else -> when (i % 3) {
+                    0 -> Linear(longArrayOf(1L, -2L), intArrayOf(0, 1), LinearOp.LE, i.toLong())
+                    1 -> Cardinality(intArrayOf(Lit.make(1, false), Lit.make(2, true)), 0, 1)
+                    else -> PseudoBoolean(longArrayOf(2L, 3L), intArrayOf(2, 4), PbOp.GE, 2L)
+                }
+            }
+        }
+        val model = Problem.of(
+            numBoolVars = 3,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(20L, 20L), null, null),
+            factors = rows,
+            impliedFactorMask = BooleanArray(n) { it % 7 == 0 },
+        )
+        fun load(budget: PresolveBudget) =
+            PresolveMatrixCodec.load(model, control = budget.orSpent(ExecutionControl.Never), foldSingleVar = false)
+        val serial = PresolveBudget(100_000L)
+        val parallel = PresolveBudget(100_000L).apply { matrixWorkers = 4 }
+        val expected = assertNotNull(load(serial))
+        val actual = assertNotNull(load(parallel))
+        assertEquals(0L, serial.parallelMatrixRows)
+        assertEquals(n - 2L, parallel.parallelMatrixRows)
+        assertEquals(serial.spent(), parallel.spent())
+        assertEquals(n, actual.slotCount)
+        assertEquals(true, actual.columns.boolValueOrNull(0))
+        for (v in 0..2) assertEquals(expected.occurrences.boolDegree(v), actual.occurrences.boolDegree(v))
+        for (v in 0..1) assertEquals(expected.occurrences.intDegree(v), actual.occurrences.intDegree(v))
+        for (i in rows.indices) {
+            assertEquals(i, actual.sourceFactorId(i))
+            assertEquals(expected.isImplied(i), actual.isImplied(i))
+            assertSame(expected.originOrNull(i), actual.originOrNull(i))
+            assertSame(expected.factorOrNull(i), actual.factorOrNull(i))
+            val row = expected.rowOrNull(i) ?: continue
+            val other = assertNotNull(actual.rowOrNull(i))
+            assertIs<MatrixRow.LongRow>(row)
+            assertIs<MatrixRow.LongRow>(other)
+            assertTrue(row.coeffs.contentEquals(other.coeffs))
+            assertTrue(row.refs.contentEquals(other.refs))
+            assertEquals(row.lower, other.lower)
+            assertEquals(row.upper, other.upper)
+        }
+
+        val short = PresolveBudget(500L).apply { matrixWorkers = 4 }
+        val shortSerial = PresolveBudget(500L)
+        assertNull(load(shortSerial))
+        assertNull(load(short))
+        assertEquals(shortSerial.spent(), short.spent())
+        assertEquals(0L, short.parallelMatrixRows)
+    }
+
 
     private fun everyFactorShape(): Problem {
         val b0 = Lit.make(0, true)

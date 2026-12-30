@@ -70,6 +70,8 @@ private fun presolveLedgerStatPairs(effort: PresolveEffortStats): List<Pair<Stri
     add("presolveStageWork" to "${effort.preparationStages.sumOf { it.work }}")
     effort.unattributedWork?.let { add("presolveUnattributedWork" to "$it") }
     effort.entrySizeVisits?.let { add("presolveEntrySizeVisits" to "$it") }
+    add("presolveMatrixLoadNs" to "${effort.matrixLoadNs}")
+    add("presolveParallelMatrixRows" to "${effort.parallelMatrixRows}")
     add("presolveInvocationNativeWork" to "${effort.invocations.sumOf { it.nativeWork }}")
     add("presolveStageNativeWork" to "${effort.preparationStages.sumOf { it.nativeWork }}")
     val invocations = effort.invocations.groupBy { "${it.lane}_${it.pass}_${it.outcome}" }.entries.sortedBy { it.key }

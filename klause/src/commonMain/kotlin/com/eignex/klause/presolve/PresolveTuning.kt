@@ -57,6 +57,7 @@ internal data class PresolveTuning(
     // Round schedule. The fixpoint is almost always reached well before; reaching this cap exits the round loop and
     // hands the partially reduced model to search. abortFraction stops rounds once relative reduction drops below it.
     val maxPresolveRounds: Int = 16,
+    val matrixWorkers: Int = 1,
     val abortFraction: Double = 0.001,
     // Share of the model that other passes must change before a pass above `PresolveTiming.FAST` runs again,
     // in addition to its observed cost/yield threshold.

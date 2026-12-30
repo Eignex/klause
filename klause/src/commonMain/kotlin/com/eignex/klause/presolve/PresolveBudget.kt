@@ -39,6 +39,9 @@ class PresolveBudget(
     private var spent = 0L
     private var reserved = 0L
     internal var tuning: PresolveTuning = PresolveTuning.DEFAULT
+    internal var matrixWorkers = 1
+    internal var matrixLoadNs = 0L
+    internal var parallelMatrixRows = 0L
     internal var activeInvocation: PresolveInvocation? = null
     private val observations = ArrayList<PresolveInvocationStats>()
     private val preparation = ArrayList<PresolvePreparationStats>()

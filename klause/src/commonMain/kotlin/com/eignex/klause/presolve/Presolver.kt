@@ -163,6 +163,7 @@ private class MatrixRoundHost(
             return null
         }
         val spentBefore = budget?.spent() ?: 0L
+        val started = kotlin.time.TimeSource.Monotonic.markNow()
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(
                 finiteBase,
@@ -180,6 +181,7 @@ private class MatrixRoundHost(
                 tuning = tuning,
             )
         }
+        if (budget != null) budget.matrixLoadNs += started.elapsedNow().inWholeNanoseconds
         if (loaded == null) {
             if (stop()) {
                 loadFailedOnOuterStop = true

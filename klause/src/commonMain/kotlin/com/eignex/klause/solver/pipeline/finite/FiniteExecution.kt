@@ -109,7 +109,14 @@ internal fun FinitePipeline.solve(
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = prepare(request.preparationRequest(stop))
+    val meter = request.presolveBudget
+    val previousWidth = meter?.matrixWorkers ?: 1
+    meter?.matrixWorkers = minOf(request.cores, request.executionOptions.tuning.presolve.matrixWorkers)
+    var preparation = try {
+        prepare(request.preparationRequest(stop))
+    } finally {
+        meter?.matrixWorkers = previousWidth
+    }
     var preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {

@@ -84,6 +84,12 @@ internal object PresolveMatrixCodec {
     ): PresolveMatrix? {
         if (!chargeColumns(problem, scan)) return null
         val matrix = PresolveMatrix(problem, columns(), objective, tuning)
+        val budget = scan.budget
+        if (budget != null && budget.matrixWorkers > 1 && !foldSingleVar && seedUnitClauses &&
+            problem.factors.size >= MATRIX_BATCH_ROWS
+        ) {
+            return loadMatrixBatches(matrix, scan, budget)
+        }
         val mask = problem.impliedFactorMask
         for (i in problem.factors.indices) {
             if (scan.poll()) return null
