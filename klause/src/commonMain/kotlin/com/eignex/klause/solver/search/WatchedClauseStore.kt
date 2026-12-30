@@ -68,7 +68,8 @@ internal class WatchedClauseStore(denseLiteralCapacity: Int = 0) :
         val watching = watchesOf(falsified) ?: return ComponentResult.Consistent
         return propagateWatches(
             falsified, watching,
-            admit = { true },
+            visit = {},
+            live = { true },
             truth = { literal -> host.truth(literal)?.let { if (it) 1 else 0 } ?: -1 },
             isFalse = { host.truth(it) == false },
             charge = {},

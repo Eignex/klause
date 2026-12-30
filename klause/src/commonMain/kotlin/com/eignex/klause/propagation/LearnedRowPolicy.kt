@@ -41,17 +41,9 @@ internal open class LearnedRowPolicy(val rows: LearnedPolicyRows, val lifecycle:
     fun retiredOf(index: Int): Boolean = hasStage(index, LearnedRowStage.RETIRED)
     fun usedOf(index: Int): Boolean = hasStage(index, LearnedRowStage.USED)
 
-    fun hasStage(index: Int, stage: Int): Boolean = rows[index, LearnedRowColumn.STAGES] and stage != 0
-
-    fun addStage(index: Int, stage: Int) {
-        rows[index, LearnedRowColumn.STAGES] = rows[index, LearnedRowColumn.STAGES] or stage
-    }
-
-    // A released row reads as retired with no other stage set and has no slot to write.
-    fun clearStage(index: Int, stage: Int) {
-        if (!hasStage(index, stage)) return
-        rows[index, LearnedRowColumn.STAGES] = rows[index, LearnedRowColumn.STAGES] and stage.inv()
-    }
+    fun hasStage(index: Int, stage: Int): Boolean = rows.hasStage(index, stage)
+    fun addStage(index: Int, stage: Int) = rows.addStage(index, stage)
+    fun clearStage(index: Int, stage: Int) = rows.clearStage(index, stage)
 
     // Lowers the row's LBD to [lbd]; false when it was already as good.
     fun lowerLbd(index: Int, lbd: Int): Boolean {

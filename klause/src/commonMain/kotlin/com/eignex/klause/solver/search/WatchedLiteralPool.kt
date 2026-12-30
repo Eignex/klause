@@ -219,7 +219,8 @@ internal abstract class WatchedLiteralPool(
     protected inline fun propagateWatches(
         falsified: Int,
         watching: LongArrayList,
-        admit: (Long) -> Boolean,
+        visit: () -> Unit,
+        live: (Int) -> Boolean,
         truth: (Int) -> Int,
         isFalse: (Int) -> Boolean,
         charge: (Long) -> Unit,
@@ -244,15 +245,22 @@ internal abstract class WatchedLiteralPool(
                 steps = 1
             }
             val entry = watching[source]
-            if ((scan != null && entry == DEAD_WATCH) || !admit(entry)) {
+            if (scan != null && entry == DEAD_WATCH) {
+                offset = 0
+                source++
+                continue
+            }
+            visit()
+            val blocker = watchBlocker(entry)
+            val blockerTruth = truth(blocker)
+            val clause = watchClause(entry)
+            // A true blocker needs nothing from the clause, so a retired one stays listed until a cleanup.
+            if (blockerTruth != 1 && !live(clause)) {
                 if (scan != null) watching[source] = DEAD_WATCH
                 offset = 0
                 source++
                 continue
             }
-            val blocker = watchBlocker(entry)
-            val blockerTruth = truth(blocker)
-            val clause = watchClause(entry)
             var retained = entry
             if (blockerTruth != 1 && watchIsBinary(entry)) {
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
