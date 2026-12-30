@@ -283,9 +283,9 @@ class IndependentWeightedComponentsTest {
         lines.appendLine("8 1 2 0")
         lines.appendLine("5 -1 0")
         lines.appendLine("7 -2 0")
-        // Block 1: larger 18-variable cyclic weighted block (requires more than a handful of nodes to prove).
+        // Block 1: larger 21-variable cyclic weighted block (first point within ~60 nodes, optimality proof far larger).
         val base = 3
-        val n = 18
+        val n = 21
         for (i in 0 until n) {
             val u = base + i
             val v = base + (i + 1) % n
@@ -294,29 +294,21 @@ class IndependentWeightedComponentsTest {
             lines.appendLine("3 -$u -$v 0")
             lines.appendLine("2 -$u 0")
         }
-        val budget = NodeBudget(20L)
+        val budget = NodeBudget(150L)
 
         val run = solveWcnf(lines.toString(), FiniteEngine.FIXED, presolve = PresolveConfig.NONE, nodeBudget = budget)
 
         assertEquals(2, run.componentBlocks)
         assertTrue(budget.spent <= budget.limit)
-        when (val answer = run.answer) {
-            is SourceAnswer.Incumbent -> {
-                val bound = assertNotNull(answer.bound)
-                val boundValue = rationalValue(bound.value)
-                val incumbentValue = rationalValue(answer.value)
-                assertTrue(boundValue >= BigFraction.ofLong(15L), "expected bound >= 15, got $boundValue")
-                assertTrue(boundValue <= incumbentValue, "bound $boundValue exceeded incumbent $incumbentValue")
-                val sample = assertIs<OpenTheoryAssignment.Sampled>(answer.point).sample
-                assertHardClausesHold(run.source, sample)
-                assertEquals(incumbentValue, run.source.evaluateCost(sample))
-            }
-            is SourceAnswer.Undecided -> {
-                val bound = assertNotNull(answer.bound)
-                assertTrue(rationalValue(bound.value) >= BigFraction.ofLong(15L))
-            }
-            else -> error("expected incomplete result under tight node budget, got $answer")
-        }
+        val incumbent = assertIs<SourceAnswer.Incumbent>(run.answer)
+        val bound = assertNotNull(incumbent.bound)
+        val boundValue = rationalValue(bound.value)
+        val incumbentValue = rationalValue(incumbent.value)
+        assertTrue(boundValue >= BigFraction.ofLong(15L), "expected bound >= 15, got $boundValue")
+        assertTrue(boundValue <= incumbentValue, "bound $boundValue exceeded incumbent $incumbentValue")
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(incumbent.point).sample
+        assertHardClausesHold(run.source, sample)
+        assertEquals(incumbentValue, run.source.evaluateCost(sample))
     }
 
     private class WcnfRun(
