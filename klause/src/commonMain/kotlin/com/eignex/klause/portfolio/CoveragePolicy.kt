@@ -87,7 +87,7 @@ internal class CoveragePolicy(
 
     private fun isProductiveReservedLp(arm: Int): Boolean =
         arm == preIncumbentReservedLp && incumbentElapsed == null &&
-            productiveReservedLp && !(arm == reservedLp && slowLp)
+            productiveReservedLp && !slowLp
 
     private fun activeProductiveReservedLp(eligibleArms: List<Int>): Int? =
         preIncumbentReservedLp?.takeIf { lp ->
@@ -285,7 +285,7 @@ internal class CoveragePolicy(
 
     fun observeIdleCredit(arm: Int, credit: Map<String, Double>, reward: Double) {
         if (reward > 0.0) armRewarded[arm] = true
-        if (arm == reservedLp && (Signal.CutUses.name in credit || Signal.BoundUses.name in credit)) {
+        if (arm == preIncumbentReservedLp && (Signal.CutUses.name in credit || Signal.BoundUses.name in credit)) {
             lpSharedUse = true
         }
     }
@@ -311,7 +311,7 @@ internal class CoveragePolicy(
             }
         }
         observeIncompleteProgress(arm, reward, loweredViolation)
-        if (arm != reservedLp || lp == null) return
+        if (arm != preIncumbentReservedLp || lp == null) return
         // Engines price LP operations differently. Measure in charged work and allow startup probe work before
         // judging how much of a complete peer's descent each relaxation costs, including opening solves that
         // stall past SLOW_LP_OPENING_PROBES without pruning, fixings, shared uses, or reward.

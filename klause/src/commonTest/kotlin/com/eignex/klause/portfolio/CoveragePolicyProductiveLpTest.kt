@@ -145,56 +145,69 @@ class CoveragePolicyProductiveLpTest {
     }
 
     @Test
-    fun `slow reserved lp should still lend pre incumbent turns even after earlier lp evidence`() {
+    fun `slow reserved lp should lose pre incumbent preference even after earlier lp evidence`() {
         val limits = SliceLimits(1, 10, 10, 100, 1.5)
-        val arms = listOf(
-            SchedulingArm(ArmFamily.Backtrack, setOf(Signal.CutUses), backtrackArm = BacktrackArm.LpDefault),
-            SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
-            SchedulingArm(ArmFamily.LocalSearch, emptySet()),
-        )
-        val roster = SchedulingRoster(
-            arms,
-            Array(arms.size) { ArmSnapshot(hasResumableSearch = true) },
-            BooleanArray(arms.size),
-            BooleanArray(arms.size),
-        )
-        val settings = SchedulerSettings(
-            limits,
-            TestTimeSource(),
-            lanes = 1,
-            workScheduled = true,
-            minShares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0),
-        )
-        val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
-        val usedCutLp = LpStatsSink().also {
-            it.observeSolve()
-            it.observeWork(100_000L)
-        }.snapshot()
-        val stalledLp = LpStatsSink().also {
-            it.observeSolve()
-            it.observeWork(100_000L)
-        }.snapshot()
+        for (preIncumbentOnly in listOf(false, true)) {
+            for (stalled in listOf(false, true)) {
+                val arms = listOf(
+                    SchedulingArm(ArmFamily.Backtrack, setOf(Signal.CutUses), backtrackArm = BacktrackArm.LpDefault),
+                    SchedulingArm(ArmFamily.Backtrack, emptySet(), backtrackArm = BacktrackArm.SatOptimized),
+                    SchedulingArm(ArmFamily.LocalSearch, emptySet()),
+                )
+                val roster = SchedulingRoster(
+                    arms,
+                    Array(arms.size) { ArmSnapshot(hasResumableSearch = true) },
+                    BooleanArray(arms.size),
+                    BooleanArray(arms.size),
+                )
+                val shares = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0)
+                val settings = SchedulerSettings(
+                    limits,
+                    TestTimeSource(),
+                    lanes = 1,
+                    workScheduled = true,
+                    minShares = if (preIncumbentOnly) doubleArrayOf() else shares,
+                    preIncumbentShares = if (preIncumbentOnly) shares else doubleArrayOf(),
+                )
+                val scheduler = PortfolioScheduler(roster, settings, fixedBandit(arms.size, 0))
+                val openingLp = LpStatsSink().also {
+                    it.observeSolve()
+                    it.observeWork(100_000L)
+                }.snapshot()
+                val secondLp = LpStatsSink().also {
+                    it.observeSolve()
+                    it.observeWork(100_000L)
+                    if (!stalled) it.observePrune()
+                }.snapshot()
 
-        // First segment establishes LP evidence via shared cut use; subsequent turns stall with zero deductions.
-        repeat(arms.size + 2) { turn ->
-            val claim = checkNotNull(scheduler.claim(0))
-            val stats = when {
-                claim.arm != 0 -> null
-                turn == 0 -> usedCutLp.let { SolveStats(lp = it) }
-                else -> SolveStats(lp = stalledLp)
+                // Turn 0 establishes LP evidence via shared cut use; turn 1 either keeps pruning or stalls.
+                // After arm 1's probe on turn 2, arm 0 exceeds its 50% share, so the stagger turn tests preference.
+                repeat(3) { turn ->
+                    val claim = checkNotNull(scheduler.claim(0))
+                    val stats = when {
+                        claim.arm != 0 -> null
+                        turn == 0 -> SolveStats(lp = openingLp)
+                        else -> SolveStats(lp = secondLp)
+                    }
+                    if (turn == 0 && claim.arm == 0) scheduler.credit(0, Signal.CutUses, 1.0)
+                    scheduler.settle(
+                        claim,
+                        stats,
+                        newSearch = claim.initialProbe,
+                        work = claim.sliceWork,
+                        failed = false,
+                        initializationCancelled = false,
+                    )
+                    scheduler.finish(claim, 0L)
+                }
+
+                val expected = if (stalled) 1 else 0
+                assertEquals(
+                    expected,
+                    checkNotNull(scheduler.claim(0)).arm,
+                    "preIncumbentOnly=$preIncumbentOnly stalled=$stalled",
+                )
             }
-            if (turn == 0 && claim.arm == 0) scheduler.credit(0, Signal.CutUses, 1.0)
-            scheduler.settle(
-                claim,
-                stats,
-                newSearch = claim.initialProbe,
-                work = claim.sliceWork,
-                failed = false,
-                initializationCancelled = false,
-            )
-            scheduler.finish(claim, 0L)
         }
-
-        assertEquals(1, checkNotNull(scheduler.claim(0)).arm)
     }
 }
