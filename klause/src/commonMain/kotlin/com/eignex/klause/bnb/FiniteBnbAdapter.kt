@@ -1277,20 +1277,11 @@ internal class FiniteBnbAdapter(
             val roundsBefore = rootCutRoundsRun
             val cutsBefore = rootCutsAddedCount
             val cutStop = stop.shorten(tuning.rootCutSliceFraction)
-            val syntheticRoot = BnbNode(
-                id = 0L,
-                parent = null,
-                depth = 0,
-                boundChanges = emptyList(),
-                localRows = emptyList(),
-                dualBound = rootLp.certifiedBound,
-                exactDualBound = rootLp.exactBound,
-                warmBasis = rootLp.basis,
-                branchColumn = -1,
-                branchUpper = false,
-                branchFraction = Double.NaN,
-                parentLpObjective = rootLp.objective,
-                estimate = rootLp.certifiedBound,
+            val syntheticRoot = BnbNode.root(
+                bound = rootLp.certifiedBound,
+                exactBound = rootLp.exactBound,
+                basis = rootLp.basis,
+                lpObjective = rootLp.objective,
             )
             val cutResult = if (resumeInitialCuts) {
                 resumeInitialRootCutsAtRestart(syntheticRoot, rootLp, cutStop)
