@@ -70,7 +70,7 @@ jobs:
         run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Ptargets.full :klause:compileCommonMainKotlinMetadata
 
       - name: Run JVM tests with coverage
-        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test -x :klause:checkKotlinAbi koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
+        run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test -x :klause:checkKotlinAbi koverXmlReport :klause-cli:installJvmDist
 
       - name: Start the installed JVM CLI
         run: |
@@ -173,8 +173,8 @@ jobs:
           ) > native-diagnostics/watchdog.log 2>&1 &
           # Leave time for Gradle to flush partial reports and for the artifact upload.
           # The runner signals timeout directly so cancellation reaches Gradle's process group.
-          # Pull requests skip the release links, so the CLI and LP profile compile for native here.
-          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:compileLpProfileKotlinLinuxX64 :klause:linuxX64TestParallel > >(tee native-diagnostics/gradle.log) 2>&1
+          # Pull requests skip the release links, so the CLI compiles for native here.
+          exec timeout --signal=INT --kill-after=60s 30m bash klause/scripts/native-ci.sh :klause-cli:compileKotlinLinuxX64 :klause:linuxX64TestParallel > >(tee native-diagnostics/gradle.log) 2>&1
 
       - name: Upload native test reports
         if: always()

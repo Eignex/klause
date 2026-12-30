@@ -51,13 +51,8 @@ Native LP plans accept only the original suite, `miplib2017`, for these models.
 
 These manifests build `:klause-bench:installCliHarness` and run `LabAdapterKt` from
 `klause-bench/build/install/klause-bench-cli/lib/*`. That distribution contains the
-CLI driver and its shared recording helpers, without standalone profiling programs.
+CLI driver and its shared recording helpers.
 Strict comparison identities cover every shipped bench class and dependency.
-Standalone profiles use `:klause-bench:installDist`.
-
-`ObjectiveSymmetryCapture` accepts exact `suite/problem` selections in a lab profile
-and records original-source identity, bounded default/protected preparation, and
-generators that move objective columns. It does not solve or establish performance.
 
 Corpus input indexes are committed under `klause-bench/corpus-index/<collection>.tsv.gz`
 (`path<TAB>sha256<TAB>bytes`, plus `<TAB>kind` where the source text declares the objective), so
@@ -120,44 +115,6 @@ their membership fixed.
 single-model corpus inputs and their packed hashes. It verifies each lab-fetched
 input and records its decoded SHA-256 and byte count without parsing or solving it.
 
-`MpsLpAdmission` inspects hash-pinned sources without search. Its optional
-`input-mib=1..64` sets the decoded input cap (default 16 MiB). The 20-second deadline
-starts after decoding and MPS parsing; the 1.65-billion work allowance covers finite
-pipeline preparation. Retained preparation metadata identifies incomplete models
-before optional recipe and shape inspection. Containing lab wall and memory limits
-cover the complete diagnostic.
-
-`FinitePortfolioLpCapture` records bounded queries from an ordinary finite portfolio.
-Its lab profile build requires both `:klause-cli:installJvmDist` and `:klause-bench:installDist`
-because provenance includes the installed CLI distribution.
-Select `portfolio-policy=ordinary|retained|complete`; omitted policy retains the companion preset.
-The ordinary preset requires `handoff=false` and leaves algorithm controls at source defaults.
-`portfolio-progress=false` disables progress logging; its default is `true`.
-Its `capture-route=SESSION|SCOPED_FLOAT|SCOPED_CONTINUATION|any` filter selects the
-query boundary to retain; `capture-worker=bt/lp-default|any` selects its worker.
-The worker filter applies before the bounded metadata and owner budgets.
-Reports separate all callbacks, selected-worker callbacks, unselected callbacks and dropped selected metadata.
-The containing timeout includes setup, observation and retirement.
-`capture-mode=joint-before` runs the standalone joint owner with a four-second producer
-grant and at most four snapshots. A retained rejected ray does not stop capture after
-another ray passes the complete kernel check. `missingBoundSideObserved` records the
-rejection history; `stoppedOnUnresolvedMissingSide` identifies an unresolved matching
-rejection that stopped the producer. Snapshot and source-journal limits remain separate.
-`capture-mode=joint-ordinary handoff=true` observes the actual finite portfolio's
-ordinary pre-incumbent companion with complete proof-worker coverage and progress
-logging disabled. It records bounded exact proposals and query/publication dispositions
-in `joint-repair.jsonl`; it retains no LP snapshots. Observation spends the existing four-second companion lifetime
-and source funding. `result.json` retains capture counters and callback time, which
-is included in containing execution and core capture time. This diagnostic grants
-no production performance or source-verdict authority.
-`capture-mode=joint-handoff handoff=true` retains the same bounded proposal journal
-with ordinary binary-only admission and the after-incumbent gate enabled. It uses
-fixed repair, complete proof-worker coverage at share 0.5, and quiet logging.
-`capture-guidance=true captures=0` records bounded native guide adoption and branch
-observations without retaining LP queries. The preference flag describes configured
-precedence; it does not compare a counterfactual value order. Last-read scalar cutoffs
-are separate from exact cutoff context, which this observer does not capture.
-
 `satcomp-xor-v1` selects 17 hash-pinned graph-parity CNFs from the SAT Competition,
 including original and camouflaged encodings. `satcomp-medium-v1` selects 100 hash-pinned
 medium-difficulty SAT Competition main-track CNFs (50 SAT / 50 UNSAT across 50 families,
@@ -180,12 +137,6 @@ Set the bench request's `verbose=false` to suppress CLI progress logging while
 retaining companion parameters. `verbose=true` requests logging; omission infers it
 from those parameters. Quiet comparisons also use `debug=false`,
 `param.portfolio-progress=false` and `harness-jfr=false`. CLI statistics remain enabled.
-
-`lab/integer-authority-cuts.json` pairs fixed-node numerical frontier runs on
-seeded OPB cycle packing and matching cardinality sources. It records the root
-bound, cut work, checked frontier outcome and source bytes. Select `shapes`,
-`seeds` and `node-limit`. `aggregate=false` admits ordinary row cuts only.
-`incumbent=false` starts without the matching or stable-set witness.
 
 ## Build and run
 
@@ -292,27 +243,6 @@ decoding has a 64 MiB memory limit. Selection reads the central directory and th
 chosen local header; unrelated members stay packed at the source. Range transport
 does not retry internally. Retain failed acquisition and checking within the lab's
 containing allowance. These limits do not change solver grants or source semantics.
-
-For retained JFR captures, submit `lab/jfr-summary.json` through `lab run` with
-`bench.request.parameters` containing `source` (the job/artifact label), `sha256`
-and exactly one of `gzip-base64` or `zstd-base64` (at most 2 MiB encoded). Decoding
-streams at most 16 MiB and checks the raw capture hash; Zstandard windows are limited
-to 8 MiB. The SDK transports the payload in the frozen case file. The JDK recording reader verifies the capture hash and streams sampled stacks
-on the lab worker, limiting method aggregation to 32 frames per sample and 100,000
-distinct methods. Capture truncation and the analysis depth limit are reported
-separately. Large captures must not be passed through profile arguments:
-the generated shell command is subject to the operating system's argument-size limit.
-Optional `events=true` also extracts the selected phase, IO, GC, CPU, compilation,
-contention and sampled-stack events into `harness-events.jsonl` on the worker,
-retaining the original recording scope in its header. Event timestamps establish
-order; file order need not be chronological. Recording thresholds and retention
-settings still apply. Event-type IDs, active settings and recording-loss/shutdown
-events are retained when present, so missing events need not be mistaken for disabled capture.
-Unrepresentable temporal values are `null`, with their field paths listed in
-`unavailableTemporalFields`; finite durations retain signed nanosecond precision.
-The raw hash-checked capture and sampled summary survive
-event-extraction failure, with an error artifact and failed analysis result.
-Decoding and both analysis passes spend the containing case/job allowance; no solver runs.
 
 `param.ls-phase-times=true` also reports `lsObjectiveScoring.*`. `plain` and
 `functional` count the selected objective views; `maintained` counts index-preparation
@@ -450,19 +380,13 @@ configuration; a problem-level case identity can be shared by several arms. Plan
 refuses a `NAME` that is neither a solver option (`klause params` lists them) nor one of
 the source policy flags named above. It also refuses a solver option value that does not
 parse. Names inside a value, such as a strategy, an arm or an axis, and most numeric
-ranges are checked by the solver. The root multiplier suite runs no CLI and accepts only
-its own `param.multiplier-*` settings. It also refuses the request settings that it ignores,
-such as `engines`, `exact`, `lp`, `presolve` and `tune.*`.
+ranges are checked by the solver.
 
 Ordinary JVM CLI cases accept `jvm-tier=1|4`. Use `param.jvm-tier` in a lab
 configuration to compare tiers on the same installed distribution. The adapter
 appends the override to the solver JVM's launcher options and retains it in the
 case record. The preflight keeps the installation's launcher default. An omitted
 tier uses the installed launcher options.
-
-Profile mains live in [bench/profile/](src/profiles/kotlin/com/eignex/klause/bench/profile/)
-and run as lab profile jobs; consult the selected main for its arguments and
-retain its output through `$OUT`.
 
 Suite measurements `jfr`, `compilation` and `compilation+log` retain the CLI recording
 and write CPU, allocation and runtime-event summaries to `cases/N/out/solve.log`.
@@ -477,10 +401,6 @@ for performance comparisons.
 Runtime comparison identity canonicalizes the managed `out/report/cli.jfr` output
 destination in the CLI arguments. Recording settings and other JVM arguments remain
 part of that identity; raw provenance retains the complete destination.
-
-Profile reflection reads the session's nullable retained propagation owner through
-`LivePropagationState`; live-only probes fail explicitly after release. Captures retain bounded diagnostic traces
-and lifetime totals without retaining the propagation owner after retirement.
 
 For repeatable finite portfolio diagnostics, use one processor, a fixed solver seed,
 `param.portfolio-work=N` and explicit `tune.portfolio.slice-work`, `tune.portfolio.slice-max-work` and
@@ -508,71 +428,12 @@ containing observation separate from CLI elapsed time and lab preparation/checki
 receipts. Only `none` and `resources` measurement modes are supported. Independent
 point checks do not certify Native optimality or infeasibility claims.
 
-`lab/library-lp-jvm.json` and `lab/library-lp-native.json` qualify the public baked
-`BacktrackSolver` library consumer separately from CLI source routing. The caller
-parses original MPS bytes with `toProblem` under zero feasibility tolerance, uses
-production LP dependencies and the `satOptimized` preset with 1000 instructions, and
-checks the returned point with `checkMpsWitness` in original named coordinates before
-rendering it for the independent lab checker. It reports feasible points without
-upgrading solver statuses to source proofs.
-The subprocess includes parsing, exact lowering, baking, solving and source checking;
-the adapter also records source verification, runtime hashing and output decoding.
-Platform series, executable/library identities and runtime controls remain separate.
-Comparison fingerprints reuse `ComparisonProvenance` for the executing adapter and
-dependencies. JVM library callers also retain their compiled caller classes and an
-explicitly ordered classpath. Native caller source hashes identify the harness
-compiled into the separately hashed executable; its machine code remains part of
-that executable. Retained source and runtime identities accompany both series.
-Compressed corpus storage is decoded through the ordinary source-invocation path,
-which charges decoding to the remaining source budget and preserves the packed input.
-JVM staged-file identities live in `report/jvm-profile-files.json`; the record binds
-that full manifest by digest instead of repeating thousands of class entries.
-Combined Linux LP preparation finishes Native linking before compiling the JVM library
-and harness. The ordering keeps the Native compiler ahead of retained JVM compiler
-state without changing compiler flags or preparation resource caps.
-`lp-lifecycle-reuse-v1` selects the original mixed-integer `egout` MPS at the same
-pinned HiGHS revision, separately from the frozen overflow and held-out cohorts.
-
 `lab/recipes/` contains the lab recipes.
 
 Profiles use `scripts/lab-profile.sh` with a main class as their first argument.
 The recipe declares build tasks; the script owns CLI paths, corpus properties and
 recording options. After installing the bench, `scripts/draw-sets.sh <features-dir>
 <references.csv> <sets-dir> [set,...]` runs the seeded named-set generator.
-
-`bench.profile.CorpusStagingProfile` accepts `suite=ID problem=NAME sha256=HEX
-budget-ms=N repeats=2`. It compares packed reads, decoding with hashing, temporary
-staging and plain reads in separate fresh JVMs, with repeated operations in each.
-Additional `stage-uninstrumented` and `stage-prehashed` children omit JFR. The latter
-hashes the source before staging, matching the ordinary bench's identity preparation;
-`prehashNanos` and `iterationTotalNanos` retain that cost separately from the source
-span. `order=forward|reverse` counterbalances control order across lab configurations.
-The parent verifies the original plain-byte hash and records materialization,
-filesystem and build identities. OS cache state is uncontrolled and preceded by
-identity reads/materialization. Each first operation uses a fresh JVM; JFR can
-precondition runtime facilities in instrumented controls. Per-operation
-wall/thread CPU, staging, verification and cleanup timings, failed attempts and
-child JFR captures diagnose source costs. The profile runs no solver and makes no
-throughput or useful-solve-time claim. Use ordinary same-machine paired lab rows
-at the same whole-source allowance for qualification, retaining setup, failures
-and cleanup along with declared cache conditions.
-`lab/staging.json` uses the same diagnostic with frozen lab-published inputs.
-Submit `timeout-ms` (at most 10,000) and `inputs`, a JSON array of `suite`, `problem`,
-`format`, `path`, `packedSha256` and `plainSha256` objects copied from retained source
-records. The planner declares those exact corpus paths and hashes; it performs no
-catalog discovery. Each accepted row retains all modes on its one worker attempt.
-An optional `order` request selects `forward` or `reverse`; both retain the same
-source comparison identity. Child samples and JVM launcher output use separate
-files.
-`staging-target=cache|temporary` selects the corpus cache or JVM temporary directory
-for diagnostic staging. Cross this control with both mode orders in paired rows.
-Parent identity preparation uses the cache for either target; its cost and filesystem
-remain separate from the trial destination. Trial samples retain the selected path,
-and filesystem identities describe the actual source, control and staging stores.
-`staging-buffer-kib=8|64` varies the diagnostic IO chunk size while keeping parent
-identity preparation and hash verification unchanged. The default is 8 KiB.
-Both sizes check the containing deadline between bounded reads and writes and
-retain partial-output cleanup; every sample records the actual byte count.
 This manifest omits MiniZinc provisioning and supports compressed file-backed
 sources only.
 IO event extracts are written after all trials on the lab worker. They retain
@@ -865,35 +726,7 @@ Each request reports its route, inclusive nanoseconds, charged work and outcome.
 These metrics overlap the certification totals; do not add them together.
 Source optimization exposes the corresponding `CertificationCLAIM_*` stage entries.
 
-### LP lifecycle profiles
-
-Submit the script below as a lab profile job using the
-[eignex-lab run guide](https://github.com/Eignex/eignex-lab/blob/main/docs/runs.md).
-They require Linux x86_64; the lab supplies `LAB_WORKTREE` and `OUT`.
-
-| Script under `scripts/` | Arguments |
-|---|---|
-| `lp-lifecycle-profile.sh` | `mps-NAME [repeats] [jvm\|native\|both] [mode] [source-sha256 highs-revision]` |
-
-Lifecycle repeats range from one to five and default to three. Available modes are
-`lifecycle`, `claims` and `consumers`; the default is `lifecycle`. Sources outside the basis manifest require
-both their original SHA-256 and full HiGHS revision.
-
-For JVM profiles, request `:klause:stageLpProfileJvm` as the lab build task.
-For Native profiles, request `:klause:linkLpProfileReleaseExecutableLinuxX64`.
-Prepare only the target used by a separate runtime job. Combined preparation links
-Native before staging JVM profiles.
-
 ### Root lifecycle diagnostics
-
-For a bounded lifecycle diagnostic, run `FinitePortfolioLpCapture` with
-`capture-root-points=true capture-worker=any portfolio-policy=ordinary handoff=false
-portfolio-progress=false captures=0 lp-ceiling=default`. Single-core root lifecycle capture
-allows up to 60,000 ms and limits source input to 2 MiB and 6,000 rows and columns. It checks
-the decoded source hash and journals admission, query, handoff and consumer events. An optional
-`source-archive-sha256` binds the committed corpus entry and records the worker's stored encoding
-separately. Missing or interrupted events leave the corresponding outcome unknown. The benchmark
-JVM profile and observer overhead have a separate cost scope from ordinary CLI solves.
 
 `ROOT_ADMISSION_ROOT` distinguishes duty-cycle skips, declined relaxers and queries.
 `ROOT_LAYOUT_PREPARATION_ROOT` records active cold construction and exact-state
@@ -916,21 +749,6 @@ source screen, `DECLINED` found no admissible block or work, and `INTERRUPTED` o
 a stop. Its steps count block solves, and its work is the presolve allowance it spent.
 
 ## Worker admission qualification
-
-`bench.profile.FinitePortfolioLpCapture` runs through the ordinary captured MPS
-source and mixed portfolio with `suite`, `problem`, `sha256`, `seed` and
-`handoff=true|false`. Use a lab profile job. Optional `timeout-ms` is at most 30,000 ms;
-`captures=1..4` bounds exact query payloads to 1 MiB and 65,536 serialized values each.
-`cutoff-bits` selects the last observed native external cutoff, and
-`capture-worker=bt/lp-default|any` selects queries. It retains 128 query metadata
-records and 1,024 progress events, reporting omissions and declined captures.
-A source that does not finish preparation with a finite route records a decline.
-Only session-backed native queries are observed; general LP calls are omitted.
-Exact LP payloads, optional owned basis snapshots and latest checked source points
-have separate identities. Exact payloads use capture version 5, whose rows carry no
-tolerance; readers accept versions 2, 3 and 5 and reject version 4 payloads. They do not establish warm replay, original-source proof
-authority, CLI equivalence or production performance; capture spends the same
-containing source deadline. Source fetching remains inside the containing lab job.
 
 For phase/lifetime diagnosis use `param.portfolio-progress=true` to retain physical
 creation/query/retirement, incumbent availability/read/import/consumption and settled
@@ -963,180 +781,6 @@ F1's work-driven mode remains available for finite integer/Boolean controls and
 rejects numerical companions; mixed numerical elapsed schedules are not reproducible
 work traces. S1's directional LP gains remain a separate opt-in branch control.
 Native completion flags do not independently validate proofs.
-
-## Prepared arithmetic learning
-
-`bench.profile.OrdinaryArithmeticLearningProfile` takes `suite=ID problem=NAME
-sha256=HEX timeout-ms=10000 nodes=4096 lp=auto|off learning=integer|pb|both trace=first-integer|first-pb|initial
-attribution=false|true`.
-`route=catalog seed=N` instead runs the ordinary single-core automatic CP catalog
-through source setup and execution. This mode rejects `nodes` and attribution;
-the ordinary elapsed schedule and recipe settings supply their own controls.
-Catalog `trace=first-integer-attachment` records the first publication frontier of the
-integer learning arm, its separate row and clause fixpoint boundaries, and their net
-bound changes.
-Catalog `param.KEY=VALUE` arguments replace the two learning arms with one solve under exactly the
-solver parameters a lab case passes (its `param.*` keys, with config-level `param.param.*` keys written
-as `param.*`), so the capture can be matched against that case; `timeout-ms` then admits up to 600000.
-`trace=integer-lineage` requires them. It keeps every conflict window that admits an integer row, up to
-64 rows: the seed and reason rows, each elimination step with its rounding and the live box of a divided
-reason, an objective-cutoff marker, the derived and admitted rows, compaction remaps and each row's first
-later firing that changed a bound or raised a conflict. A window that overflows `events` (default 65536)
-or `words` (default 1048576) is dropped whole. The `arm-result` adds the problem, source conclusion,
-exact objective and charged nodes; each `native-capture` adds the prepared objective.
-`bench.profile.IntegerRowReplayCheck capture=ordinary-learning.jsonl [case=CASE.json] [format=json|tsv]`
-decides the #3843 protocol v3 replay locally on a downloaded capture. It loads each row's premises from the
-captured prepared model, the prepared objective or an earlier row it rederived itself, recomputes every step
-in its own exact arithmetic (pivot combination with gcd normalization, saturation, scaled rounding and the
-division rule over declared box distances) and compares the result with the derived and admitted rows. A
-row qualifies with a later firing, no single source or prepared row implying it and no objective cutoff anywhere
-in its premise closure; a cutoff holds only beside an incumbent the capture does not carry. `case` is one line of
-`lab cases --json`; its source digest, objective and terminal status must match. `format=tsv` prints only
-the REPLAY line (`arm problem seed repetition`) of a qualifying, matching capture.
-`route=single` is the default fixed-seed backtrack traversal below and rejects `seed`.
-Catalog capture records at most four native sessions in creation order, with worker
-labels, initial levels and learned counts, canonical source and actual worker models,
-their digests, and bounded traces. `native-capture` records carry no repeated timing
-totals; one `arm-result` holds containing execution and process CPU, including observer
-attachment, and reports omitted session callbacks. At most sixteen callbacks attempt
-model snapshots, and each model admits 256 KiB. Missing factor codecs and oversized
-snapshots report explicit export declines; they do not erase available worker traces
-or establish zero activity. Generated preparation factors can therefore remain
-unexported while a worker's actual model and derivation are retained.
-The hook delegates recipe selectors and observes before branching; it does not replace
-the ordinary catalog with a diagnostic recipe. Native counters, captured consequences,
-source checking and uninstrumented performance remain separate observations.
-It runs clause and opt-in
-arithmetic arms through ordinary finite preparation and backtrack traversal,
-without a decision replay. The existing bounded arithmetic trace records source
-conflicts, historical endpoint rows, mapped admission, retained consumers and
-retirement. Its live window admits 1,024 events and 65,536 words. Clauses above
-64 literals and endpoint markers above 32 words produce explicit omission events
-and a payload-omission count. A
-trace with omissions cannot establish the omitted premises. The selector wrapper
-attaches capture when its fresh native session is created, before LP proposals,
-and delegates all decisions and notifications. The record reports that attachment
-and the admitted-row count at that boundary. Actual branch attempts carry their
-shared Boolean name when available, including LP-guided choices that bypass the
-selector. Branch records keep only the chosen
-coordinate and its domain; typed-row records keep their historical endpoints.
-The integer arm's `trace=first-integer` keeps the most recent conflict window until
-an integer object is admitted, then keeps its consumers, branch markers and
-retirement. Other post-admission details are omitted. Discarded-window/event/word
-counts and omitted observations are explicit; the live event and word caps stay
-fixed. `trace=initial` keeps the initial window instead. The clause arm keeps its
-initial window. Deadlines, decisions and total work/lifecycle counts cover the
-entire invocation; discarding diagnostic data resets no solver allowance.
-The default `learning=integer` records integer rows; `learning=pb` and `learning=both`
-also admit Boolean arithmetic reasons. `trace=first-pb` uses the same rolling window
-and object-specific consumer capture for the first admitted PB row.
-
-Plain source bytes are hashed after corpus decompression with a 1 MiB input limit.
-A catalog hash mismatch retains the bytes and observed digest and stops before solving.
-Optional `source64=BASE64 format=FORMAT` uses the existing 96 KiB encoded-input
-loader and requires the same source digest, avoiding runtime corpus discovery.
-Original source bytes, canonical original/prepared models and installed provenance
-remain in the capture. Bounded records also go to stdout, including both canonical
-models, so retained live output can expose a capture awaiting file publication.
-The live stream includes build/runtime provenance and references its fingerprint
-from each arm. Canonical models admit 128 KiB each and live output admits 3 MiB.
-A terminal drain allows five seconds plus 1.1 seconds per 64 KiB log chunk for
-asynchronous publication; it is inside the profile allowance and outside the arm
-timer. Each arm's deadline contains loading, preparation, solving,
-reconstruction, native point checking and retirement. Native propagation work is a
-subset of invocation cost; the arm timer excludes record serialization and output.
-Process CPU and invocation-thread allocated bytes cover that interval, including
-diagnostic recording; other threads' allocations are excluded. Unsupported counters
-remain null. Optional propagation attribution exposes mechanism work and reason costs.
-Completed optimization can release its native state before inspection. Such arms
-retain the solver's lifecycle snapshot and report `retirementInspection=solver-released`;
-stored-row counts are unavailable rather than zero, and no second retraction is attempted.
-Set the profile execution limit separately from `profile.runTimeoutSec`, which
-contains remote preparation, cache work, retries, capture and retirement. The
-instrumented capture supplies neither independent
-source checking nor a throughput claim. Use an ordinary lab adapter comparison
-with source validation for whole-source outcomes; a missing consumer requires
-further source or integration diagnosis. Defaults and export scope remain separate.
-
-## Clausal repair buffer comparison
-
-`lab/clause-primal-buffers.json` compares the production `ClausePrimalWalk` through
-the repository bench protocol. Parameters `groups`, `costs` and `seeds` select
-generated independent clause groups, two or up to 64 positive-cost variables, and
-repair seeds. Cases verify the final original clauses and each attempted cost pin.
-The JVM profile retains seven samples after warmup, with exact current-thread
-allocation counters, construction and trial latency, work and assignment checksums.
-These library measurements do not establish whole-solver throughput. Compare
-revisions with identical harness sources in ordinary paired lab rows.
-
-## Fixed-work SAT trajectories
-
-`lab/fixed-work-sat.json` measures the direct native backtrack recipe on hash-pinned
-DIMACS sources up to a fixed amount of work. Submit it with
-`deploy/lab run` and one config per revision; each row then holds every arm on one
-machine and attempt. Required parameters:
-
-| Parameter | Meaning |
-|---|---|
-| `sources` | One to eight `SHA256:PATH` corpus entries; each declared hash is verified before the solve |
-| `seeds` | One to eight distinct solver seeds; each source and seed is one case |
-| `unit` | `conflicts` or `decisions` observed through the selectors, or charged handle `work` |
-| `limit` | Fixed-work limit in `unit`, at most 10^9 |
-| `deadline-seconds` | Emergency deadline per invocation, covering preparation and search, at most 900 |
-
-Optional: `measurement=cold|warm` (default `cold`), `warmups=1..3` for `warm`
-(default 1), `recipe` (default `clausal-balanced`), `trace-rows` (default 65,536)
-and `heap-mib` (default 2,048).
-
-Each case verifies the input and writes the plain source, then runs a child JVM with
-one processor, serial GC and a fixed heap. `cold` measures the first solve in that
-JVM; `warm` runs identical invocations first and retains each one. The child parses
-and bakes the source (preparation), then opens, slices and closes the public
-resumable handle (measured interval). Conflict and decision limits stop through the
-search cancellation once the counted event occurs; work limits pass the remaining
-work as the slice budget. Production cleanup, work charging and cancellation run
-unchanged. The parent kills the child past its whole-process ceiling.
-
-`invocations.jsonl` holds one record per invocation. Records retain preparation and
-measured wall, thread CPU, process CPU, allocation, GC and JIT deltas; the limit point's
-wall and thread CPU; `stop` (`limit`, `verdict` or `deadline`); handle work and
-engine counters; and the trajectory. The trajectory folds every pick, commit,
-conflict, restart and learned-database sweep into a 128-bit digest, with checkpoint
-digests at each power of two from 1,024 events and the digest at the limit point.
-Only the measured invocation writes `trace.tsv`, truncated at `trace-rows` and
-flagged as such; the digest still covers every event. Selector conflicts differ from
-the engine's `failures` counter. `identity.json` binds the revision, solver library
-hash, harness and library fingerprints and both input hashes; `runtime.json` records
-the child JVM, options, operating system and processor.
-
-A deadline stop is `interrupted` and not `comparable`; it reports completed work
-and no time metrics. A child without a measured record fails the case and retains
-its completed warmups. Verdicts are native claims without independent source
-validation, and no record qualifies ordinary ten-second performance.
-
-`deploy/lab cases ID --json | scripts/compare-fixed-work.sh CONTROL CANDIDATE [--allow FACET]...`
-pairs arms per comparison key and repeat; build it with `:klause-bench:installDist`.
-A row is valid only when each arm has exactly one retained case that completed
-comparable fixed work, both arms carry one accepted worker receipt and execution
-frame (`record.labExecution`), and source hashes, seed, work unit and limit,
-measurement, warmups, recipe, engine options, deadline, trace rows, runtime, case
-resources, parameters, revision, solver library and harness and library fingerprints
-agree within each arm and between arms. A shared host alone does not pair arms.
-`--allow` declares intended differences: `revision` (revision and solver library),
-`harness`, `library`, or the treatments `recipe`, `deadline-seconds`, `trace-rows`
-and `heap-mib`. Contradicting evidence makes a row `invalid`, an arm without
-completed comparable work `incomparable`, a missing arm `incomplete`, and a missing
-receipt, frame, digest, hash or identity `unverifiable`. These rows list their
-reasons and keep their trajectory diagnostic, but contribute no ratio. The lab
-attaches the accepted worker receipt and execution frame to each fixed-work record.
-
-Valid rows whose limit-point digests agree, or whose arms both reach a verdict with
-equal full digests, are `matched` and report candidate/control wall and CPU ratios
-at the limit point or verdict. Rows with different trajectories are `diverged`,
-with the first differing checkpoint, unless both arms completed with a verdict
-(`completed-diverged`, wall ratio only). The summary counts each class; its medians
-cover matched rows only. Seeds need not change the trajectory; compare digests
-across seeds before counting them as independent samples.
 
 ## Comparable sweep controls
 
@@ -1299,23 +943,3 @@ counters. A loss counts against a change only on rows where the treated componen
 (`TREATED`); rows where the treated component's output is identical (`IDENTICAL`) are reported
 apart (`identicalRows`, `identicalOutcomes`, `identicalOutcomeDifferences`), and rows missing the
 signature stay `UNOBSERVED`.
-
-`FinitePortfolioLpCapture` accepts `capture-mode=joint-before handoff=true` for a
-bounded direct-owner joint-repair diagnostic through `lab profile`. Supply the
-usual source identity and seed. It uses finite preparation and the existing
-four-second companion grant, captures at most four conditional LPs, and records
-source scope, exact snapshot, basis and typed certificate rejection. Results require
-matching LP owner and model revisions. Root queries
-do not consume conditional capture capacity. Observer time spends the active grant;
-the diagnostic does not establish full portfolio replay or production performance.
-Completed infeasible candidates retain up to 4096 original ray entries as exact
-IEEE-754 hexadecimal bits and the optional infeasible basis. Ray capture requires
-the solver's exact solved-state identity to match the captured LP state. These
-candidates carry no certificate or source-verdict authority.
-Set `inspect-rays=true` to check each original and negated ray separately after
-producer retirement. The existing kernel verifier gets a fresh meter per candidate,
-with at most 2,000,000 work and 64 MiB modeled allocation; each captured LP projection
-has the same separate limits. At most four rays and eight candidate checks run inside
-the containing timeout. Inspection preserves the four-second producer grant and
-reports native conditional-kernel outcomes without source publication or independent
-proof authority.

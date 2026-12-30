@@ -1,15 +1,12 @@
 package com.eignex.klause.bench.lab
 
-import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.lab.bench.*
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.concurrent.TimeUnit
 
 internal object LabRuntime {
     fun harnessCommand(case: BenchCase, input: Path, report: Path): List<String> = buildList {
@@ -117,23 +114,6 @@ internal object LabRuntime {
             process.destroyForcibly()
             Thread.currentThread().interrupt()
             throw failure
-        }
-    }
-
-    // Runs a staged LP profile main in its own JVM until it exits or [timeoutNanos] pass.
-    fun profile(main: String, heap: List<String>, arguments: List<String>, log: Path, timeoutNanos: Long) {
-        val staged = CorpusFetcher.workspaceRoot().resolve("klause/build/lp-profile/jvm")
-        val classpath = listOf(staged.resolve("classes"), staged.resolve("lib/*"))
-            .joinToString(File.pathSeparator) { it.absolutePath }
-        val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
-        val command = listOf(java) + heap + listOf("-XX:ActiveProcessorCount=1", "-cp", classpath,
-            "com.eignex.klause.bench.profile.$main") + arguments
-        val process = ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start()
-        try {
-            check(timeoutNanos > 0L && process.waitFor(timeoutNanos, TimeUnit.NANOSECONDS)) { "$main timed out" }
-            check(process.exitValue() == 0) { "$main failed; see ${log.fileName}" }
-        } finally {
-            if (process.isAlive) process.destroyForcibly()
         }
     }
 
