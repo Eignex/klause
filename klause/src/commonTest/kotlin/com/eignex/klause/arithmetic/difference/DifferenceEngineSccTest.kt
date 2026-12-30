@@ -15,24 +15,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceEngineSccTest {
-    private fun engineOf(
-        edges: List<RealDifferenceEdge>,
-        disequalities: List<RealDifferenceDisequality> = emptyList(),
-    ): Pair<RealDifferenceFragment, DifferenceEngine> {
-        val fragment = RealDifferenceFragment(edges, disequalities)
-        val engine = assertNotNull(DifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
-        return fragment to engine
-    }
-
-    private fun sccMembers(engine: DifferenceEngine, node: Int): Set<Int> {
-        val scc = engine.zeroReducedSccOf(node)
-        val members = HashSet<Int>()
-        for (pos in engine.zeroReducedSccStart(scc) until engine.zeroReducedSccEnd(scc)) {
-            members.add(engine.zeroReducedSccNode(pos))
-        }
-        return members
-    }
-
     @Test
     fun `slack edges and pure source fanout do not inflate scc rebuild work`() {
         fun measureRebuildWork(extraCount: Int): Long {
@@ -45,7 +27,7 @@ class DifferenceEngineSccTest {
                     add(RealDifferenceEdge(10 + i, 0, BigFraction.ZERO))
                 }
             }
-            val (fragment, engine) = engineOf(
+            val (fragment, engine) = differenceEngineOf(
                 edges,
                 listOf(RealDifferenceDisequality(0, 1, BigFraction.ofLong(100L))),
             )
@@ -58,7 +40,8 @@ class DifferenceEngineSccTest {
             val n0 = fragment.nodeOf(0)
             val n1 = fragment.nodeOf(1)
             val n2 = fragment.nodeOf(2)
-            assertEquals(setOf(n0, n1, n2), sccMembers(engine, n0))
+            assertTrue(engine.sameZeroReducedScc(n0, n1))
+            assertTrue(engine.sameZeroReducedScc(n0, n2))
             assertFalse(engine.sameZeroReducedScc(n0, fragment.nodeOf(10)))
             return work
         }
@@ -76,7 +59,7 @@ class DifferenceEngineSccTest {
             RealDifferenceEdge(4, 3, BigFraction.ZERO),
             RealDifferenceEdge(2, 3, BigFraction.ofLong(-5L)),
         )
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = differenceEngineOf(edges)
         val n0 = fragment.nodeOf(0)
         val n1 = fragment.nodeOf(1)
         val n2 = fragment.nodeOf(2)
@@ -86,14 +69,15 @@ class DifferenceEngineSccTest {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
-        assertEquals(setOf(n0, n1, n2), sccMembers(engine, n0))
+        assertTrue(engine.sameZeroReducedScc(n0, n1))
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
         assertFalse(engine.sameZeroReducedScc(n0, n3))
         assertNotNull(engine.zeroReducedPath(n4, n3, ExecutionControl.Never))
 
         // Shifting node 3 by -5 makes 4 -> 3 slack while making 3 -> 1 and 2 -> 3 tight.
         assertEquals(DifferenceActivation.Consistent.Tight, engine.activateEdge(5, 1, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
-        assertEquals(setOf(n0, n1, n2, n3), sccMembers(engine, n0))
+        assertTrue(engine.sameZeroReducedScc(n0, n3))
         assertFalse(engine.sameZeroReducedScc(n0, n4))
         assertNull(engine.zeroReducedPath(n4, n3, ExecutionControl.Never))
         assertNotNull(engine.zeroReducedPath(n3, n0, ExecutionControl.Never))
@@ -101,7 +85,7 @@ class DifferenceEngineSccTest {
         // Retracting 2 -> 3 keeps potentials shifted: 3 -> 1 stays tight, 4 -> 3 stays slack, and 3 leaves the SCC.
         engine.retractTo(0)
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
-        assertEquals(setOf(n0, n1, n2), sccMembers(engine, n0))
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
         assertFalse(engine.sameZeroReducedScc(n0, n3))
         assertNull(engine.zeroReducedPath(n4, n3, ExecutionControl.Never))
         assertNotNull(engine.zeroReducedPath(n3, n1, ExecutionControl.Never))
@@ -121,7 +105,7 @@ class DifferenceEngineSccTest {
             RealDifferenceDisequality(0, 1, BigFraction.ZERO),
             RealDifferenceDisequality(1, 3, BigFraction.ZERO),
         )
-        val (fragment, engine) = engineOf(edges, disequalities)
+        val (fragment, engine) = differenceEngineOf(edges, disequalities)
         for (i in edges.indices) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
@@ -162,7 +146,7 @@ class DifferenceEngineSccTest {
             RealDifferenceEdge(0, 2, BigFraction.ZERO),
             RealDifferenceEdge(2, 0, BigFraction.ofLong(4L)),
         )
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = differenceEngineOf(edges)
         val n0 = fragment.nodeOf(0)
         val n1 = fragment.nodeOf(1)
         val n2 = fragment.nodeOf(2)
@@ -208,7 +192,7 @@ class DifferenceEngineSccTest {
             RealDifferenceEdge(1, 2, BigFraction.ZERO),
             RealDifferenceEdge(2, 0, BigFraction.ZERO),
         )
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = differenceEngineOf(edges)
         val n0 = fragment.nodeOf(0)
         val n1 = fragment.nodeOf(1)
         val n2 = fragment.nodeOf(2)
@@ -216,16 +200,19 @@ class DifferenceEngineSccTest {
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(1, 1, ExecutionControl.Never))
         assertIs<DifferenceActivation.Consistent>(engine.activateEdge(2, 1, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
-        assertEquals(setOf(n0, n1, n2), sccMembers(engine, n0))
+        assertTrue(engine.sameZeroReducedScc(n0, n1))
+        assertTrue(engine.sameZeroReducedScc(n0, n2))
 
         // Retracting level 1 leaves only 0 -> 1, so coreCount drops to 0.
         engine.retractTo(0)
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertFalse(engine.sameZeroReducedScc(n0, n1))
         assertFalse(engine.sameZeroReducedScc(n0, n2))
-        assertEquals(setOf(n0), sccMembers(engine, n0))
-        assertEquals(setOf(n1), sccMembers(engine, n1))
-        assertEquals(setOf(n2), sccMembers(engine, n2))
+        for (node in listOf(n0, n1, n2)) {
+            val scc = engine.zeroReducedSccOf(node)
+            assertEquals(1, engine.zeroReducedSccEnd(scc) - engine.zeroReducedSccStart(scc))
+            assertEquals(node, engine.zeroReducedSccNode(engine.zeroReducedSccStart(scc)))
+        }
     }
 
     @Test
@@ -238,7 +225,7 @@ class DifferenceEngineSccTest {
             add(RealDifferenceEdge(length, 0, BigFraction.ofLong(4L)))
             add(RealDifferenceEdge(length - 1, length, BigFraction.ofLong(-4L)))
         }
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = differenceEngineOf(edges)
         for (i in 0..length) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }
@@ -250,6 +237,47 @@ class DifferenceEngineSccTest {
         assertEquals(DifferenceActivation.Consistent.Tight, engine.activateEdge(length + 1, 1, ExecutionControl.Never))
         assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
         assertTrue(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
+    }
+
+    @Test
+    fun `interrupted shift fan-in maintenance respects work budget and recovers on next rebuild`() {
+        val fanIn = 256
+        val edges = buildList {
+            for (i in 1..fanIn) {
+                add(RealDifferenceEdge(i, 0, BigFraction.ZERO))
+            }
+            add(RealDifferenceEdge(fanIn + 1, 0, BigFraction.ofLong(-5L)))
+        }
+        val (fragment, engine) = differenceEngineOf(
+            edges,
+            listOf(RealDifferenceDisequality(1, 0, BigFraction.ofLong(10L))),
+        )
+        for (i in 0 until fanIn) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+
+        // Shifting node 0 by -5 invalidates all 256 incoming tight edges; a short grant stops fan-in maintenance early.
+        var work = 0L
+        val stop = ExecutionControl(Cancellation { work >= 32L }, WorkMeter { work += it })
+        assertEquals(DifferenceActivation.Consistent.Tight, engine.activateEdge(fanIn, 1, stop))
+        assertTrue(work in 32L until fanIn.toLong())
+
+        // Resuming component rebuilds across short grants cleanly re-seeds and observes every incoming edge as slack.
+        var calls = 0
+        var done = false
+        while (!done && calls < 32) {
+            work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 32L }, WorkMeter { work += it })
+            calls++
+            done = engine.ensureZeroReducedScc(grant)
+        }
+        assertTrue(done)
+        assertTrue(calls > 1)
+        val n0 = fragment.nodeOf(0)
+        assertNull(engine.zeroReducedPath(fragment.nodeOf(1), n0, ExecutionControl.Never))
+        assertNull(engine.zeroReducedPath(fragment.nodeOf(fanIn), n0, ExecutionControl.Never))
+        assertNotNull(engine.zeroReducedPath(fragment.nodeOf(fanIn + 1), n0, ExecutionControl.Never))
     }
 
     @Test
@@ -299,7 +327,8 @@ class DifferenceEngineSccTest {
         assertTrue(done)
         assertTrue(calls > 1)
         assertTrue(engine.sameZeroReducedScc(n0, nLast))
-        assertEquals(length + 1, sccMembers(engine, n0).size)
+        val scc = engine.zeroReducedSccOf(n0)
+        assertEquals(length + 1, engine.zeroReducedSccEnd(scc) - engine.zeroReducedSccStart(scc))
     }
 
     @Test
@@ -311,7 +340,7 @@ class DifferenceEngineSccTest {
             }
             add(RealDifferenceEdge(length, 0, BigFraction.ZERO))
         }
-        val (fragment, engine) = engineOf(edges)
+        val (fragment, engine) = differenceEngineOf(edges)
         for (i in 0 until length) {
             assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
         }

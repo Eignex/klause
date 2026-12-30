@@ -127,7 +127,7 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
         return sccOrder[v] < sccOrder[u]
     }
 
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun updateAfterShift(
         settledNodes: IntArrayList,
         scratch: DifferencePathScratch,
@@ -138,13 +138,26 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
         strict: BooleanArray,
         hasStrict: Boolean,
         lane: LongDifferenceLane,
-    ) {
+        stop: ExecutionControl,
+    ): Boolean {
+        val accounting = stop.accounting
+        var budget = stop.unmeteredSteps()
+        var budgetStart = budget
         // Every tight edge entering settledNodes from outside becomes strictly slack because the
         // target potential decreased while the source potential did not.
         for (i in 0 until settledNodes.size) {
             val b = settledNodes[i]
             var e = inHead[b]
             while (e >= 0) {
+                if (budget > 0) {
+                    budget--
+                } else {
+                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                    if (stop()) return false
+                    budget = stop.unmeteredSteps()
+                    budgetStart = budget
+                }
+                accounting?.charge(1)
                 val next = inNext[e]
                 val a = source[e]
                 if (!scratch.settled(a)) unlink(e, a, b)
@@ -160,6 +173,15 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
             val ea = eps[a]
             var e = activeHead[a]
             while (e >= 0) {
+                if (budget > 0) {
+                    budget--
+                } else {
+                    if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+                    if (stop()) return false
+                    budget = stop.unmeteredSteps()
+                    budgetStart = budget
+                }
+                accounting?.charge(1)
                 val b = target[e]
                 if (a != b) {
                     val w = weights[e]
@@ -171,6 +193,8 @@ internal class DifferenceTightGraph(private val numNodes: Int, edgeCapacity: Int
                 e = activeNext[e]
             }
         }
+        if (budgetStart != budget) stop.consumeUnmeteredSteps(budgetStart - budget)
+        return true
     }
 
     fun denseRanks(sccOrder: IntArray): IntArray {

@@ -219,11 +219,17 @@ internal class DifferenceEngine private constructor(
         return if (lane.shift(settledNodes, scratch, accounting)) {
             val tight = tightGraph
             if (tight != null) {
-                tight.updateAfterShift(
+                val updated = tight.updateAfterShift(
                     settledNodes, scratch, source, target, activeHead, activeNext,
-                    strict, hasStrictEdge, lane as LongDifferenceLane,
+                    strict, hasStrictEdge, lane as LongDifferenceLane, stop,
                 )
-                if (!sccValid) components?.clear()
+                if (!updated) {
+                    tightGraph = null
+                    tightSeed = null
+                    tightSeedPos = 0
+                } else if (!sccValid) {
+                    components?.clear()
+                }
             }
             potentialRevision++
             invalidateBfs()
@@ -519,9 +525,6 @@ internal class DifferenceEngine private constructor(
     }
 
     private fun disableTightTracking() {
-        tightSeed = null
-        tightSeedPos = 0
-        if (tightGraph == null) return
         tightGraph = null
         dirtySccNodes.clear()
         dirtySccRoots.clear()

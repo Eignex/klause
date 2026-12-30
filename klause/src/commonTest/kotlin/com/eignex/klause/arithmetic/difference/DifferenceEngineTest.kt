@@ -14,16 +14,21 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+internal fun differenceEngineOf(
+    edges: List<RealDifferenceEdge>,
+    disequalities: List<RealDifferenceDisequality> = emptyList(),
+): Pair<RealDifferenceFragment, DifferenceEngine> {
+    val fragment = RealDifferenceFragment(edges, disequalities)
+    val scale = fragment.longScale()
+    val engine = assertNotNull(DifferenceEngine.create(fragment, scale, ExecutionControl.Never))
+    return fragment to engine
+}
+
 class DifferenceEngineTest {
     private fun engineOf(
         edges: List<RealDifferenceEdge>,
         disequalities: List<RealDifferenceDisequality> = emptyList(),
-    ): Pair<RealDifferenceFragment, DifferenceEngine> {
-        val fragment = RealDifferenceFragment(edges, disequalities)
-        val scale = fragment.longScale()
-        val engine = assertNotNull(DifferenceEngine.create(fragment, scale, ExecutionControl.Never))
-        return fragment to engine
-    }
+    ): Pair<RealDifferenceFragment, DifferenceEngine> = differenceEngineOf(edges, disequalities)
 
     @Test
     fun `incremental engine should detect zero weight strict cycle and allow weak zero cycle`() {
