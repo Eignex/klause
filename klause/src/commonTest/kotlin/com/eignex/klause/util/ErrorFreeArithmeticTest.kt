@@ -20,6 +20,38 @@ class ErrorFreeArithmeticTest {
     }
 
     @Test
+    fun `a finite sum near the binary64 limit should keep its exact tail in either operand order`() {
+        val ulpHalf = powerOfTwo(970)
+        val cases = listOf(
+            3.0 * ulpHalf to -Double.MAX_VALUE,
+            -3.0 * ulpHalf to Double.MAX_VALUE,
+            7.0 * ulpHalf to -Double.MAX_VALUE,
+            (powerOfTwo(1022) + 3.0 * ulpHalf) to -Double.MAX_VALUE,
+        )
+        for ((a, b) in cases) {
+            val sum = a + b
+            val tail = sumTail(a, b, sum)
+            val swappedTail = sumTail(b, a, sum)
+
+            assertEquals(swappedTail, tail)
+            assertEquals(exact(a) + exact(b), exact(sum) + exact(tail))
+            assertFalse(isExactSum(a, b, sum))
+            assertEquals(sumDown(b, a), sumDown(a, b))
+            assertEquals(sumUp(b, a), sumUp(a, b))
+        }
+    }
+
+    @Test
+    fun `an overflowing sum should return a NaN tail`() {
+        for ((a, b) in listOf(
+            Double.MAX_VALUE to Double.MAX_VALUE,
+            -Double.MAX_VALUE to -Double.MAX_VALUE,
+        )) {
+            assertTrue(sumTail(a, b, a + b).isNaN())
+        }
+    }
+
+    @Test
     fun `a product and its tail should add up to the exact product down to the smallest admitted magnitude`() {
         for ((a, b) in listOf(0.1 to 3.7, 1.0000000000000002e-146 to 4.1e-146)) {
             val product = a * b

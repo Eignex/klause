@@ -317,6 +317,38 @@ class ForrestTomlinFactorsTest {
         assertEquals(3, forked.upper.orderArray().last())
         assertEquals(0, original.upper.orderArray().last())
     }
+
+    @Test
+    fun `sparse leading pivots should meter order updates with dimension-independent work`() {
+        var referenceLeading: ForrestTomlinWork? = null
+        for (n in listOf(16, 256)) {
+            val matrix = SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) })
+            val initial = assertIs<LuBuildResult.Built>(BasisFactors(matrix).build(IntArray(n) { it })).factors
+            val ft = ForrestTomlinFactors(initial)
+            val spike = BasisWorkspace(n)
+
+            spike.set(n - 1, 1.0)
+            assertTrue(ft.updateWithPrecomputedColumn(n - 1, spike, 0.0))
+            val trailing = assertNotNull(ft.lastUpdateWork)
+            assertEquals(0L, trailing.orderUpdates)
+
+            for (pivot in 0 until n) {
+                spike.clear()
+                spike.set(pivot, 1.0)
+                assertTrue(ft.updateWithPrecomputedColumn(pivot, spike, 0.0))
+                val report = assertNotNull(ft.lastUpdateWork)
+                val baseline = referenceLeading ?: report.also { referenceLeading = it }
+                assertEquals(baseline.orderUpdates, report.orderUpdates)
+                assertEquals(baseline.units, report.units)
+                assertTrue(report.orderUpdates > 0L)
+                assertTrue(report.units > trailing.units)
+            }
+            assertContentEquals(IntArray(n) { it }, ft.upper.orderArray())
+            val rhs = BasisWorkspace(n).apply { set(0, 3.0) }
+            HyperSparseSolve(ft.upper, lower = false, unitDiagonal = false, densityThreshold = 0.0).solve(rhs, 1.0)
+            assertEquals(3.0, rhs.values[0])
+        }
+    }
 }
 
 internal fun ftSource(shape: String, n: Int = 8): SparseMatrix {

@@ -13,7 +13,9 @@ import kotlin.math.nextUp
 // What rounding took from `sum = a + b`, exactly, or NaN when the sum overflows.
 internal fun sumTail(a: Double, b: Double, sum: Double): Double {
     val virtual = sum - a
-    return (a - (sum - virtual)) + (b - virtual)
+    if (virtual.isFinite()) return (a - (sum - virtual)) + (b - virtual)
+    // When `sum` is finite and `sum - a` overflows, `|b| > |a|` holds, so `b` leads FastTwoSum.
+    return if (sum.isFinite()) a - (sum - b) else Double.NaN
 }
 
 // What rounding took from `product = a * b`, exactly, or NaN when the split overflows or the tail may underflow.

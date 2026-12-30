@@ -13,7 +13,7 @@ class HyperSparseSolveTest {
     fun `sparse traversal should reuse an edited row until its owner replaces it`() {
         val n = 6
         val matrix = BasisTriangularMatrix(SparseMatrix.ofColumns(n, n, List(n) { listOf(it to 1.0) }))
-        matrix.moveOrderToLastInPlace(0, 0)
+        matrix.moveOrderToLastInPlace(0)
         val suffix = BasisSlice(intArrayOf(3, 5), doubleArrayOf(4.0, -2.0))
         val prefix = JoinedBasisColumn(BasisCoefficient(0, -3.0), BasisCoefficient(1, 2.0))
         matrix[1] = JoinedBasisColumn(prefix, suffix)
@@ -228,8 +228,8 @@ class HyperSparseSolveTest {
                 ),
             ),
         ).apply {
-            moveOrderToLastInPlace(0, 0)
-            moveOrderToLastInPlace(1, 2)
+            moveOrderToLastInPlace(0)
+            moveOrderToLastInPlace(2)
         }
         val permWork = BasisWorkspace(3).apply {
             set(0, 5.0)
@@ -245,5 +245,42 @@ class HyperSparseSolveTest {
         val failWork = BasisWorkspace(2).apply { set(0, 1.0) }
         HyperSparseSolve(missingDiag, lower = true, unitDiagonal = false, densityThreshold = 1.0).solve(failWork, 0.0)
         assertFailsWith<BasisArithmeticException> { failWork.requireFinite() }
+    }
+
+    @Test
+    fun `basis order should preserve links ranks and fork isolation through rank renumbering`() {
+        val order = BasisOrder(size = 5, initialNextRank = Int.MAX_VALUE - 1)
+        val expected = mutableListOf(0, 1, 2, 3, 4)
+        var ordinaryWork = 0L
+        var fork: BasisOrder? = null
+
+        for ((step, pivot) in listOf(0, 2, 1, 4, 3).withIndex()) {
+            val work = order.moveToLast(pivot)
+            when (step) {
+                0 -> {
+                    ordinaryWork = work
+                    assertEquals(0L, order.moveToLast(pivot))
+                }
+                1 -> {
+                    assertTrue(work > ordinaryWork)
+                    fork = order.copy()
+                }
+                else -> assertEquals(ordinaryWork, work)
+            }
+            expected.remove(pivot)
+            expected.add(pivot)
+            assertContentEquals(expected.toIntArray(), order.toIntArray())
+            val reverse = mutableListOf<Int>()
+            var node = order.tail
+            while (node >= 0) {
+                reverse.add(node)
+                node = order.prevOf(node)
+            }
+            assertEquals(expected.asReversed(), reverse)
+            for (i in 1 until expected.size) {
+                assertTrue(order.rankOf(expected[i - 1]) < order.rankOf(expected[i]))
+            }
+        }
+        assertContentEquals(intArrayOf(1, 3, 4, 0, 2), assertNotNull(fork).toIntArray())
     }
 }
