@@ -11,6 +11,12 @@ internal interface ClauseWatchHost {
     // 0 when the literal's variable is unassigned.
     fun levelOf(literal: Int): Int
 
+    fun watchRank(literal: Int): Int = when (truth(literal)) {
+        true -> Int.MAX_VALUE
+        null -> Int.MAX_VALUE - 1
+        false -> levelOf(literal)
+    }
+
     fun implied(clause: Int, literal: Int): ComponentResult
 
     fun conflicted(clause: Int): ComponentResult
@@ -121,8 +127,8 @@ internal abstract class WatchedLiteralPool(
         (
             trailSize >= 0 ||
                 (
-                    watchRank(literalPool[physical(start + order.best0Offset)], host) == order.best0Rank &&
-                        watchRank(literalPool[physical(start + order.best1Offset)], host) == order.best1Rank
+                    host.watchRank(literalPool[physical(start + order.best0Offset)]) == order.best0Rank &&
+                        host.watchRank(literalPool[physical(start + order.best1Offset)]) == order.best1Rank
                     )
             )
 
@@ -156,8 +162,8 @@ internal abstract class WatchedLiteralPool(
             saved.reset()
         } else {
             order?.reset()
-            val rank0 = watchRank(literalPool[physical(start)], host)
-            val rank1 = watchRank(literalPool[physical(start + 1)], host)
+            val rank0 = host.watchRank(literalPool[physical(start)])
+            val rank1 = host.watchRank(literalPool[physical(start + 1)])
             charge(1L)
             val secondBetter = rank1 > rank0
             best0Offset = if (secondBetter) 1 else 0
@@ -177,7 +183,7 @@ internal abstract class WatchedLiteralPool(
                 steps = 1
             }
             charge(1L)
-            val rank = watchRank(literalPool[physical(start + offset)], host)
+            val rank = host.watchRank(literalPool[physical(start + offset)])
             if (rank > best0Rank) {
                 best1Offset = best0Offset
                 best1Rank = best0Rank
@@ -339,12 +345,6 @@ internal abstract class WatchedLiteralPool(
         }
         scan?.steps = steps
         return outcome
-    }
-
-    protected fun watchRank(literal: Int, host: ClauseWatchHost): Int = when (host.truth(literal)) {
-        true -> Int.MAX_VALUE
-        null -> Int.MAX_VALUE - 1
-        false -> host.levelOf(literal)
     }
 
     companion object {

@@ -1224,6 +1224,8 @@ class SearchSession(
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
+    override fun watchRank(literal: Int): Int = trail.watchRank(literal)
+
     override fun implied(clause: Int, literal: Int): ComponentResult =
         applyImplication(clause, literal, fromWatch = false)
 

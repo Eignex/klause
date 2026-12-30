@@ -75,6 +75,13 @@ internal class SearchTrail {
         return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
     }
 
+    fun watchRank(literal: Int): Int {
+        val packed = packedAssignment(literal ushr 1)
+        if (packed < 0L) return Int.MAX_VALUE - 1
+        val assignment = packed.toInt()
+        return if ((assignment xor literal) and 1 != 0) Int.MAX_VALUE else assignment ushr 1
+    }
+
     fun truth(literal: Int): Boolean? {
         val value = literalTruth(literal)
         return if (value < 0) null else value == 1
