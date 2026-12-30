@@ -57,43 +57,7 @@ kotlin {
     }
 }
 
-// Bench-owned sources need internal engine access on each compute target without a published artifact.
-val lpProfileSources = kotlin.sourceSets.create("lpProfile") {
-    kotlin.srcDir(rootProject.file("klause-bench/src/lpProfileMain/kotlin"))
-}
-val hasLinuxX64 = "linuxX64" in kotlin.targets.names
-kotlin.targets.withType<org.jetbrains.kotlin.gradle.targets.jvm.KotlinJvmTarget>().configureEach {
-    val main = compilations.getByName("main")
-    main.compileTaskProvider.configure {
-        if (hasLinuxX64) {
-            mustRunAfter("linkLpProfileReleaseExecutableLinuxX64")
-        }
-    }
-    val profile = compilations.create("lpProfile") {
-        associateWith(main)
-        defaultSourceSet.dependsOn(lpProfileSources)
-        defaultSourceSet.kotlin.srcDir(rootProject.file("klause-bench/src/lpProfileJvm/kotlin"))
-    }
-    tasks.register<Sync>("stageLpProfileJvm") {
-        dependsOn(profile.compileTaskProvider)
-        into(layout.buildDirectory.dir("lp-profile/jvm"))
-        from(profile.output.allOutputs) { into("classes") }
-        from(main.output.allOutputs) { into("classes") }
-        from(profile.runtimeDependencyFiles) { into("lib") }
-    }
-}
 kotlin.targets.withType<org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget>().configureEach {
-    val main = compilations.getByName("main")
-    val profile = compilations.create("lpProfile") {
-        associateWith(main)
-        defaultSourceSet.dependsOn(lpProfileSources)
-        defaultSourceSet.kotlin.srcDir(rootProject.file("klause-bench/src/lpProfileNative/kotlin"))
-    }
-    binaries.executable("lpProfile", listOf(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.RELEASE)) {
-        compilation = profile
-        baseName = "klause-lp-profile"
-        entryPoint = "com.eignex.klause.bench.profile.main"
-    }
     if (konanTarget == org.jetbrains.kotlin.konan.target.KonanTarget.LINUX_X64) {
         val testBinary = binaries.getTest(org.jetbrains.kotlin.gradle.plugin.mpp.NativeBuildType.DEBUG)
         val linkTask = testBinary.linkTaskProvider

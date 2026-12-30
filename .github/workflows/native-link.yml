@@ -11,7 +11,6 @@ on:
       - 'buildSrc/**'
       - '**/src/native*/**'
       - '**/src/linux*/**'
-      - 'klause-bench/src/lpProfile*/**'
       - 'klause/scripts/native-ci.sh'
       - '.github/actions/setup-build/**'
       - '.github/scripts/maven-central-mirror.init.gradle.kts'
@@ -55,9 +54,6 @@ jobs:
           - executable: CLI
             task: :klause-cli:linkReleaseExecutableLinuxX64
             smoke: klause-cli/build/bin/linuxX64/releaseExecutable/klause-cli.kexe --version
-          - executable: LP profile
-            task: :klause:linkLpProfileReleaseExecutableLinuxX64
-            smoke: ''
 
     steps:
       - name: Checkout
