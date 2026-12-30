@@ -43,7 +43,8 @@ class GeneralWatchReclamationTest {
         val state = session.explanationState
         repeat(64) {
             val lits = intArrayOf(0, 2)
-            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            state.runToFixpoint(allFactors = false, initialFactor = fid)
         }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         val before = state.watches.byLit[0].size
@@ -61,10 +62,14 @@ class GeneralWatchReclamationTest {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
         val state = session.explanationState
         val survivor = intArrayOf(0, 2, 4)
-        state.addLearnedClause(ClausePropagator(survivor.litVars(), IntArray(0), survivor), 2, permanent = true)
+        val survivorFid = state.addLearnedClause(
+            ClausePropagator(survivor.litVars(), IntArray(0), survivor), 2, permanent = true,
+        )
+        state.runToFixpoint(allFactors = false, initialFactor = survivorFid)
         repeat(64) {
             val lits = intArrayOf(0, 2)
-            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            state.runToFixpoint(allFactors = false, initialFactor = fid)
         }
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         session.compactLearnedClauses(32L, 256L, { false }) { _, _ -> true }
@@ -85,7 +90,8 @@ class GeneralWatchReclamationTest {
         val le = session.boundLeLit(0, 7, positive = true)
         repeat(32) {
             val lits = intArrayOf(ge, le)
-            state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            val fid = state.addLearnedClause(ClausePropagator(lits.litVars(), IntArray(0), lits), 9)
+            state.runToFixpoint(allFactors = false, initialFactor = fid)
         }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         assertEquals(0, session.activeLearnedClauseCount)
@@ -100,9 +106,11 @@ class GeneralWatchReclamationTest {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
         val state = session.explanationState
         val retired = intArrayOf(0, 2)
-        state.addLearnedClause(ClausePropagator(retired.litVars(), IntArray(0), retired), 9)
+        val retiredFid = state.addLearnedClause(ClausePropagator(retired.litVars(), IntArray(0), retired), 9)
+        state.runToFixpoint(allFactors = false, initialFactor = retiredFid)
         val kept = intArrayOf(0, 2, 4)
-        state.addLearnedClause(ClausePropagator(kept.litVars(), IntArray(0), kept), 2, permanent = true)
+        val keptFid = state.addLearnedClause(ClausePropagator(kept.litVars(), IntArray(0), kept), 2, permanent = true)
+        state.runToFixpoint(allFactors = false, initialFactor = keptFid)
         session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
         state.watches.pos.remove(packWatch(session.problem.numFactors + 1, 0))
 
@@ -120,10 +128,14 @@ class GeneralWatchReclamationTest {
         val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = false)
         val state = session.explanationState
         repeat(20_000) {
-            state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 2, permanent = true)
+            val fid = state.addLearnedClause(
+                ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 2, permanent = true,
+            )
+            state.runToFixpoint(allFactors = false, initialFactor = fid)
         }
         repeat(1024) {
-            state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 9)
+            val fid = state.addLearnedClause(ClausePropagator(base.litVars(), IntArray(0), base.copyOf()), 9)
+            state.runToFixpoint(allFactors = false, initialFactor = fid)
         }
         repeat(8) { session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false } }
         val watches = session.explanationState.watches
