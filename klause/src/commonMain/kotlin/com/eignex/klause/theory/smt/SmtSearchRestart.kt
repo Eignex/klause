@@ -6,9 +6,9 @@ import com.eignex.klause.solver.search.SearchRestartPolicy
 
 // Composes conflict-driven EMA restarts with a low-conflict Luby decision schedule and a
 // clause-growth trigger so low-conflict runs (such as lazy bit-vector leaf checks emitting clauses
-// without CDCL conflicts) still restart to propagate new lemmas at root and reclaim retired learned
-// clauses, without replaying an unchanged conflict-free prefix or interrupting conflict-heavy runs
-// once EMA has warmed up.
+// or sparse CDCL conflicts across thousands of decisions) still restart to propagate new lemmas at
+// root and reclaim retired learned clauses, without replaying an unchanged conflict-free prefix or
+// interrupting conflict-heavy runs once EMA is active on the current run.
 internal class SmtSearchRestart(
     decisionBase: Long = SmtTuning.LOW_CONFLICT_RESTART_DECISIONS,
     private val clauseGrowthLimit: Int = SmtTuning.LEARNED_CLAUSE_LIMIT,
@@ -22,7 +22,6 @@ internal class SmtSearchRestart(
 
     private val decisionSchedule = LubySearchRestart(decisionBase)
     private var clausesAtRunStart = 0
-    private var totalConflicts = 0L
     private var conflictsThisRun = 0L
     private var decisionTriggered = false
 
@@ -35,7 +34,6 @@ internal class SmtSearchRestart(
     }
 
     override fun recordConflict(lbd: Int, trailSize: Int) {
-        totalConflicts++
         conflictsThisRun++
         ema.recordConflict(lbd, trailSize)
     }
@@ -55,10 +53,11 @@ internal class SmtSearchRestart(
             decisionTriggered = false
             return false
         }
-        // Once conflict-driven EMA has warmed up, defer conflict-bearing runs to EMA so Luby
-        // decision restarts do not override low-LBD streaks, trail blocking, or EMA's minimum
-        // conflict interval. Zero-conflict runs that exposed new lemmas still use Luby.
-        if (conflictsThisRun > 0L && totalConflicts >= ema.warmupConflicts) {
+        // Defer to EMA once it is active on this run so Luby decision restarts do not override
+        // low-LBD streaks or trail blocking. Runs still below EMA's per-run conflict warmup (and
+        // zero-conflict runs that exposed new lemmas) stay on Luby so sparse conflicts do not
+        // trap the search between restarts.
+        if (conflictsThisRun > 0L && ema.activeThisRun) {
             decisionTriggered = false
             return false
         }
