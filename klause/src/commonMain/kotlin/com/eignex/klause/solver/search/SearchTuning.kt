@@ -59,6 +59,9 @@ internal const val LEARNED_INITIAL_CLAUSE_CAPACITY: Int = 16
 internal const val LEARNED_INITIAL_SIG_CAPACITY: Int = 32
 internal const val LEARNED_INITIAL_WATCH_TABLE_SIZE: Int = 32
 
+// Learned row storage: initial policy array grows dynamically.
+internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
+
 // Each clause page starts its literal slab at least at this floor, doubling on overflow and compacting when live
 // literals drop below 1 / CLAUSE_PAGE_COMPACT_DIVISOR of slab capacity.
 internal const val CLAUSE_PAGE_MIN_SLAB_CAPACITY: Int = 16

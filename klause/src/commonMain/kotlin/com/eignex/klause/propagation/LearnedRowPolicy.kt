@@ -1,34 +1,16 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedLifecycle
+import com.eignex.klause.solver.search.LearnedPolicyRows
+import com.eignex.klause.solver.search.LearnedRowColumn
+import com.eignex.klause.solver.search.LearnedRowStage
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.util.OriginCounts
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray
-
-// The policy columns every learned row store keeps, whichever engine owns the row's payload and watches.
-internal object LearnedRowColumn {
-    const val LBD = 0
-    const val PERMANENT = 1
-    const val TIER = 2
-    const val BOOL_REASONS = 3
-    const val STAGES = 4
-    const val ORIGIN = 5
-}
-
-// The bits of [LearnedRowColumn.STAGES].
-internal object LearnedRowStage {
-    const val ASSERTED = 1
-    const val CONSUMED = 2
-    const val PENDING_ATTACH = 4
-    const val RETIRED = 8
-    const val PURE_BOOL = 16
-    const val USED = 32
-    const val MISMATCHED_LEVEL_PIN = 64
-    const val RECHECK_QUEUED = 128
-}
 
 // The quality, lifetime and use marks of one engine's learned rows, and the resumable cap pass that retires them.
 // The engine keeps the payloads, watches and pending work, and decides which rows a reason still holds.

@@ -1,5 +1,7 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.solver.search.LearnedPolicyRows
+import com.eignex.klause.solver.search.LearnedRowColumn
 import com.eignex.klause.solver.search.ReclamationPreparation
 import kotlin.test.Test
 import kotlin.test.assertEquals

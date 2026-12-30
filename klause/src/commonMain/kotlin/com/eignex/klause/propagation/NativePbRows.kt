@@ -1,8 +1,10 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ClauseTier
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.solver.search.OWN_ORIGIN
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
