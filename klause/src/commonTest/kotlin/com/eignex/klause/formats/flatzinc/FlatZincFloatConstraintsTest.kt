@@ -188,25 +188,30 @@ class FlatZincFloatConstraintsTest {
     }
 
     @Test
-    fun `named float parameter arrays should be accepted in float variable array positions`() {
-        val satProgram = parseFlatZinc(
+    fun `named float parameter arrays should be accepted in float linear constraints`() {
+        for ((rhs, expectSat) in listOf("3.0" to true, "4.0" to false)) {
+            val source = """
+                array [1..2] of float: a = [1.0, 2.0];
+                constraint float_lin_eq([1.0, 1.0], a, $rhs);
+                solve satisfy;
+            """.trimIndent()
+            val result = solveFlatZinc(source)
+            if (expectSat) assertIs<SolveResult.Sat>(result, rhs) else assertIs<SolveResult.Unsat>(result, rhs)
+        }
+    }
+
+    @Test
+    fun `named float parameter arrays should fold in float array extrema`() {
+        val program = parseFlatZinc(
             """
             array [1..2] of float: a = [1.0, 2.0];
             var 0.0..5.0: r;
-            constraint float_lin_eq([1.0, 1.0], a, 3.0);
             constraint array_float_maximum(r, a);
             solve satisfy;
             """.trimIndent(),
         )
-        val solved = assertIs<SolveResult.Sat>(satProgram.solve())
-        assertEquals(2.0, solved.assignment.reals[satProgram.floatVarsByName.getValue("r").varId])
-
-        val unsat = """
-            array [1..2] of float: a = [1.0, 2.0];
-            constraint float_lin_eq([1.0, 1.0], a, 4.0);
-            solve satisfy;
-        """.trimIndent()
-        assertIs<SolveResult.Unsat>(solveFlatZinc(unsat))
+        val solved = assertIs<SolveResult.Sat>(program.solve())
+        assertEquals(2.0, solved.assignment.reals[program.floatVarsByName.getValue("r").varId])
     }
 
     @Test
