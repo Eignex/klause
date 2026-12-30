@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class RestartScheduleTest {
     @Test
     fun `luby restart budget should follow the Luby sequence`() {
-        // Base 1 so the per-run budget equals lubyN(run): 1,1,2,1,1,2,4,...
+        // Base 1 so the per-run budget equals luby(run): 1,1,2,1,1,2,4,...
         val restart = RestartSchedule.from(BacktrackParams(randomSeed = 0L, lubyRestartBase = 1L))
         val expected = longArrayOf(1, 1, 2, 1, 1, 2, 4, 1, 1, 2, 1, 1, 2, 4, 8)
         for (budget in expected) {

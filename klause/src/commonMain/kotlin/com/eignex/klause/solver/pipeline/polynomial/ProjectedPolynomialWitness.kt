@@ -9,7 +9,6 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRealProblem
-import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.source.EngineTuning
@@ -18,6 +17,7 @@ import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
+import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.klause.theory.qfnra.prepareSampleCheck
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
@@ -114,7 +114,9 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
     val terms = mutableListOf(formula)
     for ((id, value) in values) {
         arithmetic.step()
-        if (value.rational == null) terms.addAll(polynomialRootCondition(id, value, arithmetic))
+        if (value.rational == null) {
+            terms += algebraicFixing(PolynomialExpression.Variable(SourceRealId(id)), value, arithmetic::step)
+        }
     }
     val query = QfNraQuery(
         PolynomialRealFormula.And(terms), boolCount, realCount,
@@ -144,38 +146,3 @@ internal suspend fun SequenceScope<SourceEvidenceCheck?>.checkProjectedPolynomia
         }
     }
 }
-
-private fun polynomialRootCondition(
-    id: Int,
-    value: AlgebraicReal,
-    arithmetic: PolynomialArithmetic,
-): List<PolynomialRealFormula> {
-    val variable = PolynomialExpression.Variable(SourceRealId(id))
-    val coefficients = value.definingCoefficients
-    val polynomial = if (value.definingPolynomial.sparse) {
-        PolynomialExpression.Sum(buildList {
-            value.definingPolynomial.forEachCoefficient { exponent, coefficient ->
-                arithmetic.step()
-                add(PolynomialExpression.Product(listOf(polynomialConstant(coefficient),
-                    PolynomialExpression.Power(variable, exponent))))
-            }
-        })
-    } else {
-        var dense: PolynomialExpression = polynomialConstant(coefficients.last())
-        for (index in coefficients.lastIndex - 1 downTo 0) {
-            arithmetic.step()
-            dense = PolynomialExpression.Sum(listOf(
-                PolynomialExpression.Product(listOf(dense, variable)), polynomialConstant(coefficients[index]),
-            ))
-        }
-        dense
-    }
-    return listOf(
-        PolynomialRealFormula.Atom(polynomial, PolynomialRelation.EQ, polynomialConstant(BigFraction.ZERO)),
-        PolynomialRealFormula.Atom(variable, PolynomialRelation.GT, polynomialConstant(value.lowerBound)),
-        PolynomialRealFormula.Atom(variable, PolynomialRelation.LT, polynomialConstant(value.upperBound)),
-    )
-}
-
-private fun polynomialConstant(value: BigFraction): PolynomialExpression.Constant =
-    PolynomialExpression.Constant.of(value)
