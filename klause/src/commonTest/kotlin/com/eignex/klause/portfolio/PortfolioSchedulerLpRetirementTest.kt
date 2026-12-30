@@ -86,11 +86,10 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        assertNull(runTurn(scheduler, bnbStats(0), newSearch = true).retirement)
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { offset ->
-            assertNull(runTurn(scheduler, bnbStats(offset + 1), newSearch = false).retirement)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(scheduler, bnbStats(turn), newSearch = turn == 0).retirement)
         }
-        val retired = runTurn(scheduler, bnbStats(LP_DECLINED_POST_ROOT_SEGMENTS), newSearch = false)
+        val retired = runTurn(scheduler, bnbStats(LP_DECLINED_POST_ROOT_SEGMENTS - 1), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }
@@ -112,11 +111,10 @@ class PortfolioSchedulerLpRetirementTest {
             ),
         )
 
-        assertNull(runTurn(scheduler, zeroPivotStats(0), newSearch = true).retirement)
-        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { offset ->
-            assertNull(runTurn(scheduler, zeroPivotStats(offset + 1), newSearch = false).retirement)
+        repeat(LP_DECLINED_POST_ROOT_SEGMENTS - 1) { turn ->
+            assertNull(runTurn(scheduler, zeroPivotStats(turn), newSearch = turn == 0).retirement)
         }
-        val retired = runTurn(scheduler, zeroPivotStats(LP_DECLINED_POST_ROOT_SEGMENTS), newSearch = false)
+        val retired = runTurn(scheduler, zeroPivotStats(LP_DECLINED_POST_ROOT_SEGMENTS - 1), newSearch = false)
 
         assertEquals(0, retired.retirement?.arm)
     }

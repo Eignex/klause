@@ -418,7 +418,8 @@ private class LpRetirementPolicy(
         val totalPivots = lp.pivots.sum + lp.rootPivots.sum + lp.componentPivots.sum + lp.standalonePivots.sum
         val rootBound = lp.rootBound
         val prevBound = prevRootBound[arm]
-        val rootBoundRaised = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
+        val rootBoundSet = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
+        val rootBoundImproved = prevBound.isFinite() && rootBound.isFinite() && rootBound > prevBound
         // Native B&B increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
         // completed node evaluations after rollback on slice pauses.
         val firstSolveCompleted = if (observedBnb[arm]) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
@@ -430,15 +431,15 @@ private class LpRetirementPolicy(
             Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
         idleSharedUse[arm] = false
         val floorProgress = Signal.Floor.name in progress.credit &&
-            (observedBnb[arm] || lpPivoted || rootBoundRaised)
+            (observedBnb[arm] || lpPivoted || rootBoundSet)
         val productive = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
-            rootBoundRaised || firstPivotingSolve || floorProgress || sharedUse ||
+            rootBoundImproved || firstPivotingSolve || floorProgress || sharedUse ||
             claim.improved || claim.acceptedIncumbents > 0L || claim.closedProof
         prevPruned[arm] = maxOf(prevPruned[arm], pruned)
         prevFixed[arm] = maxOf(prevFixed[arm], fixed)
         prevBackjumps[arm] = maxOf(prevBackjumps[arm], backjumps)
         prevPivots[arm] = maxOf(prevPivots[arm], totalPivots)
-        if (rootBoundRaised) prevRootBound[arm] = rootBound
+        if (rootBoundSet) prevRootBound[arm] = rootBound
         return productive
     }
 
