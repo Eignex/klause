@@ -10,7 +10,9 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.IdentityPair
+import com.eignex.klause.util.postOrder
+import com.eignex.klause.util.treeHash
+import com.eignex.klause.util.treesEqual
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -32,112 +34,40 @@ internal fun SmtModelValues.equalityKey(value: SmtValue): Any? = when (value) {
     is SmtValue.Array, is SmtValue.Function -> null
 }
 
-private val KEY_IN_PROGRESS = Any()
-
-private fun SmtModelValues.applicationEqualityKey(root: SmtValue.Application): Any? {
-    val keys = HashMap<IdentityKey, Any>()
-    val stack = ArrayList<SmtValue.Application>()
-    val indices = ArrayList<Int>()
-    stack.add(root)
-    indices.add(0)
-    keys[IdentityKey(root)] = KEY_IN_PROGRESS
-    while (stack.isNotEmpty()) {
-        checkpoint()
-        val top = stack.lastIndex
-        val node = stack[top]
-        val idx = indices[top]
-        if (idx < node.arguments.size) {
-            indices[top] = idx + 1
-            val child = node.arguments[idx]
-            val childKey = IdentityKey(child)
-            val existing = keys[childKey]
-            if (existing === KEY_IN_PROGRESS) return null
-            if (existing != null) continue
-            if (child is SmtValue.Application && child.arguments.isNotEmpty()) {
-                keys[childKey] = KEY_IN_PROGRESS
-                stack.add(child)
-                indices.add(0)
-            } else {
-                keys[childKey] = equalityKey(child) ?: return null
-            }
+private fun SmtModelValues.applicationEqualityKey(root: SmtValue.Application): Any? =
+    HashMap<IdentityKey, Any>().postOrder<_, SmtValue, _>(
+        root, ::IdentityKey, { checkpoint() }, { it.arguments() },
+    ) { node, keys ->
+        if (node is SmtValue.Application && keys.isNotEmpty()) {
+            CertifiedApplicationKey(node.constructor, keys)
         } else {
-            stack.removeAt(top)
-            indices.removeAt(top)
-            val argKeys = ArrayList<Any>(node.arguments.size)
-            var hash = node.constructor.hashCode()
-            for (arg in node.arguments) {
-                val key = keys.getValue(IdentityKey(arg))
-                argKeys.add(key)
-                hash = 31 * hash + key.hashCode()
-            }
-            hash = 31 * hash + node.arguments.size
-            keys[IdentityKey(node)] = CertifiedApplicationKey(node.constructor, argKeys, hash)
+            equalityKey(node) ?: return null
         }
     }
-    return keys.getValue(IdentityKey(root))
-}
 
-private class CertifiedApplicationKey(
-    private val constructor: String,
-    private val arguments: List<Any>,
-    private val cachedHash: Int,
-) {
-    override fun hashCode(): Int = cachedHash
+private class CertifiedApplicationKey(private val constructor: String, private val arguments: List<Any>) {
+    private val hash = treeHash(constructor.hashCode(), arguments)
 
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is CertifiedApplicationKey) return false
-        if (cachedHash != other.cachedHash || constructor != other.constructor ||
-            arguments.size != other.arguments.size) return false
-        val left = ArrayDeque<Any>()
-        val right = ArrayDeque<Any>()
-        var seen: HashSet<IdentityPair>? = null
-        for (i in arguments.lastIndex downTo 0) {
-            left.addLast(arguments[i])
-            right.addLast(other.arguments[i])
-        }
-        while (left.isNotEmpty()) {
-            val a = left.removeLast()
-            val b = right.removeLast()
-            if (a === b) continue
+    override fun hashCode(): Int = hash
+
+    override fun equals(other: Any?): Boolean = other is CertifiedApplicationKey &&
+        treesEqual<Any>(this, other, {}, { (it as? CertifiedApplicationKey)?.arguments.orEmpty() }) { a, b ->
             if (a is CertifiedApplicationKey && b is CertifiedApplicationKey) {
-                if (a.cachedHash != b.cachedHash || a.constructor != b.constructor ||
-                    a.arguments.size != b.arguments.size) return false
-                val pairs = seen ?: HashSet<IdentityPair>().also { seen = it }
-                if (!pairs.add(IdentityPair(a, b))) continue
-                for (i in a.arguments.lastIndex downTo 0) {
-                    left.addLast(a.arguments[i])
-                    right.addLast(b.arguments[i])
-                }
-            } else if (a != b) {
-                return false
+                a.hash == b.hash && a.constructor == b.constructor
+            } else {
+                a == b
             }
         }
-        return true
-    }
 }
 
 private class SmtValueComparison(private val values: SmtModelValues) {
     private val arithmetic by lazy { smtExactArithmetic(values.cancellation) }
 
     fun equal(left: SmtValue, right: SmtValue): Boolean? {
-        val work = ArrayDeque<Pair<SmtValue, SmtValue>>()
-        var seen: HashSet<IdentityPair>? = null
-        work.addLast(left to right)
         var unavailable = false
-        while (work.isNotEmpty()) {
-            values.checkpoint()
-            val (a, b) = work.removeLast()
-            if (a === b) continue
-            if (a is SmtValue.Application && b is SmtValue.Application) {
-                val pairs = seen ?: HashSet<IdentityPair>().also { seen = it }
-                if (!pairs.add(IdentityPair(a, b))) continue
-                if (a.constructor != b.constructor || a.arguments.size != b.arguments.size) return false
-                for (index in a.arguments.indices) work.addLast(a.arguments[index] to b.arguments[index])
-                continue
-            }
-            if (seen != null && !seen.add(IdentityPair(a, b))) continue
+        val equal = treesEqual(left, right, { values.checkpoint() }, { it.arguments() }) { a, b ->
             val same: Boolean? = when {
+                a is SmtValue.Application && b is SmtValue.Application -> a.constructor == b.constructor
                 a is SmtValue.Boolean && b is SmtValue.Boolean -> a.value == b.value
                 a is SmtValue.Integer && b is SmtValue.Integer -> parseBigInt(a.value) == parseBigInt(b.value)
                 a is SmtValue.BitVector && b is SmtValue.BitVector -> a.bits == b.bits
@@ -150,10 +80,10 @@ private class SmtValueComparison(private val values: SmtModelValues) {
                 }
                 else -> a.semanticEquals(b, values) ?: b.semanticEquals(a, values)
             }
-            if (same == false) return false
             if (same == null) unavailable = true
+            same != false
         }
-        return if (unavailable) null else true
+        return if (equal && unavailable) null else equal
     }
 
     private fun numeric(value: SmtValue): Boolean = value is SmtValue.Integer || value is SmtValue.Real

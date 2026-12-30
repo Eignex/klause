@@ -4,6 +4,7 @@ import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.util.IdentityKey
+import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -265,62 +266,25 @@ internal class SmtModelSynthesis(
         arrayCanonicalReps: IntArray,
     ): Map<Int, SmtTermValue.Datatype> {
         if (datatypeRepValues.isEmpty() || arrayCanonicalReps.isEmpty()) return datatypeRepValues
-        val memo = HashMap<IdentityKey, SmtTermValue>()
-        val stack = ArrayList<SmtTermValue.Datatype>()
-        val indices = ArrayList<Int>()
-        fun rewrite(root: SmtTermValue.Datatype): SmtTermValue.Datatype {
-            memo[IdentityKey(root)]?.let { return it as SmtTermValue.Datatype }
-            stack.add(root)
-            indices.add(0)
-            while (stack.isNotEmpty()) {
-                val top = stack.lastIndex
-                val node = stack[top]
-                val nodeKey = IdentityKey(node)
-                if (nodeKey in memo) {
-                    stack.removeAt(top)
-                    indices.removeAt(top)
-                    continue
-                }
-                val idx = indices[top]
-                if (idx < node.arguments.size) {
-                    indices[top] = idx + 1
-                    val arg = node.arguments[idx]
-                    if (arg is SmtTermValue.Datatype && IdentityKey(arg) !in memo) {
-                        stack.add(arg)
-                        indices.add(0)
+        val rewritten = HashMap<IdentityKey, SmtTermValue>()
+        return datatypeRepValues.mapValues { (_, root) ->
+            rewritten.postOrder<_, SmtTermValue, _>(root, ::IdentityKey, {}, { it.parts() }) { node, arguments ->
+                when (node) {
+                    is SmtTermValue.Array -> {
+                        val canonical = arrayCanonicalReps.getOrElse(node.representative) { node.representative }
+                        if (canonical == node.representative) node else SmtTermValue.Array(node.sort, canonical)
                     }
-                } else {
-                    stack.removeAt(top)
-                    indices.removeAt(top)
-                    var changed = false
-                    val rewritten = ArrayList<SmtTermValue>(node.arguments.size)
-                    for (arg in node.arguments) {
-                        val next = when (arg) {
-                            is SmtTermValue.Array -> {
-                                val rep = arg.representative
-                                val canonical = if (rep in arrayCanonicalReps.indices) arrayCanonicalReps[rep] else rep
-                                if (canonical == rep) arg else SmtTermValue.Array(arg.sort, canonical)
-                            }
-                            is SmtTermValue.Datatype -> memo.getValue(IdentityKey(arg))
-                            else -> arg
-                        }
-                        if (next !== arg) changed = true
-                        rewritten.add(next)
-                    }
-                    memo[nodeKey] = if (changed) {
-                        SmtTermValue.Datatype(node.sort, node.constructor, rewritten)
+
+                    is SmtTermValue.Datatype -> if (arguments.indices.any { arguments[it] !== node.arguments[it] }) {
+                        SmtTermValue.Datatype(node.sort, node.constructor, arguments)
                     } else {
                         node
                     }
+
+                    else -> node
                 }
-            }
-            return memo.getValue(IdentityKey(root)) as SmtTermValue.Datatype
+            } as SmtTermValue.Datatype
         }
-        val out = HashMap<Int, SmtTermValue.Datatype>(datatypeRepValues.size * 2)
-        for ((rep, dtVal) in datatypeRepValues) {
-            out[rep] = rewrite(dtVal)
-        }
-        return out
     }
 
     private fun synthesizeDatatypeValues(): Map<Int, SmtTermValue.Datatype> {
