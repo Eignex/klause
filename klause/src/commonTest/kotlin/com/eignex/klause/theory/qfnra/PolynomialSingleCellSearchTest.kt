@@ -348,43 +348,27 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `integer gap exclusion relaxes to exact real sampling after projection budget`() {
-        // An unbounded integer-empty strip across 3 variables (x2 = (2*x0 + 2*x1 + 1)/2) has no integer solution;
-        // once integer-gap projections exceed the per-region cap, single-cell CAD returns an exact real witness
-        // so branch-and-bound can split instead of stalling in one region.
-        val x0 = Polynomial.variable(0)
-        val x1 = Polynomial.variable(1)
-        val x2 = Polynomial.variable(2)
-        val two = constant(2)
-        val atoms = listOf(
-            PolynomialAtom(x0, PolynomialRelation.GE),
-            PolynomialAtom(x1, PolynomialRelation.GE),
-            PolynomialAtom(
-                arithmetic.subtract(
-                    arithmetic.multiply(two, x2),
-                    arithmetic.add(arithmetic.add(arithmetic.multiply(two, x0), arithmetic.multiply(two, x1)),
-                        Polynomial.ONE),
-                ),
-                PolynomialRelation.EQ,
-            ),
-            PolynomialAtom(
-                arithmetic.subtract(arithmetic.multiply(x0, x1), constant(100)),
-                PolynomialRelation.GE,
-            ),
-        )
-        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
-        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
-        val work = QfNraWork(QfNraParams(maximumWork = 250_000L))
-        val searchArithmetic = PolynomialArithmetic(work)
-        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+    fun `repeated independent components across Boolean regions reuse cached component outcomes`() {
+        val shared = "(>= (+ (* x0 x0) (* x1 x1)) 5) (<= (+ (* x0 x0) (* x1 x1)) 6)"
+        val fewRegions = unprobedSource(
+            "(assert (and $shared " +
+                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
+                "(and (>= x2 4) (<= x2 5) (>= x2 6)))))",
+        ).solve()
+        val manyRegions = unprobedSource(
+            "(assert (and $shared " +
+                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
+                "(and (>= x2 4) (<= x2 5) (>= x2 6)) " +
+                "(and (>= x2 7) (<= x2 8) (>= x2 9)) " +
+                "(and (>= x2 10) (<= x2 11) (>= x2 12)))))",
+        ).solve()
 
-        val outcome = prepareSingleCellCadSearch(
-            formula, region, 3, searchArithmetic, searchAlgebraic, work, emptyMap(),
-            integerCoordinates = setOf(0, 1, 2),
-        ).complete()
-
-        val point = assertNotNull(outcome.point)
-        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+        val fewUnsat = assertIs<QfNraResult.Unsatisfiable>(fewRegions)
+        val manyUnsat = assertIs<QfNraResult.Unsatisfiable>(manyRegions)
+        val fewLifted = assertNotNull(fewUnsat.stats.liftedCells)
+        val manyLifted = assertNotNull(manyUnsat.stats.liftedCells)
+        assertTrue(fewLifted > 0L)
+        assertEquals(fewLifted, manyLifted)
     }
 
     @Test

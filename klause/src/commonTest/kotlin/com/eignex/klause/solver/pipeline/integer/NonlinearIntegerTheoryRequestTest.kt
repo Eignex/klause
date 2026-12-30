@@ -398,7 +398,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x (- 9)) (<= x 9) (>= y (- 9)) (<= y 9) (= (+ (* x x) (* y y)) 149)))",
+                "(assert (and (>= x (- 100)) (<= x 100) (>= y (- 100)) (<= y 100) (= (+ (* x x) (* y y)) 10301)))",
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
         )
