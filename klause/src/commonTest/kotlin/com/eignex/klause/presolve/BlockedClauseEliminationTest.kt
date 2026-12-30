@@ -146,6 +146,21 @@ class BlockedClauseEliminationTest {
     }
 
     @Test
+    fun `a deletion can enable the next blocked clause and both repairs run in reverse order`() {
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(0), pos(2))))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val result = BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(2))
+
+        assertFalse(result.interrupted)
+        assertEquals(0, matrix.liveSlotCount)
+        val assignment = booleanArrayOf(true, false, false)
+        matrix.composedRebuilds().rebuildInto(assignment)
+        assertTrue(clausesHold(problem.factors, assignment))
+        assertFalse(assignment[2])
+    }
+
+    @Test
     fun `completed blocked checks should remove clauses and reconstruct a satisfying assignment`() {
         val reduced = checkBce(3, listOf(clause(pos(0), pos(1)), clause(neg(0), neg(1), pos(2))))
 
