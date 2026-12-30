@@ -275,7 +275,7 @@ class SmtTermSession internal constructor(
         boolDomain = BoolDomainComponent(cc)
         nonlinear = IncrementalNonlinearComponent(lira, sharer, ::syncAllocatedBools)
         lazyBv = IncrementalBitVectorOpComponent(::syncAllocatedBools) { variable ->
-            arithmeticVariables.isNotEmpty() && variable in arithmeticVariables && lira.comparisonValue(variable shl 1)
+            !arithmeticVariables.isEmpty() && variable in arithmeticVariables && lira.comparisonValue(variable shl 1)
         }
         bvDomain = BitVectorDomainComponent(
             cc = cc,
@@ -2584,7 +2584,7 @@ class SmtTermSession internal constructor(
         val filled = lazyBv.completedBoolValue(variable)
         val value = when {
             filled >= 0 -> filled == 1
-            arithmeticVariables.isNotEmpty() && variable in arithmeticVariables ->
+            !arithmeticVariables.isEmpty() && variable in arithmeticVariables ->
                 lira.comparisonValue(variable shl 1)
             else -> false
         }
