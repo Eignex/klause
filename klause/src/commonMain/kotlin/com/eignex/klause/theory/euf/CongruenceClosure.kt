@@ -297,22 +297,25 @@ internal class CongruenceClosure {
         if (rep[a] != rep[b]) return null
         if (a == b) return IntArray(0)
         val result = IntHashSet()
-        val explainedPairs = LongHashSet()
         val workA = IntArrayList()
         val workB = IntArrayList()
-        workA.add(a)
-        workB.add(b)
+        fun explain(x: Int, y: Int) {
+            val lca = lowestCommonAncestor(x, y, charge)
+            collectPathReasons(x, lca, result, workA, workB, charge)
+            collectPathReasons(y, lca, result, workA, workB, charge)
+        }
+
+        // A path of asserted equalities needs neither a queue entry nor a visited set.
+        explain(a, b)
+        if (workA.size == 0) return result.toIntArray()
+        val explainedPairs = LongHashSet()
+        explainedPairs.add(unorderedPair(a, b))
         var head = 0
         while (head < workA.size) {
             val x = workA[head]
             val y = workB[head]
             head++
-            if (x == y) continue
-            val pairKey = unorderedPair(x, y)
-            if (!explainedPairs.add(pairKey)) continue
-            val lca = lowestCommonAncestor(x, y, charge)
-            collectPathReasons(x, lca, result, workA, workB, charge)
-            collectPathReasons(y, lca, result, workA, workB, charge)
+            if (explainedPairs.add(unorderedPair(x, y))) explain(x, y)
         }
         return result.toIntArray()
     }
@@ -469,10 +472,14 @@ internal class CongruenceClosure {
             if (reason == CONGRUENCE_REASON) {
                 val p = proofEdgeP[cursor]
                 val q = proofEdgeQ[cursor]
-                workA.add(left[p])
-                workB.add(left[q])
-                workA.add(right[p])
-                workB.add(right[q])
+                if (left[p] != left[q]) {
+                    workA.add(left[p])
+                    workB.add(left[q])
+                }
+                if (right[p] != right[q]) {
+                    workA.add(right[p])
+                    workB.add(right[q])
+                }
             } else if (reason >= 0) {
                 result.add(reason xor 1)
             }
