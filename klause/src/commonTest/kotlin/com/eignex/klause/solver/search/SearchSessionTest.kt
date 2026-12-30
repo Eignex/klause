@@ -601,4 +601,41 @@ class SearchSessionTest {
         assertIs<ComponentResult.Conflict>(first)
         assertIs<ComponentResult.Conflict>(second)
     }
+
+    @Test
+    fun `root lemmas added before solve should hold across backtracking`() {
+        val clauses = ClauseSearchComponent(
+            listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
+            ),
+        )
+        val session = SearchSession(listOf(clauses))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(Lit.make(2, true)))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(Lit.make(0, false)))))
+
+        val result = session.solve(numBoolVars = 3)
+
+        assertIs<SearchResult.Exhausted>(result)
+    }
+
+    @Test
+    fun `a satisfiable root lemma added before solve should remain enforced after backtracking`() {
+        val clauses = ClauseSearchComponent(
+            listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, false))),
+                Clause(intArrayOf(Lit.make(1, true), Lit.make(0, false))),
+            ),
+        )
+        val session = SearchSession(listOf(clauses))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(Lit.make(2, true)))))
+
+        val result = assertIs<SearchResult.Satisfied>(session.solve(numBoolVars = 3))
+
+        assertEquals(true, result.model.valueOf(SearchBoolValue(0)))
+        assertEquals(true, result.model.valueOf(SearchBoolValue(1)))
+        assertEquals(true, result.model.valueOf(SearchBoolValue(2)))
+    }
 }

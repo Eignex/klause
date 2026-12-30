@@ -1128,6 +1128,7 @@ class PropagationState private constructor(
 
     private var rootPreparationStarted = false
     private var mixedBaseWakes: Iterator<Unit>? = null
+    private var nativeRootFixpointPending = false
 
     internal fun beginRootFixpoint(): Iterator<Unit> = sequence {
         check(nativeEngine == null)
@@ -1144,7 +1145,8 @@ class PropagationState private constructor(
     }.iterator()
 
     internal fun beginSeedFixpoint(includeLearned: Boolean = false): Iterator<Unit> =
-        prepareDirtyWakes(includeLearned, resetQueue = true)
+        if (nativeEngine != null) emptyList<Unit>().iterator()
+        else prepareDirtyWakes(includeLearned, resetQueue = true)
 
     private fun prepareDirtyWakes(includeLearned: Boolean, resetQueue: Boolean): Iterator<Unit> = sequence {
         check(nativeEngine == null)
@@ -1160,10 +1162,12 @@ class PropagationState private constructor(
     }.iterator()
 
     internal val rootFixpointPending: Boolean
-        get() = factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
-            generalLearnedClauses?.hasRootFixpointWork == true ||
-            basePbRows?.hasWork == true ||
-            generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
+        get() = if (nativeEngine != null) nativeRootFixpointPending else (
+            factorQueue.pending || pendingFiniteMutation != null || mixedRootWakesPending ||
+                generalLearnedClauses?.hasRootFixpointWork == true ||
+                basePbRows?.hasWork == true ||
+                generalPbRows?.let { it.hasPending || it.bcpHead < boolPinOrder.size } == true
+            )
 
     private val mixedRootWakesPending: Boolean get() = nativeBaseClauses?.let {
         it.bcpHead < boolPinOrder.size || mixedBaseWakes != null || dirtyBools.isNotEmpty()
@@ -1172,7 +1176,7 @@ class PropagationState private constructor(
     internal val rootFixpointStarted: Boolean get() = rootPreparationStarted
 
     internal fun advanceRootFixpoint(cancellation: ExecutionControl): IntArray? {
-        check(nativeEngine == null)
+        nativeEngine?.let { return advanceNativeRootFixpoint(it, cancellation) }
         if (!seeded) return conflictLevels ?: emptyIntArray()
         val start = monotonicNanos()
         finiteWork.cancellation = cancellation
@@ -1224,6 +1228,45 @@ class PropagationState private constructor(
                 cancellation !== ExecutionControl.Never, 0, cancellation, false,
                 maxFires = PROPAGATION_PREPARATION_BATCH_SIZE, cancelIsPause = true,
             )
+        } finally {
+            propagationNanos += monotonicNanos() - start
+        }
+    }
+
+    private fun advanceNativeRootFixpoint(native: NativeSatState, cancellation: ExecutionControl): IntArray? {
+        if (!seeded) return conflictLevels ?: emptyIntArray()
+        val start = monotonicNanos()
+        finiteWork.cancellation = cancellation
+        try {
+            val stopAt = native.bcpHead.toLong() + PROPAGATION_PREPARATION_BATCH_SIZE
+            val batchQuantum = minOf(
+                cancellation.stopPolling?.quantum ?: PROPAGATION_PREPARATION_BATCH_SIZE,
+                PROPAGATION_PREPARATION_BATCH_SIZE,
+            )
+            var batchPaused = false
+            val batch = object : ExecutionControl(cancellation) {
+                override val stopPolling = StopPolling(batchQuantum)
+                override fun isCancelled(): Boolean {
+                    if (cancellation()) return true
+                    if (native.bcpHead >= stopAt) {
+                        batchPaused = true
+                        return true
+                    }
+                    return false
+                }
+            }
+            val conflict = fireNative(native, false, batch)
+            if (conflict != null) {
+                nativeRootFixpointPending = false
+                return conflict
+            }
+            if (batchPaused && !cancellation()) {
+                runCancelled = false
+                nativeRootFixpointPending = true
+            } else {
+                nativeRootFixpointPending = false
+            }
+            return null
         } finally {
             propagationNanos += monotonicNanos() - start
         }
@@ -1383,6 +1426,7 @@ class PropagationState private constructor(
     }
 
     internal fun deferUnfiredAttachments() {
+        nativeRootFixpointPending = false
         // The implicit prefix contains only base factors, which never defer learned attachments.
         factorQueue.drainExplicit { deferLearnedAttachment(it) }
         generalLearnedClauses?.deferUnfired()

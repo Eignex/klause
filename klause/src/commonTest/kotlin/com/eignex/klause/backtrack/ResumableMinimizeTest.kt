@@ -23,6 +23,7 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -311,6 +312,61 @@ class ResumableMinimizeTest {
 
         assertTrue(pendingAtBranch)
         assertIs<MinimizeResult.Optimal>(result)
+    }
+
+    @Test
+    fun `minimization with two unread Booleans and a continuous objective should prove optimal`() {
+        val problem = realProblem(
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.LE, 4L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(-1.0, -1.0), intArrayOf(0, 1), LinearOp.LE, -1L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0, -1.0), intArrayOf(0, 1), LinearOp.EQ, 0L),
+            numBoolVars = 2,
+            intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 0.0))
+
+        val result = BacktrackSolver(problem).minimize(
+            objective,
+            BacktrackParams(randomSeed = 0L, decisionLimit = 500L),
+        )
+
+        val optimal = assertIs<MinimizeResult.Optimal>(result)
+        assertEquals(0.5, optimal.objective, 1e-6)
+    }
+
+    @Test
+    fun `minimization with two unread Booleans and an infeasible continuous part should prove infeasible`() {
+        val problem = realProblem(
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
+            Linear(longArrayOf(), intArrayOf(), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 1L),
+            numBoolVars = 2,
+            intDomains = emptyArray(),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+
+        val result = BacktrackSolver(problem).minimize(
+            objective,
+            BacktrackParams(randomSeed = 0L, decisionLimit = 500L),
+        )
+
+        assertIs<MinimizeResult.Infeasible>(result)
+    }
+
+    @Test
+    fun `all solutions enumeration should still distinguish unread Booleans`() {
+        val problem = boolProblem(2).bake()
+
+        val models = BacktrackSolver(problem).enumerate(BacktrackParams(randomSeed = 0L)).toList()
+
+        assertEquals(4, models.size)
+        assertEquals(
+            setOf(false to false, false to true, true to false, true to true),
+            models.map { it.boolValue(0) to it.boolValue(1) }.toSet(),
+        )
     }
 
     private fun nativeCapParams(maxLearned: Int, work: Long, tiered: Boolean) = BacktrackParams(

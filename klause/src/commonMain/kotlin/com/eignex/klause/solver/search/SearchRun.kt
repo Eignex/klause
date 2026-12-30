@@ -63,6 +63,7 @@ class SearchRun internal constructor(
     internal var componentStopReplayed = false
         private set
     private var started = false
+    private var rootPropagated = false
     private var budgetInterrupted = false
     private val cancellationPoller = SearchCancellationPoller()
     internal var pauseBeforeDecision: () -> Boolean = { false }
@@ -82,6 +83,7 @@ class SearchRun internal constructor(
     private var coverageComplete = false
     private var unresolvedModel = false
     private var pendingRetryBlock: AssembledSearchModel? = null
+    private var pendingModelBlockPropagation = false
     internal val hasUnresolvedModels: Boolean get() = unresolvedModel || leafRetries?.unresolvedModels == true
 
     /** Poll on a fixed cadence so a node budget always pauses at the same node. */
@@ -126,7 +128,11 @@ class SearchRun internal constructor(
     private fun blockRetryModel(model: AssembledSearchModel): SearchRunEvent? {
         stopBeforeModelBlock()?.let { return it }
         pendingRetryBlock = null
-        return excludeConsumedModelAtRoot(model, onConsistent = { checkNotNull(leafRetries).restartSelected() }) {
+        return excludeConsumedModelAtRoot(
+            model,
+            onConsistent = { checkNotNull(leafRetries).restartSelected() },
+            onPause = { pendingRetryBlock = model },
+        ) {
             finish(exhausted())
         }
     }
@@ -134,27 +140,54 @@ class SearchRun internal constructor(
     private fun excludeConsumedModelAtRoot(
         model: AssembledSearchModel,
         onConsistent: () -> Unit,
+        onPause: () -> Unit,
         onConflict: () -> SearchRunEvent,
     ): SearchRunEvent? {
-        val custom = excludeModelAtRoot
-        if (custom != null) {
-            session.popTo(0)
-            val disposition = custom(model)
-            if (disposition != null) {
-                if (disposition == SearchRunDisposition.Continue) onConsistent()
-                return disposition.toEvent(SearchComponentStop.Site.ModelBlocked)
+        if (!pendingModelBlockPropagation) {
+            val custom = excludeModelAtRoot
+            if (custom != null) {
+                session.popTo(0)
+                val disposition = custom(model)
+                if (disposition != null) {
+                    if (disposition == SearchRunDisposition.Continue) onConsistent()
+                    else if (disposition == SearchRunDisposition.Pause) onPause()
+                    return disposition.toEvent(SearchComponentStop.Site.ModelBlocked)
+                }
+            }
+            when (session.recordModelBlockAtRoot(model)) {
+                ComponentResult.Consistent -> pendingModelBlockPropagation = true
+                is ComponentResult.Conflict -> return onConflict()
+                ComponentResult.Indeterminate -> return handleModelBlockIndeterminate(onPause)
             }
         }
-        return when (session.blockModelAtRoot(model)) {
+        return when (session.propagate()) {
             ComponentResult.Consistent -> {
+                pendingModelBlockPropagation = false
                 onConsistent()
                 lifecycle.onModelBlocked(session).toEvent(SearchComponentStop.Site.ModelBlocked)
             }
-            is ComponentResult.Conflict -> onConflict()
-            ComponentResult.Indeterminate -> finish(
-                SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.ModelBlock,
-            )
+            is ComponentResult.Conflict -> {
+                pendingModelBlockPropagation = false
+                onConflict()
+            }
+            ComponentResult.Indeterminate -> handleModelBlockIndeterminate(onPause)
         }
+    }
+
+    private fun handleModelBlockIndeterminate(onPause: () -> Unit): SearchRunEvent {
+        if (session.cancelled()) {
+            val disposition = lifecycle.onCancellation(session)
+            if (disposition == SearchRunDisposition.Pause) {
+                onPause()
+                return SearchRunEvent.Paused
+            }
+            pendingModelBlockPropagation = false
+            if (retryingLeaves && leafRetries?.pending == true) rememberIndeterminate()
+            return disposition.toEvent(SearchComponentStop.Site.ModelBlock)
+                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+        }
+        pendingModelBlockPropagation = false
+        return finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.ModelBlock)
     }
 
     private fun retryModelPolicy(): SearchModelPolicy = object : SearchModelPolicy {
@@ -233,6 +266,23 @@ class SearchRun internal constructor(
             lifecycle.onStart(session).toEvent(SearchComponentStop.Site.Start)?.let { return it }
         }
         if (session.isRootRefuted) return finish(SearchRunEvent.Exhausted)
+        if (!rootPropagated) {
+            if (session.hasPendingPropagation) {
+                when (val result = session.propagate()) {
+                    ComponentResult.Consistent -> Unit
+                    is ComponentResult.Conflict -> {
+                        if (session.decisionLevel == queryRoot) session.recordQueryRootConflict(result.explanation)
+                        return finish(SearchRunEvent.Exhausted)
+                    }
+                    ComponentResult.Indeterminate -> return if (session.cancelled()) {
+                        cancelledEvent()
+                    } else {
+                        finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.Start)
+                    }
+                }
+            }
+            rootPropagated = true
+        }
         pendingLearnedPropagation?.let { pending ->
             if (session.cancelled()) return pauseLearnedPropagation()
             when (pending.continuePropagation(session)) {
@@ -467,6 +517,7 @@ class SearchRun internal constructor(
             SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
                 checkNotNull(lastModel),
                 onConsistent = { frontier.clear() },
+                onPause = { resumeAfterSolution = true },
                 onConflict = { finish(SearchRunEvent.Exhausted) },
             )
         }
@@ -518,12 +569,20 @@ class SearchRun internal constructor(
         return null
     }
 
-    private fun enterDecision(decision: SearchDecision, level: Int): TrailAdvance? {
+    private fun enterDecision(
+        frame: TrailedFrontier.Frame,
+        index: Int,
+        decision: SearchDecision,
+        level: Int,
+    ): TrailAdvance? {
         // Owed work can decide the alternative and then be interrupted, so the push settles it before any is skipped.
-        if (!session.owesPropagation && !decision.tightens(session)) return null
+        if (!session.owesPropagation) {
+            if (decision.isFalse(session)) return null
+            if (decision.isTrue(session) && frame.hasCompletedMatching(index) { it.isTrue(session) }) return null
+        }
         if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
         branchObserver?.onAttempt(decision, session)
-        when (val result = session.push(decision)) {
+        when (val result = session.pushAlternative(decision)) {
             ComponentResult.Consistent -> {
                 if (!session.lastPushCreatedLevel()) return null
                 if (!session.executionControls.recordDecision(decision)) return TrailAdvance.Budget
@@ -534,6 +593,7 @@ class SearchRun internal constructor(
                     session.markDecisionBudgetExhausted()
                     return TrailAdvance.Budget
                 }
+                frame.markCompleted(index)
                 return TrailAdvance.Expanded
             }
 
@@ -573,6 +633,7 @@ class SearchRun internal constructor(
                 if (unapplied) retainExplanation(result.explanation)
                 session.popTo(level)
                 if (unapplied && resolveConflict()) return TrailAdvance.Expanded
+                frame.markCompleted(index)
             }
         }
         return null
@@ -586,18 +647,40 @@ class SearchRun internal constructor(
         return TrailAdvance.Cancelled
     }
 
-    private fun SearchDecision.tightens(context: SearchContext): Boolean = when (this) {
-        is SearchDecision.Bool -> context.boolValue(literal ushr 1) == null
+    private fun SearchDecision.isFalse(context: SearchContext): Boolean = when (this) {
+        is SearchDecision.Bool -> context.boolValue(literal ushr 1) == (literal and 1 != 0)
 
-        is SearchDecision.IntAtMost -> (context.intUpperBound(variable) ?: Long.MAX_VALUE) > upper
+        is SearchDecision.IntAtMost -> (context.intLowerBound(variable) ?: Long.MIN_VALUE) > upper
 
-        is SearchDecision.IntAtLeast -> (context.intLowerBound(variable) ?: Long.MIN_VALUE) < lower
+        is SearchDecision.IntAtLeast -> (context.intUpperBound(variable) ?: Long.MAX_VALUE) < lower
+
+        is SearchDecision.IntEqual -> {
+            val lo = context.intLowerBound(variable)
+            val hi = context.intUpperBound(variable)
+            (lo != null && value < lo) || (hi != null && value > hi)
+        }
+
+        is SearchDecision.Theory -> {
+            val literal = if (decision is RegisteredTheoryDecision) context.atomLiteral(this) else null
+            literal != null && context.boolValue(literal ushr 1) == (literal and 1 != 0)
+        }
+    }
+
+    private fun SearchDecision.isTrue(context: SearchContext): Boolean = when (this) {
+        is SearchDecision.Bool -> context.boolValue(literal ushr 1) == (literal and 1 == 0)
+
+        is SearchDecision.IntAtMost -> (context.intUpperBound(variable) ?: Long.MAX_VALUE) <= upper
+
+        is SearchDecision.IntAtLeast -> (context.intLowerBound(variable) ?: Long.MIN_VALUE) >= lower
 
         is SearchDecision.IntEqual -> context.intLowerBound(
             variable,
-        ) != value || context.intUpperBound(variable) != value
+        ) == value && context.intUpperBound(variable) == value
 
-        is SearchDecision.Theory -> true
+        is SearchDecision.Theory -> {
+            val literal = if (decision is RegisteredTheoryDecision) context.atomLiteral(this) else null
+            literal != null && context.boolValue(literal ushr 1) == (literal and 1 == 0)
+        }
     }
 
     private fun backtrack(): Boolean = when (advanceFrontier()) {
@@ -803,8 +886,8 @@ class SearchRun internal constructor(
 
     internal fun retainBooleanRoot(literal: Int): Boolean {
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
-            !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
-            pendingModel != null || lastModel != null ||
+            !started || !rootPropagated || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
+            pendingModel != null || lastModel != null || pendingModelBlockPropagation ||
             pendingCancellation || pendingCheck || pendingLeafConflict != null ||
             retryingAssertion || learnedPropagationPending ||
             budgetInterrupted) return false
@@ -819,6 +902,7 @@ class SearchRun internal constructor(
         pendingLeafConflict = null
         leafRetries?.clear()
         pendingRetryBlock = null
+        pendingModelBlockPropagation = false
     }
 
     /** Reset traversal state after its components have been reseeded at root. */
@@ -848,6 +932,7 @@ class SearchRun internal constructor(
         coverageComplete = false
         unresolvedModel = false
         pendingRetryBlock = null
+        pendingModelBlockPropagation = false
         resumeAfterSolution = false
         lastModel = null
         pendingModel = null
@@ -863,6 +948,7 @@ class SearchRun internal constructor(
         retryingAssertion = false
         pendingLearnedPropagation = null
         started = false
+        rootPropagated = false
         session.beginTraversal()
         cancellationPoller.reset()
         params.restart.beginRun()

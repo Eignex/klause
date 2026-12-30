@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.util.collections.DynamicBits
+
 internal enum class TrailAdvance {
     Expanded,
     Paused,
@@ -11,7 +13,47 @@ internal enum class TrailAdvance {
 // Each frame owns the untried siblings at one level. An interrupted assertion is retracted and
 // must claim the same alternative again.
 internal class TrailedFrontier(private val session: SearchSession) {
-    internal class Frame(var level: Int, var decisions: List<SearchDecision>, var next: Int = 0)
+    internal class Frame(var level: Int, var decisions: List<SearchDecision>, var next: Int = 0) {
+        private var completedMask = 0L
+        private var completedExtra: DynamicBits? = null
+
+        fun markCompleted(index: Int) {
+            if (index < Long.SIZE_BITS) {
+                completedMask = completedMask or (1L shl index)
+            } else {
+                val bits = completedExtra ?: DynamicBits().also { completedExtra = it }
+                bits.set(index - Long.SIZE_BITS)
+            }
+        }
+
+        fun hasCompletedMatching(limit: Int, predicate: (SearchDecision) -> Boolean): Boolean {
+            var mask = completedMask
+            while (mask != 0L) {
+                val index = mask.countTrailingZeroBits()
+                if (index < limit && predicate(decisions[index])) return true
+                mask = mask and (mask - 1L)
+            }
+            val extra = completedExtra ?: return false
+            for (index in Long.SIZE_BITS until limit) {
+                if (extra[index - Long.SIZE_BITS] && predicate(decisions[index])) return true
+            }
+            return false
+        }
+
+        fun reset(level: Int, decisions: List<SearchDecision>) {
+            this.level = level
+            this.decisions = decisions
+            this.next = 0
+            completedMask = 0L
+            completedExtra?.clear()
+        }
+
+        fun clear() {
+            decisions = emptyList()
+            completedMask = 0L
+            completedExtra?.clear()
+        }
+    }
 
     private val frames = ArrayList<Frame>()
     private var depth = 0
@@ -22,23 +64,20 @@ internal class TrailedFrontier(private val session: SearchSession) {
         if (depth == frames.size) {
             frames += Frame(session.decisionLevel, decisions)
         } else {
-            val frame = frames[depth]
-            frame.level = session.decisionLevel
-            frame.decisions = decisions
-            frame.next = 0
+            frames[depth].reset(session.decisionLevel, decisions)
         }
         depth++
     }
 
     private fun discardLast() {
         // Reuse the slot without keeping a discarded branch's alternatives alive.
-        frames[--depth].decisions = emptyList()
+        frames[--depth].clear()
     }
 
     inline fun advance(
         fresh: Boolean,
         before: () -> TrailAdvance?,
-        enter: (SearchDecision, level: Int) -> TrailAdvance?,
+        enter: (Frame, index: Int, SearchDecision, level: Int) -> TrailAdvance?,
     ): TrailAdvance {
         while (depth > 0) {
             val frame = frames[depth - 1]
@@ -46,7 +85,8 @@ internal class TrailedFrontier(private val session: SearchSession) {
             while (frame.next < frame.decisions.size) {
                 before()?.let { return it }
                 val level = session.decisionLevel
-                val result = enter(frame.decisions[frame.next++], level)
+                val index = frame.next++
+                val result = enter(frame, index, frame.decisions[index], level)
                 when (result) {
                     TrailAdvance.Cancelled -> frame.next--
                     TrailAdvance.Expanded, TrailAdvance.Paused, TrailAdvance.Budget -> Unit
