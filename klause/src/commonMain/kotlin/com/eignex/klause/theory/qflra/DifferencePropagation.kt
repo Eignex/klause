@@ -330,11 +330,17 @@ internal class DifferencePropagation private constructor(
     // Null once `edge` is active.
     private fun activate(edge: Int, level: Int, stop: ExecutionControl): ComponentResult? {
         return when (val result = engine.activateEdge(edge, level, stop)) {
-            is DifferenceActivation.Consistent -> {
-                if (result != DifferenceActivation.Consistent.AlreadyActive && edge !in entailedEdges) {
-                    // A slack edge can shorten a path for a guard but cannot force an equality.
+            DifferenceActivation.Consistent.AlreadyActive,
+            DifferenceActivation.Consistent.Implied -> null
+            DifferenceActivation.Consistent.Slack -> {
+                // A slack edge can shorten a path for a guard but cannot force an equality.
+                if (edge !in entailedEdges) changed = true
+                null
+            }
+            DifferenceActivation.Consistent.Tight -> {
+                if (edge !in entailedEdges) {
                     changed = true
-                    if (result == DifferenceActivation.Consistent.Tight) checkedDiseq = 0
+                    checkedDiseq = 0
                 }
                 null
             }
