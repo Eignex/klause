@@ -221,6 +221,7 @@ internal class SmtLibIncrementalBackend(
         if (count <= 0) return
         if (isActive()) {
             termSession.push(count)
+            bitVectors.onPush(count)
             arithmetic.onPush(count)
             repeat(count) { frames.add(Frame()) }
         }
@@ -248,6 +249,7 @@ internal class SmtLibIncrementalBackend(
 
     private fun popFrame() {
         val popped = frames.removeAt(frames.lastIndex)
+        bitVectors.onPop(1)
         arithmetic.onPop(1)
         if (popped.datatypeNames.isNotEmpty()) {
             datatypes.removeDeclared(popped.datatypeNames)
@@ -1460,10 +1462,34 @@ internal class SmtLibIncrementalBackend(
                         realFunctions.apply(function, argument, guard)
                     }
                 }
-                "concat", in SMT_WORD_OPERATORS, in SMT_WORD_TO_INT_OPERATORS ->
+                "concat" -> {
+                    if (args.size != 2) bail()
+                    combine(flattenConcat(args), null, target) { bitVectors.concat(it) }
+                }
+                in SMT_WORD_OPERATORS, in SMT_WORD_TO_INT_OPERATORS ->
                     combine(args, null, target) { bitVectors.applyOperator(head, it) }
                 else -> bail()
             }
+        }
+
+        // Flattens nested unshadowed `(concat a b)` trees into MSB-first leaf operands without recursion.
+        private fun flattenConcat(initialArgs: List<SExpr>): List<SExpr> {
+            val leaves = ArrayList<SExpr>(initialArgs.size)
+            val stack = ArrayDeque<SExpr>(initialArgs.size)
+            for (i in initialArgs.indices.reversed()) stack.addLast(initialArgs[i])
+            while (stack.isNotEmpty()) {
+                pollLowering(queryStop)
+                val expr = stack.removeLast()
+                val list = expr as? SExpr.SList
+                val head = (list?.items?.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol)
+                if (head == "concat" && list.items.size == 3) {
+                    stack.addLast(list.items[2])
+                    stack.addLast(list.items[1])
+                } else {
+                    leaves.add(expr)
+                }
+            }
+            return leaves
         }
 
         // Lowers [array], leaves its term as an operand and hands its sort to [action].

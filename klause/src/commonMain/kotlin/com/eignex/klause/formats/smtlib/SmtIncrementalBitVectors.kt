@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.GenerationalCache
 import com.eignex.klause.lowering.LiteralGates
@@ -11,10 +12,12 @@ import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.klause.theory.smt.bitsOf
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.unaryMinus
@@ -33,12 +36,15 @@ internal class SmtIncrementalBitVectors(
     private data class IteKey(val condition: Int, val whenTrue: Int, val whenFalse: Int)
     private data class WordOpKey(val operator: String, val operands: List<List<Int>>)
     private data class WordIteKey(val condition: Int, val whenTrue: List<Int>, val whenFalse: List<Int>)
+    private data class IntToBvKey(val integerKey: Any, val width: Int)
 
     private val iteCache = GenerationalCache<IteKey, Int>(gateCacheLimit)
     private val wordOpCache = GenerationalCache<WordOpKey, SmtTerm>(gateCacheLimit)
     private val wordIteCache = GenerationalCache<WordIteKey, SmtTerm>(gateCacheLimit)
+    private val concatCache = GenerationalCache<List<Int>, SmtTerm>(gateCacheLimit)
     private val divRemCache = GenerationalCache<Pair<List<Int>, List<Int>>, Pair<List<Int>, List<Int>>>(gateCacheLimit)
     private val bitToIntCache = MutableIntObjectMap<SmtTerm>()
+    private val intToBvFrames = arrayListOf(HashMap<IntToBvKey, SmtTerm>())
 
     // The word and the constant that a sum was built from.
     private val offsets = HashMap<List<Int>, Pair<List<Int>, List<Int>>>()
@@ -79,12 +85,25 @@ internal class SmtIncrementalBitVectors(
 
     private val circuit = BitVectorCircuit(gates)
 
+    fun onPush(count: Int) {
+        repeat(count) { intToBvFrames.add(HashMap()) }
+    }
+
+    fun onPop(count: Int) {
+        repeat(count) {
+            if (intToBvFrames.size > 1) intToBvFrames.removeAt(intToBvFrames.lastIndex)
+        }
+    }
+
     fun reset() {
         gates.clear()
         wordOpCache.clear()
         wordIteCache.clear()
+        concatCache.clear()
         divRemCache.clear()
         bitToIntCache.clear()
+        intToBvFrames.clear()
+        intToBvFrames.add(HashMap())
         offsets.clear()
     }
 
@@ -152,27 +171,46 @@ internal class SmtIncrementalBitVectors(
             if (args.size != 1 || args[0].sort !is SmtTermSort.BitVector) bail()
             return bvToInt(args[0], signed = operator == "sbv_to_int")
         }
-        val word = SMT_WORD_OPERATORS[operator]
-        if (word == null && operator != "concat") bail()
+        if (operator == "concat") {
+            if (args.size < 2) bail()
+            return concat(args)
+        }
+        val word = SMT_WORD_OPERATORS[operator] ?: bail()
         for (arg in args) {
             if (arg.sort !is SmtTermSort.BitVector) bail()
         }
-        if (!(word?.admits(args.size) ?: (args.size == 2))) bail()
+        if (!word.admits(args.size)) bail()
         val operands = args.map(::resolvedBits)
-        if (word != null && operands.any { it.size != operands[0].size }) bail()
-        val key = WordOpKey(operator, canonicalWords(word?.commutative == true, operands) { a, b -> a.compareTo(b) })
+        if (operands.any { it.size != operands[0].size }) bail()
+        val key = WordOpKey(operator, canonicalWords(word.commutative, operands) { a, b -> a.compareTo(b) })
         wordOpCache[key]?.let { cached ->
             poll()
             return cached
         }
-        val term = if (word == null) {
-            checkWidth(operands[0].size.toLong() + operands[1].size.toLong())
-            bvTerm(circuit.concat(operands[0], operands[1]))
-        } else {
-            val bits = word.build(operands, circuit::not, ::wordBits)
-            if (word.predicate) termSession.boolTermOf(bits[0]) else bvTerm(bits)
-        }
+        val bits = word.build(operands, circuit::not, ::wordBits)
+        val term = if (word.predicate) termSession.boolTermOf(bits[0]) else bvTerm(bits)
         wordOpCache[key] = term
+        return term
+    }
+
+    // Concatenates MSB-first bit-vector [args] via shared slices without copying prefixes.
+    fun concat(args: List<SmtTerm>): SmtTerm {
+        if (args.size < 2) bail()
+        var totalWidth = 0L
+        val ids = ArrayList<Int>(args.size)
+        for (arg in args) {
+            poll()
+            val sort = arg.sort as? SmtTermSort.BitVector ?: bail()
+            totalWidth += sort.width.toLong()
+            checkWidth(totalWidth)
+            ids.add(arg.id)
+        }
+        concatCache[ids]?.let { cached ->
+            poll()
+            return cached
+        }
+        val term = termSession.bvConcat(args)
+        concatCache[ids] = term
         return term
     }
 
@@ -212,18 +250,88 @@ internal class SmtIncrementalBitVectors(
         if (args.size != 1) bail()
         if (operator == "int_to_bv" || operator == "int2bv") {
             if (rawIndices.size != 1 || args[0].sort != SmtTermSort.Int) bail()
-            val width = parsePositiveWidth(rawIndices[0])
-            val bv = termSession.declareConst(".bv.i2bv", SmtTermSort.BitVector(width))
-            val quotient = termSession.declareConst(".bv.i2bv.q", SmtTermSort.Int)
-            val bvInt = bvToInt(bv, signed = false)
-            val modulus = BIG_ONE shl width
-            val rhs = termSession.add(listOf(bvInt, termSession.mul(modulus, quotient)))
-            termSession.assertPermanent(termSession.eq(args[0], rhs))
-            return bv
+            return intToBv(args[0], parsePositiveWidth(rawIndices[0]))
         }
-        if (args[0].sort !is SmtTermSort.BitVector) bail()
+        val sort = args[0].sort as? SmtTermSort.BitVector ?: bail()
+        if (operator == "extract") {
+            if (rawIndices.size != 2) bail()
+            val high = parseNonNegativeIndex(rawIndices[0])
+            val low = parseNonNegativeIndex(rawIndices[1])
+            if (high >= sort.width || low > high) bail()
+            poll()
+            return termSession.bvExtract(args[0], high, low)
+        }
         val bits = resolvedBits(args[0])
         return bvTerm(circuit.applyIndexed(operator, rawIndices, bits, { checkWidth(it) }, { bail() }))
+    }
+
+    // Reuses the word, quotient and bit-to-integer channels for repeated conversions of the same integer and width.
+    private fun intToBv(integer: SmtTerm, width: Int): SmtTerm {
+        termSession.constantRationalOrNull(integer)?.let { rational ->
+            if (rational.isInteger) return constantIntToBv(rational.num, width)
+        }
+        val key = IntToBvKey(termSession.linearKey(integer), width)
+        for (i in intToBvFrames.lastIndex downTo 0) {
+            intToBvFrames[i][key]?.let { cached ->
+                poll()
+                return cached
+            }
+        }
+        val bv = termSession.declareConst(".bv.i2bv", SmtTermSort.BitVector(width))
+        val quotient = termSession.declareConst(".bv.i2bv.q", SmtTermSort.Int)
+        val bvInt = bvToInt(bv, signed = false)
+        val modulus = BIG_ONE shl width
+        val rhs = termSession.add(listOf(bvInt, termSession.mul(modulus, quotient)))
+        termSession.assertPermanentLinearRelation(integer, LinearOp.EQ, rhs)
+        intToBvFrames.last()[key] = bv
+        return bv
+    }
+
+    // Exact two's-complement modulo 2^[width] without allocating a 2^[width] modulus or full upfront array.
+    private fun constantIntToBv(value: BigInt, width: Int): SmtTerm {
+        val z = gates.zero
+        val o = gates.one
+        val bits = IntArrayList()
+        when {
+            value == BIG_ZERO -> {
+                for (i in 0 until width) {
+                    poll()
+                    bits.add(z)
+                }
+            }
+            value > BIG_ZERO -> {
+                val words = unpackBigIntMagnitudeWords(value, poll)
+                for (i in 0 until width) {
+                    poll()
+                    bits.add(if (smtBitVectorWordBit(words, i)) o else z)
+                }
+            }
+            else -> {
+                val words = unpackBigIntMagnitudeWords(-value, poll)
+                var seenOne = false
+                for (i in 0 until width) {
+                    poll()
+                    val bit = smtBitVectorWordBit(words, i)
+                    bits.add(
+                        when {
+                            !seenOne && !bit -> z
+                            !seenOne -> {
+                                seenOne = true
+                                o
+                            }
+                            else -> if (bit) z else o
+                        },
+                    )
+                }
+            }
+        }
+        return termSession.bvFromLiterals(bits.toIntArray())
+    }
+
+    private fun parseNonNegativeIndex(text: String): Int {
+        if (text.isEmpty() || text.any { it !in '0'..'9' }) bail()
+        return text.toIntOrNull()
+            ?: throw PolynomialSourceRepresentationDeclined("bitvector index exceeds representable size")
     }
 
     // The integer a word stands for: [constant], and beside it the weight of each open bit that holds.

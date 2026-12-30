@@ -228,15 +228,71 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun arithmeticShiftRight(value: List<T>, amount: List<T>): List<T> = shift(value, amount, true, true)
 
-    fun concat(high: List<T>, low: List<T>): List<T> {
-        require(high.isNotEmpty() && low.isNotEmpty())
-        require(high.size <= Int.MAX_VALUE - low.size)
-        return low + high
+    fun concat(high: List<T>, low: List<T>): List<T> = BitVectorSlice.concat(high, low, gates::step)
+
+    fun concat(parts: List<List<T>>): List<T> = BitVectorSlice.concatAll(parts, gates::step)
+
+    fun extract(value: List<T>, high: Int, low: Int): List<T> =
+        BitVectorSlice.extract(value, high, low, gates::step)
+
+    // Batcher's iterative odd-even mergesort over unsigned words of equal width.
+    fun sort(words: List<List<T>>): List<List<T>> {
+        val n = words.size
+        if (n <= 1) return words
+        val width = words[0].size
+        require(width > 0)
+        for (i in 1 until n) require(words[i].size == width)
+        val sorted = ArrayList<List<T>>(n)
+        for (word in words) sorted.add(word)
+        var p = 1
+        var pShift = 0
+        while (p < n) {
+            var k = p
+            while (k >= 1) {
+                oddEvenMergeStage(sorted, n, p, pShift, k)
+                k = k ushr 1
+            }
+            p = p shl 1
+            pShift++
+        }
+        return sorted
     }
 
-    fun extract(value: List<T>, high: Int, low: Int): List<T> {
-        require(low >= 0 && high >= low && high < value.size)
-        return value.subList(low, high + 1).toList()
+    private fun oddEvenMergeStage(sorted: MutableList<List<T>>, n: Int, p: Int, pShift: Int, k: Int) {
+        var j = k % p
+        while (j <= n - 1 - k) {
+            val limit = minOf(k, n - j - k)
+            for (i in 0 until limit) {
+                val a = i + j
+                val b = a + k
+                if ((a.toLong() ushr (pShift + 1)) == (b.toLong() ushr (pShift + 1))) {
+                    val left = sorted[a]
+                    val right = sorted[b]
+                    val swap = unsignedLess(right, left)
+                    sorted[a] = ite(swap, right, left)
+                    sorted[b] = ite(swap, left, right)
+                }
+            }
+            j += 2 * k
+        }
+    }
+
+    // Exact pairwise distinctness via sorting and adjacent neighbor comparison, preserving both branches.
+    fun distinct(words: List<List<T>>): T {
+        val n = words.size
+        if (n <= 1) return settled(one)
+        val width = words[0].size
+        require(width > 0)
+        for (i in 1 until n) require(words[i].size == width)
+        if (width < Int.SIZE_BITS - 1 && n > (1 shl width)) return settled(zero)
+        val sorted = sort(words)
+        var acc = one
+        for (i in 0 until n - 1) {
+            val neq = gates.not(equal(sorted[i], sorted[i + 1]))
+            if (neq == zero) return zero
+            acc = gates.and(acc, neq)
+        }
+        return acc
     }
 
     fun extend(value: List<T>, count: Int, signed: Boolean): List<T> {

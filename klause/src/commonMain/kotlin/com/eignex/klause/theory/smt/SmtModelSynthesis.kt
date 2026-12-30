@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.util.collections.IntArrayList
@@ -21,7 +22,7 @@ internal class SmtModelTerms(
     // By term, with -1 or null where the term has none.
     val termLiterals: IntArray,
     val termNodes: IntArray,
-    val termBits: Array<IntArray?>,
+    val termBits: Array<IntBitSlice?>,
     // By node: the literal of a Boolean, the column of a number, and -1 for any other node.
     val nodeSources: IntArray,
     val nodeBits: Array<IntArray?>,

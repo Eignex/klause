@@ -5,7 +5,10 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
+import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.GateClauses
+import com.eignex.klause.lowering.IntBitSlice
+import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lp.BranchCell
 import com.eignex.klause.propagation.PseudoBooleanComponent
@@ -169,7 +172,8 @@ class SmtTermSession internal constructor(
     private val termBoolLit = IntArrayList()
     private val termCcNode = IntArrayList()
     private val termAffine = ArrayList<AffineForm?>()
-    private val termBits = ArrayList<IntArray?>()
+    private val termBits = ArrayList<IntBitSlice?>()
+    private val bvIntChannels = HashMap<IntArrayKey, BvIntChannel>()
     private val intConstCcCache = HashMap<BigInt, Int>()
     private val realConstCcCache = HashMap<BigFraction, Int>()
     private val bvConstCcCache = HashMap<String, Int>()
@@ -333,6 +337,7 @@ class SmtTermSession internal constructor(
         termCcNode.clear()
         termAffine.clear()
         termBits.clear()
+        bvIntChannels.clear()
         intConstCcCache.clear()
         realConstCcCache.clear()
         bvConstCcCache.clear()
@@ -511,8 +516,10 @@ class SmtTermSession internal constructor(
     fun bvBits(term: SmtTerm): List<SmtTerm> {
         checkOpen()
         require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
-        val bits = requireNotNull(termBits[term.id])
-        return List(bits.size) { boolTerm(bits[it]) }
+        val slice = requireNotNull(termBits[term.id])
+        val result = ArrayList<SmtTerm>(slice.size)
+        slice.forEachBit { result.add(boolTerm(it)) }
+        return result
     }
 
     internal val trueLiteral: Int get() = trueLit
@@ -540,16 +547,67 @@ class SmtTermSession internal constructor(
         }
     }
 
-    internal fun bvLiterals(term: SmtTerm): IntArray {
+    internal fun bvBitSlice(term: SmtTerm): IntBitSlice {
         checkOpen()
         require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
         return requireNotNull(termBits[term.id])
+    }
+
+    internal fun bvLiterals(term: SmtTerm): IntArray {
+        checkOpen()
+        require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
+        val slice = requireNotNull(termBits[term.id])
+        slice.asIntArrayOrNull()?.let { return it }
+        val flat = slice.toIntArray {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+        }
+        termBits[term.id] = IntBitSlice.of(flat)
+        return flat
     }
 
     internal fun bvFromLiterals(bits: IntArray): SmtTerm {
         checkOpen()
         require(bits.isNotEmpty()) { "bitvector width must be positive" }
         return registerTerm(SmtTermSort.BitVector(bits.size), bits = bits.copyOf())
+    }
+
+    // Concatenates MSB-first [parts] using shared slices without copying intermediate prefixes.
+    internal fun bvConcat(parts: List<SmtTerm>): SmtTerm {
+        checkOpen()
+        require(parts.isNotEmpty()) { "bitvector concat expects at least one operand" }
+        if (parts.size == 1) {
+            require(parts[0].sort is SmtTermSort.BitVector) { "expected BitVector term, got ${parts[0].sort}" }
+            return parts[0]
+        }
+        val slices = ArrayList<IntBitSlice>(parts.size)
+        for (part in parts) {
+            slices.add(bvBitSlice(part))
+        }
+        val joined = IntBitSlice.concatAll(slices) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+        }
+        return registerTerm(SmtTermSort.BitVector(joined.size), bitSlice = joined)
+    }
+
+    // Extracts `[low..high]` inclusive from [word] as a shared slice without copying bits.
+    internal fun bvExtract(word: SmtTerm, high: Int, low: Int): SmtTerm {
+        checkOpen()
+        val slice = bvBitSlice(word)
+        if (low == 0 && high == slice.size - 1) return word
+        val sub = IntBitSlice.extract(slice, high, low) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+        }
+        return registerTerm(SmtTermSort.BitVector(sub.size), bitSlice = sub)
+    }
+
+    // Canonical structural key for an arithmetic term's exact affine form.
+    internal fun linearKey(term: SmtTerm): Any {
+        checkOpen()
+        val affine = requireNotNull(termAffine[term.id]) { "${term.sort} term has no linear form" }
+        return affine.terms to affine.constant
     }
 
     internal fun registerLazyBvOp(
@@ -653,6 +711,10 @@ class SmtTermSession internal constructor(
                 }
                 cc.markDistinctConstant(node, group)
             }
+            return
+        }
+        if (sort is SmtTermSort.BitVector) {
+            assertRootBitVectorDistinct(args, sort.width)
             return
         }
         for (i in args.indices) {
@@ -819,8 +881,8 @@ class SmtTermSession internal constructor(
         if (ccA >= 0 && ccB >= 0) {
             assertFormula(eq(lhs, rhs))
         }
-        val bitsA = requireNotNull(termBits[lhs.id])
-        val bitsB = requireNotNull(termBits[rhs.id])
+        val bitsA = bvLiterals(lhs)
+        val bitsB = bvLiterals(rhs)
         for (i in bitsA.indices) {
             if (rootUnsat) return
             val a = resolveRootLiteral(bitsA[i])
@@ -852,8 +914,8 @@ class SmtTermSession internal constructor(
         val exempt = resolveRootLiteral(termBoolLit[or(alternatives).id])
         if (exempt == trueLit) return
         if (exempt == (trueLit xor 1)) return assertRootBitVectorEqual(lhs, rhs)
-        val bitsA = requireNotNull(termBits[lhs.id])
-        val bitsB = requireNotNull(termBits[rhs.id])
+        val bitsA = bvLiterals(lhs)
+        val bitsB = bvLiterals(rhs)
         for (i in bitsA.indices) {
             if (rootUnsat) return
             val a = resolveRootLiteral(bitsA[i])
@@ -905,7 +967,7 @@ class SmtTermSession internal constructor(
     // Equal only for terms that have the same value in every model.
     private fun recordedValue(term: SmtTerm): Any = when (term.sort) {
         SmtTermSort.Bool -> termBoolLit[term.id]
-        is SmtTermSort.BitVector -> requireNotNull(termBits[term.id]).asList()
+        is SmtTermSort.BitVector -> bvLiterals(term).asList()
         is SmtTermSort.Array -> term.id
         else -> termAffine[term.id]?.let { it.terms to it.constant } ?: term.id
     }
@@ -914,8 +976,8 @@ class SmtTermSession internal constructor(
     private fun recordedApart(left: SmtTerm, right: SmtTerm): Boolean = when (left.sort) {
         SmtTermSort.Bool -> termBoolLit[left.id] == (termBoolLit[right.id] xor 1)
         is SmtTermSort.BitVector -> {
-            val leftBits = requireNotNull(termBits[left.id])
-            val rightBits = requireNotNull(termBits[right.id])
+            val leftBits = bvLiterals(left)
+            val rightBits = bvLiterals(right)
             leftBits.indices.any { leftBits[it] == (rightBits[it] xor 1) }
         }
         is SmtTermSort.Array -> false
@@ -1022,8 +1084,8 @@ class SmtTermSession internal constructor(
             val resolvedC = resolveRootLiteral(c)
             if (resolvedC == trueLit) return thenBranch
             if (resolvedC == (trueLit xor 1)) return elseBranch
-            val tBits = requireNotNull(termBits[thenBranch.id])
-            val eBits = requireNotNull(termBits[elseBranch.id])
+            val tBits = bvLiterals(thenBranch)
+            val eBits = bvLiterals(elseBranch)
             val falseLit = trueLit xor 1
             val resolvedT = IntArray(tBits.size) { resolveRootLiteral(tBits[it]) }
             val resolvedE = IntArray(eBits.size) { resolveRootLiteral(eBits[it]) }
@@ -1164,8 +1226,8 @@ class SmtTermSession internal constructor(
                     bvDomain.equalityAtom(search, ccA, ccB)
                         ?: failed("failed to allocate shared bitvector equality literal")
                 } else {
-                    val bitsA = requireNotNull(termBits[lhs.id])
-                    val bitsB = requireNotNull(termBits[rhs.id])
+                    val bitsA = bvLiterals(lhs)
+                    val bitsB = bvLiterals(rhs)
                     val equal = bvBitsEqualTerm(bitsA, bitsB)
                     val hasTheory = functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() ||
                         recordedDatatypes.isDeclared
@@ -1279,6 +1341,9 @@ class SmtTermSession internal constructor(
         val seen = IntHashSet(args.size)
         for (arg in args) {
             if (!seen.add(arg.id)) return boolConst(false)
+        }
+        if (sort is SmtTermSort.BitVector) {
+            return bitVectorDistinct(args, sort.width)
         }
         val pairs = ArrayList<SmtTerm>()
         val falseLit = trueLit xor 1
@@ -1549,7 +1614,7 @@ class SmtTermSession internal constructor(
     private fun isGround(term: SmtTerm): Boolean = when (term.sort) {
         SmtTermSort.Bool -> Lit.variable(termBoolLit[term.id]) == Lit.variable(trueLit)
         is SmtTermSort.BitVector ->
-            requireNotNull(termBits[term.id]).all { Lit.variable(it) == Lit.variable(trueLit) }
+            requireNotNull(termBits[term.id]).allBits { Lit.variable(it) == Lit.variable(trueLit) }
         is SmtTermSort.Array -> false
         else -> recordedDatatypes.nodeOrNull(term)?.isGround ?: requireNotNull(termAffine[term.id]).terms.isEmpty()
     }
@@ -2249,6 +2314,7 @@ class SmtTermSession internal constructor(
         ccNode: Int = -1,
         affine: AffineForm? = null,
         bits: IntArray? = null,
+        bitSlice: IntBitSlice? = null,
     ): SmtTerm {
         check(!recordsClauses || ccNode < 0 || ccNode == ccTrue || ccNode == ccFalse) {
             "a recording session holds only Booleans, words, numbers and identities"
@@ -2258,7 +2324,7 @@ class SmtTermSession internal constructor(
         termBoolLit.add(boolLit)
         termCcNode.add(ccNode)
         termAffine.add(affine)
-        termBits.add(bits)
+        termBits.add(bitSlice ?: bits?.let(IntBitSlice::of))
         if (ccNode >= 0 && ccNodeToTermId.getOrDefault(ccNode, -1) < 0) {
             ccNodeToTermId.put(ccNode, id)
         }
@@ -2319,7 +2385,7 @@ class SmtTermSession internal constructor(
             }
 
             is SmtTermSort.BitVector -> {
-                val bits = requireNotNull(termBits[term.id])
+                val bits = bvLiterals(term)
                 val sortId = internSortId(term.sort)
                 val constKey = constantBitStringOrNull(bits)
                 if (constKey != null) {
@@ -2794,6 +2860,202 @@ class SmtTermSession internal constructor(
             fun singleReal(varId: Int): AffineForm =
                 AffineForm(mapOf(VarKey(varId, isReal = true) to BigFraction.ONE), BigFraction.ZERO, isReal = true)
         }
+    }
+
+    // Resolves each bit-vector word at root and returns null when any two words already match identically.
+    private fun resolveDistinctWordsOrNull(args: List<SmtTerm>): Array<IntArray>? {
+        val seen = HashSet<IntArrayKey>(args.size * 2)
+        return Array(args.size) { idx ->
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+            val raw = bvLiterals(args[idx])
+            val resolved = IntArray(raw.size) { resolveRootLiteral(raw[it]) }
+            if (!seen.add(IntArrayKey(resolved))) return null
+            resolved
+        }
+    }
+
+    private fun assertRootBitVectorDistinct(args: List<SmtTerm>, width: Int) {
+        val resolved = resolveDistinctWordsOrNull(args) ?: run {
+            rootUnsat = true
+            return
+        }
+        val rec = recorder
+        if (rec != null &&
+            width <= SmtTuning.BV_DISTINCT_ALLDIFF_MAX_WIDTH &&
+            args.size >= SmtTuning.BV_DISTINCT_ALLDIFF_MIN_ARITY
+        ) {
+            val columns = IntArray(args.size) { Term.ofIntVar(bvIntChannel(resolved[it], width).column) }
+            rec.distinct(columns)
+            return
+        }
+        if (args.size >= SmtTuning.BV_DISTINCT_SORT_MIN_ARITY) {
+            val sorted = BitVectorCircuit(bvSortGates()).sort(resolved.map { it.asList() })
+            for (i in 0 until sorted.lastIndex) {
+                if (rootUnsat) return
+                assertRootBitsDiffer(sorted[i], sorted[i + 1])
+            }
+            return
+        }
+        val falseLit = trueLit xor 1
+        val hasTheory = rec != null &&
+            (functionSymbols.isNotEmpty() || recordedArrays.nodes.isNotEmpty() || recordedDatatypes.isDeclared)
+        for (i in args.indices) {
+            for (j in i + 1 until args.size) {
+                if (rootUnsat) return
+                combinedControl.charge(1L)
+                throwIfInterrupted()
+                if (bothHaveCcNodes(args[i], args[j]) || hasTheory) {
+                    val neqLit = resolveRootLiteral(termBoolLit[eq(args[i], args[j]).id] xor 1)
+                    if (neqLit == falseLit) {
+                        rootUnsat = true
+                        return
+                    }
+                    if (neqLit != trueLit) addPermanentClause(intArrayOf(neqLit))
+                } else {
+                    assertRootBitsDiffer(resolved[i], resolved[j])
+                }
+            }
+        }
+    }
+
+    private fun bitVectorDistinct(args: List<SmtTerm>, width: Int): SmtTerm {
+        val resolved = resolveDistinctWordsOrNull(args) ?: return boolConst(false)
+        val rec = recorder
+        if (rec != null &&
+            width <= SmtTuning.BV_DISTINCT_ALLDIFF_MAX_WIDTH &&
+            args.size >= SmtTuning.BV_DISTINCT_ALLDIFF_MIN_ARITY
+        ) {
+            var domainMin = Long.MAX_VALUE
+            var domainMax = Long.MIN_VALUE
+            val columns = IntArray(args.size) { idx ->
+                val channel = bvIntChannel(resolved[idx], width)
+                if (channel.min < domainMin) domainMin = channel.min
+                if (channel.max > domainMax) domainMax = channel.max
+                Term.ofIntVar(channel.column)
+            }
+            val domainSize = (domainMax - domainMin + 1L).toInt()
+            return boolTerm(rec.reifiedDistinct(columns, domainMin, domainSize))
+        }
+        if (args.size >= SmtTuning.BV_DISTINCT_SORT_MIN_ARITY) {
+            val lit = BitVectorCircuit(bvSortGates()).distinct(resolved.map { it.asList() })
+            return boolTermOf(lit)
+        }
+        val pairs = ArrayList<SmtTerm>()
+        val falseLit = trueLit xor 1
+        for (i in args.indices) {
+            for (j in i + 1 until args.size) {
+                combinedControl.charge(1L)
+                throwIfInterrupted()
+                val neq = not(eq(args[i], args[j]))
+                val lit = termBoolLit[neq.id]
+                if (lit == falseLit) return boolConst(false)
+                if (lit != trueLit) pairs.add(neq)
+            }
+        }
+        return and(pairs)
+    }
+
+    // Channels a small-width bit-vector word into a bounded integer column `[minVal, maxVal]` for AllDifferent.
+    private fun bvIntChannel(resolvedBits: IntArray, width: Int): BvIntChannel {
+        val key = IntArrayKey(resolvedBits)
+        bvIntChannels[key]?.let { return it }
+        val falseLit = trueLit xor 1
+        var minVal = 0L
+        var maxVal = 0L
+        var constRhs = 0L
+        val coeffs = LinkedHashMap<Int, Long>(width)
+        for (i in 0 until width) {
+            val bit = resolvedBits[i]
+            val weight = 1L shl i
+            when (bit) {
+                trueLit -> {
+                    minVal += weight
+                    maxVal += weight
+                    constRhs += weight
+                }
+                falseLit -> Unit
+                else -> {
+                    maxVal += weight
+                    val col = indicatorColumn(Lit.variable(bit))
+                    if (Lit.isPositive(bit)) {
+                        coeffs[col] = (coeffs[col] ?: 0L) - weight
+                    } else {
+                        constRhs += weight
+                        coeffs[col] = (coeffs[col] ?: 0L) + weight
+                    }
+                }
+            }
+        }
+        val column = addIntColumn(bigIntOf(minVal), bigIntOf(maxVal))
+        val nonZero = coeffs.entries.filter { it.value != 0L }
+        if (nonZero.isNotEmpty()) {
+            val rec = requireNotNull(recorder)
+            val rowCols = IntArray(nonZero.size + 1)
+            val rowCoeffs = ArrayList<BigFraction>(nonZero.size + 1)
+            rowCols[0] = Term.ofIntVar(column)
+            rowCoeffs.add(BigFraction.ONE)
+            var idx = 1
+            for ((c, coeff) in nonZero) {
+                rowCols[idx++] = Term.ofIntVar(c)
+                rowCoeffs.add(BigFraction.ofLong(coeff))
+            }
+            rec.row(Lit.NONE, rowCols, rowCoeffs, LinearOp.EQ, BigFraction.ofLong(constRhs))
+        }
+        return BvIntChannel(column, minVal, maxVal).also { bvIntChannels[key] = it }
+    }
+
+    // Emits a single disjunction clause `∨_k (left[k] xor right[k])` asserting root-level word inequality.
+    private fun assertRootBitsDiffer(left: List<Int>, right: List<Int>) {
+        val falseLit = trueLit xor 1
+        val diffLits = IntArrayList(left.size)
+        for (i in left.indices) {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+            val a = resolveRootLiteral(left[i])
+            val b = resolveRootLiteral(right[i])
+            if (a == b) continue
+            if (a == (b xor 1)) return
+            val diff = when {
+                a == trueLit -> b xor 1
+                a == falseLit -> b
+                b == trueLit -> a xor 1
+                b == falseLit -> a
+                else -> gateClauses.xor(a, b)
+            }
+            diffLits.add(diff)
+        }
+        if (diffLits.size == 0) {
+            rootUnsat = true
+        } else {
+            addPermanentClause(diffLits.toIntArray())
+        }
+    }
+
+    private fun assertRootBitsDiffer(left: IntArray, right: IntArray) =
+        assertRootBitsDiffer(left.asList(), right.asList())
+
+    private fun bvSortGates(): LiteralGates = object : LiteralGates(
+        gateClauses,
+        SmtTuning.BV_DISTINCT_SORT_GATE_CACHE_LIMIT,
+    ) {
+        override val one: Int get() = trueLit
+        override val refuted: Boolean get() = rootUnsat
+
+        override fun step() {
+            combinedControl.charge(1L)
+            throwIfInterrupted()
+        }
+
+        override fun resolve(literal: Int): Int = resolveRootLiteral(literal)
+    }
+
+    private class BvIntChannel(val column: Int, val min: Long, val max: Long)
+
+    private class IntArrayKey(val values: IntArray) {
+        private val hash = values.contentHashCode()
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean = other is IntArrayKey && values.contentEquals(other.values)
     }
 
     private class ComparedWords(val left: IntArray, val right: IntArray, val equal: Int)
