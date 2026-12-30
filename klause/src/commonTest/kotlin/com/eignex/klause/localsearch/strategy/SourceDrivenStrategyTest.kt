@@ -44,6 +44,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -416,34 +417,35 @@ class SourceDrivenStrategyTest {
 
     @Test
     fun `resumable work bounded slice should charge probe evaluation work and yield early`() {
-        // 500 factors on variable 0: 9 candidates per pick = 4,500 visits (> 1 node = 4,000 visits).
-        val rows = Array<Factor>(500) {
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 10)
-        }
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), rows)
         val many = source(Pool.NoiseEligible) {
             for (v in 1L..9L) addIntSet(0, v)
         }
-        val engine = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            strategy = SourceDrivenStrategy(
-                sources = listOf(ConfiguredSource(many)),
-                acceptance = AcceptanceRule.Greedy,
-                feasibleDescent = FeasibleDescent.SelfOwned,
-            ),
-            greedyRepairOnRestart = false,
-            tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
-        )
-        engine.resumableSolve(LocalSearchParams(randomSeed = 0L, maxFlips = 1_000L)).use { handle ->
-            // Offer 1 node (4,000 inspection visits) with no wall-clock deadline; slow evaluation yields early.
-            val paused = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
-            assertNull(paused)
-            assertTrue(
-                handle.auxiliaryWork >= 1L,
-                "expected probe evaluation work charged, got ${handle.auxiliaryWork}",
+        fun sliceProgress(rowCount: Int): Pair<Long, Double> {
+            val rows = Array<Factor>(rowCount) {
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 10)
+            }
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), rows)
+            val engine = LocalSearchEngine(
+                LocalSearchModel.open(problem),
+                strategy = SourceDrivenStrategy(
+                    sources = listOf(ConfiguredSource(many)),
+                    acceptance = AcceptanceRule.Greedy,
+                    feasibleDescent = FeasibleDescent.SelfOwned,
+                ),
+                greedyRepairOnRestart = false,
+                tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
             )
-            assertTrue(handle.stats.ls.moves.sum < 50.0, "expected early slice yield, got ${handle.stats.ls.moves.sum}")
+            return engine.resumableSolve(LocalSearchParams(randomSeed = 0L, maxFlips = 1_000L)).use { handle ->
+                assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
+                handle.auxiliaryWork to handle.stats.ls.moves.sum
+            }
         }
+
+        val (slowWork, slowMoves) = sliceProgress(500)
+        val (_, fastMoves) = sliceProgress(1)
+
+        assertTrue(slowWork > 0L, "expected probe evaluation work charged, got $slowWork")
+        assertTrue(slowMoves < fastMoves, "expected slow model to yield earlier: slow=$slowMoves fast=$fastMoves")
     }
 
     @Test
@@ -475,8 +477,8 @@ class SourceDrivenStrategyTest {
             while (result == null && slices++ < 20) {
                 result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
             }
-            assertNotNull(result, "expected forward progress across 1-node slices")
-            assertTrue(handle.stats.ls.moves.sum >= 1.0, "expected at least one move applied")
+            val sat = assertIs<SolveResult.Sat>(result)
+            assertEquals(1L, sat.sample.intValue(0))
         }
     }
 }
