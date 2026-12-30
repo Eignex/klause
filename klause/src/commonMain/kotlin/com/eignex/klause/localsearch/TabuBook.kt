@@ -51,7 +51,8 @@ class TabuBook private constructor(
 
     internal fun isTabooAt(sink: MoveSink, index: Int, tenure: Int): Boolean {
         val compound = sink.compoundOrNullAt(index)
-        return if (compound != null) anyTaboo(compound.parts, tenure) else isTabooSlot(slotOf(sink.keyAt(index)), tenure)
+        if (compound != null) return anyTaboo(compound.parts, tenure)
+        return isTabooSlot(slotOf(sink.keyAt(index)), tenure)
     }
 
     private fun anyTaboo(parts: List<Move>, tenure: Int): Boolean {
