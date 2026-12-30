@@ -116,9 +116,13 @@ internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Bool
         val result = IntArray(minOf(2, dist.size))
         var size = 0
         for (distance in minDist..heads.lastIndex) {
+            var row = heads[distance]
+            if (row < 0) {
+                poll()
+                continue
+            }
             var first = -1
             var second = -1
-            var row = heads[distance]
             while (row >= 0) {
                 poll()
                 if (first < 0 || row < first) {
@@ -129,7 +133,6 @@ internal class TableLsState(val dist: IntArray, arity: Int, indexedAliases: Bool
                 }
                 row = next[row]
             }
-            if (first < 0) continue
             result[size++] = first
             if (size < result.size && second >= 0) result[size++] = second
             if (size == result.size) break

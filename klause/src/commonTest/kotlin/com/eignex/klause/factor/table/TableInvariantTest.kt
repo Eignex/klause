@@ -15,7 +15,9 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -324,5 +326,63 @@ class TableInvariantTest {
         val seeded = state.factors[1].seedFeasible(state, 1)
 
         assertFalse(seeded)
+    }
+
+    @Test
+    fun `a wide table repair scan should charge work and stop before queueing every cell`() {
+        val width = 4_096
+        val table = Table(IntArray(width) { it }, LongArray(width) { 1L })
+        val problem = intProblem(table, *Array(width) { IntDomain(0, 1) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(*LongArray(width))
+        state.moveSink.proposer = 0
+        var polls = 0
+        var stoppedWork = 0L
+        val stop = ExecutionControl(Cancellation { ++polls >= 2 }, WorkMeter { stoppedWork += it })
+
+        val interrupted = state.probe.scoringUnder(stop) {
+            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        }
+
+        assertNull(interrupted)
+        assertTrue(state.moveSink.size < width)
+        assertTrue(stoppedWork > 0L)
+
+        state.moveSink.clear()
+        state.moveSink.proposer = 0
+        var fullWork = 0L
+        val completed = state.probe.scoringUnder(ExecutionControl(accounting = WorkMeter { fullWork += it })) {
+            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        }
+
+        assertNotNull(completed)
+        assertTrue(state.moveSink.size >= width)
+        assertTrue(fullWork > stoppedWork)
+        assertTrue(fullWork >= width.toLong())
+    }
+
+    @Test
+    fun `a sparse distance gap during table repair should honor cancellation`() {
+        val width = 1_024
+        val tuples = LongArray(2 * width) { index ->
+            if (index < width) {
+                if (index == 0) 1L else 0L
+            } else {
+                1L
+            }
+        }
+        val table = Table(IntArray(width) { it }, tuples)
+        val problem = intProblem(table, *Array(width) { IntDomain(0, 1) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(*LongArray(width))
+        state.moveSink.proposer = 0
+        var polls = 0
+
+        val interrupted = state.probe.scoringUnder(ExecutionControl { ++polls >= 2 }) {
+            state.factors[0].proposeRepairMoves(state, 0, state.moveSink)
+        }
+
+        assertNull(interrupted)
+        assertEquals(0, state.moveSink.size)
     }
 }

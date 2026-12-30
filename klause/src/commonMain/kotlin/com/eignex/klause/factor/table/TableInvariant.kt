@@ -52,6 +52,7 @@ internal class TableInvariant(
         val s = state.refPayload[factorId] as TableLsState
         for (row in s.closestRows(state::checkScoringWork)) {
             for (col in 0 until arity) {
+                state.checkScoringWork()
                 val cur = state.assignment.intValue(xs[col])
                 if (tableCellContains(tuples, hi, arity, row, col, cur)) continue
                 val target = cur.coerceIn(
