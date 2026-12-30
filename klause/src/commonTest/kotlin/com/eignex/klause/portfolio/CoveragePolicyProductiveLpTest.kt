@@ -213,7 +213,7 @@ class CoveragePolicyProductiveLpTest {
 
     @Test
     fun `reserved lp that stalls after an early prune should expire preference on real column profiles`() {
-        for (continuesPruning in listOf(false, true)) {
+        for (mode in listOf("cp-stalled", "bnb-stalled", "bnb-active-dive")) {
             val clock = TestTimeSource()
             val elapsed = LongArray(3)
             val slices = IntArray(3)
@@ -225,12 +225,14 @@ class CoveragePolicyProductiveLpTest {
             val lpSearch = object : ResumableSearch by lpBase {
                 override val stats: SolveStats
                     get() = SolveStats(
-                        run = RunStats(backend = "bnb"),
-                        search = SearchStats(nodes = SumResult(slices[0].toDouble())),
+                        run = RunStats(backend = if (mode == "cp-stalled") "backtrack" else "bnb"),
+                        search = SearchStats(
+                            nodes = SumResult(if (mode == "bnb-active-dive") slices[0].toDouble() else 1.0),
+                        ),
                         lp = LpStats(
                             nodePasses = SumResult(slices[0].toDouble()),
-                            solves = SumResult((slices[0] * 2).toDouble()),
-                            pruned = SumResult(if (continuesPruning) slices[0].toDouble() else 1.0),
+                            solves = SumResult(if (mode == "bnb-stalled") 1.0 else (slices[0] * 2).toDouble()),
+                            pruned = SumResult(1.0),
                             rootBound = 10.0,
                             nodeRoute = LpRouteSolveStats(pivots = SumResult(slices[0] * 50.0)),
                         ),
@@ -260,11 +262,11 @@ class CoveragePolicyProductiveLpTest {
                 .use { it.minimize(ExecutionControl { elapsed.sum() >= 12_000L }) }
 
             val total = elapsed.sum()
-            if (continuesPruning) {
-                assertTrue(elapsed[0] > total * 0.65, "continuing lp=${elapsed[0]} total=$total")
+            if (mode == "bnb-active-dive") {
+                assertTrue(elapsed[0] > total * 0.65, "mode=$mode lp=${elapsed[0]} total=$total")
             } else {
-                assertTrue(elapsed[0] <= total * 0.58, "stalled lp=${elapsed[0]} total=$total")
-                assertTrue(elapsed[1] >= total * 0.22, "peer=${elapsed[1]} total=$total")
+                assertTrue(elapsed[0] <= total * 0.58, "mode=$mode lp=${elapsed[0]} total=$total")
+                assertTrue(elapsed[1] >= total * 0.22, "mode=$mode peer=${elapsed[1]} total=$total")
             }
         }
     }

@@ -405,6 +405,8 @@ private class LpRetirementPolicy(
     private val prevFixed = DoubleArray(workers.size)
     private val prevBackjumps = DoubleArray(workers.size)
     private val prevRootBound = DoubleArray(workers.size) { Double.NaN }
+    private val prevBnbNodes = DoubleArray(workers.size)
+    private val prevLpSolves = DoubleArray(workers.size)
     private val cspFirstSolveGranted = BooleanArray(workers.size)
     private val idleSharedUse = BooleanArray(workers.size)
     private val observedBnb = BooleanArray(workers.size)
@@ -459,6 +461,8 @@ private class LpRetirementPolicy(
         prevFixed[arm] = 0.0
         prevBackjumps[arm] = 0.0
         prevRootBound[arm] = Double.NaN
+        prevBnbNodes[arm] = 0.0
+        prevLpSolves[arm] = 0.0
         cspFirstSolveGranted[arm] = false
         idleSharedUse[arm] = false
         lpEvidence[arm] = false
@@ -505,7 +509,16 @@ private class LpRetirementPolicy(
     ): ArmRetirement? {
         val reserved = settings.minShares.getOrElse(arm) { 0.0 } > 0.0
         val lpProgressed = recordLpProgress(arm, claim, stats, progress)
-        if (lpProgressed) {
+        val bnbNodes = stats.search.nodes.sum
+        val lpSolves = stats.lp.solves.sum
+        // Before a first witness, native B&B has no incumbent cutoff to prune by bound; keep its
+        // pre-incumbent preference active while it continues completing nodes and node LP solves after
+        // establishing LP evidence, and expire if either stops advancing.
+        val activeBnbDive = observedBnb[arm] && lpEvidence[arm] &&
+            bnbNodes > prevBnbNodes[arm] && lpSolves > prevLpSolves[arm]
+        prevBnbNodes[arm] = maxOf(prevBnbNodes[arm], bnbNodes)
+        prevLpSolves[arm] = maxOf(prevLpSolves[arm], lpSolves)
+        if (lpProgressed || activeBnbDive) {
             lpStaleSegments[arm] = 0
         } else if (!failed && !initializationCancelled && !turnInterrupted &&
             claim.fault == null && !claim.closedProof && charge > 0L

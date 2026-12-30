@@ -26,6 +26,9 @@ internal class CoveragePolicy(
         settings.lanes == 1 && workers[it].backtrackArm == BacktrackArm.LpDefault
     }
     private var slowLp = false
+    private var stalledReservedLp = false
+    private var prevReservedLpPruned = 0.0
+    private var prevReservedLpFixed = 0.0
     private var productiveReservedLp = false
     private var lpSharedUse = false
     private var lending = false
@@ -82,12 +85,17 @@ internal class CoveragePolicy(
     }
 
     fun handleClosed(arm: Int) {
-        if (arm == preIncumbentReservedLp) productiveReservedLp = false
+        if (arm == preIncumbentReservedLp) {
+            productiveReservedLp = false
+            stalledReservedLp = false
+            prevReservedLpPruned = 0.0
+            prevReservedLpFixed = 0.0
+        }
     }
 
     private fun isProductiveReservedLp(arm: Int): Boolean =
         arm == preIncumbentReservedLp && incumbentElapsed == null &&
-            productiveReservedLp && !slowLp
+            productiveReservedLp && !slowLp && !stalledReservedLp
 
     private fun activeProductiveReservedLp(eligibleArms: List<Int>): Int? =
         preIncumbentReservedLp?.takeIf { lp ->
@@ -322,8 +330,12 @@ internal class CoveragePolicy(
         val requiredAfterStartup = initialProbeWork * maxOf(solves, SLOW_LP_OPENING_PROBES.toDouble())
         val hadSharedUse = lpSharedUse
         lpSharedUse = false
-        slowLp = reward == 0.0 && !hadSharedUse && lp.pruned.sum == 0.0 && fixed == 0.0 &&
-            lpWork > 0.0 && afterStartup >= requiredAfterStartup
+        val freshDeduction = lp.pruned.sum > prevReservedLpPruned || fixed > prevReservedLpFixed
+        prevReservedLpPruned = maxOf(prevReservedLpPruned, lp.pruned.sum)
+        prevReservedLpFixed = maxOf(prevReservedLpFixed, fixed)
+        val slowSolve = reward == 0.0 && !hadSharedUse && lpWork > 0.0 && afterStartup >= requiredAfterStartup
+        slowLp = slowSolve && lp.pruned.sum == 0.0 && fixed == 0.0
+        stalledReservedLp = slowSolve && !freshDeduction
     }
 
     @Suppress("LongParameterList")
@@ -407,7 +419,12 @@ internal class CoveragePolicy(
             } else {
                 0.0
             }
-            val share = mainShare + (if (activePre) preIncumbentShares[arm] else 0.0)
+            val baseShare = mainShare + (if (activePre) preIncumbentShares[arm] else 0.0)
+            val share = if (baseShare > 0.0 && !improving && isProductiveReservedLp(arm)) {
+                maxOf(baseShare, PRODUCTIVE_LP_PRE_INCUMBENT_SHARE)
+            } else {
+                baseShare
+            }
             if (share <= 0.0) continue
             val target = if (arm == reservedLp && substitute != null) substitute else arm
             val short = shortfall(target, share) - if (target == reservedLp) waivedDeficit else 0.0

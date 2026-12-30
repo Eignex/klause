@@ -196,11 +196,18 @@ internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
 // Minimum pre-incumbent share of covered effort owed to non-LP complete peers while a single-lane reserved LP arm
 // has proved LP productivity (pruning, fixing, backjumps, bound/floor improvement, or peer-used cuts/bounds) and is
-// not slow. Keeps backup complete search alive for combinatorial witnesses without forcing an even complete-family
-// split that caps a productive LP B&B search at LINEAR_MIP_LP_SHARE before it reaches a first witness; once peers
-// meet this floor, discretionary complete turns go to the productive LP arm while active heuristics keep
-// PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE. If LP lacks evidence or slows down, peers retain equal complete coverage.
+// responsive. Keeps backup complete search alive for combinatorial witnesses without forcing an even complete-family
+// split that caps a productive LP B&B search at LINEAR_MIP_LP_SHARE before it reaches a first witness.
 internal const val PRODUCTIVE_LP_PEER_COMPLETE_SHARE: Double = 0.1
+
+// Pre-incumbent share owed to an actively productive, responsive single-lane reserved LP arm before the first
+// witness. Computed as the complement of PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE and PRODUCTIVE_LP_PEER_COMPLETE_SHARE
+// so the three pre-incumbent floors partition one core without oversubscription, preventing stalled heuristics from
+// taking discretionary turns while LP is still advancing toward a first witness. If LP lacks evidence, slows down,
+// or stalls without fresh deductions or B&B node/LP progress, its reservation falls back to LINEAR_MIP_LP_SHARE
+// (or lends to a complete peer when slow) and peers regain full equal complete-family coverage.
+internal const val PRODUCTIVE_LP_PRE_INCUMBENT_SHARE: Double =
+    1.0 - PRE_INCUMBENT_ACTIVE_OBSERVABLE_SHARE - PRODUCTIVE_LP_PEER_COMPLETE_SHARE
 
 // Minimum complete-search schedule floor on open, polynomial, quadratic, and transcendental mixed portfolios:
 // complete search retains 75% of the schedule for proofs and refutations while heuristics share the remaining 25%.

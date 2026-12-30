@@ -64,10 +64,10 @@ allows startup probe work and lends that reservation to a complete worker withou
 an opening relaxation stalls past its probe allowance, or if completed relaxations spend
 at least a turn per solve without fixings, pruning, peer-used cuts or bounds, or reward.
 Conversely, once the reserved LP worker proves LP progress and stays responsive on a single
-core, non-LP complete peers hold a smaller backup coverage floor and discretionary
-complete-search turns go to the LP worker so its reservation does not cap a productive
-branch-and-bound feasibility descent before the first witness (while actively descending
-local search keeps its feasibility floor). The LP worker still gets regular turns and regains its share as soon as it helps; on
+core, its pre-incumbent share rises to the complement of the backup complete-peer floor and
+the active local-search feasibility floor, and discretionary complete-search turns go to the LP
+worker so its reservation does not cap a productive branch-and-bound feasibility descent before
+the first witness (while actively descending local search keeps its feasibility floor). The LP worker still gets regular turns and regains its share as soon as it helps; on
 pure integer models, sustained zero-reward, zero-prune turns alongside a complete peer
 eventually retire the LP worker and free its share.
 For other optimization models,
