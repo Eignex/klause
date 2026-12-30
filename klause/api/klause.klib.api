@@ -1776,6 +1776,22 @@ abstract interface com.eignex.klause.solver.search/BranchingState { // com.eigne
     abstract fun needsIntDecision(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.search/BranchingState.needsIntDecision|needsIntDecision(kotlin.Int){}[0]
 }
 
+abstract interface com.eignex.klause.solver.search/DomainPremiseView : com.eignex.klause.solver.search/DomainView { // com.eignex.klause.solver.search/DomainPremiseView|null[0]
+    abstract fun boundGeLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.solver.search/DomainPremiseView.boundGeLit|boundGeLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]
+    abstract fun boundLeLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.solver.search/DomainPremiseView.boundLeLit|boundLeLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]
+    abstract fun equalityLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.solver.search/DomainPremiseView.equalityLit|equalityLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]
+}
+
+abstract interface com.eignex.klause.solver.search/DomainView { // com.eignex.klause.solver.search/DomainView|null[0]
+    abstract val decisionLevel // com.eignex.klause.solver.search/DomainView.decisionLevel|{}decisionLevel[0]
+        abstract fun <get-decisionLevel>(): kotlin/Int // com.eignex.klause.solver.search/DomainView.decisionLevel.<get-decisionLevel>|<get-decisionLevel>(){}[0]
+    abstract val problem // com.eignex.klause.solver.search/DomainView.problem|{}problem[0]
+        abstract fun <get-problem>(): com.eignex.klause.ir/Problem // com.eignex.klause.solver.search/DomainView.problem.<get-problem>|<get-problem>(){}[0]
+
+    abstract fun boolValue(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solver.search/DomainView.boolValue|boolValue(kotlin.Int){}[0]
+    abstract fun intDomain(kotlin/Int): com.eignex.klause.ir/IntDomain // com.eignex.klause.solver.search/DomainView.intDomain|intDomain(kotlin.Int){}[0]
+}
+
 abstract interface com.eignex.klause.solver.search/SearchBranchAttemptObserver : com.eignex.klause.solver.search/SearchRunObserver { // com.eignex.klause.solver.search/SearchBranchAttemptObserver|null[0]
     abstract fun onAttempt(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.solver.search/SearchBranchAttemptObserver.onAttempt|onAttempt(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
 }
@@ -13772,7 +13788,7 @@ final class com.eignex.klause.propagation/PropagationProjection { // com.eignex.
         final fun <get-inertReason>(): kotlin/String? // com.eignex.klause.propagation/PropagationProjection.inertReason.<get-inertReason>|<get-inertReason>(){}[0]
 }
 
-final class com.eignex.klause.propagation/PropagationSession { // com.eignex.klause.propagation/PropagationSession|null[0]
+final class com.eignex.klause.propagation/PropagationSession : com.eignex.klause.solver.search/DomainPremiseView { // com.eignex.klause.propagation/PropagationSession|null[0]
     constructor <init>(com.eignex.klause.ir/Problem, com.eignex.klause.util/ExecutionControl = ..., kotlin/Int = ..., kotlin/Boolean = ..., kotlin/Boolean = ...) // com.eignex.klause.propagation/PropagationSession.<init>|<init>(com.eignex.klause.ir.Problem;com.eignex.klause.util.ExecutionControl;kotlin.Int;kotlin.Boolean;kotlin.Boolean){}[0]
 
     final val decisionLevel // com.eignex.klause.propagation/PropagationSession.decisionLevel|{}decisionLevel[0]
@@ -13808,6 +13824,7 @@ final class com.eignex.klause.propagation/PropagationSession { // com.eignex.kla
     final fun decisionAt(kotlin/Int): kotlin/Pair<com.eignex.klause.propagation/VarKind, kotlin/Int>? // com.eignex.klause.propagation/PropagationSession.decisionAt|decisionAt(kotlin.Int){}[0]
     final fun drainImportUses(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.propagation/PropagationSession.drainImportUses|drainImportUses(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
     final fun enableIntegerRowLearning() // com.eignex.klause.propagation/PropagationSession.enableIntegerRowLearning|enableIntegerRowLearning(){}[0]
+    final fun equalityLit(kotlin/Int, kotlin/Long, kotlin/Boolean): kotlin/Int // com.eignex.klause.propagation/PropagationSession.equalityLit|equalityLit(kotlin.Int;kotlin.Long;kotlin.Boolean){}[0]
     final fun fixedVariableCount(): kotlin/Int // com.eignex.klause.propagation/PropagationSession.fixedVariableCount|fixedVariableCount(){}[0]
     final fun forgetLearnedClauses(kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Boolean>) // com.eignex.klause.propagation/PropagationSession.forgetLearnedClauses|forgetLearnedClauses(kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Boolean>){}[0]
     final fun implyBool(kotlin/Int, kotlin/Boolean): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/PropagationSession.implyBool|implyBool(kotlin.Int;kotlin.Boolean){}[0]

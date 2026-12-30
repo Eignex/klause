@@ -9,6 +9,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
@@ -98,12 +99,14 @@ import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
+import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.clause
+import com.eignex.klause.propagation.propagatedImplicationGraph
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
@@ -116,6 +119,7 @@ import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.theory.leafLinearEncodingProvider
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
@@ -2561,7 +2565,14 @@ internal class FiniteBnbAdapter(
         add(BqpCutSeparator())
         add(RltCutSeparator())
         if (plan.flowCoverCuts || lpConfig.resolved(LpTechnique.CUTS)) add(FlowCoverSeparator())
-        if (plan.impliedBoundCuts) add(ImpliedBoundSeparator(maxCandidates = lpTuning.cut.maxImpliedBoundCandidates))
+        if (plan.impliedBoundCuts) {
+            add(
+                ImpliedBoundSeparator(
+                    maxCandidates = lpTuning.cut.maxImpliedBoundCandidates,
+                    buildGraph = Problem::propagatedImplicationGraph,
+                ),
+            )
+        }
         if (plan.cuts) {
             add(AllDifferentSeparator())
             add(GccSeparator())
@@ -2727,7 +2738,16 @@ internal class FiniteBnbAdapter(
                 )
                 val driver = BnbNodeLpDriver(scopedSolver, tuning)
                 val createLeafSolver: (() -> LeafRealSolver)? = if (problem.numRealVars > 0) {
-                    { LeafRealSolver(problem, objective, sink.lp, solveContext, pricing) }
+                    {
+                        LeafRealSolver(
+                            problem,
+                            objective,
+                            sink.lp,
+                            solveContext,
+                            pricing,
+                            encodingProvider = problem.selectedFactorProjections().leafLinearEncodingProvider(),
+                        )
+                    }
                 } else null
                 val adapter = FiniteBnbAdapter(
                     problem = problem,

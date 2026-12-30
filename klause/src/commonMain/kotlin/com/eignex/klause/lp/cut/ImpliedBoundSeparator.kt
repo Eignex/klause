@@ -1,10 +1,11 @@
 package com.eignex.klause.lp.cut
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.propagation.propagatedImplicationGraph
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.pollStop
 
@@ -12,6 +13,7 @@ import com.eignex.klause.util.pollStop
 // `1 − x_c`. Explicit binary clauses already enter the LP as rows; probing is expensive, so the graph is cached.
 internal class ImpliedBoundSeparator(
     private val maxCandidates: Int = CutTuning.DEFAULT.maxImpliedBoundCandidates,
+    private val buildGraph: (Problem, Int, ExecutionControl) -> Array<IntArray>,
 ) : CutSeparator {
     override val family: CutFamily = CutFamily.IMPLIED_BOUND
 
@@ -21,7 +23,7 @@ internal class ImpliedBoundSeparator(
         val cancellation = ctx.cancellation
         if (cancellation()) return emptyList()
         val g = graph ?: run {
-            val built = ctx.problem.propagatedImplicationGraph(maxCandidates, cancellation)
+            val built = buildGraph(ctx.problem, maxCandidates, cancellation)
             // Probing can return an incomplete graph when its invocation stops.
             if (cancellation()) return emptyList()
             graph = built

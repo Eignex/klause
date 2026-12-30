@@ -92,6 +92,8 @@ class BakedProblem internal constructor(
     skipFactorValidation = skipFactorValidation,
     sourceLayout = booleanLayout,
 ) {
+    override val isBakedFiniteProjection: Boolean get() = true
+
     // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
     internal val compactRoot: BakedProblem by lazy {
         if (sourceLayout == null) this else overSameColumns(
