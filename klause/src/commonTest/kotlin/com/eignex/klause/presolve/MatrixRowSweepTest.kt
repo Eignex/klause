@@ -11,7 +11,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.model.PbOp
@@ -463,15 +462,9 @@ class MatrixRowSweepTest {
     fun `congruence sweep should carve odd interior values when hole counts saturate`() {
         val xDomain = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, 1L, Long.MAX_VALUE - 1L))
         val yBound = 1L shl 62
-        val yDomain = IntDomain(-yBound, yBound)
-        val bounds = IntBounds.fromModelBounds(
-            longArrayOf(Long.MIN_VALUE, -yBound), longArrayOf(Long.MAX_VALUE - 1L, yBound), null, null,
-        )
-        val problem = Problem.of(
-            numBoolVars = 0,
-            numIntVars = 2,
-            intDomains = SourceIntDomains.ofDomains(arrayOf(xDomain, yDomain), modelBounds = bounds),
-            factors = arrayOf(Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0)),
+        val problem = intProblem(
+            arrayOf(xDomain, IntDomain(-yBound, yBound)),
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.EQ, 0),
         )
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
 
