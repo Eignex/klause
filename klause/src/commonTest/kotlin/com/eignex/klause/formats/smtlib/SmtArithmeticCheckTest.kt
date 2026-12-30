@@ -33,7 +33,29 @@ class SmtArithmeticCheckTest {
     }
 
     @Test
-    fun `integer congruence check rejects conflicting results and skips inactive applications`() {
+    fun `integer congruence check rejects conflicting active results`() {
+        val captured = mapOf(
+            "a0" to SmtValue.Integer("5"),
+            "b0" to SmtValue.Integer("0"),
+            "q0" to SmtValue.Integer("1"),
+            "r0" to SmtValue.Integer("2"),
+            "a1" to SmtValue.Integer("5"),
+            "b1" to SmtValue.Integer("0"),
+            "q1" to SmtValue.Integer("1"),
+            "r1" to SmtValue.Integer("3"),
+            "on" to SmtValue.Boolean(true),
+        )
+        val values = SmtRetainedValues(captured, emptyMap(), null, ExecutionControl.Never)
+        val applications = listOf(
+            SmtArithmeticApplication(listOf("a0", "b0", "q0", "r0"), "on"),
+            SmtArithmeticApplication(listOf("a1", "b1", "q1", "r1"), "on"),
+        )
+
+        assertFalse(SmtArithmeticCongruenceCheck(applications, real = false).check(values))
+    }
+
+    @Test
+    fun `integer congruence check skips inactive conflicting applications`() {
         val captured = mapOf(
             "a0" to SmtValue.Integer("5"),
             "b0" to SmtValue.Integer("0"),
@@ -47,17 +69,12 @@ class SmtArithmeticCheckTest {
             "on" to SmtValue.Boolean(true),
         )
         val values = SmtRetainedValues(captured, emptyMap(), null, ExecutionControl.Never)
-        val activeConflict = listOf(
-            SmtArithmeticApplication(listOf("a0", "b0", "q0", "r0"), "on"),
-            SmtArithmeticApplication(listOf("a1", "b1", "q1", "r1"), "on"),
-        )
-        val inactiveConflict = listOf(
+        val applications = listOf(
             SmtArithmeticApplication(listOf("a0", "b0", "q0", "r0"), "on"),
             SmtArithmeticApplication(listOf("a1", "b1", "q1", "r1"), "off"),
         )
 
-        assertFalse(SmtArithmeticCongruenceCheck(activeConflict, real = false).check(values))
-        assertTrue(SmtArithmeticCongruenceCheck(inactiveConflict, real = false).check(values))
+        assertTrue(SmtArithmeticCongruenceCheck(applications, real = false).check(values))
     }
 
     @Test
@@ -98,27 +115,24 @@ class SmtArithmeticCheckTest {
     }
 
     @Test
-    fun `real congruence check retains semantic fallback for algebraic and uncertified arguments`() {
+    fun `real congruence check rejects unequal results on equal algebraic arguments`() {
         val arithmetic = AlgebraicArithmetic()
         val rootA = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
         val rootB = arithmetic.roots(RationalPolynomial.of(-4, 0, 0, 0, 1)).last()
         val termA = SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)")
         val termB = SmtValue.Real("(root-obj (+ (^ x 4) (- 4)) 2)")
-        val zero = SmtValue.Real("0.0")
-        val one = SmtValue.Real("1.0")
-        val two = SmtValue.Real("2.0")
         val captured = mapOf(
             "na" to termA,
             "nb" to termB,
-            "d" to zero,
-            "r1" to one,
-            "r2" to two,
+            "d" to SmtValue.Real("0.0"),
+            "r1" to SmtValue.Real("1.0"),
+            "r2" to SmtValue.Real("2.0"),
         )
         val conflict = listOf(
             SmtArithmeticApplication(listOf("na", "d", "r1"), null),
             SmtArithmeticApplication(listOf("nb", "d", "r2"), null),
         )
-        val certifiedValues = SmtRetainedValues(
+        val values = SmtRetainedValues(
             captured,
             emptyMap(),
             null,
@@ -128,11 +142,27 @@ class SmtArithmeticCheckTest {
                 termB to ExactRealValue(ExactRealExpression.Algebraic(rootB)),
             ),
         )
-        val uncertifiedValues = SmtRetainedValues(captured, emptyMap(), null, ExecutionControl.Never)
 
-        assertFalse(SmtArithmeticCongruenceCheck(conflict, real = true).check(certifiedValues))
+        assertFalse(SmtArithmeticCongruenceCheck(conflict, real = true).check(values))
+    }
+
+    @Test
+    fun `real congruence check withholds verdict when uncertified argument comparison is unavailable`() {
+        val captured = mapOf(
+            "na" to SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)"),
+            "nb" to SmtValue.Real("(root-obj (+ (^ x 4) (- 4)) 2)"),
+            "d" to SmtValue.Real("0.0"),
+            "r1" to SmtValue.Real("1.0"),
+            "r2" to SmtValue.Real("2.0"),
+        )
+        val conflict = listOf(
+            SmtArithmeticApplication(listOf("na", "d", "r1"), null),
+            SmtArithmeticApplication(listOf("nb", "d", "r2"), null),
+        )
+        val values = SmtRetainedValues(captured, emptyMap(), null, ExecutionControl.Never)
+
         assertFailsWith<SmtSourceCheckingUnavailable> {
-            SmtArithmeticCongruenceCheck(conflict, real = true).check(uncertifiedValues)
+            SmtArithmeticCongruenceCheck(conflict, real = true).check(values)
         }
     }
 }

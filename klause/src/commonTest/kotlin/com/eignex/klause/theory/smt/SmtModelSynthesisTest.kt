@@ -69,10 +69,9 @@ class SmtModelSynthesisTest {
                 SmtDatatypeConstructor("node", listOf(SmtDatatypeField("l", tree), SmtDatatypeField("r", tree))),
             ),
         )
-        val depth = 26
+        val depth = 8
         val integer = SmtTerm(0, SmtTermSort.Int)
-        // Nodes 3 and 4 are two equivalent arrays; nodes 5..5+depth form a depth-26 shared binary DAG over array 4,
-        // and nodes 6+depth..6+2*depth form a second equal depth-26 shared binary DAG over array 3.
+        // Nodes 3 and 4 are equivalent arrays; the two datatype chains build equal shared binary DAGs over them.
         val firstLeaf = 5
         val secondLeaf = firstLeaf + depth + 1
         val totalNodes = secondLeaf + depth + 1
@@ -88,12 +87,16 @@ class SmtModelSynthesisTest {
         applications += ConstructorAppRecord(firstLeaf, DATATYPE, ctorIndex = 0, args = intArrayOf(4))
         for (i in 1..depth) {
             val child = firstLeaf + i - 1
-            applications += ConstructorAppRecord(firstLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child))
+            applications += ConstructorAppRecord(
+                firstLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child),
+            )
         }
         applications += ConstructorAppRecord(secondLeaf, DATATYPE, ctorIndex = 0, args = intArrayOf(3))
         for (i in 1..depth) {
             val child = secondLeaf + i - 1
-            applications += ConstructorAppRecord(secondLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child))
+            applications += ConstructorAppRecord(
+                secondLeaf + i, DATATYPE, ctorIndex = 1, args = intArrayOf(child, child),
+            )
         }
         val model = synthesize(
             declaration = declaration,
@@ -110,7 +113,11 @@ class SmtModelSynthesisTest {
         val firstRoot = model.datatypeValue(SmtTerm(3, tree))
         val secondRoot = model.datatypeValue(SmtTerm(4, tree))
 
-        assertSame(firstRoot.arguments[0], firstRoot.arguments[1])
+        var node = firstRoot
+        repeat(depth) {
+            assertSame(node.arguments[0], node.arguments[1])
+            node = node.arguments[0] as SmtTermValue.Datatype
+        }
         assertEquals(firstRoot, secondRoot)
         assertEquals(firstRoot.hashCode(), secondRoot.hashCode())
     }

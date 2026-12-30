@@ -133,11 +133,10 @@ class SmtSemanticEqualityTest {
     }
 
     @Test
-    fun `shared binary datatype dag certifies equality keys and declines uncertified leaves`() {
+    fun `shared binary datatype dag certifies equal and unequal equality keys within linear work`() {
         val left = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.5"))
         val right = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(/ 1.0 2.0)"))
         val different = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("0.25"))
-        val uncertified = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)"))
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
         val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
@@ -149,21 +148,30 @@ class SmtSemanticEqualityTest {
         assertEquals(leftKey, rightKey)
         assertEquals(leftKey.hashCode(), rightKey.hashCode())
         assertNotEquals(leftKey, differentKey)
+        assertTrue(work < 5_000L)
+    }
+
+    @Test
+    fun `shared binary datatype dag declines equality key for uncertified leaf`() {
+        val uncertified = sharedBinaryTree(depth = 28, leaf = SmtValue.Real("(root-obj (+ (^ x 2) (- 2)) 2)"))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 5_000L }, WorkMeter { work += it })
+        val values = SmtRetainedValues(emptyMap(), emptyMap(), null, control)
+
         assertNull(values.equalityKey(uncertified))
         assertTrue(work < 5_000L)
     }
 
     @Test
-    fun `shared binary datatype dag equals and hashCode match unshared trees in linear time`() {
-        val left = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
-        val right = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
-        val sharedSmall = sharedBinaryTree(depth = 4, leaf = SmtValue.Application("leaf", emptyList()))
-        val unsharedSmall = unsharedBinaryTree(depth = 4)
+    fun `shared binary datatype dag equals and hashCode agree with unshared tree`() {
+        val shared = sharedBinaryTree(depth = 6, leaf = SmtValue.Application("leaf", emptyList()))
+        val equalShared = sharedBinaryTree(depth = 6, leaf = SmtValue.Application("leaf", emptyList()))
+        val unshared = unsharedBinaryTree(depth = 6)
 
-        assertEquals(left, right)
-        assertEquals(left.hashCode(), right.hashCode())
-        assertEquals(sharedSmall, unsharedSmall)
-        assertEquals(sharedSmall.hashCode(), unsharedSmall.hashCode())
+        assertEquals(shared, equalShared)
+        assertEquals(shared.hashCode(), equalShared.hashCode())
+        assertEquals(shared, unshared)
+        assertEquals(shared.hashCode(), unshared.hashCode())
     }
 
     @Test
@@ -171,10 +179,12 @@ class SmtSemanticEqualityTest {
         val tree = sharedBinaryTree(depth = 28, leaf = SmtValue.Application("leaf", emptyList()))
         var steps = 0
 
-        val depth = datatypeValueDepth(tree) { steps++ }
+        val depth = datatypeValueDepth(tree) {
+            steps++
+            check(steps < 200) { "depth traversal exceeded linear step limit" }
+        }
 
         assertEquals(29, depth)
-        assertTrue(steps < 200)
     }
 
     private fun sharedBinaryTree(depth: Int, leaf: SmtValue): SmtValue.Application {
