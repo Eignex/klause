@@ -44,7 +44,7 @@ internal class CutPool(
     private var activeSourcesIndexed = true
     private var portableGlobalsIndexed = false
     private val entries = ArrayList<Entry>()
-    private val unexportedGlobals = ArrayList<SourceCut>()
+    private var unexportedGlobalCount = 0
     private val cosineIndex = MutableIntLongMap()
     private var columnLayout: CutColumnLayout? = null
     private var projectionCandidates = 0
@@ -60,6 +60,7 @@ internal class CutPool(
         var inactiveCount: Int = 0,
     ) {
         var mappedOnce = false
+        var exported = false
         var preparation: SourceCutPreparation? = null
     }
 
@@ -130,15 +131,16 @@ internal class CutPool(
                 // The indexed global interval is unchanged by replacing its layout-only witness.
                 raw.source = source
                 raw.cut = cut
+                raw.exported = false
                 index(raw)
-                if (source.provenance.global && origin == NO_ORIGIN) unexportedGlobals.add(source)
+                if (isPendingExport(raw)) unexportedGlobalCount++
                 return false
             }
         }
         val entry = Entry(cut, source, origin)
         entries.add(entry)
         index(entry)
-        if (source != null && source.provenance.global && origin == NO_ORIGIN) unexportedGlobals.add(source)
+        if (isPendingExport(entry)) unexportedGlobalCount++
         observe(family, "ADMISSION", if (cut == null) "DORMANT" else "ADMITTED")
         return true
     }
@@ -322,14 +324,22 @@ internal class CutPool(
         observe(CutFamily.UNSPECIFIED, "PROJECTION_LAYOUT", "RETIRED")
     }
 
+    private fun isPendingExport(entry: Entry): Boolean =
+        !entry.exported && entry.origin == NO_ORIGIN && entry.source?.provenance?.global == true
+
     fun exportGlobalCuts(): List<SharedCut> = entries.mapNotNull { entry ->
         entry.source?.takeIf { it.provenance.global }?.let { SharedCut(it) }
     }
 
     fun drainNewGlobalCuts(): List<SharedCut> {
-        if (unexportedGlobals.isEmpty()) return emptyList()
-        val exported = List(unexportedGlobals.size) { SharedCut(unexportedGlobals[it]) }
-        unexportedGlobals.clear()
+        if (unexportedGlobalCount == 0) return emptyList()
+        val exported = ArrayList<SharedCut>(unexportedGlobalCount)
+        for (entry in entries) {
+            if (!isPendingExport(entry)) continue
+            entry.exported = true
+            exported.add(SharedCut(checkNotNull(entry.source)))
+        }
+        unexportedGlobalCount = 0
         return exported
     }
 
@@ -361,6 +371,7 @@ internal class CutPool(
         val retired = entries.removeAll {
             (it.inactiveCount >= maxConsecutiveInactive).also { retired ->
                 if (retired) {
+                    if (isPendingExport(it)) unexportedGlobalCount--
                     releasePreparation(it)
                     observe(it.source?.family ?: it.cut?.family ?: CutFamily.UNSPECIFIED,
                         "RETIREMENT", "INACTIVE")
@@ -376,6 +387,7 @@ internal class CutPool(
         entries.sortByDescending { it.activity }
         while (entries.size > limit) {
             val entry = entries.removeAt(entries.size - 1)
+            if (isPendingExport(entry)) unexportedGlobalCount--
             releasePreparation(entry)
             observe(entry.source?.family ?: entry.cut?.family ?: CutFamily.UNSPECIFIED, "RETIREMENT", "CAPACITY")
         }

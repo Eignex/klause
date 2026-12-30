@@ -130,4 +130,14 @@ class SharedCutPoolTest {
         assertEquals(2, localA.exportGlobalCuts().size)
         assertEquals(2, pool.drainSince(0).cuts.size)
     }
+
+    @Test
+    fun `evicting an unexported global cut should not retain it for later export`() {
+        val r = relax(LinearObjective(intCoefficients = longArrayOf(1, 1, 1)))
+        val local = CutPool(maxCuts = 1)
+        local.add(Cut(intArrayOf(r.intColOf[0], r.intColOf[1]), longArrayOf(1, 1), Relation.LE, 2, global = true), r)
+        local.retainMostActive(limit = 0)
+
+        assertTrue(local.drainNewGlobalCuts().isEmpty())
+    }
 }

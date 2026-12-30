@@ -219,9 +219,9 @@ internal class SharedClausePool(
         val clause = store.clause(index)
         val lbd = clause.lbd
         if (lbd < 0) return BUCKET_NEG_LBD
-        if (lbd >= FAST_LBD_BUCKETS) return BUCKET_OVERFLOW
-        val len = lengthOf(clause).coerceIn(0, FAST_LEN_BUCKETS - 1)
-        return BUCKET_FAST_BASE + (lbd shl FAST_LEN_SHIFT) + len
+        if (lbd >= CLAUSE_COMPACT_FAST_LBD_BUCKETS) return BUCKET_OVERFLOW
+        val len = lengthOf(clause).coerceIn(0, CLAUSE_COMPACT_FAST_LEN_BUCKETS - 1)
+        return BUCKET_FAST_BASE + lbd * CLAUSE_COMPACT_FAST_LEN_BUCKETS + len
     }
 
     private fun selectFromMixedBucket(cutBucket: Int, count: Int, need: Int, budget: Budget): BooleanArray {
@@ -407,15 +407,13 @@ internal class SharedClausePool(
         private const val BUCKET_GLOBAL = 0
         private const val BUCKET_NEG_LBD = 1
         private const val BUCKET_FAST_BASE = 2
-        private const val FAST_LBD_BUCKETS = 16
-        private const val FAST_LEN_SHIFT = 4
-        private const val FAST_LEN_BUCKETS = 1 shl FAST_LEN_SHIFT
-        private const val BUCKET_OVERFLOW = BUCKET_FAST_BASE + FAST_LBD_BUCKETS * FAST_LEN_BUCKETS
+        private const val BUCKET_OVERFLOW =
+            BUCKET_FAST_BASE + CLAUSE_COMPACT_FAST_LBD_BUCKETS * CLAUSE_COMPACT_FAST_LEN_BUCKETS
         private const val COMPACT_BUCKETS = BUCKET_OVERFLOW + 1
 
         private fun isExactBucket(bucket: Int): Boolean =
             bucket in BUCKET_FAST_BASE until BUCKET_OVERFLOW &&
-                ((bucket - BUCKET_FAST_BASE) and (FAST_LEN_BUCKETS - 1)) < FAST_LEN_BUCKETS - 1
+                ((bucket - BUCKET_FAST_BASE) % CLAUSE_COMPACT_FAST_LEN_BUCKETS) < CLAUSE_COMPACT_FAST_LEN_BUCKETS - 1
 
         private fun firstIndexAfter(seqs: LongArray, size: Int, cursor: Long): Int {
             if (cursor < seqs[0]) return 0

@@ -1391,28 +1391,46 @@ class Portfolio(
 
         private fun claim(lane: Int): PortfolioClaim? {
             var pending: MutableList<DetachedHandle<H>>? = null
-            val claimed = locked {
-                if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
-                for (decision in scheduler.retirements()) {
-                    val detached = retire(decision.arm, decision.cause)
-                    if (detached != null) {
-                        (pending ?: ArrayList<DetachedHandle<H>>(1).also { pending = it }).add(detached)
+            var claimed: PortfolioClaim? = null
+            var primaryFailure: Throwable? = null
+            try {
+                claimed = locked {
+                    if (scheduler.workLimitReached || activeTurn?.paused(nodeBudget) == true) return@locked null
+                    for (decision in scheduler.retirements()) {
+                        val detached = retire(decision.arm, decision.cause)
+                        if (detached != null) {
+                            (pending ?: ArrayList<DetachedHandle<H>>(1).also { pending = it }).add(detached)
+                        }
                     }
+                    if (remaining == 0) return@locked null
+                    val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget)) ?: return@locked null
+                    claim.decisionsBefore = nodeBudget?.spent ?: 0L
+                    busy[claim.arm] = true
+                    diagnostics?.onEvent?.invoke(
+                        PortfolioEvent.Selected(claim.segment, claim.arm, workers[claim.arm].label, claim.sliceWork),
+                    )
+                    claim
                 }
-                if (remaining == 0) return@locked null
-                val claim = scheduler.claim(lane, activeTurn?.cap(nodeBudget)) ?: return@locked null
-                claim.decisionsBefore = nodeBudget?.spent ?: 0L
-                busy[claim.arm] = true
-                diagnostics?.onEvent?.invoke(PortfolioEvent.Selected(claim.segment, claim.arm,
-                    workers[claim.arm].label, claim.sliceWork))
-                claim
-            }
-            if (pending != null) {
-                try {
-                    disposeDetached(pending)
-                } catch (failure: Throwable) {
-                    if (claimed != null) locked { busy[claimed.arm] = false }
-                    throw failure
+            } catch (caught: Throwable) {
+                primaryFailure = caught
+                throw caught
+            } finally {
+                val disposals = pending
+                if (disposals != null) {
+                    if (primaryFailure != null) {
+                        try {
+                            disposeDetached(disposals)
+                        } catch (disposalFailure: Throwable) {
+                            primaryFailure.suppressSafely(disposalFailure)
+                        }
+                    } else {
+                        try {
+                            disposeDetached(disposals)
+                        } catch (disposalFailure: Throwable) {
+                            if (claimed != null) locked { busy[claimed.arm] = false }
+                            throw disposalFailure
+                        }
+                    }
                 }
             }
             return claimed

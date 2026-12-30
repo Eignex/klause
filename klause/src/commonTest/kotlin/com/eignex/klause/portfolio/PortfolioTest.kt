@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
+import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intProblem
@@ -151,7 +152,7 @@ class PortfolioTest {
             portfolioHandle = portfolio.openMinimize(ExecutionControl.Never) { improvement ->
                 // Reading stats acquires Schedule.lock; PlatformMutex asserts non-reentrancy under -ea.
                 portfolioHandle.stats
-                observed.add(improvement.result.objective)
+                observed.add(checkNotNull(improvement.result.objectiveValue))
             }
             portfolioHandle.use {
                 it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {} ?: it.finish()
@@ -223,5 +224,37 @@ class PortfolioTest {
 
         assertTrue(retiredClosed.load())
         assertTrue(reseedClosed.load())
+    }
+
+    @Test
+    fun `diagnostic failure during claim should still dispose retired handles`() {
+        class DiagnosticFailure : RuntimeException()
+        val firstWitnessHandle = object : SlicedSearch() {
+            override val work: Long get() = sliceCount.toLong()
+            override fun advance(slice: Slice): MinimizeResult? {
+                if (sliceCount == 1) slice.publish(10.0)
+                return null
+            }
+        }
+        val peerHandle = object : SlicedSearch() {
+            override fun advance(slice: Slice): MinimizeResult? = null
+        }
+        val firstWitness = trackingWorker("first", 0, firstWitnessHandle).also {
+            it.family = ArmFamily.LocalSearch
+            it.firstWitnessOnly = true
+        }
+        val peer = trackingWorker("peer", 1, peerHandle)
+        var selectedCount = 0
+        val diagnostics = PortfolioDiagnostics(100) { event ->
+            if (event is PortfolioEvent.Selected && ++selectedCount == 2) throw DiagnosticFailure()
+        }
+
+        assertFailsWith<DiagnosticFailure> {
+            Portfolio.thompson(listOf(firstWitness, peer), baseSliceWork = 1, diagnostics = diagnostics).use {
+                it.minimize()
+            }
+        }
+
+        assertEquals(1, firstWitnessHandle.closes)
     }
 }
