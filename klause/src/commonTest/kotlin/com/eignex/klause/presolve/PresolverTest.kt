@@ -603,24 +603,33 @@ class PresolverTest {
         assertTrue(noSatElimRes.problem.factors.isNotEmpty())
     }
 
-    private fun clausalAmoFactors(): List<Clause> = listOf(
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false))),
-        Clause(intArrayOf(Lit.make(0, false), Lit.make(3, false))),
-        Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
-        Clause(intArrayOf(Lit.make(1, false), Lit.make(3, false))),
-        Clause(intArrayOf(Lit.make(2, false), Lit.make(3, false))),
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(4, true))),
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(4, false))),
-        Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))),
-        Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true), Lit.make(4, false))),
-        Clause(intArrayOf(Lit.make(0, true), Lit.make(3, true), Lit.make(5, true))),
-        Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(5, false))),
-    )
+    // Four disjoint size-4 AMO cliques paired with asymmetric permutation clauses so every variable
+    // stays unforced, non-symmetric, and above BVE/BCE thresholds while leaving 4 cliques for AMO merge.
+    private fun clausalAmoFactors(): List<Clause> = buildList {
+        for (group in 0 until 4) {
+            val base = group * 4
+            for (i in 0 until 4) {
+                for (j in i + 1 until 4) {
+                    add(Clause(intArrayOf(Lit.make(base + i, false), Lit.make(base + j, false))))
+                }
+            }
+        }
+        val perms = listOf(
+            intArrayOf(0, 1, 2, 3), intArrayOf(0, 2, 3, 1), intArrayOf(0, 3, 1, 2),
+            intArrayOf(1, 0, 3, 2), intArrayOf(1, 2, 0, 3), intArrayOf(1, 3, 2, 0),
+            intArrayOf(2, 0, 1, 3), intArrayOf(2, 1, 3, 0), intArrayOf(2, 3, 0, 1),
+            intArrayOf(3, 0, 2, 1), intArrayOf(3, 1, 0, 2), intArrayOf(3, 2, 1, 0),
+            intArrayOf(0, 1, 3, 2), intArrayOf(0, 2, 1, 3), intArrayOf(1, 0, 2, 3),
+            intArrayOf(0, 3, 2, 1),
+        )
+        for (p in perms) {
+            add(Clause(IntArray(4) { g -> Lit.make(g * 4 + p[g], true) }))
+        }
+    }
 
     @Test
     fun `default clausal satisfaction should retain Sat profile and native SAT eligibility`() {
-        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors())
+        val problem = Problem(16, 0, emptyArray(), clausalAmoFactors())
 
         val outcome = PresolvePipeline.run(
             problem,
@@ -637,7 +646,7 @@ class PresolverTest {
 
     @Test
     fun `explicit amo-clique or aggressive presolve should still merge clausal cliques`() {
-        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors())
+        val problem = Problem(16, 0, emptyArray(), clausalAmoFactors())
 
         for (spec in listOf("default,+amo-clique", "aggressive")) {
             val reduced = Presolver.runSource(problem, PresolveConfig.parse(spec)).problem
@@ -649,18 +658,18 @@ class PresolverTest {
     @Test
     fun `nonclausal problems should still merge at-most-one cliques under default presolve`() {
         val pb = Problem(
-            6,
+            16,
             0,
             emptyArray(),
             clausalAmoFactors() + PseudoBoolean(
                 longArrayOf(2, 2, 1),
-                intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(0, true)),
+                intArrayOf(Lit.make(0, true), Lit.make(4, true), Lit.make(8, true)),
                 PbOp.GE,
                 3,
             ),
         )
         val cp = Problem(
-            6,
+            16,
             2,
             arrayOf(IntDomain(0, 5), IntDomain(0, 5)),
             clausalAmoFactors() + Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 4),
@@ -681,7 +690,7 @@ class PresolverTest {
             PbOp.LE,
             5,
         )
-        val problem = Problem(6, 0, emptyArray(), clausalAmoFactors() + redundantPb)
+        val problem = Problem(16, 0, emptyArray(), clausalAmoFactors() + redundantPb)
 
         val reduced = Presolver.runSource(
             problem,
