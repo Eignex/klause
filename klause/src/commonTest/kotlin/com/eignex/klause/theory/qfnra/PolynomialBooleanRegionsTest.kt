@@ -311,7 +311,8 @@ class PolynomialBooleanRegionsTest {
     fun `an indeterminate numeric region withholds source exhaustion`() {
         val source = unprobedSource(
             "(declare-const b Bool) " +
-                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)) (and b (> x0 0) (< x0 0))))",
+                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) " +
+                "(= (+ (* x1 x1) (- (* 3 x0 x1)) (* 2 x0 x0)) 5)) (and b (> x0 0) (< x0 0))))",
         )
 
         val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
@@ -325,7 +326,8 @@ class PolynomialBooleanRegionsTest {
     fun `a refused first region permits a later checked numeric witness`() {
         val source = unprobedSource(
             "(declare-const b Bool) " +
-                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)) (and b (= x0 3))))",
+                "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) " +
+                "(= (+ (* x1 x1) (- (* 3 x0 x1)) (* 2 x0 x0)) 5)) (and b (= x0 3))))",
         )
 
         val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
@@ -429,7 +431,8 @@ class PolynomialBooleanRegionsTest {
     @Test
     fun `retracted Boolean pins restore the guarded projection family`() {
         val source = unprobedSource(
-            "(declare-const b Bool) (assert (or b (and (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1))))",
+            "(declare-const b Bool) (assert (or b (and (= (+ (* x0 x0) (* x1 x1)) 1) " +
+                "(= (+ (* x1 x1) (- (* 3 x0 x1)) (* 2 x0 x0)) 5))))",
         )
 
         source.invocation(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))).use { invocation ->

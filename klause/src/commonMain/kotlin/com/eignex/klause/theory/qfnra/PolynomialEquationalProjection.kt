@@ -9,6 +9,7 @@ internal class PolynomialEquationalProjection(
     val variable: Int,
     val replacement: Polynomial,
     val equation: Polynomial,
+    val slot: Int = -1,
 )
 
 internal fun equationalSection(
@@ -61,7 +62,7 @@ internal class SectionPivot(
         return other.pivot.variable.compareTo(pivot.variable)
     }
 
-    fun section(arithmetic: PolynomialArithmetic): PolynomialEquationalProjection {
+    fun section(arithmetic: PolynomialArithmetic, slot: Int = -1): PolynomialEquationalProjection {
         val remainder = ArrayList<PolynomialTerm>()
         for (term in polynomial.terms) {
             arithmetic.step()
@@ -69,6 +70,6 @@ internal class SectionPivot(
         }
         // A nonzero rational coefficient makes the section total, including singular base points.
         val replacement = arithmetic.scale(Polynomial.of(remainder), pivot.term.coefficient.reciprocal().negated())
-        return PolynomialEquationalProjection(pivot.variable, replacement, polynomial)
+        return PolynomialEquationalProjection(pivot.variable, replacement, polynomial, slot)
     }
 }

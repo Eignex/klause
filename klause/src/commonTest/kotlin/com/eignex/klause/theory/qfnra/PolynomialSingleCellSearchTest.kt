@@ -347,6 +347,264 @@ class PolynomialSingleCellSearchTest {
         assertEquals(BigFraction.ZERO, point[1]?.rational)
     }
 
+    @Test
+    fun `repeated independent components across Boolean regions reuse cached component outcomes`() {
+        val shared = "(>= (+ (* x0 x0) (* x1 x1)) 5) (<= (+ (* x0 x0) (* x1 x1)) 6)"
+        val fewRegions = unprobedSource(
+            "(assert (and $shared " +
+                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
+                "(and (>= x2 4) (<= x2 5) (>= x2 6)))))",
+        ).solve()
+        val manyRegions = unprobedSource(
+            "(assert (and $shared " +
+                "(or (and (>= x2 1) (<= x2 2) (>= x2 3)) " +
+                "(and (>= x2 4) (<= x2 5) (>= x2 6)) " +
+                "(and (>= x2 7) (<= x2 8) (>= x2 9)) " +
+                "(and (>= x2 10) (<= x2 11) (>= x2 12)))))",
+        ).solve()
+
+        val fewUnsat = assertIs<QfNraResult.Unsatisfiable>(fewRegions)
+        val manyUnsat = assertIs<QfNraResult.Unsatisfiable>(manyRegions)
+        val fewLifted = assertNotNull(fewUnsat.stats.liftedCells)
+        val manyLifted = assertNotNull(manyUnsat.stats.liftedCells)
+        assertTrue(fewLifted > 0L)
+        assertEquals(fewLifted, manyLifted)
+    }
+
+    @Test
+    fun `conflict core survives integer tightening and affine reduction across Boolean splits`() {
+        val core = "(> x0 0) (or (= x1 (+ x0 1)) (= x1 (+ x0 2))) (= (* x0 x1) 5)"
+        val twoSource = unprobedSource("(assert (and $core (or (>= (+ x0 x2) 0) (>= (- x2 x0) 0))))")
+        val fourSource = unprobedSource(
+            "(assert (and $core (or (>= (+ x0 x2) 0) (>= (- x2 x0) 0)) " +
+                "(or (>= (+ x0 x3) 0) (>= (- x3 x0) 0))))",
+        )
+        val params = QfNraParams(witnessWork = 0)
+        val twoQuery = QfNraQuery(
+            twoSource.formula, twoSource.boolCount, twoSource.realCount, params, PolynomialCondition(),
+            integerCoordinates = setOf(0, 1, 2),
+        )
+        var twoBranches: QfNraResult? = null
+        while (twoBranches == null) twoBranches = twoQuery.next()
+        val fourQuery = QfNraQuery(
+            fourSource.formula, fourSource.boolCount, fourSource.realCount, params, PolynomialCondition(),
+            integerCoordinates = setOf(0, 1, 2, 3),
+        )
+        var fourBranches: QfNraResult? = null
+        while (fourBranches == null) fourBranches = fourQuery.next()
+
+        val twoUnsat = assertIs<QfNraResult.Unsatisfiable>(twoBranches)
+        val fourUnsat = assertIs<QfNraResult.Unsatisfiable>(fourBranches)
+        val twoRegions = assertNotNull(twoUnsat.stats.booleanTheoryRegions)
+        val fourRegions = assertNotNull(fourUnsat.stats.booleanTheoryRegions)
+        assertTrue(twoRegions > 0L)
+        assertEquals(twoRegions, fourRegions)
+    }
+
+    @Test
+    fun `quadratic discriminant projection isolates feasible region below vanishing leading coefficient boundary`() {
+        // (x0 + 1)*x1^2 + 2*x1 + 1 < 0 with -1 < x0 <= 1 and x0^3 + 2 > 0 (keeps x0 at level 0 under Brown's order):
+        // infeasible at x0 = 0 and x0 = 1, feasible on (-1, 0) where disc = -4*x0 > 0; dropping disc falsely refutes.
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val lead = arithmetic.add(x0, Polynomial.ONE)
+        val quad = arithmetic.add(
+            arithmetic.add(
+                arithmetic.multiply(lead, arithmetic.power(x1, 2)),
+                arithmetic.multiply(constant(2), x1),
+            ),
+            Polynomial.ONE,
+        )
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.add(x0, Polynomial.ONE), PolynomialRelation.GT),
+            PolynomialAtom(arithmetic.subtract(Polynomial.ONE, x0), PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.add(arithmetic.power(x0, 3), constant(2)), PolynomialRelation.GT),
+            PolynomialAtom(quad, PolynomialRelation.LT),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, searchAlgebraic, work, emptyMap(),
+        ).complete()
+
+        val point = assertNotNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+        assertTrue(searchAlgebraic.sign(assertNotNull(point[0])) < 0)
+        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+    }
+
+    @Test
+    fun `quadratic discriminant division refutes positive quadratic with non monomial leading coefficient`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val lead = arithmetic.add(arithmetic.power(x0, 4), Polynomial.ONE)
+        val quad = arithmetic.add(
+            arithmetic.add(arithmetic.multiply(lead, arithmetic.power(x1, 2)), x1),
+            Polynomial.ONE,
+        )
+        val atoms = listOf(PolynomialAtom(quad, PolynomialRelation.LE))
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+    }
+
+    @Test
+    fun `section projection omits redundant leading coefficient when resultant is nonzero`() {
+        // maxDeg(x0) = 2 > maxDeg(x1) = 1 places x0 at level 0 and x1 at level 1 under Brown's order.
+        // At x0 = 0, x1 = x0 + 1 fails both inequalities; (x0^2 - 4)*x1 - 5 has ldcf root 2 strictly inside (-inf, r),
+        // so omitting ldcf when res != 0 matches the constant-lead projection and lifted-cell counts.
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x0Sq = arithmetic.power(x0, 2)
+        val eq = PolynomialAtom(arithmetic.subtract(x1, arithmetic.add(x0, Polynomial.ONE)), PolynomialRelation.EQ)
+        val nonNeg = PolynomialAtom(x0, PolynomialRelation.GE)
+        val vanishingLead = PolynomialAtom(
+            arithmetic.subtract(
+                arithmetic.multiply(arithmetic.subtract(x0Sq, constant(4)), x1),
+                constant(5),
+            ),
+            PolynomialRelation.GT,
+        )
+        val constantLead = PolynomialAtom(
+            arithmetic.subtract(arithmetic.add(x1, x0Sq), constant(10)),
+            PolynomialRelation.GT,
+        )
+
+        fun runDirect(atoms: List<PolynomialAtom>): Pair<PolynomialSingleCellSearch, QfNraWork> {
+            val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+            val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+            val work = QfNraWork(QfNraParams())
+            val searchArithmetic = PolynomialArithmetic(work)
+            val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+            val outcome = prepareSingleCellCadSearch(
+                formula, region, 2, searchArithmetic, searchAlgebraic, work, emptyMap(),
+            ).complete()
+            val point = assertNotNull(outcome.point)
+            for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+            return outcome to work
+        }
+
+        val (_, vanishingWork) = runDirect(listOf(nonNeg, eq, vanishingLead))
+        val (_, constantWork) = runDirect(listOf(nonNeg, eq, constantLead))
+
+        assertTrue(vanishingWork.projectedPolynomials > 0L)
+        assertEquals(constantWork.projectedPolynomials, vanishingWork.projectedPolynomials)
+        assertEquals(constantWork.liftedCells, vanishingWork.liftedCells)
+    }
+
+    @Test
+    fun `section projection without redundant leading coefficient refutes coupled conflict`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val circle = arithmetic.subtract(
+            arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)),
+            Polynomial.ONE,
+        )
+        val bound = arithmetic.subtract(
+            arithmetic.add(
+                arithmetic.multiply(x0, arithmetic.power(x1, 2)),
+                arithmetic.power(x0, 2),
+            ),
+            constant(3),
+        )
+        val atoms = listOf(
+            PolynomialAtom(circle, PolynomialRelation.EQ),
+            PolynomialAtom(bound, PolynomialRelation.GT),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+    }
+
+    @Test
+    fun `multi level guard tower reuse refutes coupled three variable system`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val sphere = arithmetic.subtract(
+            arithmetic.add(arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)), arithmetic.power(x2, 2)),
+            Polynomial.ONE,
+        )
+        val plane = arithmetic.subtract(arithmetic.add(arithmetic.add(x0, x1), x2), constant(2))
+        val atoms = listOf(
+            PolynomialAtom(sphere, PolynomialRelation.LE),
+            PolynomialAtom(plane, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 3, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+
+        assertNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+    }
+
+    @Test
+    fun `multi level guard tower reuse finds witness after backtracking across three levels`() {
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val sphere = arithmetic.subtract(
+            arithmetic.add(arithmetic.add(arithmetic.power(x0, 2), arithmetic.power(x1, 2)), arithmetic.power(x2, 2)),
+            constant(4),
+        )
+        val plane = arithmetic.subtract(arithmetic.add(arithmetic.add(x0, x1), x2), constant(3))
+        val atoms = listOf(
+            PolynomialAtom(sphere, PolynomialRelation.LE),
+            PolynomialAtom(plane, PolynomialRelation.GE),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 3, searchArithmetic, searchAlgebraic, work, emptyMap(),
+        ).complete()
+
+        val point = assertNotNull(outcome.point)
+        assertTrue(work.projectedPolynomials > 0L)
+        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+    }
+
+    @Test
+    fun `guard check validates lower delineability guard before higher dependent roots`() {
+        // Single conjunction whose first branch (x0 = 1, x1 = 0, x2 = 0) conflicts at x3 and learns a level-2 cell
+        // guarded by x0 > 0 and x1 in (-sqrt(x0), sqrt(x0)). Backtracking to x0 = -1 makes x1^2 - x0 root-free,
+        // so ascending guard validation must reject the x0 > 0 guard before indexing x1^2 - x0 roots.
+        val sat = unprobedSource(
+            "(assert (and (>= x0 (- 2)) (<= x0 2) (distinct x0 0) (<= (* x0 x0) 4) " +
+                "(<= (* 2 x1 x1) 1) (<= x2 0) (> x3 0) (< x3 (+ (* x1 x1) (- x0) x2))))",
+        ).satisfyingAssignment()
+
+        assertTrue(algebraic.sign(sat.realValue(0)) < 0)
+    }
+
     private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {
         val formula = PolynomialFormula.conjunction(atoms, arithmetic)
         val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
