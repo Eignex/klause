@@ -14,6 +14,8 @@ internal class HallReasonScratch {
         if (lit != Lit.NONE && seen.add(lit)) literals.add(lit)
     }
 
+    operator fun contains(lit: Int): Boolean = lit in seen
+
     fun clear() {
         values.clear()
         literals.clear()

@@ -225,4 +225,76 @@ class AffineDistinctPropagatorTest {
 
         assertEquals(Outcome.DEDUCTION, outcome)
     }
+
+    @Test
+    fun `affine fixed owner exclusions should collapse across Hall sets with dense holes`() {
+        val n = 12
+        val offsets = LongArray(n) { it.toLong() }
+        val factor = translatedDistinct(*offsets)
+        val problem = Problem(0, n, Array(n) { IntDomain(0, n - 1L) }, arrayOf(factor))
+        val state = recordingState(problem, level = 1)
+        state.currentFactor = 0
+        val propagator = state.factorAt(0)
+        // Fix 6 variables at 10 so translated values 10..15 carve 6 shared interior holes in vars 6..8.
+        for (i in 0 until 6) check(state.setInt(i, 10L))
+        check(propagator.propagate(state, 0))
+        // Confine variables 6 and 7 to translated values {9, 16} (source {3, 10} and {2, 9}) across those 6 holes.
+        state.currentLevel = 2
+        check(state.tightenIntMin(6, 3L) && state.tightenIntMax(6, 10L))
+        check(state.tightenIntMin(7, 2L) && state.tightenIntMax(7, 9L))
+
+        assertTrue(propagator.propagate(state, 0))
+        assertFalse(1L in state.intDomains[8])
+        assertFalse(8L in state.intDomains[8])
+        val reason = requireNotNull(state.reasonOf(state.holeReasonFor(8, 8L)))
+        // 6 shared fixed-owner literals + 4 bound literals on vars 6..7, never 12 separate hole atoms.
+        assertTrue(reason.size <= 10, "expected collapsed affine Hall reason, got ${reason.size} literals")
+    }
+
+    @Test
+    fun `collapsed affine fixed owner hall reasons should stay sound on dense holes`() {
+        val problem = Problem(0, 5, Array(5) { IntDomain(0, 4L) }, arrayOf(translatedDistinct(0, 1, 2, 3, 4)))
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "affine dense hole Hall") { s ->
+            s.setInt(0, 4L) && s.setInt(1, 4L) &&
+                s.factorAt(0).propagate(s, 0) &&
+                s.tightenIntMin(2, 1L) && s.tightenIntMax(3, 3L)
+        }
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `free reachable diagonal affine fixing should skip row rebuild while preserving GAC`() {
+        val n = 24
+        val factor = translatedDistinct(*LongArray(n) { it.toLong() })
+        val problem = Problem(0, n, Array(n) { IntDomain(0, n - 1L) }, arrayOf(factor))
+        val incState = recordingState(problem, level = 1)
+        incState.currentFactor = 0
+        val propagator = incState.factorAt(0)
+        check(propagator.propagate(incState, 0))
+
+        // Fix one queen to a value that forces a broken match on the diagonal while leaving ample free diagonals.
+        check(incState.setInt(0, 5L))
+        val workBefore = incState.work
+        assertTrue(propagator.propagate(incState, 0))
+        val fastWork = incState.work - workBefore
+
+        val rebuildState = recordingState(problem, level = 1)
+        rebuildState.currentFactor = 0
+        check(rebuildState.setInt(0, 5L))
+        val rebuildBefore = rebuildState.work
+        assertTrue(rebuildState.factorAt(0).propagate(rebuildState, 0))
+        val rebuildWork = rebuildState.work - rebuildBefore
+
+        assertTrue(
+            fastWork < rebuildWork / 2L,
+            "expected fast free-reachable delta ($fastWork) << rebuild ($rebuildWork)",
+        )
+
+        // Follow up with a genuine affine Hall set on the same state to confirm GAC still triggers.
+        check(incState.tightenIntMin(10, 4L) && incState.tightenIntMax(10, 5L))
+        check(incState.tightenIntMin(11, 3L) && incState.tightenIntMax(11, 4L))
+        assertTrue(propagator.propagate(incState, 0))
+        assertFalse(2L in incState.intDomains[12])
+        assertFalse(3L in incState.intDomains[12])
+    }
 }

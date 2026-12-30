@@ -16,6 +16,7 @@ import com.eignex.klause.propagation.factor.global.internals.reginFilter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
 internal class AllDifferentPropagator(
@@ -95,14 +96,25 @@ internal class AllDifferentPropagator(
         val premises = presencePremises(state)
         val singles = cache.newlyFixed(state, filteredVars)
         if (!singles.isEmpty()) {
+            val initialSingles = singles.size
             val conflict = filterFixed(state, filteredVars, singles, premises)
             if (conflict != null) {
                 cache.conflict = AllDifferentConflict.Hall(conflict)
                 return false
             }
-            if (singles.size == filteredVars.size) return true
+            if (initialSingles == filteredVars.size) {
+                cache.recordFixpoint(state, filteredVars)
+                return true
+            }
         }
-        val conflict = reginFilter(state, filteredVars, exceptValues, cache, premises)
+        val conflict = reginFilter(
+            state,
+            filteredVars,
+            exceptValues,
+            cache,
+            premises,
+            fixedExcluded = exceptValues.isEmpty(),
+        )
         if (conflict != null) {
             cache.conflict = conflict
             return false
@@ -110,14 +122,23 @@ internal class AllDifferentPropagator(
         return true
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun filterFixed(
         state: PropagationState,
         active: IntArray,
         singles: IntArrayList,
         premises: IntArray,
     ): IntArray? {
-        // A whole batch can become present at once. Index its owners so even an
-        // entirely fixed constraint takes one pass to check for duplicates.
+        // Cache each fixed owner's single-literal reason so peer exclusions share one array and collapse in HallHoles.
+        val reasonCache = MutableIntObjectMap<IntArray>()
+        fun reasonFor(owner: Int): IntArray? {
+            val cached = reasonCache[owner]
+            if (cached != null) return if (cached === NO_FIXED_REASON) null else cached
+            val built = hallReason(state, intArrayOf(owner), premises)
+            reasonCache.put(owner, built ?: NO_FIXED_REASON)
+            return built
+        }
+
         val owners = if (singles.size > 1) MutableLongIntMap() else null
         if (owners != null) {
             for (variable in active) {
@@ -130,34 +151,99 @@ internal class AllDifferentPropagator(
             }
             if (singles.size == active.size) return null
         }
-        for (i in active.indices) {
-            val target = active[i]
-            val domain = state.intDomains[target]
-            if (owners != null) {
-                if (domain.isFixed) continue
-                val span = domain.spanOrNull(singles.size.toLong())
-                if (span != null) {
-                    span.forEachValue { value ->
-                        state.finiteWork.check()
-                        val owner = owners.getOrDefault(value, -1)
-                        if (owner >= 0 &&
-                            !state.excludeIntValue(target, value, hallReason(state, intArrayOf(owner), premises))
-                        ) return intArrayOf(owner, target)
-                    }
-                    continue
-                }
+
+        var head = 0
+        if (owners != null) {
+            val initialCount = singles.size
+            for (i in active.indices) {
+                val target = active[i]
+                if (state.intDomains[target].isFixed) continue
+                val conflict = filterTargetAgainstBatch(
+                    state, active, singles, initialCount, i, target, owners, ::reasonFor,
+                )
+                if (conflict != null) return conflict
+                val newlyFixedConflict = recordFixedTarget(state, target, i, owners, singles)
+                if (newlyFixedConflict != null) return newlyFixedConflict
             }
-            for (k in 0 until singles.size) {
-                state.finiteWork.check()
-                val row = singles[k]
-                val owner = active[row]
-                val value = state.intDomains[owner].min
-                if (i == row || value in exceptValues || value !in domain) continue
-                if (domain.isFixed ||
-                    !state.excludeIntValue(target, value, hallReason(state, intArrayOf(owner), premises))
-                ) return intArrayOf(owner, target)
+            head = initialCount
+        }
+
+        // Cascade newly fixed variables so chains of forced assignments settle in O(n) before Regin matching runs.
+        while (head < singles.size) {
+            val row = singles[head++]
+            val owner = active[row]
+            val value = state.intDomains[owner].min
+            if (value in exceptValues) continue
+            val reason = reasonFor(owner)
+            for (i in active.indices) {
+                state.checkFiniteWork()
+                if (i == row) continue
+                val target = active[i]
+                val domain = state.intDomains[target]
+                if (value !in domain) continue
+                if (domain.isFixed || !state.excludeIntValue(target, value, reason)) {
+                    return intArrayOf(owner, target)
+                }
+                val newlyFixedConflict = recordFixedTarget(state, target, i, owners, singles)
+                if (newlyFixedConflict != null) return newlyFixedConflict
             }
         }
         return null
     }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun filterTargetAgainstBatch(
+        state: PropagationState,
+        active: IntArray,
+        singles: IntArrayList,
+        initialCount: Int,
+        rowIndex: Int,
+        target: Int,
+        owners: MutableLongIntMap,
+        reasonFor: (Int) -> IntArray?,
+    ): IntArray? {
+        val domain = state.intDomains[target]
+        val span = domain.spanOrNull(initialCount.toLong())
+        if (span != null) {
+            span.forEachValue { value ->
+                state.finiteWork.check()
+                val owner = owners.getOrDefault(value, -1)
+                if (owner >= 0 && !state.excludeIntValue(target, value, reasonFor(owner))) {
+                    return intArrayOf(owner, target)
+                }
+            }
+            return null
+        }
+        for (k in 0 until initialCount) {
+            state.finiteWork.check()
+            val row = singles[k]
+            val owner = active[row]
+            val value = state.intDomains[owner].min
+            if (rowIndex == row || value in exceptValues || value !in state.intDomains[target]) continue
+            if (state.intDomains[target].isFixed || !state.excludeIntValue(target, value, reasonFor(owner))) {
+                return intArrayOf(owner, target)
+            }
+        }
+        return null
+    }
+
+    private fun recordFixedTarget(
+        state: PropagationState,
+        target: Int,
+        rowIndex: Int,
+        owners: MutableLongIntMap?,
+        singles: IntArrayList,
+    ): IntArray? {
+        val after = state.intDomains[target]
+        if (!after.isFixed) return null
+        if (owners != null && after.min !in exceptValues) {
+            val other = owners.getOrDefault(after.min, -1)
+            if (other >= 0) return intArrayOf(other, target)
+            owners.put(after.min, target)
+        }
+        singles.add(rowIndex)
+        return null
+    }
 }
+
+private val NO_FIXED_REASON = IntArray(0)

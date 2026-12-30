@@ -6,6 +6,7 @@ import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_ENTRIES
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_NODES
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_TARJAN_NODES
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
@@ -35,6 +36,7 @@ internal fun interface ReginDeletionMirror {
 //
 // Antecedents come from `hallReason` over the sharp Hall set, citing bounds and holes as
 // `collectHoleAndBoundAntecedents` does, so learned clauses stay sound under holes.
+@Suppress("LongParameterList")
 internal fun reginFilter(
     state: PropagationState,
     filteredVars: IntArray,
@@ -43,6 +45,7 @@ internal fun reginFilter(
     premises: IntArray = emptyIntArray(),
     tag: Int = 0,
     mirror: ReginDeletionMirror? = null,
+    fixedExcluded: Boolean = false,
 ): AllDifferentConflict? {
     val n = filteredVars.size
     if (n < 2) return null
@@ -58,12 +61,15 @@ internal fun reginFilter(
     }
 
     if (cache.fixpointHolds(state, filteredVars)) return null
-    return reginIncremental(state, filteredVars, cache, premises, mirror)?.let(AllDifferentConflict::Hall)
+    val hall = reginIncremental(state, filteredVars, cache, premises, mirror, fixedExcluded)
+    return hall?.let(AllDifferentConflict::Hall)
 }
 
 internal interface ReginValueIndex {
     val size: Int
     fun idFor(row: Int, source: Long): Int
+    fun findId(row: Int, source: Long): Int
+    fun sourceValueForRowOrNull(row: Int, vid: Int): Long? = null
 }
 
 // Excepted values have private nodes per position. No other row can compete for them.
@@ -71,6 +77,11 @@ internal class ExceptValueIndex(private val except: LongHashSet) : ReginValueInd
     private val shared = ValueIds()
     private val privateIds = MutableIntObjectMap<MutableLongIntMap>()
     override val size: Int get() = shared.valueOfId.size
+
+    override fun findId(row: Int, source: Long): Int {
+        if (source !in except) return shared.find(source)
+        return privateIds[row]?.getOrDefault(source, -1) ?: -1
+    }
 
     override fun idFor(row: Int, source: Long): Int {
         if (source !in except) return shared.idFor(source)
@@ -82,6 +93,12 @@ internal class ExceptValueIndex(private val except: LongHashSet) : ReginValueInd
         shared.valueOfId.add(source)
         return next
     }
+
+    override fun sourceValueForRowOrNull(row: Int, vid: Int): Long? {
+        val raw = shared.valueOfId[vid]
+        if (raw !in except) return raw
+        return if (privateIds[row]?.getOrDefault(raw, -1) == vid) raw else null
+    }
 }
 
 internal class ReginCache(
@@ -89,9 +106,28 @@ internal class ReginCache(
     val affineReason: ((PropagationState, IntArray) -> IntArray?)? = null,
 ) {
     private val ids = ValueIds()
+    private var compactInitialized = false
     private val size: Int get() = index?.size ?: ids.valueOfId.size
 
     fun idFor(row: Int, value: Long): Int = index?.idFor(row, value) ?: ids.idFor(value)
+
+    fun findId(row: Int, value: Long): Int = index?.findId(row, value) ?: ids.find(value)
+
+    fun sourceValueForRowOrNull(row: Int, vid: Int): Long? =
+        if (index == null) ids.valueOfId[vid] else index.sourceValueForRowOrNull(row, vid)
+
+    private fun ensureCompactIds(state: PropagationState, vars: IntArray) {
+        if (index != null || compactInitialized || vars.isEmpty()) return
+        compactInitialized = true
+        var lo = Long.MAX_VALUE
+        var hi = Long.MIN_VALUE
+        for (v in vars) {
+            val root = state.rootDomains[v]
+            if (root.min < lo) lo = root.min
+            if (root.max > hi) hi = root.max
+        }
+        ids.initCompact(lo, hi)
+    }
 
     private var lastVars: IntArray? = null
     private var lastDoms: Array<IntDomain?> = emptyArray()
@@ -149,6 +185,7 @@ internal class ReginCache(
     }
 
     fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
+        ensureCompactIds(state, vars)
         val old = rows
         if (old != null && old.holds(state, vars)) return old.advance(state, this)
         // Layer distances depend on every edge. Completed matches can still seed
@@ -162,6 +199,13 @@ internal class ReginCache(
         val fresh = ReginRows(state, vars)
         rows = fresh
         return fresh.advance(state, this)
+    }
+
+    fun existingIncremental(vars: IntArray): ReginIncrementalState? {
+        val cur = inc ?: return null
+        if (cur.valid.value == 0) return null
+        if (cur.vars !== vars && !cur.vars.contentEquals(vars)) return null
+        return cur
     }
 
     fun aliasesChanged(state: PropagationState): Boolean {
@@ -252,10 +296,24 @@ private class ReginRows(state: PropagationState, val vars: IntArray) {
     }
 
     fun advance(state: PropagationState, cache: ReginCache): Array<IntArray> {
+        val unlimited = state.workLimit == Long.MAX_VALUE
         while (row < vars.size) {
             val domain = domains[row]
             if (values[row].isEmpty()) {
-                values[row] = IntArray(domain.values.size)
+                val span = domain.values
+                if (unlimited && span.size <= Long.SIZE_BITS) {
+                    val count = span.size
+                    state.finiteWork.check(count)
+                    val ids = IntArray(count)
+                    var idx = 0
+                    val r = row
+                    span.forEachValue { v -> ids[idx++] = cache.idFor(r, v) }
+                    state.work += count.toLong()
+                    values[r] = ids
+                    row = r + 1
+                    continue
+                }
+                values[row] = IntArray(span.size)
                 source = domain.min
                 filling = true
             } else if (!filling) {
