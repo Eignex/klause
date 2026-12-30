@@ -205,6 +205,7 @@ class DifferenceEngineTest {
             RealDifferenceEdge(2, 0, BigFraction.ZERO, strict = false),
             RealDifferenceEdge(0, 2, BigFraction.ZERO, strict = false),
             RealDifferenceEdge(2, 3, BigFraction.ZERO, strict = false),
+            RealDifferenceEdge(3, 2, BigFraction.ZERO, strict = false),
         )
         val (fragment, engine) = engineOf(edges)
         val n0 = fragment.nodeOf(0)
@@ -225,10 +226,17 @@ class DifferenceEngineTest {
         assertTrue(engine.sameZeroReducedScc(n0, n2))
         assertFalse(engine.sameZeroReducedScc(n0, n3))
 
-        val external = engine.activateEdge(4, 1, ExecutionControl.Never)
-        assertEquals(DifferenceActivation.Consistent.Tight, external)
+        val toSink = engine.activateEdge(4, 1, ExecutionControl.Never)
+        assertEquals(DifferenceActivation.Consistent.OrderedTight, toSink)
+        assertTrue(engine.ensureZeroReducedScc(metered))
+        assertEquals(0L, work)
+        assertFalse(engine.sameZeroReducedScc(n0, n3))
+
+        val closing = engine.activateEdge(5, 1, ExecutionControl.Never)
+        assertEquals(DifferenceActivation.Consistent.Tight, closing)
         assertTrue(engine.ensureZeroReducedScc(metered))
         assertTrue(work > 0L)
+        assertTrue(engine.sameZeroReducedScc(n0, n3))
     }
 
     @Test

@@ -168,7 +168,8 @@ internal class LongDifferenceLane(
     potentialEps: LongArray,
     val potential: LongArray,
 ) : DifferenceLane(strict, potentialEps) {
-    private var weights = scale.edgeWeights
+    internal var weights = scale.edgeWeights
+        private set
     private val denominator = scale.denominator
     private var disequalityBounds = scale.disequalityBounds
     private var reduced = 0L
