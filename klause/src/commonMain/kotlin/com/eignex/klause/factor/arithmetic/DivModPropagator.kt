@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.util.numbers.BIG_ONE
@@ -126,17 +127,46 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
     }
 
     private fun filterTuples(state: PropagationState, factorId: Int, reason: IntArray?): Boolean {
-        val cached = state.refPayload[factorId] as? DivModSupports
-        val supports = if (cached != null && cached.covers(state)) cached else {
-            val available = DIV_MOD_MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)
-            DivModSupports(relation, state, available).also {
-                if (it.retained) {
-                    state.refPayload[factorId] = it
-                    state.divModSupportCells += it.storageCells - (cached?.storageCells ?: 0)
-                }
+        val hasSlot = factorId in 0 until state.totalFactorCount
+        val slot = if (hasSlot) state.refPayload[factorId] as? DivModSlot else null
+        val supports = selectSupports(state, factorId, hasSlot, slot)
+        return try {
+            val ok = supports.propagate(state, reason, DIV_MOD_MAX_PAIRS)
+            if (!supports.retained) slot?.clearTransient()
+            ok
+        } catch (stop: FinitePropagationInterrupted) {
+            if (hasSlot && !supports.retained) {
+                val target = slot ?: DivModSlot().also { state.refPayload[factorId] = it }
+                target.parkTransient(state, supports)
+            }
+            throw stop
+        }
+    }
+
+    private fun selectSupports(
+        state: PropagationState,
+        factorId: Int,
+        hasSlot: Boolean,
+        slot: DivModSlot?,
+    ): DivModSupports {
+        val transient = slot?.pending
+        if (transient != null && transient.covers(state)) return transient
+        if (transient != null) slot.clearTransient()
+        val cached = slot?.cached
+        if (cached != null && cached.covers(state)) return cached
+        if (state.work >= state.workLimit) throw FinitePropagationInterrupted()
+        val available = if (hasSlot) {
+            DIV_MOD_MAX_CACHED_CELLS - state.divModSupportCells + (cached?.storageCells ?: 0)
+        } else {
+            0
+        }
+        return DivModSupports(relation, state, available).also {
+            if (hasSlot && it.retained) {
+                val target = slot ?: DivModSlot().also { created -> state.refPayload[factorId] = created }
+                target.cached = it
+                state.divModSupportCells += it.storageCells - (cached?.storageCells ?: 0)
             }
         }
-        return supports.filter(state, reason, DIV_MOD_MAX_PAIRS)
     }
 
     private fun tighten(state: PropagationState, variable: Int, lower: BigInt, upper: BigInt,
