@@ -623,46 +623,42 @@ internal class KnapsackCoverSeparator : CutSeparator {
                 val g = groupOf[positions[t]]
                 groupCount.put(g, groupCount.getOrDefault(g, 0) + 1)
             }
-            minWeight = gubMinWeight(positions, coefficients, weights, groupOf, rhsInt, excludeGroup = -1, work)
-            if (coverCount < k) {
-                val nonCover = IntArrayList(k - coverCount)
-                for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
-                work.visit(nonCover.size.toLong() * searchCost(nonCover.size))
-                val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
-                    weights[nonCover[right]].compareTo(weights[nonCover[left]])
-                }
-                for (position in nonCoverOrder) {
-                    work.visit()
-                    val candidate = nonCover[position]
-                    val cap = b - weights[candidate]
-                    val candGroup = groupOf[candidate]
-                    val sharesGroup = groupCount.getOrDefault(candGroup, 0) > 0
-                    val best = if (cap < 0L) {
-                        0L
-                    } else if (sharesGroup) {
+            var dp = gubMinWeight(positions, coefficients, weights, groupOf, rhsInt, excludeGroup = -1, work)
+            val nonCover = IntArrayList(k - coverCount)
+            for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
+            work.visit(nonCover.size.toLong() * searchCost(nonCover.size))
+            val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
+                weights[nonCover[right]].compareTo(weights[nonCover[left]])
+            }
+            for (position in nonCoverOrder) {
+                work.visit()
+                val candidate = nonCover[position]
+                val cap = b - weights[candidate]
+                val candGroup = groupOf[candidate]
+                val sharesGroup = groupCount.getOrDefault(candGroup, 0) > 0
+                val best = when {
+                    cap < 0L -> 0L
+                    sharesGroup -> {
                         // Selecting `candidate` forces all other items in its AMO clique to zero.
                         val filtered = gubMinWeight(
                             positions, coefficients, weights, groupOf, rhsInt, excludeGroup = candGroup, work,
                         )
                         maxValueUnder(filtered, cap)
-                    } else {
-                        maxValueUnder(minWeight, cap)
                     }
-                    val alpha = rhs - best
-                    if (alpha > 0L) {
-                        positions.add(candidate)
-                        coefficients.add(alpha)
-                        groupCount.put(candGroup, groupCount.getOrDefault(candGroup, 0) + 1)
-                        if (sharesGroup) {
-                            minWeight = gubMinWeight(
-                                positions, coefficients, weights, groupOf, rhsInt, excludeGroup = -1, work,
-                            )
-                        } else {
-                            updateMinWeightSingleton(minWeight, weights[candidate], alpha.toInt(), work)
-                        }
-                    }
+                    else -> maxValueUnder(dp, cap)
+                }
+                val alpha = rhs - best
+                if (alpha <= 0L) continue
+                positions.add(candidate)
+                coefficients.add(alpha)
+                groupCount.put(candGroup, groupCount.getOrDefault(candGroup, 0) + 1)
+                if (sharesGroup) {
+                    dp = gubMinWeight(positions, coefficients, weights, groupOf, rhsInt, excludeGroup = -1, work)
+                } else {
+                    updateMinWeightSingleton(dp, weights[candidate], alpha.toInt(), work)
                 }
             }
+            minWeight = dp
         }
         return LiftedCover(positions, coefficients, rhs, minWeight)
     }
