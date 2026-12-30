@@ -106,9 +106,8 @@ internal class DifferencePathScratch(size: Int) {
     @Suppress("ReturnCount")
     fun pathTo(node: Int, source: IntArray, stop: ExecutionControl = ExecutionControl.Never): IntArray? {
         if (completion != DifferencePathCompletion.Completed || !settled(node)) return null
-        val accounting = stop.accounting
-        accounting?.charge(predecessor.size.toLong())
         if (stop()) return null
+        val accounting = stop.accounting
         val path = IntArrayList()
         var current = node
         while (current != origin) {

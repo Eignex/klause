@@ -4,7 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StrongComponentScratch
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.labelStrongComponents
+import com.eignex.klause.util.resumeStrongComponents
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -118,7 +118,7 @@ internal class DifferenceEngine private constructor(
         if (result is DifferenceActivation.Consistent) {
             linkActive(edge, level)
             // A slack edge or a tight edge inside one known zero-reduced SCC preserves the component labels.
-            if (result == DifferenceActivation.Consistent.Tight) sccValid = false
+            if (result == DifferenceActivation.Consistent.Tight) invalidateScc()
         }
         return result
     }
@@ -218,28 +218,32 @@ internal class DifferenceEngine private constructor(
     @Suppress("ReturnCount")
     fun ensureZeroReducedScc(stop: ExecutionControl): Boolean {
         if (sccValid) return true
+        if (stop()) return false
         val tarjan = components ?: StrongComponentScratch(numNodes).also {
             components = it
             sccId = IntArray(numNodes)
         }
         val accounting = stop.accounting
-        labelStrongComponents(
+        val count = resumeStrongComponents(
             numNodes, tarjan, sccId,
-            root = {
-                accounting?.charge(1)
-                if (stop()) return false
-            },
+            stop = { stop() },
+            root = { accounting?.charge(1) },
             first = { node -> activeHead[node] },
             next = { _, edge -> activeNext[edge] },
             target = { node, edge ->
                 accounting?.charge(1)
-                if (stop()) return false
                 val head = target[edge]
                 if (lane.isTight(edge, node, head, accounting)) head else -1
             },
         )
+        if (count < 0) return false
         sccValid = true
         return true
+    }
+
+    private fun invalidateScc() {
+        sccValid = false
+        components?.clear()
     }
 
     fun sameZeroReducedScc(s: Int, t: Int): Boolean = s == t || (sccValid && sccId[s] == sccId[t])
@@ -507,7 +511,7 @@ internal class DifferenceEngine private constructor(
         activePrev[edge] = -1
         activeNext[edge] = -1
         active[edge] = false
-        sccValid = false
+        invalidateScc()
     }
 
     internal companion object {

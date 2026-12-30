@@ -399,4 +399,77 @@ class DifferenceEngineTest {
         assertNull(paths.pathTo(engine.source[2], engine.source))
         assertTrue(work >= 3L)
     }
+
+    @Test
+    fun `interrupted zero reduced scc walk resumes across short grants`() {
+        val length = 256
+        val edges = List(length) { i ->
+            RealDifferenceEdge(i, i + 1, BigFraction.ZERO, strict = false)
+        }
+        val (fragment, engine) = engineOf(edges)
+        for (i in edges.indices) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+
+        var calls = 0
+        var done = false
+        while (!done && calls < 16) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 64L }, WorkMeter { work += it })
+            calls++
+            done = engine.ensureZeroReducedScc(grant)
+        }
+
+        assertTrue(done)
+        assertTrue(calls > 1)
+        assertFalse(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
+    }
+
+    @Test
+    fun `activating a tight edge invalidates a paused zero reduced scc walk`() {
+        val length = 64
+        val edges = buildList {
+            for (i in 0 until length) {
+                add(RealDifferenceEdge(i, i + 1, BigFraction.ZERO, strict = false))
+            }
+            add(RealDifferenceEdge(length, 0, BigFraction.ZERO, strict = false))
+        }
+        val (fragment, engine) = engineOf(edges)
+        for (i in 0 until length) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+        var work = 0L
+        val pause = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
+        assertFalse(engine.ensureZeroReducedScc(pause))
+
+        assertEquals(
+            DifferenceActivation.Consistent.Tight,
+            engine.activateEdge(length, 1, ExecutionControl.Never),
+        )
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertTrue(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
+    }
+
+    @Test
+    fun `retracting an edge invalidates a paused zero reduced scc walk`() {
+        val length = 64
+        val edges = buildList {
+            for (i in 0 until length) {
+                add(RealDifferenceEdge(i, i + 1, BigFraction.ZERO, strict = false))
+            }
+            add(RealDifferenceEdge(length, 0, BigFraction.ZERO, strict = false))
+        }
+        val (fragment, engine) = engineOf(edges)
+        for (i in 0 until length) {
+            assertIs<DifferenceActivation.Consistent>(engine.activateEdge(i, 0, ExecutionControl.Never))
+        }
+        assertIs<DifferenceActivation.Consistent>(engine.activateEdge(length, 1, ExecutionControl.Never))
+        var work = 0L
+        val pause = ExecutionControl(Cancellation { work >= 16L }, WorkMeter { work += it })
+        assertFalse(engine.ensureZeroReducedScc(pause))
+
+        engine.retractTo(0)
+        assertTrue(engine.ensureZeroReducedScc(ExecutionControl.Never))
+        assertFalse(engine.sameZeroReducedScc(fragment.nodeOf(0), fragment.nodeOf(length)))
+    }
 }

@@ -189,4 +189,71 @@ class DifferencePropagationComponentTest {
 
         assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, slice, imply))
     }
+
+    @Test
+    fun `short work grants finish component walk during disequality propagation`() {
+        val length = 256
+        val diseqGuard = Lit.make(0, true)
+        val edges = List(length) { i ->
+            RealDifferenceEdge(i, i + 1, BigFraction.ZERO)
+        }
+        val fragment = RealDifferenceFragment(
+            edges,
+            listOf(RealDifferenceDisequality(0, length, BigFraction.ONE, guard = diseqGuard)),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = IntArray(1) { 1 }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        trail.add(0)
+        values[0] = LIRA_TRUE
+
+        var result: ComponentResult = ComponentResult.Indeterminate
+        var calls = 0
+        while (result is ComponentResult.Indeterminate && calls < 32) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 64L }, WorkMeter { work += it })
+            calls++
+            result = graph.propagate(trail, values, levels, session, grant, null)
+        }
+
+        assertIs<ComponentResult.Consistent>(result)
+        assertTrue(calls > 1)
+    }
+
+    @Test
+    fun `guard implication over a short cycle fits a short grant on a large graph`() {
+        val nodeCount = 4096
+        val guard = Lit.make(0, true)
+        val edges = listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ofLong(-2L)),
+            RealDifferenceEdge(1, 2, BigFraction.ofLong(-3L)),
+            RealDifferenceEdge(2, 0, BigFraction.ofLong(4L), guard = guard),
+        )
+        val fragment = RealDifferenceFragment(edges, extraNodes = IntArray(nodeCount) { it })
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = IntArray(1) { 1 }
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+        val implied = IntArrayList()
+        val imply: (Int, SearchExplanation) -> ComponentResult = { lit, _ ->
+            implied.add(lit)
+            ComponentResult.Consistent
+        }
+        var work = 0L
+        val grant = ExecutionControl(Cancellation { work >= 64L }, WorkMeter { work += it })
+
+        val result = graph.propagate(trail, values, levels, session, grant, imply)
+
+        assertIs<ComponentResult.Consistent>(result)
+        assertContentEquals(intArrayOf(Lit.negate(guard)), implied.toIntArray())
+    }
 }
