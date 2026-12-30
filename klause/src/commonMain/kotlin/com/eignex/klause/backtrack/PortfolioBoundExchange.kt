@@ -5,6 +5,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.stats.SharingChannel
+import com.eignex.klause.util.floorDouble
 import kotlin.math.ceil
 import kotlin.time.TimeSource
 
@@ -37,7 +38,7 @@ internal class PortfolioBoundExchange(
         val obj = singleObj?.takeIf { it.ascending } ?: return@timed
         if (session.decisionLevel != 0) return@timed
         // A root floor derived after a gap prune bounds only the points below that prune's cutoff.
-        val floor = minOf(session.intDomain(obj.varId).min.toDouble(), gapFloor())
+        val floor = minOf(session.intDomain(obj.varId).min.floorDouble(), gapFloor())
         if (floor > lastPublishedFloor) {
             lastPublishedFloor = floor
             sink(floor)

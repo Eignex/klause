@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
-import kotlin.math.nextDown
 
 // Exact Lagrangian bound from candidate duals, projected down to a finite Double. Inputs are read from the
 // authoritative Long or binary view: Long models use bounded integer multipliers, Double models binary duals in the
@@ -124,10 +124,7 @@ internal fun LpModel.exactObjectiveLowerBoundCeil(y: DoubleArray, observer: LpCe
     }
 
 // Past 2⁵³ widening rounds to nearest; a lower bound that grew in the conversion would be unsound.
-internal fun lowerBoundAsDouble(v: Long): Double {
-    val d = v.toDouble()
-    return if (d == Long.MAX_VALUE.toDouble() || d.toLong() > v) d.nextDown() else d
-}
+internal fun lowerBoundAsDouble(v: Long): Double = v.floorDouble()
 
 // The smallest `Long` has no negation and widens to the power of two above zero.
 internal fun upperBoundAsDouble(v: Long): Double = -lowerBoundAsDouble(-v)
