@@ -6,6 +6,7 @@ import com.eignex.klause.arithmetic.difference.RealDifferenceFragment
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -320,6 +321,7 @@ class DifferencePropagationComponentTest {
         )
         assertEquals(0, implied.size)
 
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(forwardGuard)))
         trail.add(0)
         values[0] = LIRA_TRUE
         assertIs<ComponentResult.Consistent>(
