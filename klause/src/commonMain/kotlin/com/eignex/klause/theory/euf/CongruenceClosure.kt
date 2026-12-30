@@ -306,12 +306,27 @@ internal class CongruenceClosure {
     fun explainEquality(a: Int, b: Int, charge: (Long) -> Unit = {}): IntArray? {
         if (rep[a] != rep[b]) return null
         if (a == b) return IntArray(0)
+        val ancestor = lowestCommonAncestor(a, b, charge)
+        val direct = when {
+            ancestor == a && proofParent[b] == a -> proofEdgeLiteral[b]
+            ancestor == b && proofParent[a] == b -> proofEdgeLiteral[a]
+            else -> -1
+        }
+        if (direct >= 0) {
+            charge(1L)
+            return intArrayOf(direct xor 1)
+        }
+        return explainPaths(a, b, ancestor, charge)
+    }
+
+    private fun explainPaths(a: Int, b: Int, ancestor: Int, charge: (Long) -> Unit): IntArray {
         val result = IntHashSet()
         val explainedPairs = LongHashSet()
         val workA = IntArrayList()
         val workB = IntArrayList()
-        workA.add(a)
-        workB.add(b)
+        explainedPairs.add(unorderedPair(a, b))
+        collectPathReasons(a, ancestor, result, workA, workB, charge)
+        collectPathReasons(b, ancestor, result, workA, workB, charge)
         var head = 0
         while (head < workA.size) {
             val x = workA[head]
