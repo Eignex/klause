@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.result.SolveResult
@@ -225,18 +226,23 @@ class SmtOpeningTurnTest {
     }
 
     @Test
-    fun `opening turn should reserve almost all of a shared node budget for the portfolio`() {
-        val script = "${pigeonScript(pigeons = 6, holes = 5)} (check-sat)"
-        val budget = NodeBudget(500L)
-        var remainingAtHandoff = -1L
+    fun `opening turn should count lowering and propagation work against a shared node budget share`() {
+        val budget = NodeBudget(100L)
+        val live = SmtLiveSession(
+            SmtSessionScript { stop ->
+                stop.charge(10L * PROPAGATION_WORK_PER_NODE)
+                SExprReader("(declare-const x Int) (assert (< 2 x 4))").readAll()
+            },
+            nodeBudget = budget,
+        )
 
-        val replies = repliesTo(script, SmtIncrementalQueryControls(nodeBudget = budget)) {
-            remainingAtHandoff = budget.limit - budget.spent
-            SmtSessionResult("unsat")
+        live.use {
+            it.takeOpeningTurn(SmtIncrementalQueryControls(nodeBudget = budget))
+
+            assertTrue(it.isResumable)
+            assertFalse(it.isSettled)
+            assertEquals(0L, budget.spent)
         }
-
-        assertEquals(listOf("unsat"), replies)
-        assertTrue(remainingAtHandoff >= 490L, "expected >= 490 nodes left for portfolio, got $remainingAtHandoff")
     }
 
     @Test
