@@ -15,6 +15,7 @@ internal class ExplainedLearnedConflict(
         // under active query assumptions; refute the query root instead of resuming a stuck state.
         if (explanation.literals.all(session::isFalseLiteral)) {
             session.recordQueryRootConflict(explanation)
+            if (session.decisionLevel == 0) session.recordRootConflict(ComponentResult.Conflict(explanation))
             return SearchLearnedConflictResult.Chronological
         }
         return when (val propagated = session.propagate()) {
