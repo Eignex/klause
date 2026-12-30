@@ -19,4 +19,5 @@ internal const val MAX_OBJECTIVE_ERROR: Double = 1e-9
 // and the share of it (1/10) that caps the slack the row is granted beyond that margin so binary64 rounding
 // cannot turn a strict inequality into a non-strict one.
 internal val STRICT_REAL_MARGIN: BigFraction = BigFraction.of(1L, 1_000_000L)
-internal val STRICT_MARGIN_SLACK_SHARE: MeasuredReal = MeasuredReal.of(BigFraction.of(1L, 10L))
+internal val STRICT_MARGIN_SLACK_FRACTION: BigFraction = BigFraction.of(1L, 10L)
+internal val STRICT_MARGIN_SLACK_SHARE: MeasuredReal = MeasuredReal.of(STRICT_MARGIN_SLACK_FRACTION)

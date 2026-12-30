@@ -100,4 +100,40 @@ class OznParserTest {
             OznParser(OznLexer("output [show(1e999)];").tokenize()).parse()
         }
     }
+
+    @Test
+    fun `indexed comprehensions and indexed array literals should parse`() {
+        val source = """
+            output [
+                show([i : i * 10 | i in 2..3]),
+                " ",
+                show([(i, j) : i + j | i in 1..2, j in 10..11]),
+                " ",
+                show([0 : 5, 1 : 6][0])
+            ];
+        """.trimIndent()
+
+        val items = OznParser(OznLexer(source).tokenize()).parse()
+
+        assertEquals("[20, 30] [|11, 12|12, 13|] 5\n", OznEvaluator(items).render(emptyMap()))
+    }
+
+    @Test
+    fun `overloaded enum function items with opt and type variable parameters should parse`() {
+        val source = """
+            output [_toString_Color(cs, true, false)];
+            function string : _toString_Color(array [${"$"}U] of opt Color: a, bool: dzn, bool: json) =
+                let {array [int] of opt Color: flat = array1d(a)} in
+                ("[" ++ join(", ", [_toString_Color(flat[i], dzn, json) | i in index_set(flat)])) ++ "]";
+            function string : _toString_Color(opt int: x, bool: dzn, bool: json) =
+                if occurs(x) then _names[deopt(x)] else "<>" endif;
+            set of int: Color = 1..2;
+            array [1..2] of string: _names = ["Red", "Blue"];
+            array [1..2] of int: cs = [1, 2];
+        """.trimIndent()
+
+        val items = OznParser(OznLexer(source).tokenize()).parse()
+
+        assertEquals("[Red, Blue]\n", OznEvaluator(items).render(emptyMap()))
+    }
 }

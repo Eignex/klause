@@ -11,6 +11,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -18,6 +19,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.absoluteRowSlack
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.toleranceRows
@@ -33,9 +35,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.booleanTruth
-import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
-import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.solver.validation.withMargin
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -231,7 +231,7 @@ internal class NumericalLinearModel private constructor(
     ) {
         val form = row.exactForm(realColumns)
         private val activator = row.activator
-        private val rounding = if (form.hasReals || !margin.isZero) null else IntegerRowRounding(form.ordered)
+        private val rounding = if (form.hasReals) null else IntegerRowRounding(form.ordered)
 
         fun active(value: (Int) -> Boolean): Boolean = activator == LinearRow.ALWAYS || value(activator)
 
@@ -240,8 +240,16 @@ internal class NumericalLinearModel private constructor(
             val comparison = form.comparison(active(truth), truth)
             val direction = side?.select(booleans)?.let { if (it == 0) LinearOp.LE else LinearOp.GE }
             if (rounding != null) return rounding.rowsInto(rows, comparison, direction)
-            val stated = if (margin.isZero) comparison else comparison.withMargin(margin)
-            stated.rowsInto(rows, direction, retainConstant = true)
+            val stated = when {
+                margin.isZero -> comparison
+                comparison.strict && (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE) ->
+                    comparison.withMargin(margin)
+                comparison.op == LinearOp.NE && direction != null ->
+                    ExactComparison(comparison.ordered, comparison.bound, direction, strict = true, hasReals = true)
+                        .withMargin(margin)
+                else -> comparison
+            }
+            stated.rowsInto(rows, if (stated.op == LinearOp.NE) direction else null, retainConstant = true)
         }
     }
 
@@ -303,9 +311,6 @@ internal class NumericalLinearModel private constructor(
                 } else null
                 if (form is LinearForm.Disjunction && form.rows.size > 1 && alternatives == null) return null
                 val rows = ArrayList<SelectedRow>()
-                val strictMargin = if (factor.statesStrictMargin(margin)) {
-                    strictRowMargin(margin, rowScale ?: return null, factorIndex)
-                } else BigFraction.ZERO
                 val activeScale = if (hasPositiveTolerance) rowScale ?: return null else null
                 val tolRowCount = if (activeScale != null) factor.toleranceRows.size else 0
                 for ((position, row) in form.rows.withIndex()) {
@@ -318,7 +323,10 @@ internal class NumericalLinearModel private constructor(
                     val exponent = if (activeScale != null && tolRowCount > 0) {
                         activeScale.exponent(factorIndex, if (position < tolRowCount) position else 0)
                     } else 0
-                    rows += SelectedRow(row, problem.numRealVars, side, strictMargin, exponent)
+                    val rowMargin = if (!margin.isZero && variables.reals.isNotEmpty()) {
+                        absoluteRowSlack(margin, exponent)
+                    } else BigFraction.ZERO
+                    rows += SelectedRow(row, problem.numRealVars, side, rowMargin, exponent)
                 }
                 groups += RowGroup(
                     rows, alternatives,

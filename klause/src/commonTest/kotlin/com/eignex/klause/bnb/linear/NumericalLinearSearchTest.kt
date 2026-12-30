@@ -8,7 +8,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.objective.LinearObjective
@@ -304,8 +303,8 @@ class NumericalLinearSearchTest {
     }
 
     @Test
-    fun `unattained strict infimum under zero optimality tolerance should remain bounded`() {
-        // min x s.t. x > 0 (reified false branch of x <= 0): infimum 0 is unattained, so no witness is optimal.
+    fun `reified strict real inequality under numerical semantics should attain strict margin optimum`() {
+        // min x s.t. x > 0 (reified false branch of x <= 0): numerical strict margin closes the row to x >= 1e-6.
         val factors = arrayOf<Factor>(
             Clause(intArrayOf(Lit.make(0, false))),
             realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0,
@@ -327,7 +326,7 @@ class NumericalLinearSearchTest {
             presolve = PresolveConfig.NONE,
         )
 
-        val bounded = assertIs<OpenTheoryOptimum.Bounded>(result)
-        assertEquals(TerminationReason.RepresentationDeclined, bounded.reason)
+        val optimal = assertIs<OpenTheoryOptimum.Optimal>(result)
+        assertEquals(1e-6, optimal.value.toDouble(), 1e-9)
     }
 }

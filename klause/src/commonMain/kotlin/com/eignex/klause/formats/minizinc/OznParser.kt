@@ -21,6 +21,8 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 is OznItem.VarDecl -> if (!declaredNames.add(item.name)) {
                     throw OznParseException("duplicate declaration of `${item.name}` at line ${peek().line}")
                 }
+
+                is OznItem.FunDecl -> Unit
             }
             items.add(item)
         }
@@ -31,6 +33,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
         val tk = peek()
         return when {
             tk.kind == OznTokenKind.KEYWORD && tk.text == "output" -> parseOutputItem()
+            tk.kind == OznTokenKind.KEYWORD && tk.text == "function" -> parseFunDecl()
             else -> parseVarDecl()
         }
     }
@@ -41,11 +44,44 @@ internal class OznParser(private val tokens: List<OznToken>) {
         return OznItem.Output(listOf(expr))
     }
 
-    private fun parseVarDecl(): OznItem.VarDecl {
-        if (peekKeyword("var") || peekKeyword("par")) advance()
-        parseType()
+    private fun parseFunDecl(): OznItem.FunDecl {
+        expectKeyword("function")
+        val returnType = parseType()
         expectPunct(":")
         val name = expectIdent()
+        expectPunct("(")
+        val params = ArrayList<OznParam>()
+        if (!peekPunct(")")) {
+            params.add(parseParam())
+            while (acceptPunct(",")) {
+                if (peekPunct(")")) break
+                params.add(parseParam())
+            }
+        }
+        expectPunct(")")
+        skipAnnotations()
+        val body = if (acceptPunct("=")) parseExpr() else null
+        return OznItem.FunDecl(name, params, body, returnType)
+    }
+
+    private fun parseParam(): OznParam {
+        val type = parseType()
+        expectPunct(":")
+        val name = expectIdent()
+        skipAnnotations()
+        return OznParam(name, type)
+    }
+
+    private fun parseVarDecl(): OznItem.VarDecl {
+        val type = parseType()
+        expectPunct(":")
+        val name = expectIdent()
+        skipAnnotations()
+        val init = if (acceptPunct("=")) parseExpr() else null
+        return OznItem.VarDecl(name, init, type)
+    }
+
+    private fun skipAnnotations() {
         while (peekPunct("::")) {
             val annotationLine = peek().line
             advance()
@@ -64,27 +100,53 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 if (depth != 0) throw OznParseException("unterminated annotation at line $annotationLine")
             }
         }
-        val init = if (acceptPunct("=")) parseExpr() else null
-        return OznItem.VarDecl(name, init)
     }
 
-    // Values come from initializers, so the declared type is consumed and discarded.
-    private fun parseType() {
-        if (acceptKeyword("array")) {
-            expectPunct("[")
-            parseExprs()
-            expectPunct("]")
-            expectKeyword("of")
-            parseType()
-            return
+    // Returns the declared type for function overload dispatch and numeric coercion.
+    private fun parseType(): OznType {
+        var isOpt = false
+        var isAny = false
+        while (true) {
+            when {
+                acceptKeyword("var") || acceptKeyword("par") -> Unit
+                acceptKeyword("opt") -> isOpt = true
+                acceptKeyword("any") -> isAny = true
+                else -> break
+            }
         }
-        if (acceptKeyword("set")) {
-            expectKeyword("of")
-            expectKeyword("int")
-            return
+        val base: OznType = when {
+            acceptKeyword("array") -> {
+                expectPunct("[")
+                val indices = parseExprs()
+                expectPunct("]")
+                expectKeyword("of")
+                val polyName = (indices.singleOrNull() as? OznExpr.Ident)
+                    ?.name
+                    ?.takeIf { it.startsWith("$") && !it.startsWith("$$") }
+                OznType.Array(
+                    element = parseType(),
+                    rank = if (polyName == null) indices.size else null,
+                    rankVar = polyName,
+                )
+            }
+            acceptKeyword("set") -> {
+                expectKeyword("of")
+                OznType.Set(parseType())
+            }
+            acceptKeyword("int") -> OznType.Int
+            acceptKeyword("float") -> OznType.Float
+            acceptKeyword("bool") -> OznType.Bool
+            acceptKeyword("string") -> OznType.String
+            else -> {
+                val expr = parseExpr()
+                when {
+                    expr is OznExpr.Ident && expr.name.startsWith("$") -> OznType.TypeVar(expr.name, allowOpt = isAny)
+                    isAny -> OznType.Any
+                    else -> OznType.Domain(expr)
+                }
+            }
         }
-        acceptKeyword("var") // tolerate `var int`
-        if (!acceptKeyword("int") && !acceptKeyword("bool") && !acceptKeyword("float")) parseExpr()
+        return if (isOpt) OznType.Opt(base) else base
     }
 
     private fun parseExpr(): OznExpr = parseLogical()
@@ -241,6 +303,11 @@ internal class OznParser(private val tokens: List<OznToken>) {
             }
 
             OznTokenKind.PUNCT -> when (t.text) {
+                "<>" -> {
+                    advance()
+                    OznExpr.AbsentLit
+                }
+
                 "(" -> {
                     advance()
                     val e = parseExpr()
@@ -292,12 +359,58 @@ internal class OznParser(private val tokens: List<OznToken>) {
     }
 
     private fun parseElementsOrComprehension(close: String, isSet: Boolean): OznExpr {
-        val first = parseExpr()
-        val result = if (acceptPunct("|")) {
-            OznExpr.Comprehension(first, parseGenerators(), isSet)
+        val tupleIndices = if (!isSet) tryParseTupleIndex() else null
+        return if (tupleIndices != null) {
+            parseIndexedRest(tupleIndices, parseExpr(), close)
         } else {
-            val elements = parseCommaSeparated(first) { parseExpr() }
-            if (isSet) OznExpr.SetLit(elements) else OznExpr.ArrayLit(elements)
+            val first = parseExpr()
+            if (!isSet && acceptPunct(":")) {
+                parseIndexedRest(listOf(first), parseExpr(), close)
+            } else {
+                val result = if (acceptPunct("|")) {
+                    OznExpr.Comprehension(first, parseGenerators(), isSet)
+                } else {
+                    val elements = parseCommaSeparated(first) { parseExpr() }
+                    if (isSet) OznExpr.SetLit(elements) else OznExpr.ArrayLit(elements)
+                }
+                expectPunct(close)
+                result
+            }
+        }
+    }
+
+    private fun tryParseTupleIndex(): List<OznExpr>? {
+        if (!peekPunct("(")) return null
+        val save = pos
+        advance()
+        val parsed = if (peekPunct(")")) {
+            null
+        } else {
+            try {
+                parseExprs().takeIf { acceptPunct(")") && acceptPunct(":") }
+            } catch (_: OznParseException) {
+                null
+            }
+        }
+        if (parsed == null) pos = save
+        return parsed
+    }
+
+    private fun parseIndexedRest(firstIndices: List<OznExpr>, firstValue: OznExpr, close: String): OznExpr {
+        val result = if (acceptPunct("|")) {
+            OznExpr.Comprehension(firstValue, parseGenerators(), isSet = false, indices = firstIndices)
+        } else {
+            val entries = ArrayList<Pair<List<OznExpr>, OznExpr>>()
+            entries.add(firstIndices to firstValue)
+            while (acceptPunct(",")) {
+                val idx = tryParseTupleIndex() ?: run {
+                    val single = parseExpr()
+                    expectPunct(":")
+                    listOf(single)
+                }
+                entries.add(idx to parseExpr())
+            }
+            OznExpr.IndexedArrayLit(entries)
         }
         expectPunct(close)
         return result

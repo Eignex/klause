@@ -56,10 +56,42 @@ internal class OznLexer(private val source: String) {
         val c = source[pos]
         return when {
             c == '"' -> stringLit(ln)
+            c == '\'' -> quotedIdent(ln)
+            c == '$' -> typeVarIdent(ln)
             c.isDigit() -> numberOrRange(ln)
             c.isLetter() || c == '_' -> identOrKeyword(ln)
             else -> punct(ln)
         }
+    }
+
+    private fun quotedIdent(ln: Int): OznToken {
+        require(source[pos] == '\'')
+        pos++
+        val sb = StringBuilder()
+        while (pos < source.length && source[pos] != '\'') {
+            val c = source[pos]
+            if (c == '\n') throw OznParseException("unterminated quoted identifier at line $ln")
+            if (c == '\\' && pos + 1 < source.length) {
+                sb.append(source[pos + 1])
+                pos += 2
+            } else {
+                sb.append(c)
+                pos++
+            }
+        }
+        if (pos >= source.length) throw OznParseException("unterminated quoted identifier at line $ln")
+        pos++
+        return OznToken(OznTokenKind.IDENT, sb.toString(), ln)
+    }
+
+    private fun typeVarIdent(ln: Int): OznToken {
+        val start = pos
+        while (pos < source.length && source[pos] == '$') pos++
+        if (pos >= source.length || !(source[pos].isLetter() || source[pos] == '_')) {
+            throw OznParseException("unexpected character `$` at line $ln")
+        }
+        while (pos < source.length && (source[pos].isLetterOrDigit() || source[pos] == '_')) pos++
+        return OznToken(OznTokenKind.IDENT, source.substring(start, pos), ln)
     }
 
     private fun stringLit(ln: Int): OznToken {
@@ -125,7 +157,8 @@ internal class OznLexer(private val source: String) {
         val kind = when (text) {
             "true", "false" -> OznTokenKind.BOOL
 
-            "output", "array", "set", "of", "var", "par", "int", "bool", "float", "string",
+            "output", "function", "array", "set", "of", "var", "par", "opt", "any",
+            "int", "bool", "float", "string",
             "if", "then", "elseif", "else", "endif", "in", "where", "let", "not", "xor",
             "union", "diff", "symdiff", "intersect", "subset", "superset",
             "div", "mod",
@@ -149,7 +182,7 @@ internal class OznLexer(private val source: String) {
         }
         if (pos + 1 < source.length) {
             val two = when (val pair = source.substring(pos, pos + 2)) {
-                "..", "==", "!=", "<=", ">=", "->", "<-", "++", "/\\", "\\/", "::" -> pair
+                "..", "==", "!=", "<=", ">=", "->", "<-", "++", "/\\", "\\/", "::", "<>" -> pair
                 else -> null
             }
             if (two != null) {

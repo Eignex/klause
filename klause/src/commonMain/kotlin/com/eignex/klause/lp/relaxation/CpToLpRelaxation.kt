@@ -398,7 +398,11 @@ internal class CpToLpRelaxation(
     // would fold a changing constant into the rhs and break the rhs-only rebind. Exact certificates keep
     // running on the per-node build.
     fun buildGatedResidual(cancellation: ExecutionControl = ExecutionControl.Never): LpRelaxation? {
-        if (!realResidual || problem.numIntVars > 0 || problem.factors.any { it is Product && it.isReal }) return null
+        if (!realResidual || problem.numIntVars > 0 ||
+            problem.factors.any {
+                (it is Product && it.isReal) || (it is Linear && it.isImplied && it.realVars.isNotEmpty())
+            }
+        ) return null
         return Assembler(RootDomains(problem), gated = true, cancellation = cancellation).assemble(emptyList())
     }
 

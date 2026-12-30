@@ -991,8 +991,8 @@ internal fun fixedRowHolds(
     val aboveUpper = row.hasUpper &&
         if (row.upperStrict) least >= hi else least > hi + slack(hi, source.upperDivisor)
     if (belowLower || aboveUpper) return false
-    val nominal = (!row.hasLower || if (row.lowerStrict) least > lo else least >= lo) &&
-        (!row.hasUpper || if (row.upperStrict) greatest < hi else greatest <= hi)
+    if ((row.hasLower && row.lowerStrict) || (row.hasUpper && row.upperStrict)) return null
+    val nominal = (!row.hasLower || least >= lo) && (!row.hasUpper || greatest <= hi)
     return if (nominal) true else null
 }
 

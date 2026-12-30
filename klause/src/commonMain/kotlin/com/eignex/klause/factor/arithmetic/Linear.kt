@@ -190,6 +190,22 @@ class Linear private constructor(
 
     internal fun toleranceRows(): List<LinearRow> = cachedForm.rowsForTolerance()
 
+    internal fun impliedNonStrictCopy(targetOp: LinearOp = this.op, lit: Int): Linear {
+        val floatStorage = checkNotNull(storage as? LinearStorage.Float64) {
+            "only a binary64 row keeps float storage"
+        }
+        val bound = checkNotNull(realConstants).bound
+        val accepted = LinearRowSet.comparison(targetOp, bound, strict = false)
+        return Linear(
+            boolLits,
+            vars,
+            realVars,
+            LinearStorage.Float64(floatStorage.discreteCoefficients, floatStorage.realCoefficients, accepted),
+            Reification.IMPLIED,
+            lit,
+        )
+    }
+
     private constructor(row: NormalizedExactRow) : this(
         row.boolLits, row.intVars, row.realVars, row.storage, row.reification, row.activatorLit,
     )

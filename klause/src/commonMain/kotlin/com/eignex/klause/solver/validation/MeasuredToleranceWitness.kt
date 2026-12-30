@@ -45,6 +45,7 @@ internal class MeasuredToleranceWitness(
 ) {
     private val absolute = policy.absolute.measured
     private val relative = policy.relative.measured
+    private val strictMargin = policy.strictMargin()
     private val readsRelative = relative.measuredSign() > 0
     private val relativeCoversAll = relative >= MeasuredReal.ONE
 
@@ -92,7 +93,7 @@ internal class MeasuredToleranceWitness(
             factor is Product && !factor.isInteger -> product(factor, exact)
             factor is Power && factor.base is Power.Coordinate.Real -> power(factor, exact)
             factor is RealFunction -> realFunction(factor, exact)
-            else -> return rows(id, factor, exact)
+            else -> return rows(id, factor, exact, applyStrictMargin = !strictMargin.isZero)
         }
         if (cancellation()) return Verification.Indeterminate("tolerance relation check cancelled")
         return when (holds) {
@@ -117,19 +118,24 @@ internal class MeasuredToleranceWitness(
         return if (holds) null else refuted("real factor $id refutes its strict margin")
     }
 
-    fun rows(id: Int, factor: Factor, exact: Boolean): Verification<Nothing, Nothing>? {
+    fun rows(
+        id: Int,
+        factor: Factor,
+        exact: Boolean,
+        applyStrictMargin: Boolean = !strictMargin.isZero && factor.variables.reals.isNotEmpty(),
+    ): Verification<Nothing, Nothing>? {
         unresolved = false
         val valid = if (factor is Linear && factor.isImplied) {
             val lit = factor.activatorLit
             !truth(lit) || factor.toleranceRows().withIndex()
-                .all { (index, row) -> holds(row, exponent(id, index), exact) }
+                .all { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
         } else when (val form = factor.linearForm) {
             is LinearForm.Conjunction -> {
                 val rows = if (factor is Linear) form.rowsForTolerance() else form.rows
-                rows.withIndex().all { (index, row) -> holds(row, exponent(id, index), exact) }
+                rows.withIndex().all { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
             }
             is LinearForm.Disjunction ->
-                form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index), exact) }
+                form.rows.withIndex().any { (index, row) -> holds(row, exponent(id, index), exact, applyStrictMargin) }
             is LinearForm.Relaxation, null ->
                 return Verification.Indeterminate("real factor $id has no complete witness checker")
         }
@@ -141,28 +147,65 @@ internal class MeasuredToleranceWitness(
 
     private fun truth(literal: Int): Boolean = Lit.evaluate(literal, point.boolValue(Lit.variable(literal)))
 
-    private fun holds(row: LinearRow, exponent: Int, exact: Boolean): Boolean {
+    private fun holds(row: LinearRow, exponent: Int, exact: Boolean, applyStrictMargin: Boolean): Boolean {
         if (cancellation.stoppedAfter(row.authoredSize.toLong() + 1L)) return false
         val active = row.activator == LinearRow.ALWAYS || point.boolValue(row.activator)
+        val op = if (active) row.relation else row.relation.complemented()
+        val strict = (row.strict == active) && (op == LinearOp.LE || op == LinearOp.GE)
         val measured = measure(row)
-        val difference = (measured.activity - measured.bound).settled(measured.scale)
-        if (active && row.readsSlack) {
-            val allowed = slack(measured.bound, measured.magnitude, exponent, exact)
-            return when (row.relation) {
-                LinearOp.LE -> covers(difference, allowed)
-                LinearOp.GE -> covers(-difference, allowed)
-                LinearOp.EQ -> covers(difference.magnitude(), allowed)
-                LinearOp.NE -> error("a disequality reads no slack")
+        return when {
+            applyStrictMargin && (strict || op == LinearOp.NE) && hasRealTerm(row) ->
+                strictMarginHolds(measured, op, exponent)
+            !strict && op != LinearOp.NE -> {
+                val difference = (measured.activity - measured.bound).settled(measured.scale)
+                val allowed = slack(measured.bound, measured.magnitude, exponent, exact)
+                when (op) {
+                    LinearOp.LE -> covers(difference, allowed)
+                    LinearOp.GE -> covers(-difference, allowed)
+                    LinearOp.EQ -> covers(difference.magnitude(), allowed)
+                    LinearOp.NE -> error("a disequality reads no slack")
+                }
+            }
+            else -> {
+                val difference = (measured.activity - measured.bound).settled(measured.scale)
+                val sign = difference.sign() ?: return undecided()
+                when (op) {
+                    LinearOp.LE -> sign < 0 || (sign == 0 && !strict)
+                    LinearOp.GE -> sign > 0 || (sign == 0 && !strict)
+                    LinearOp.EQ -> sign == 0
+                    LinearOp.NE -> sign != 0
+                }
             }
         }
-        // A row whose activator is false states its complement.
-        val strict = row.strict == active
-        val sign = difference.sign() ?: return undecided()
-        return when (if (active) row.relation else row.relation.complemented()) {
-            LinearOp.LE -> sign < 0 || (sign == 0 && !strict)
-            LinearOp.GE -> sign > 0 || (sign == 0 && !strict)
-            LinearOp.EQ -> sign == 0
-            LinearOp.NE -> sign != 0
+    }
+
+    private fun hasRealTerm(row: LinearRow): Boolean {
+        for (index in 0 until row.size) {
+            if (Term.isReal(row.ref(index))) return true
+        }
+        return false
+    }
+
+    private fun strictMarginHolds(measured: MeasuredRow, op: LinearOp, exponent: Int): Boolean {
+        val rowMargin = MeasuredReal.of(strictMargin).scaled(-exponent)
+        fun sideHolds(side: LinearOp): Boolean {
+            val bound = if (side == LinearOp.LE) measured.bound - rowMargin else measured.bound + rowMargin
+            val allowed = smaller(slack(bound, measured.magnitude, exponent), rowMargin * STRICT_MARGIN_SLACK_SHARE)
+            val miss = if (side == LinearOp.LE) measured.activity - bound else bound - measured.activity
+            return covers(miss, allowed)
+        }
+        return when (op) {
+            LinearOp.LE, LinearOp.GE -> sideHolds(op)
+            LinearOp.NE -> {
+                val saved = unresolved
+                if (sideHolds(LinearOp.LE) || sideHolds(LinearOp.GE)) {
+                    unresolved = saved
+                    true
+                } else {
+                    false
+                }
+            }
+            LinearOp.EQ -> error("equality is not strict")
         }
     }
 

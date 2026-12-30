@@ -542,6 +542,83 @@ class FiniteExecutionRealTest {
     }
 
     @Test
+    fun `conditional strict float comparison settled by presolve should refuse the boundary point`() {
+        val source = """
+            var 1..3: x :: output_var;
+            var 1.0..3.0: f;
+            constraint int2float(x, f);
+            constraint float_le_reif(f, 1.0, false);
+            solve satisfy;
+        """.trimIndent()
+        val configs = mapOf(
+            "default" to PresolveConfig.DEFAULT,
+            "without strengthen" to PresolveConfig.parse("default,-strengthen"),
+        )
+
+        for ((name, presolve) in configs) {
+            var witness: Sample? = null
+            val verdict = solveFlatZinc(
+                SemanticOverrides(),
+                source = source,
+                presolve = presolve,
+                onSample = { witness = it },
+            )
+            assertEquals(FiniteSolveVerdict.SAT, verdict, name)
+            val sample = assertNotNull(witness, name)
+            val x = sample.intValue(0)
+            assertTrue(x == 2L || x == 3L, "$name: expected x in 2..3, got $x")
+        }
+    }
+
+    @Test
+    fun `float disequality at a range endpoint should refuse the boundary point`() {
+        val cases = listOf(
+            Triple(
+                "lower endpoint",
+                """
+                    var 1..3: x :: output_var;
+                    var 1.0..3.0: f;
+                    constraint int2float(x, f);
+                    constraint float_ne(f, 1.0);
+                    solve satisfy;
+                """.trimIndent(),
+                setOf(2L, 3L),
+            ),
+            Triple(
+                "upper endpoint",
+                """
+                    var 1..3: x :: output_var;
+                    var 1.0..3.0: f;
+                    constraint int2float(x, f);
+                    constraint float_ne(f, 3.0);
+                    solve satisfy;
+                """.trimIndent(),
+                setOf(1L, 2L),
+            ),
+        )
+        val configs = mapOf(
+            "default" to PresolveConfig.DEFAULT,
+            "without strengthen" to PresolveConfig.parse("default,-strengthen"),
+        )
+
+        for ((label, source, allowed) in cases) {
+            for ((name, presolve) in configs) {
+                var witness: Sample? = null
+                val verdict = solveFlatZinc(
+                    SemanticOverrides(),
+                    source = source,
+                    presolve = presolve,
+                    onSample = { witness = it },
+                )
+                assertEquals(FiniteSolveVerdict.SAT, verdict, "$label / $name")
+                val sample = assertNotNull(witness, "$label / $name")
+                val x = sample.intValue(0)
+                assertTrue(x in allowed, "$label / $name: expected x in $allowed, got $x")
+            }
+        }
+    }
+
+    @Test
     fun `a real relation violated beyond the declared tolerance should be refuted`() {
         val verdict = solveFlatZinc(SemanticOverrides(), declarations = "var -1.0..1.0: a; var 0.0..0.4: b;",
             constraints = "constraint float_abs(a, b); constraint float_eq(a, -0.5);")
