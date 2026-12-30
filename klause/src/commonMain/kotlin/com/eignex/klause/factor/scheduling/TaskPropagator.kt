@@ -112,6 +112,8 @@ internal abstract class TaskPropagator(
         val newMin = profile.shavedBound
         if (!foundMin) return failShave(state, i)
         if (!tightenMin(state, v, newMin) { packed(TIME_TABLE, i, 1, newMin) }) return false
+        // Raising `v` raises `i`'s duration when they alias; defer the upper shave to the re-queued pass.
+        if (minDuration(state, i) != d) return true
         val curDom = state.intDomains[v]
         val foundMax =
             profile.latestFeasibleStart(curDom.max, curDom.min, d, r, cap, ownsMandatory, oldMax, ectI, charge)

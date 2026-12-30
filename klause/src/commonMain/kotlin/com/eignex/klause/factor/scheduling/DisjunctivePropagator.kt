@@ -67,35 +67,26 @@ internal class DisjunctivePropagator(
         guardRuns = runs.toIntArray()
     }
 
-    private fun minDurations(state: PropagationState): LongArray {
+    private fun fixedDurations(state: PropagationState): LongArray? {
         if (durationVars.isEmpty()) return durations
         val out = state.schedulingBuffers().durations(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
-            out[i] = state.intDomains[durationVars[i]].min
+            val d = state.intDomains[durationVars[i]]
+            if (d.min != d.max) return null
+            out[i] = d.min
         }
         return out
-    }
-
-    private fun allDurationsFixed(state: PropagationState): Boolean {
-        if (durationVars.isEmpty()) return true
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            val d = state.intDomains[durationVars[i]]
-            if (d.min != d.max) return false
-        }
-        return true
     }
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (n == 0) return true
         if (!overloadCheck(state)) return false
         if (!guardOverloadCheck(state)) return false
-        val minDur = minDurations(state)
-        if (!timeTable(state, minDur)) return false
-        if (!detectablePrecedences(state, minDur)) return false
-        if (!allDurationsFixed(state)) return true
-        if (!edgeFinding(state, minDur)) return false
+        if (!timeTable(state)) return false
+        if (!detectablePrecedences(state)) return false
+        val fixedDur = fixedDurations(state) ?: return true
+        if (!edgeFinding(state, fixedDur)) return false
         return true
     }
 
@@ -279,14 +270,14 @@ internal class DisjunctivePropagator(
 
     // Fails where the compulsory parts overlap, then shaves each start endpoint whose placement would
     // overlap the profile.
-    private fun timeTable(state: PropagationState, effDur: LongArray): Boolean {
-        val profile = mandatoryProfile(state, effDur)
+    private fun timeTable(state: PropagationState): Boolean {
+        val profile = mandatoryProfile(state)
         if (!profile.build(cap = 1L)) return fail(state) { overloadAt(profile.overloadTime) }
         if (profile.segCount == 0) return true
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val d = effDur[i]
+            val d = minDuration(state, i)
             if (d <= 0L) continue
             if (!shaveAgainstProfile(state, profile, i, d)) return false
         }
@@ -295,12 +286,12 @@ internal class DisjunctivePropagator(
 
     // The profile's build and each task's shave are separate methods so each compiles apart: in one body every loop
     // entered on-stack recompiled the whole of it.
-    private fun mandatoryProfile(state: PropagationState, effDur: LongArray): MandatoryProfile {
+    private fun mandatoryProfile(state: PropagationState): MandatoryProfile {
         val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val d = effDur[i]
+            val d = minDuration(state, i)
             if (d <= 0L) continue
             val dom = state.intDomains[starts[i]]
             profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = 1L)
@@ -312,11 +303,11 @@ internal class DisjunctivePropagator(
         shaveStart(state, profile, i, d, r = 1L, cap = 1L) { state.checkFiniteWork() }
 
     // Raising a lower bound cannot change the least latest start during this pass.
-    private fun leastLatestStart(state: PropagationState, effDur: LongArray): Long {
+    private fun leastLatestStart(state: PropagationState): Long {
         var least = Long.MAX_VALUE
         for (i in 0 until n) {
             state.checkFiniteWork()
-            if (effDur[i] > 0L && OptionalPresence.isDefinitelyPresent(presents, i, state)) {
+            if (minDuration(state, i) > 0L && OptionalPresence.isDefinitelyPresent(presents, i, state)) {
                 least = minOf(least, state.intDomains[starts[i]].max)
             }
         }
@@ -324,33 +315,35 @@ internal class DisjunctivePropagator(
     }
 
     // If `est_i + dur_i > lst_j`, task i must come after j: `start_i.min ≥ est_j + dur_j`.
-    private fun detectablePrecedences(state: PropagationState, effDur: LongArray): Boolean {
-        val minLatestStart = leastLatestStart(state, effDur)
+    private fun detectablePrecedences(state: PropagationState): Boolean {
+        val minLatestStart = leastLatestStart(state)
         for (i in 0 until n) {
             state.checkFiniteWork()
-            if (effDur[i] <= 0L) continue
+            val durI = minDuration(state, i)
+            if (durI <= 0L) continue
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val vi = starts[i]
             val di = state.intDomains[vi]
-            val last = lastTime(di.min, effDur[i])
+            val last = lastTime(di.min, durI)
             if (last < minLatestStart) continue
             var newMinI = di.min
             var by = -1
             for (j in 0 until n) {
                 state.checkFiniteWork()
                 if (j == i) continue
-                if (effDur[j] <= 0L) continue
+                val durJ = minDuration(state, j)
+                if (durJ <= 0L) continue
                 if (!OptionalPresence.isDefinitelyPresent(presents, j, state)) continue
                 val dj = state.intDomains[starts[j]]
                 if (last >= dj.max) {
-                    if (lastTime(dj.min, effDur[j]) >= di.max) {
+                    if (lastTime(dj.min, durJ) >= di.max) {
                         return fail(state) {
                             precedes(j, i)
                             precedes(i, j)
                         }
                     }
-                    if (dj.min + effDur[j] > newMinI) {
-                        newMinI = dj.min + effDur[j]
+                    if (dj.min + durJ > newMinI) {
+                        newMinI = dj.min + durJ
                         by = j
                     }
                 }

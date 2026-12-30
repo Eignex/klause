@@ -386,6 +386,20 @@ class Xcsp3GlobalsPackingTest {
         assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L)), solutions(zeroHeight, 2))
     }
 
+    @Test
+    fun `cumulative should reject variable lengths and heights with negative lower bounds`() {
+        val negativeHeight = """<cumulative><origins>s0</origins><lengths>1</lengths><heights>h</heights>
+            <condition>(le,2)</condition></cumulative>"""
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(negativeHeight, """<var id="s0">0</var><var id="h">-1..2</var>""")
+        }
+        val negativeLength = """<cumulative><origins>s0</origins><lengths>d</lengths><heights>1</heights>
+            <condition>(le,2)</condition></cumulative>"""
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(negativeLength, """<var id="s0">0</var><var id="d">-1..2</var>""")
+        }
+    }
+
     private fun unitCumulative(comparison: String): String = """
         <cumulative>
           <origins>s0 s1</origins>

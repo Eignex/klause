@@ -1,11 +1,17 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.FinitePropagationInterrupted
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
@@ -370,5 +376,55 @@ class CumulativePropagatorProfileTest {
                     state.tightenIntMin(6, 2)
             },
         )
+    }
+
+    @Test
+    fun `start aliased to duration should keep every solution when shaving both bounds`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intDomains = arrayOf(
+                IntDomain(0, 2),
+                IntDomain(1, 4),
+                IntDomain(2, 6),
+                IntDomain(0, 6),
+                IntDomain(1, 1),
+            ),
+            factors = listOf(
+                Cumulative(
+                    starts = intArrayOf(0, 1, 3),
+                    durations = longArrayOf(2, 1, 6),
+                    resources = longArrayOf(3, 3, 1),
+                    capacity = 3,
+                    durationVars = intArrayOf(0, 4, 3),
+                ),
+                Linear(intArrayOf(-1, 1), intArrayOf(1, 2), LinearOp.LE, -2),
+            ),
+        )
+
+        val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { listOf(it.ints[0], it.ints[1], it.ints[2], it.ints[3]) }
+            .toSet()
+
+        assertEquals(13, solutions.size)
+    }
+
+    @Test
+    fun `height pruning should not subtract a negative demand lower bound`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 0), IntDomain(-2, 3), IntDomain(0, 3)),
+            Cumulative(
+                starts = intArrayOf(0, 0),
+                durations = longArrayOf(2, 2),
+                resources = longArrayOf(3, 3),
+                capacity = 3,
+                resourceVars = intArrayOf(1, 2),
+            ),
+        )
+
+        val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[1] to it.ints[2] }
+            .toSet()
+
+        assertEquals(18, solutions.size)
     }
 }

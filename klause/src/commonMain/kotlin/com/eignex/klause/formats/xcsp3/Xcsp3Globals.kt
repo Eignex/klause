@@ -295,8 +295,8 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
     require(durations.size == starts.size && resources.size == starts.size) {
         "cumulative: <origins>/<lengths>/<heights> length mismatch"
     }
-    require(durations.all { it >= 0L }) { "cumulative: negative length" }
-    require(resources.all { it >= 0L }) { "cumulative: negative height" }
+    requireNonNegativeDims("length", durations, durationVars)
+    requireNonNegativeDims("height", resources, resourceVars)
     val condEl = e.child("condition")
         ?: throw UnsupportedXcsp3Exception("cumulative: unsupported form (no single <condition>)")
     val (op, cap, capVar) = sumCondition(condEl.textContent.trim())
@@ -364,6 +364,13 @@ internal fun Compiler.Builder.taskDims(text: String): Pair<LongArray, IntArray> 
     parseInts(text)?.let { return it.widenToLong() to IntArray(0) }
     val vars = refList(text)
     return LongArray(vars.size) { domains[vars[it]].max } to vars
+}
+
+private fun Compiler.Builder.requireNonNegativeDims(label: String, values: LongArray, vars: IntArray) {
+    require(values.all { it >= 0L }) { "cumulative: negative $label" }
+    if (vars.any { domains[it].min < 0L }) {
+        throw UnsupportedXcsp3Exception("cumulative: negative $label")
+    }
 }
 
 internal fun Compiler.Builder.circuit(e: XmlElement) {

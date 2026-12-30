@@ -518,10 +518,10 @@ internal class CumulativePropagator(
         val ect = saturatedAdd(start.min, minDuration(state, i))
         if (lst >= ect) return true
         val resDom = state.intDomains[resourceVars[i]]
-        val minH = resDom.min
-        if (minH >= 0L && cap - (profile.maxLevel - minH) >= resDom.max) return true
+        val ownLoad = maxOf(0L, resDom.min)
+        if (cap - maxOf(0L, profile.maxLevel - ownLoad) >= resDom.max) return true
         val peak = profile.maxLevelOver(lst, ect) { state.checkFiniteWork() }
-        val newUb = cap - (peak - minH)
+        val newUb = cap - maxOf(0L, peak - ownLoad)
         return tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }
     }
 
@@ -785,7 +785,7 @@ internal class CumulativePropagator(
             val old = if (lower) est(i) else lst(i)
             val shift = if (lower) bound - old else old - bound
             val withinBounds = if (lower) bound <= lst(i) else bound >= est(i)
-            if (shift <= d && withinBounds) {
+            if (shift in 0L..d && withinBounds) {
                 val t = if (lower) bound - 1 else bound + d
                 if (lower) startGe(i, startReaching(t, d)) else startLe(i, t)
                 overloadAt(t, i, capMax() - resMin(i))

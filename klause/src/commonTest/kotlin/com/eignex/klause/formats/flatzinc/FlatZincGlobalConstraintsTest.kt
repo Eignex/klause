@@ -542,4 +542,41 @@ class FlatZincGlobalConstraintsTest {
         assertEquals(FiniteSolveVerdict.OPTIMAL, completed.verdict)
         assertEquals(-12L, sample.intValue(program.intVarsByName.getValue("z")))
     }
+
+    @Test
+    fun `fzn cumulative should reject negative demands and durations`() {
+        val cases = listOf(
+            "var -2..3: r; var 0..3: s; constraint fzn_cumulative([0,0],[2,2],[r,s],3); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[2,2],[-1,1],3); solve satisfy;",
+            "var -1..2: d; constraint fzn_cumulative([0,0],[d,2],[1,1],3); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[-1,2],[1,1],3); solve satisfy;",
+        )
+        for (model in cases) {
+            assertFailsWith<UnsupportedFlatZincException>(model) { parseFlatZinc(model) }
+        }
+    }
+
+    @Test
+    fun `fzn cumulative with negative capacity should be unsatisfiable without crashing`() {
+        val cases = listOf(
+            "var -3..-1: b; constraint fzn_cumulative([0,0],[2,2],[1,1],b); solve satisfy;",
+            "constraint fzn_cumulative([0,0],[2,2],[1,1],-1); solve satisfy;",
+        )
+        for (model in cases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(model), model)
+        }
+    }
+
+    @Test
+    fun `fzn cumulative should enforce nonnegative capacity only when tasks exist`() {
+        val nonEmpty = parseFlatZinc("var -2..1: b; constraint fzn_cumulative([0],[0],[1],b); solve satisfy;")
+        val bVar = nonEmpty.intVarsByName.getValue("b")
+        val caps = BacktrackSolver(nonEmpty.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[bVar] }
+            .toSet()
+        assertEquals(setOf(0L, 1L), caps)
+
+        val empty = solveFlatZinc("var -2..-1: b; constraint fzn_cumulative([],[],[],b); solve satisfy;")
+        assertIs<SolveResult.Sat>(empty)
+    }
 }
