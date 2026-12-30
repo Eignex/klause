@@ -58,7 +58,8 @@ internal fun reginFilter(
     }
 
     if (cache.fixpointHolds(state, filteredVars)) return null
-    return reginIncremental(state, filteredVars, cache, premises, mirror, fixedExcluded)?.let(AllDifferentConflict::Hall)
+    val hall = reginIncremental(state, filteredVars, cache, premises, mirror, fixedExcluded)
+    return hall?.let(AllDifferentConflict::Hall)
 }
 
 internal interface ReginValueIndex {
