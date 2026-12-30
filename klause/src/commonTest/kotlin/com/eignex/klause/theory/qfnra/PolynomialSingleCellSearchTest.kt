@@ -388,71 +388,94 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `quadratic discriminant division preserves vanishing leading coefficient and singular root soundness`() {
-        // Non-monomial leading coefficient (x0 + 1) multiplies x1^2; at x0 = -1 the leading term vanishes and leaves
-        // the linear root x1 = 1, while for x0 != -1 the discriminant (2*x0)^2 - 4*(x0+1)*(-1) decides real roots.
+    fun `quadratic discriminant division preserves vanishing leading coefficient witness`() {
         val sat = unprobedSource(
             "(assert (and (= (+ (* (+ x0 1) x1 x1) (* 2 x0 x1) (- 1)) 0) (= x0 (- 1))))",
         ).satisfyingAssignment()
+
         assertEquals(BigFraction.MINUS_ONE, sat.realValue(0).rational)
         assertEquals(BigFraction.ofLong(-1) * BigFraction.ofLong(2).reciprocal(), sat.realValue(1).rational)
+    }
 
-        // Everywhere-positive quadratic with non-monomial leading coefficient (x0^2 + 1)*x1^2 + x1 + 1 <= 0 is UNSAT.
+    @Test
+    fun `quadratic discriminant division refutes positive quadratic with non monomial leading coefficient`() {
         val unsat = unprobedSource(
             "(assert (<= (+ (* (+ (* x0 x0) 1) x1 x1) x1 1) 0))",
         ).solve()
+
         assertIs<QfNraResult.Unsatisfiable>(unsat)
     }
 
     @Test
-    fun `section projection without redundant leading coefficient preserves soundness when other leading vanishes`() {
-        // On section x1 = 1, (x0 - 2)*x1^2 - 1 = x0 - 3 vanishes at x0 = 3 and stays nonzero at x0 = 2 where
-        // the leading coefficient (x0 - 2) vanishes.
+    fun `section projection without redundant leading coefficient keeps witness where other leading vanishes`() {
         val satAtVanishingLead = unprobedSource(
             "(assert (and (= x1 1) (< (+ (* (- x0 2) x1 x1) (- 1)) 0) (= x0 2)))",
         ).satisfyingAssignment()
+
         assertEquals(BigFraction.ofLong(2), satAtVanishingLead.realValue(0).rational)
         assertEquals(BigFraction.ONE, satAtVanishingLead.realValue(1).rational)
+    }
 
-        // Coupled section conflict where the other quadratic's leading coefficient vanishes along x0 = 0.
+    @Test
+    fun `section projection without redundant leading coefficient refutes coupled conflict`() {
         val unsat = unprobedSource(
             "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (> (+ (* x0 x1 x1) (* x0 x0) 2) 5)))",
         ).solve()
+
         assertIs<QfNraResult.Unsatisfiable>(unsat)
     }
 
     @Test
-    fun `linear pre check refutes conflicting linear bounds and guides shifted window sampling`() {
-        // Shifted window [50, 60] avoids 0, 1, -1 while satisfying a nonlinear coupling at x0 = 50, x1 = 50.
+    fun `linear pre check guides sampling into shifted window`() {
         val sat = unprobedSource(
             "(assert (and (>= x0 50) (<= x0 60) (>= x1 50) (<= x1 60) (>= (* x0 x1) 2500)))",
         ).satisfyingAssignment()
+
         assertTrue(algebraic.compare(sat.realValue(0), algebraic.rational(BigFraction.ofLong(50))) >= 0)
         assertTrue(algebraic.compare(sat.realValue(1), algebraic.rational(BigFraction.ofLong(50))) >= 0)
+    }
 
-        // Linear conflict at top level refutes immediately despite coupled degree-4 atoms on the same coordinate.
+    @Test
+    fun `linear pre check refutes conflicting linear bounds beside high degree atoms`() {
         val unsat = unprobedSource(
             "(assert (and (>= x0 1) (<= x0 3) (> x1 (+ x0 2)) (< x1 (+ x0 1)) " +
                 "(>= (+ (* x1 x1 x1 x1) (* x0 x1 x1) 1) 0)))",
         ).solve()
+
         assertIs<QfNraResult.Unsatisfiable>(unsat)
     }
 
     @Test
-    fun `multi level guard tower reuse and linear barrier chaining preserve exact refutation soundness`() {
-        // Three-level coupled sector/section system with nonlinear curves separated by a linear constraint.
+    fun `multi level guard tower reuse and linear barrier chaining refute inconsistent system`() {
         val unsat = unprobedSource(
             "(assert (and (>= x0 (- 2)) (<= x0 2) (>= x1 (* x0 x0)) (<= x1 (- 1)) " +
                 "(<= x2 (+ x1 1)) (>= (* x2 x2) (+ (* x0 x0) 2))))",
         ).solve()
-        assertIs<QfNraResult.Unsatisfiable>(unsat)
 
-        // Satisfiable variant where the linear constraint separates two quadratic roots above and below the sample.
+        assertIs<QfNraResult.Unsatisfiable>(unsat)
+    }
+
+    @Test
+    fun `multi level guard tower reuse and linear barrier chaining preserve satisfiable witness`() {
         val sat = unprobedSource(
             "(assert (and (>= x0 (- 2)) (<= x0 2) (> x1 (- (* x0 x0) 5)) (< x1 (+ (* x0 x0) 5)) " +
                 "(> x1 (- x0 1)) (= (+ (* x2 x2) (- (* x1 x1))) 1) (> x2 0)))",
         ).satisfyingAssignment()
+
         assertTrue(algebraic.sign(sat.realValue(2)) > 0)
+    }
+
+    @Test
+    fun `guard check validates lower delineability guard before higher dependent roots`() {
+        // Single conjunction whose first branch (x0 = 1, x1 = 0, x2 = 0) conflicts at x3 and learns a level-2 cell
+        // guarded by x0 > 0 and x1 in (-sqrt(x0), sqrt(x0)). Backtracking to x0 = -1 makes x1^2 - x0 root-free,
+        // so ascending guard validation must reject the x0 > 0 guard before indexing x1^2 - x0 roots.
+        val sat = unprobedSource(
+            "(assert (and (>= x0 (- 2)) (<= x0 2) (distinct x0 0) (<= (* x0 x0) 4) " +
+                "(<= (* 2 x1 x1) 1) (<= x2 0) (> x3 0) (< x3 (+ (* x1 x1) (- x0) x2))))",
+        ).satisfyingAssignment()
+
+        assertTrue(algebraic.sign(sat.realValue(0)) < 0)
     }
 
     private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {

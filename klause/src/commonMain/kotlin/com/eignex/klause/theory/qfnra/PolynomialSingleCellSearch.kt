@@ -354,10 +354,11 @@ private class SingleCellCadSolver(
         return active
     }
 
+    // Evaluates guards in ascending level order so lower delineability guards reject before dependent root lookups.
     private fun isGuardSatisfied(cell: LearnedCell): Boolean {
         val levels = cell.guardLevels
         val guards = cell.guardCells
-        for (i in levels.lastIndex downTo 0) {
+        for (i in levels.indices) {
             arithmetic.step()
             val lvl = levels[i]
             val value = checkNotNull(assignment[lvl])
