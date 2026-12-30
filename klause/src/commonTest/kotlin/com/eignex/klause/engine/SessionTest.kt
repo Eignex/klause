@@ -349,8 +349,17 @@ class SessionTest {
                 assertIs<SolveResult.Unsat>(session.solve(params))
                 session.pop()
             }
+        }
+    }
 
+    @Test
+    fun `later scope bounds and holes compatible with an earlier pin should remain satisfiable`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 9)), emptyArray()).bake()
+        val params = BacktrackParams(randomSeed = 0L)
+        BacktrackSolver(problem).session().use { session ->
+            session.push(Assumptions(ints = mapOf(0 to 3L)))
             session.push(Assumptions.None.withTightenedMin(0, 2L).withIntHole(0, 4L))
+
             val sat = assertIs<SolveResult.Sat>(session.solve(params))
             assertEquals(3L, sat.assignment.ints[0])
         }

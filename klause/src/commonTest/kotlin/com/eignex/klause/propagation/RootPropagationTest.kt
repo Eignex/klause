@@ -237,13 +237,13 @@ class RootPropagationTest {
         val session = PropagationSession(problem)
         assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
 
-        assertIs<PropagationResult.Implied>(session.pushBool(0, true))
-        val withHole = assertIs<PropagationResult.Unsat>(session.pushBool(1, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val withHole = assertIs<PropagationResult.Unsat>(session.pinBool(1, true))
         assertEquals(setOf(0, 1), withHole.conflictFactors.toSet())
         session.popLast()
 
-        assertIs<PropagationResult.Implied>(session.pushBool(1, true))
-        val afterPop = assertIs<PropagationResult.Unsat>(session.pushBool(2, true))
+        assertIs<PropagationResult.Implied>(session.pinBool(1, true))
+        val afterPop = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
         assertEquals(setOf(1, 2), afterPop.conflictFactors.toSet())
     }
 

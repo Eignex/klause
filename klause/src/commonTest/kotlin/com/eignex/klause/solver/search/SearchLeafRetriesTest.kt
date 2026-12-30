@@ -75,7 +75,7 @@ class SearchLeafRetriesTest {
         val atoms = SearchAtomRegistry(sourceBooleanCount = 1)
         val session = SearchSession(emptyList(), atoms = atoms)
         session.initialize()
-        val original = SearchDecision.IntAtMost(0, 1)
+        val original: SearchDecision = SearchDecision.IntAtMost(0, 1)
         session.push(original)
         val attempted = ArrayList<SearchDecision>()
         val committed = ArrayList<SearchDecision>()
