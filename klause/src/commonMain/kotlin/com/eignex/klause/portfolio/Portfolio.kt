@@ -50,9 +50,7 @@ import com.eignex.klause.util.suppressSafely
 import com.eignex.klause.util.withStopFlag
 import com.eignex.klause.util.workScheduled
 import com.eignex.kumulant.bandit.UnivariateBandit
-import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
-import com.eignex.util.concurrent.parallelRun
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.concurrent.atomics.AtomicBoolean
 import kotlin.concurrent.atomics.AtomicReference
@@ -159,7 +157,7 @@ class Portfolio(
     internal var workerExitReporting: Boolean = onProgress != null
     internal var invocationStarted: TimeMark? = null
     internal var nodeBudget: NodeBudget? = null
-    internal var executionScope: ExecutionScope? = null
+    internal var execution: PortfolioExecution? = null
     internal var reserveBeforeIncumbentOnly: Boolean = false
     internal var preIncumbentShares: DoubleArray = DoubleArray(0)
         set(value) {
@@ -1071,10 +1069,12 @@ class Portfolio(
         private val stopped = AtomicBoolean(false)
 
         val workScheduled: Boolean = diagnostics != null || reproducible || cancellation.workScheduled()
+        private val turnExecution = execution ?: PortfolioExecution()
         private var sliceGlobal: ExecutionControl = ExecutionControl.Never
         private val external = object : ExecutionControl() {
             override val workScheduled: Boolean = this@Schedule.workScheduled
-            override fun isCancelled(): Boolean = cancellation() || sliceGlobal()
+            override fun isCancelled(): Boolean =
+                cancellation() || sliceGlobal() || turnExecution.active?.isCancelled == true
             override fun deadline(): ComparableTimeMark? {
                 if (this@Schedule.workScheduled) return null
                 return earlierDeadline(cancellation.deadline(), sliceGlobal.deadline())
@@ -1226,9 +1226,7 @@ class Portfolio(
                 begin()
                 sliceGlobal = global
                 activeTurn = turn
-                val scope = executionScope
-                if (scope == null) parallelRun(List(lanes) { index -> { lane(index, segment) } })
-                else scope.forkJoin(lanes) { lane(it, segment) }
+                turnExecution.run(lanes) { lane(it, segment) }
             } catch (caught: Throwable) {
                 failure = caught
             } finally {

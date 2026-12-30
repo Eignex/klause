@@ -2,6 +2,7 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
@@ -11,13 +12,18 @@ import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 
 class PortfolioInvocationTest {
@@ -37,6 +43,82 @@ class PortfolioInvocationTest {
     private fun undecidedWorker(onSolve: () -> Unit = {}) = PortfolioWorker.ofSolve("source", 0) { _, _ ->
         onSolve()
         SolveResult.Unknown(TerminationReason.BudgetExhausted)
+    }
+
+    private fun singleSliceWorker(onSolve: () -> Unit): PortfolioWorker {
+        val handle = object : ResumableSolve {
+            override val isDone: Boolean get() = true
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult {
+                onSolve()
+                return SolveResult.Unknown(TerminationReason.BudgetExhausted)
+            }
+        }
+        return PortfolioWorker.ofSolve("source", 0, resumable = { handle }) { _, _ ->
+            error("Expected a resumable worker")
+        }
+    }
+
+    @Test
+    fun `ordinary portfolio workers join nested tasks on the same bounded scope`() {
+        val scopes = arrayOfNulls<ExecutionScope>(2)
+        val results = Array(2) { IntArray(3) }
+        val factory = boundFactory { slot ->
+            singleSliceWorker {
+                val scope = slot.executionScope
+                scopes[slot.index] = scope
+                scope.forkJoin(3) { results[slot.index][it]++ }
+            }
+        }
+        val controls = PortfolioInvocationControls(parallelism = 2)
+        val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
+
+        invocation.use { it.solve(ExecutionControl.Never) }
+
+        assertEquals(2, assertNotNull(scopes[0]).parallelism)
+        assertSame(scopes[0], scopes[1])
+        for (row in results) assertContentEquals(intArrayOf(1, 1, 1), row)
+        assertNull(invocation.resources.execution.active)
+    }
+
+    @Test
+    fun `a borrowed scope remains available after the portfolio returns`() {
+        executionScope(2) { parent ->
+            val scopes = arrayOfNulls<ExecutionScope>(2)
+            val factory = boundFactory { slot ->
+                singleSliceWorker { scopes[slot.index] = slot.executionScope }
+            }
+            val controls = PortfolioInvocationControls(parallelism = 2, executionScope = parent)
+            val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
+
+            invocation.use { it.solve(ExecutionControl.Never) }
+
+            for (scope in scopes) assertSame(parent, scope)
+            val results = BooleanArray(2)
+            parent.forkJoin(2) { results[it] = true }
+            assertContentEquals(booleanArrayOf(true, true), results)
+            assertNull(invocation.resources.execution.active)
+        }
+    }
+
+    @Test
+    fun `a failed nested task releases the scope and closes worker resources`() {
+        val failure = IllegalStateException("nested")
+        val closed = BooleanArray(2)
+        val factory = boundFactory { slot ->
+            slot.own(AutoCloseable { closed[slot.index] = true })
+            singleSliceWorker { slot.executionScope.forkJoin(2) { if (it == 1) throw failure } }
+        }
+        val controls = PortfolioInvocationControls(parallelism = 2)
+        val invocation = PortfolioInvocation(plan, listOf(factory), controls, evidence)
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            invocation.use { it.solve(ExecutionControl.Never) }
+        }
+
+        assertSame(failure, thrown)
+        assertContentEquals(booleanArrayOf(true, true), closed)
+        assertNull(invocation.resources.execution.active)
     }
 
     @Test
