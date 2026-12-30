@@ -30,6 +30,17 @@ internal class DifferenceGuardStop(
         return false
     }
 
+    // Only the active unmetered operation can pass these checkpoints without reading a live limit.
+    // The caller checks the first unmatched entry and the poll boundary through the regular stop.
+    inline fun advanceUnmetered(start: Int, end: Int, matches: (Int) -> Boolean): Int {
+        if (accountingSource != null || checkNativeAllowance || interrupted) return start
+        val limit = start + minOf(end - start, remaining - 1)
+        var next = start
+        while (next < limit && matches(next)) next++
+        remaining -= next - start
+        return next
+    }
+
     fun forcePoll(): Boolean {
         remaining = DIFFERENCE_GUARD_POLL_INTERVAL
         if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
