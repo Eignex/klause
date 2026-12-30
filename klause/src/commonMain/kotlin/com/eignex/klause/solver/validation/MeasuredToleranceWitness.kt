@@ -176,10 +176,10 @@ internal class MeasuredToleranceWitness(
         val rowMargin = MeasuredReal.of(margin).scaled(-exponent)
         fun sideHolds(side: LinearOp): Boolean {
             val bound = if (side == LinearOp.LE) measured.bound - rowMargin else measured.bound + rowMargin
-            val allowed = minOf(
-                tolerance.slack(bound, measured.magnitude, exponent),
-                rowMargin * STRICT_MARGIN_SLACK_SHARE,
-            )
+            val rowSlack = tolerance.slack(bound, measured.magnitude, exponent)
+            val marginCap = rowMargin * STRICT_MARGIN_SLACK_SHARE
+            val allowed = if (!rowSlack.isDecided || !marginCap.isDecided) MeasuredReal.UNDECIDED
+            else minOf(rowSlack, marginCap)
             val miss = if (side == LinearOp.LE) measured.activity - bound else bound - measured.activity
             return covers(miss, allowed)
         }

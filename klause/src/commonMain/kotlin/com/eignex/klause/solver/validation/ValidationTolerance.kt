@@ -119,7 +119,20 @@ internal class MeasuredTolerance(policy: SourceTolerance?) {
     ): MeasuredReal {
         if (exact) return MeasuredReal.ZERO
         val floor = rowSlack(exponent)
-        return if (!readsRelative) floor else maxOf(floor, relative * maxOf(bound.magnitude(), magnitude))
+        return when {
+            !readsRelative -> floor
+            !bound.isDecided || !magnitude.isDecided || !floor.isDecided -> MeasuredReal.UNDECIDED
+            else -> {
+                val boundMagnitude = bound.magnitude()
+                val scale = if (boundMagnitude > magnitude) boundMagnitude else magnitude
+                val scaled = relative * scale
+                when {
+                    !scaled.isDecided -> MeasuredReal.UNDECIDED
+                    floor > scaled -> floor
+                    else -> scaled
+                }
+            }
+        }
     }
 
     fun residualSlack(result: MeasuredReal, expected: MeasuredReal, exact: Boolean = false): MeasuredReal =

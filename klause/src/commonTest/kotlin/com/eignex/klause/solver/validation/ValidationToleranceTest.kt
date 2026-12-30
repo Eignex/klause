@@ -6,6 +6,7 @@ import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -137,6 +138,17 @@ class ValidationToleranceTest {
         val tol = MeasuredTolerance(policy)
 
         assertTrue(tol.rowSlack(-2).lower >= 0.004 - 1e-12)
+    }
+
+    @Test
+    fun `measured tolerance should preserve undecided magnitudes when relative slack is active`() {
+        val policy = SourceTolerance(
+            absolute = SemanticRational.of(BigFraction.of(1L, 1_000L)),
+            relative = SemanticRational.of(BigFraction.of(1L, 100L)),
+        )
+        val tol = MeasuredTolerance(policy)
+
+        assertFalse(tol.slack(MeasuredReal.exact(1.0), MeasuredReal.UNDECIDED).isDecided)
     }
 
     @Test
