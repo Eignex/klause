@@ -696,10 +696,22 @@ class CongruenceClosureComponent : SearchComponent {
         }
         if (groups != MergeResult.Complete) return groups
 
+        val diseqs = transferDisequalities(repA, repB, level, context)
+        if (diseqs != MergeResult.Complete) return diseqs
+        val watches = transferEqualityWatches(repA, repB, level, context)
+        if (watches != MergeResult.Complete) return watches
+        resetMergeCursors()
+        for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
+        return MergeResult.Complete
+    }
+
+    private fun transferDisequalities(repA: Int, repB: Int, level: Int, context: SearchContext): MergeResult {
+        val diseqsA = diseqsByRep[repA]
+        if (mergeDiseqs.next >= diseqsA.size) return MergeResult.Complete
         // Late registrations can append to the survivor between slices. Trail each range in insertion order.
         val diseqsB = diseqsByRep[repB]
         val oldDiseqSizeB = diseqsB.size
-        val diseqs = mergeDiseqs.transfer(diseqsByRep[repA], context) { idx ->
+        return mergeDiseqs.transfer(diseqsA, context) { idx ->
             val diseq = eqWatches[idx]
             if (cc.areEqual(diseq.lhs, diseq.rhs)) {
                 buildDiseqConflict(diseq)
@@ -711,11 +723,14 @@ class CongruenceClosureComponent : SearchComponent {
                 null
             }
         }
-        if (diseqs != MergeResult.Complete) return diseqs
+    }
 
+    private fun transferEqualityWatches(repA: Int, repB: Int, level: Int, context: SearchContext): MergeResult {
+        val watchesA = eqWatchesByRep[repA]
+        if (mergeWatches.next >= watchesA.size) return MergeResult.Complete
         val watchesB = eqWatchesByRep[repB]
         val oldWatchSizeB = watchesB.size
-        val watches = mergeWatches.transfer(eqWatchesByRep[repA], context) { idx ->
+        return mergeWatches.transfer(watchesA, context) { idx ->
             val watch = eqWatches[idx]
             if (!cc.areEqual(watch.lhs, watch.rhs)) {
                 if (watchesB.size == oldWatchSizeB) {
@@ -727,10 +742,6 @@ class CongruenceClosureComponent : SearchComponent {
             }
             null
         }
-        if (watches != MergeResult.Complete) return watches
-        resetMergeCursors()
-        for (i in mergeListeners.indices) mergeListeners[i](repA, repB)
-        return MergeResult.Complete
     }
 
     private fun pushWatchUndo(level: Int, kind: Int, a: Int, b: Int) {
