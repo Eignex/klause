@@ -151,10 +151,12 @@ internal class PortfolioInvocation(
                     it.createdNanos = started.elapsedNow().inWholeNanoseconds
                 }
             }
-            val worker = if (descriptor != null && (resources.lanes == 1 || descriptor.deferMaterialization)) {
-                // Defer engine construction until a lane actually claims the seat, avoiding cold compilation,
-                // heuristic hint work on the coordinator thread, and unused standby arm setup. Workers that build
-                // their own shared pools at materialization time stay eager on parallel invocations.
+            val worker = if (descriptor != null &&
+                (resources.lanes == 1 || descriptor.deferParallelMaterialization)
+            ) {
+                // Defer engine construction until a lane actually claims the seat on single-core runs or when the
+                // factory explicitly opts into concurrent lazy materialization (such as deferred heuristic hints
+                // and standby seats), keeping other parallel route factories serialized on the coordinator thread.
                 PortfolioWorker.lazy(descriptor, concurrent = resources.lanes > 1) {
                     materialized().also(::requireBound)
                 }.also { factory.bind(it, preparedPlan) }
