@@ -13,7 +13,6 @@ import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.factor.global.Sort
 import com.eignex.klause.factor.global.SymmetricAllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
@@ -78,9 +77,6 @@ internal class IncreasingPayload(val xs: IntArray, val strict: Boolean)
 
 @Serializable
 internal class SortPayload(val xs: IntArray, val ys: IntArray)
-
-@Serializable
-internal class ValuePrecedePayload(val s: Long, val t: Long, val xs: IntArray)
 
 @Serializable
 internal class ValuePrecedeChainPayload(val values: LongArray, val xs: IntArray, val covered: Boolean = false)
@@ -242,11 +238,6 @@ internal fun globalFactorCodecs(): List<FactorCodec<*, *>> = listOf(
         { Increasing(it.xs, it.strict) },
     ),
     factorCodec<Sort, SortPayload>("sort", { SortPayload(it.xs, it.ys) }, { Sort(it.xs, it.ys) }),
-    factorCodec<ValuePrecede, ValuePrecedePayload>(
-        "valuePrecede",
-        { ValuePrecedePayload(it.s, it.t, it.xs) },
-        { ValuePrecede(it.s, it.t, it.xs) },
-    ),
     factorCodec<ValuePrecedeChain, ValuePrecedeChainPayload>(
         "valuePrecedeChain",
         { ValuePrecedeChainPayload(it.values, it.xs, it.covered) },

@@ -5,7 +5,6 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.ValuePrecede
 import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
@@ -72,7 +71,7 @@ class SymmetryBreakingObjectiveTest {
             assertEquals(
                 original.map(objective::evaluateLong).toSet(), representatives.map(objective::evaluateLong).toSet(),
             )
-            assertTrue(reduced.factors.none { it is ValuePrecede || it is ValuePrecedeChain })
+            assertTrue(reduced.factors.none { it is ValuePrecedeChain })
         }
     }
 

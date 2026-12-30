@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.codec
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.LexLess
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
@@ -19,13 +19,13 @@ class FactorCodecTest {
 
     @Test
     fun `a factor should encode as its key holding its payload and decode back`() {
-        val factor = ValuePrecede(Long.MIN_VALUE, 3, intArrayOf(0, 1))
+        val factor = LexLess(intArrayOf(0, 1), intArrayOf(2, 3), strict = true)
 
         val element = codecs.encodeToJsonElement(factor)
         val decoded = codecs.decodeFromJsonElement(element)
 
         assertEquals(
-            Json.parseToJsonElement("""{"valuePrecede":{"s":${Long.MIN_VALUE},"t":3,"xs":[0,1]}}"""),
+            Json.parseToJsonElement("""{"lexLess":{"xs":[0,1],"ys":[2,3],"strict":true}}"""),
             element,
         )
         assertEquals(factor.structuralKey(), decoded.structuralKey())

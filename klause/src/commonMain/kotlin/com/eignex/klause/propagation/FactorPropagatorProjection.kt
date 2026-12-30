@@ -155,8 +155,6 @@ internal fun Factor.buildPropagatorProjection(preparation: FactorProjectionPrepa
 
     is Table -> TablePropagator(xs, tuples, arity, numTuples, hi, preparation?.tableCache(this))
 
-    is ValuePrecede -> ValuePrecedePropagator(s, t, xs)
-
     is ValuePrecedeChain -> ValuePrecedeChainPropagator(values, xs, covered)
 
     is Xor -> XorPropagator(boolVars, literals, targetParity)

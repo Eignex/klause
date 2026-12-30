@@ -8,7 +8,7 @@ import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.factor.codec.MissingFactorCodecException
 import com.eignex.klause.factor.codec.factorCodec
 import com.eignex.klause.factor.global.LexLess
-import com.eignex.klause.factor.global.ValuePrecede
+import com.eignex.klause.factor.global.ValuePrecedeChain
 import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.ConflictTable
@@ -139,7 +139,7 @@ class CompilerNativeFactorsTest {
     fun `a factor constraint with an unbound local id should fail to compile`() {
         class S : VariableSchema() {
             val x by intVar(0, 3)
-            val order by constraint { factor(ValuePrecede(1, 2, intArrayOf(0, 1)), ints = listOf(x)) }
+            val order by constraint { factor(ValuePrecedeChain(longArrayOf(1, 2), intArrayOf(0, 1)), ints = listOf(x)) }
         }
 
         assertFailsWith<IllegalArgumentException> { S().compile() }
