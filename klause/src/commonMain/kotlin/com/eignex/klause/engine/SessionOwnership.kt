@@ -36,8 +36,9 @@ private class HandleOwnership<T : Any>(private val source: AutoCloseable, privat
 }
 
 private open class OwnedSearch(private val source: ResumableSearch, release: () -> Unit) :
-    ResumableSearch by source, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+    ResumableSearch by source, ReseedGuard, SliceWorkAccounting, SlicePreparation, GapBoundedSearch {
     override val repaidWork: Long? get() = (source as? SliceWorkAccounting)?.repaidWork
+    override val slicePreparationOnly: Boolean get() = (source as? SlicePreparation)?.slicePreparationOnly == true
     override val appliedOptimalityGap: Boolean get() = (source as? GapBoundedSearch)?.appliedOptimalityGap == true
     override val gapFloor: Double get() = (source as? GapBoundedSearch)?.gapFloor ?: Double.POSITIVE_INFINITY
     override val exhaustionBound: Double get() = (source as? GapBoundedSearch)?.exhaustionBound ?: Double.NaN
@@ -87,7 +88,9 @@ internal fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableS
     else -> OwnedSearch(source, release)
 }
 
-private open class OwnedSolve(protected val source: ResumableSolve, release: () -> Unit) : ResumableSolve by source {
+private open class OwnedSolve(protected val source: ResumableSolve, release: () -> Unit) :
+    ResumableSolve by source, SlicePreparation {
+    override val slicePreparationOnly: Boolean get() = (source as? SlicePreparation)?.slicePreparationOnly == true
     private val ownership = HandleOwnership<SolveResult>(source, release)
 
     protected fun advance(action: () -> SolveResult?): SolveResult? = ownership.advance(action)

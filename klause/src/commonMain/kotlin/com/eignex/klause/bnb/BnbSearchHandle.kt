@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -304,10 +305,12 @@ internal abstract class BnbSearchHandle<A>(
 }
 
 // Satisfaction view of a branch-and-bound search opened without an objective.
-internal class BnbSolve(private val search: BnbSearchHandle<*>) : ResumableSolve {
+internal class BnbSolve(private val search: BnbSearchHandle<*>) : ResumableSolve, SlicePreparation {
     override val isDone: Boolean get() = search.isDone
     override val stats: SolveStats get() = search.stats
     override val work: Long get() = search.work
+    override val preparationPending: Boolean get() = search.preparationPending
+    override val slicePreparationOnly: Boolean get() = (search as? SlicePreparation)?.slicePreparationOnly == true
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
         search.runSolveSlice(global, sliceMillis, sliceNodes)

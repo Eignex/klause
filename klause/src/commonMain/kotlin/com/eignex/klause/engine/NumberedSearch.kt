@@ -25,13 +25,19 @@ internal fun MinimizeResult.inSourceOrder(scope: NumberedBooleanScope): Minimize
 }
 
 internal fun ResumableSolve.inSourceOrder(scope: NumberedBooleanScope): ResumableSolve =
-    object : ResumableSolve by this {
+    object : ResumableSolve by this, SlicePreparation {
+        override val slicePreparationOnly: Boolean
+            get() = (this@inSourceOrder as? SlicePreparation)?.slicePreparationOnly == true
+
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
             this@inSourceOrder.runSlice(global, sliceMillis, sliceNodes)?.inSourceOrder(scope)
     }
 
 internal fun ResumableSearch.inSourceOrder(scope: NumberedBooleanScope): ResumableSearch =
-    object : ResumableSearch by this {
+    object : ResumableSearch by this, SlicePreparation {
+        override val slicePreparationOnly: Boolean
+            get() = (this@inSourceOrder as? SlicePreparation)?.slicePreparationOnly == true
+
         override fun runSlice(
             global: ExecutionControl,
             sliceMillis: Long,

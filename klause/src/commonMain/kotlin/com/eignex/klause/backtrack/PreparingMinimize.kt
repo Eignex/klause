@@ -4,6 +4,7 @@ import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.propagation.PropagationPreparation
 import com.eignex.klause.propagation.PropagationResult
@@ -24,8 +25,10 @@ internal class PreparingMinimize(
     private val solver: BacktrackSolver,
     private val objective: LinearObjective,
     private val params: BacktrackParams,
-) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
+) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, SlicePreparation, GapBoundedSearch {
     override var repaidWork: Long = 0L
+        private set
+    override var slicePreparationOnly: Boolean = false
         private set
     private var globalToken = params.cancellation
     private val propagationToken = cancelledWhen({ globalToken.deadline() }, { globalToken.workScheduled() }) {
@@ -71,6 +74,7 @@ internal class PreparingMinimize(
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
+        slicePreparationOnly = false
         terminal?.let { return it }
         val active = search
         if (active?.isDone != true) {
@@ -87,7 +91,10 @@ internal class PreparingMinimize(
         val sliceNodes = allowance.nodes
         val admitted = budget.begin(sliceMillis, sliceNodes)
         repaidWork = budget.repaidWork
-        if (!admitted) return null
+        if (!admitted) {
+            slicePreparationOnly = true
+            return null
+        }
         val before = work
         try {
             val preparing = checkNotNull(preparation)
@@ -106,7 +113,10 @@ internal class PreparingMinimize(
                     retainedWork = preparing.work
                     retainedPropagationNanos = preparing.propagationNanos
                     preparation = null
-                    if (globalToken() || pause.isCancelled() || budget.expired()) return null
+                    if (globalToken() || pause.isCancelled() || budget.expired()) {
+                        slicePreparationOnly = true
+                        return null
+                    }
                     val millis = budget.deadline?.let {
                         (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L)
                     } ?: sliceMillis
@@ -114,9 +124,11 @@ internal class PreparingMinimize(
                         (sliceNodes - (preparedWork - before)).coerceAtLeast(0L)
                     }
                     val rest = SliceAllowance(allowance.global, millis, nodes, pause = pause)
-                    return prepared.runSlice(rest, onIncumbent).also {
+                    val verdict = prepared.runSlice(rest, onIncumbent).also {
                         repaidWork += minOf(prepared.repaidWork, Long.MAX_VALUE - repaidWork)
                     }
+                    if (verdict == null && (millis == 0L || nodes == 0L)) slicePreparationOnly = true
+                    return verdict
                 }
                 val session = preparing.advance()
                 budget.charge()
@@ -141,6 +153,7 @@ internal class PreparingMinimize(
                 }
             }
             budget.noteOverspend()
+            slicePreparationOnly = true
             return null
         } catch (failure: Throwable) {
             failure.suppressing { close() }

@@ -5,6 +5,7 @@ import com.eignex.klause.engine.PortfolioLifecycleKind
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -379,5 +380,51 @@ class PortfolioProgressTest {
         }
 
         assertEquals(runSchedule(prepInFirstSlice = false), runSchedule(prepInFirstSlice = true))
+    }
+
+    @Test
+    fun `preparation finishing at slice expiry without searching should keep preparation attribution`() {
+        val clock = TestTimeSource()
+        val events = mutableListOf<PortfolioEvent>()
+        val sample = Sample(BooleanArray(0), LongArray(0))
+        val coldVisits = IntArray(1)
+        val handle = object : SlicedSearch(), SlicePreparation {
+            override val preparationPending: Boolean get() = sliceCount == 0
+            override var slicePreparationOnly: Boolean = false
+                private set
+            override var work: Long = 0L
+                private set
+
+            override fun advance(slice: Slice): MinimizeResult? {
+                slicePreparationOnly = sliceCount == 1
+                clock += 300.milliseconds
+                work += 5_000L
+                return if (sliceCount == 3) MinimizeResult.Optimal(sample, 1.0) else null
+            }
+        }
+        val workers = listOf(
+            trackingWorker("seat0", 0, handle),
+            trackingWorker("cold1", 1, TrackingResumableSearch(null, onRun = { coldVisits[0]++ })),
+        )
+
+        val result = Portfolio.thompson(
+            workers,
+            baseSliceMillis = 2_000L,
+            probeSliceMillis = 300L,
+            baseSliceWork = 5_000L,
+            maxSliceWork = 150_000L,
+            onProgress = events::add,
+        ).also { it.runTimeSource = clock }.use {
+            it.minimize(ExecutionControl.Never)
+        }
+
+        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objectiveValue)
+        assertEquals(0, coldVisits[0])
+        val progressed = events.filterIsInstance<PortfolioEvent.Progressed>()
+        assertEquals(listOf(true, false, false), progressed.map { it.progress.preparing })
+        assertEquals(
+            300_000_000L,
+            result.stats.portfolio.arms.first().phases.sumOf { it.preparationNanos },
+        )
     }
 }
