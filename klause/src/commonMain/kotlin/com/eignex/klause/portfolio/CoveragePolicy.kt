@@ -33,6 +33,11 @@ internal class CoveragePolicy(
     var chargedWork = 0L
         private set
     private var incumbentElapsed: DoubleArray? = null
+    private var incompleteEpochElapsed: DoubleArray? = null
+    private var incompleteStaleSegments = 0
+    private var pendingIncompleteArm = -1
+    private var pendingIncompleteImproved = false
+    private var incompleteEpochResetArm = -1
 
     // The searches a source brings itself have one share together, which counts what one of them spent beforehand.
     private val leading = workers.indices.filter { workers[it].leads }
@@ -63,6 +68,10 @@ internal class CoveragePolicy(
             armNodeCharges[claim.arm] += charged
             totalNodeCharges += charged
         }
+        if (claim.arm == incompleteEpochResetArm) {
+            incompleteEpochResetArm = -1
+            incompleteEpochElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
+        }
     }
 
     fun charge(claim: PortfolioClaim, work: Long, failed: Boolean): Long {
@@ -79,6 +88,14 @@ internal class CoveragePolicy(
         val charge = searchCharge + minOf(checking, Long.MAX_VALUE - searchCharge)
         armWork[arm] += charge
         chargedWork += minOf(charge, Long.MAX_VALUE - chargedWork)
+        pendingIncompleteArm = if (workers[arm].family.observable && !failed && !claim.preparing &&
+            !claim.turnCapped && claim.fault == null
+        ) {
+            arm
+        } else {
+            -1
+        }
+        pendingIncompleteImproved = claim.improved || claim.acceptedIncumbents > 0L
         settings.diagnostics?.onEvent?.invoke(
             PortfolioEvent.Charged(claim.segment, arm, work, checking, charge, failed),
         )
@@ -87,7 +104,11 @@ internal class CoveragePolicy(
 
     fun incumbentImproved(arm: Int?) {
         leaderImproved = arm != null && workers[arm].leads
-        incumbentElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
+        val snapshot = DoubleArray(workers.size) { elapsedNanos(it) }
+        incumbentElapsed = snapshot
+        incompleteEpochElapsed = snapshot
+        incompleteStaleSegments = 0
+        incompleteEpochResetArm = -1
     }
 
     private fun elapsedNanos(arm: Int): Double =
@@ -104,10 +125,48 @@ internal class CoveragePolicy(
 
     // Leaves out the searches a source brings itself while they are ahead of their share, unless nothing else can run.
     // The share is for a search that shows nothing for its turns. One that found the best solution competes by reward.
+    // Also tapers stalled incomplete (local search and ALNS) arms when a free complete proof peer is available.
     fun withinShare(eligible: List<Int>): List<Int> {
-        if (leading.isEmpty() || leaderImproved || !aheadOfShare()) return eligible
-        val others = eligible.filter { !workers[it].leads }
-        return if (others.any(roster::free)) others else eligible
+        val afterLeading = if (leading.isEmpty() || leaderImproved || !aheadOfShare()) {
+            eligible
+        } else {
+            val others = eligible.filter { !workers[it].leads }
+            if (others.any(roster::free)) others else eligible
+        }
+        return withinIncompleteShare(afterLeading)
+    }
+
+    private fun incompleteShareCap(): Double? {
+        val excess = incompleteStaleSegments - INCOMPLETE_TAPER_STALE_SEGMENTS + 1
+        if (excess <= 0 || workers.indices.none { !roster.retired(it) && workers[it].family.observable }) return null
+        val decayed = (1.0 - IMPROVEMENT_PROOF_SHARE) / (1 shl minOf(excess, MAX_TAPER_SHIFT))
+        return maxOf(INCOMPLETE_TAPER_MIN_SHARE, decayed)
+    }
+
+    private fun withinIncompleteShare(eligible: List<Int>): List<Int> {
+        val cap = incompleteShareCap() ?: return eligible
+        val active = eligible.filter { !roster.retired(it) && !workers[it].auxiliaryProof && !workers[it].leads }
+        val hasCompleteProofPeer = active.any {
+            roster.free(it) && isCoreCoverageWorker(it) && workers[it].permitsSourceProofs
+        }
+        val baseline = incompleteEpochElapsed
+        var total = 0.0
+        var incomplete = 0.0
+        if (hasCompleteProofPeer) {
+            for (arm in active) {
+                val base = baseline?.get(arm) ?: 0.0
+                val spent = (elapsedNanos(arm) - base).coerceAtLeast(0.0)
+                total += spent
+                if (workers[arm].family.observable) incomplete += spent
+            }
+        }
+        if (!hasCompleteProofPeer || total <= 0.0 || incomplete <= cap * total) return eligible
+        val filtered = eligible.filter {
+            !workers[it].family.observable || armWork[it] == 0.0 ||
+                minShares.getOrElse(it) { 0.0 } > 0.0 ||
+                (incumbentElapsed == null && preIncumbentShares.getOrElse(it) { 0.0 } > 0.0)
+        }
+        return if (filtered.any(roster::free)) filtered else eligible
     }
 
     private fun aheadOfShare(): Boolean {
@@ -139,12 +198,27 @@ internal class CoveragePolicy(
     }
 
     fun observeLp(arm: Int, lp: LpStats?, reward: Double) {
+        observeIncompleteProgress(arm, reward)
         if (arm != reservedLp || lp == null) return
         // Engines price LP operations differently. Measure in charged work and allow a probe for startup
-        // before judging how much of a complete peer's first descent each relaxation costs.
+        // before judging how much of a complete peer's first descent each relaxation costs. Require at least
+        // one completed relaxation solve so a multi-segment opening LP is not starved before it finishes.
+        val solves = lp.solves.sum
         val afterStartup = armWork[arm] - initialProbeWork
-        slowLp = reward == 0.0 && lp.pruned.sum == 0.0 && lp.fixed.sum == 0.0 && lp.cuts.sum == 0.0 &&
-            lp.workOps.sum > 0.0 && afterStartup >= initialProbeWork * lp.solves.sum.coerceAtLeast(1.0)
+        slowLp = solves > 0.0 && reward == 0.0 && lp.pruned.sum == 0.0 && lp.fixed.sum == 0.0 &&
+            lp.cuts.sum == 0.0 && lp.workOps.sum > 0.0 && afterStartup >= initialProbeWork * solves
+    }
+
+    private fun observeIncompleteProgress(arm: Int, reward: Double) {
+        if (arm != pendingIncompleteArm) return
+        pendingIncompleteArm = -1
+        if (pendingIncompleteImproved || reward > 0.0) {
+            incompleteStaleSegments = 0
+            incompleteEpochElapsed = DoubleArray(workers.size) { elapsedNanos(it) }
+            incompleteEpochResetArm = arm
+        } else if (incompleteStaleSegments < Int.MAX_VALUE) {
+            incompleteStaleSegments++
+        }
     }
 
     private fun shortfall(arm: Int, share: Double): Double = when {
@@ -222,10 +296,14 @@ internal class CoveragePolicy(
             worker.family == ArmFamily.Backtrack && !worker.improvementOnly && worker.permitsSourceProofs
         }.coerceAtLeast(complete.size)
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
+        val proofShare = incompleteShareCap()?.let { maxOf(IMPROVEMENT_PROOF_SHARE, 1.0 - it) }
+            ?: IMPROVEMENT_PROOF_SHARE
         // Retained exhaustive traversal can close a proof without earning a progress signal. Divide the proof
         // share across all active complete proof workers so a lone non-restarting arm cannot monopolize half
         // the run ahead of restarting proof peers.
-        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / proofPeers
+        val owed = elapsed.values.sum() * proofShare / proofPeers
         return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
     }
 }
+
+private const val MAX_TAPER_SHIFT: Int = 30
