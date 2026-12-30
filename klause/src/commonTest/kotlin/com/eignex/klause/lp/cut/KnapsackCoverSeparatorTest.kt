@@ -7,9 +7,11 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
@@ -194,5 +196,146 @@ class KnapsackCoverSeparatorTest {
         )
 
         assertTrue(recorded in 1L..limit, "expected work in 1..$limit, got $recorded")
+    }
+
+    @Test
+    fun `mixed binary row with non-binary slack and large capacity should separate lifted cover cut`() {
+        // GeneralizedMKP shape: Σ w_i * x_i - w <= 0 with x_i ∈ {0, 1} and w ∈ [0, 10000] (b > maxCoverLiftCapacity).
+        val weights = longArrayOf(4000, 4000, 4000, 3500, -1)
+        val p = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 10_000)),
+            Linear(weights, intArrayOf(0, 1, 2, 3, 4), LinearOp.LE, 0),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1, 0))).build(session)
+        val sol = requireNotNull(RevisedSimplex(r.model).solve())
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session))
+
+        assertTrue(cuts.isNotEmpty(), "expected lifted cover cut on large-capacity mixed binary/slack row")
+        val cut = cuts.first()
+        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
+        assertTrue(lpLhs > cut.rhs + 1e-6)
+        assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
+        // Verify cut holds on every feasible binary assignment (with w = sum w_i x_i <= 10000).
+        for (mask in 0 until 16) {
+            val x = LongArray(5) { i -> if (i < 4) ((mask ushr i) and 1).toLong() else 0L }
+            val sumW = x[0] * 4000 + x[1] * 4000 + x[2] * 4000 + x[3] * 3500
+            if (sumW > 10_000) continue
+            x[4] = sumW
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * x[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs, "cut violated at feasible $x: $lhs > ${cut.rhs}")
+        }
+    }
+
+    @Test
+    fun `heavy general integer variable should lift sequentially into binary cover cut`() {
+        // 10*x0 + 10*x1 + 10*y <= 15 with x0, x1 ∈ {0, 1}, y ∈ [0, 2] => x0 + x1 + y <= 1.
+        val p = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 2)),
+            Linear(intArrayOf(10, 10, 10), intArrayOf(0, 1, 2), LinearOp.LE, 15),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
+        val primal = DoubleArray(r.model.n)
+        primal[r.intColOf[0]] = 0.5
+        primal[r.intColOf[1]] = 0.5
+        primal[r.intColOf[2]] = 0.5
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
+
+        assertTrue(cuts.isNotEmpty())
+        val lifted = cuts.first { coverVarsOf(r, it) == setOf(0, 1, 2) }
+        val lpLhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * primal[lifted.cols[it]] }
+        assertTrue(lpLhs > lifted.rhs + 1e-6)
+        for (x0 in 0L..1L) for (x1 in 0L..1L) for (y in 0L..2L) {
+            if (10 * x0 + 10 * x1 + 10 * y > 15) continue
+            val vals = longArrayOf(x0, x1, y)
+            val lhs = lifted.cols.indices.sumOf { lifted.coeffs[it] * vals[r.colVarId[lifted.cols[it]]] }
+            assertTrue(lhs <= lifted.rhs, "cut violated at ($x0,$x1,$y): $lhs > ${lifted.rhs}")
+        }
+    }
+
+    @Test
+    fun `bounded non-binary integer knapsack row should separate sound generalized cover cut`() {
+        // 5*y0 + 5*y1 <= 12 with y0, y1 ∈ [0, 2] => y0 + y1 <= 2, cutting off (2, 0.4).
+        // Also tests unequal weights: 7*y0 + 6*y1 + 5*y2 <= 15 with y_i ∈ [0, 2].
+        val p = intProblem(
+            arrayOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(7, 6, 5), intArrayOf(0, 1, 2), LinearOp.LE, 15),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
+        val primal = DoubleArray(r.model.n)
+        primal[r.intColOf[0]] = 0.0
+        primal[r.intColOf[1]] = 5.0 / 6.0
+        primal[r.intColOf[2]] = 2.0
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
+
+        assertTrue(cuts.isNotEmpty(), "expected generalized integer cover cut")
+        for (cut in cuts) {
+            val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
+            assertTrue(lpLhs > cut.rhs + 1e-6, "cut not violated at primal: $lpLhs <= ${cut.rhs}")
+            for (y0 in 0L..2L) for (y1 in 0L..2L) for (y2 in 0L..2L) {
+                if (7 * y0 + 6 * y1 + 5 * y2 > 15) continue
+                val vals = longArrayOf(y0, y1, y2)
+                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
+                assertTrue(lhs <= cut.rhs, "cut violated at feasible ($y0,$y1,$y2): $lhs > ${cut.rhs}")
+            }
+        }
+    }
+
+    @Test
+    fun `shifted non-zero lower bound row should unshift cover cut soundly`() {
+        // 3*x0 + 3*x1 + 2*x2 <= 12 with x_i ∈ [1, 2] <=> 3*y0 + 3*y1 + 2*y2 <= 4 (y_i = x_i - 1 ∈ {0, 1}).
+        // Lifted cover: y0 + y1 + y2 <= 1 <=> x0 + x1 + x2 <= 4.
+        val p = intProblem(
+            Array(3) { IntDomain(1, 2) },
+            Linear(intArrayOf(3, 3, 2), intArrayOf(0, 1, 2), LinearOp.LE, 12),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, -1))).build(session)
+        val sol = requireNotNull(RevisedSimplex(r.model).solve())
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, session))
+
+        assertTrue(cuts.isNotEmpty())
+        val cut = cuts.first()
+        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
+        assertTrue(lpLhs > cut.rhs + 1e-6)
+        for (x0 in 1L..2L) for (x1 in 1L..2L) for (x2 in 1L..2L) {
+            if (3 * x0 + 3 * x1 + 2 * x2 > 12) continue
+            val vals = longArrayOf(x0, x1, x2)
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs, "cut violated at ($x0,$x1,$x2): $lhs > ${cut.rhs}")
+        }
+    }
+
+    @Test
+    fun `row with open variable lacking required global bound should emit no cover cut`() {
+        // 3*x0 + 3*x1 - y <= 0 where y has no stated upper bound cannot validly relax y <= u.
+        val p = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 4)),
+            factors = listOf(Linear(intArrayOf(3, 3, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0)),
+            intBounds = IntBounds(
+                lower = longArrayOf(0L, 0L, 0L),
+                hasLower = booleanArrayOf(true, true, true),
+                upper = longArrayOf(1L, 1L, 0L),
+                hasUpper = booleanArrayOf(true, true, false),
+            ),
+        )
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(-1, -1, 0))).build(session)
+        val primal = DoubleArray(r.model.n)
+        primal[r.intColOf[0]] = 0.75
+        primal[r.intColOf[1]] = 0.75
+        primal[r.intColOf[2]] = 4.5
+
+        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, primal, session))
+
+        assertTrue(cuts.isEmpty(), "expected no cut when negative-weight variable lacks a global upper bound")
     }
 }

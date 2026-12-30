@@ -45,8 +45,12 @@ internal data class CutTuning(
     // Variables probed when building the cached implication graph; unprobed variables yield no implied-bound cuts.
     val maxImpliedBoundCandidates: Int = 512,
 
-    // Largest knapsack capacity the lifting DP of a cover runs on; larger covers emit unlifted minimal cover cuts.
+    // Largest cover right-hand side (`|C| - 1`) the value-indexed lifting DP runs on; larger covers emit unlifted
+    // minimal cover cuts. Indexing by value keeps lifting O(|lifted| * rhs) regardless of row capacity `b`.
     val maxCoverLiftCapacity: Long = 4096L,
+    // Distinct fractional cover weights tried as integer MIR divisors on bounded non-binary knapsack covers (in
+    // addition to the maximum cover weight); exceeding skips remaining divisors and keeps the best cut found.
+    val maxCoverMirDivisors: Int = 4,
 
     // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -
     // cutPoolMinOrthogonality`) are skipped; rows wider than max row width are skipped; exceeding row, pair, divisor,
@@ -126,6 +130,7 @@ internal data class CutTuning(
         require(maxGccValues >= 0) { "maxGccValues must be >= 0" }
         require(maxImpliedBoundCandidates >= 0) { "maxImpliedBoundCandidates must be >= 0" }
         require(maxCoverLiftCapacity >= 0L) { "maxCoverLiftCapacity must be >= 0" }
+        require(maxCoverMirDivisors >= 0) { "maxCoverMirDivisors must be >= 0" }
         require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
         require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
         require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }

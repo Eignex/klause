@@ -1,10 +1,14 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearStorage
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.LinearObjectiveCoefficients
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.intdomain.AbstractIntDomain
@@ -17,6 +21,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
@@ -309,6 +314,11 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
     val totalVars: Int = discreteCount + nReal
 
     val incident = Array(totalVars) { IntArrayList() }
+    // Parallel per-arc port key for symmetric factors whose remapStructuralHash depends only on (oldColour, portKey)
+    // within one variable space (plain Linear Int64/Float64 without boolLits, Clause, Cardinality).
+    val incidentPortKey = Array(totalVars) { LongArrayList() }
+    val factorPortWork = LongArray(problem.factors.size)
+    val factorCacheable = BooleanArray(problem.factors.size)
 
     // A variable's signature rehashes every incident factor whole, weighted by each factor's port-hash cost.
     val portWork = LongArray(totalVars)
@@ -319,6 +329,49 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
         for (v in factor.intVars) action(v)
         for (v in factor.boolVars) action(nInt + v)
         for (r in factor.variables.reals) action(discreteCount + r)
+    }
+
+    private inline fun forEachVertexWithPortKey(factor: Factor, action: (vertex: Int, portKey: Long) -> Unit): Boolean {
+        when (factor) {
+            is Linear -> if (factor.reification == Linear.Reification.NONE && factor.boolLits.isEmpty()) {
+                when (val s = factor.storage) {
+                    is LinearStorage.Int64 -> {
+                        val vars = factor.vars
+                        val reals = factor.realVars
+                        for (i in vars.indices) action(vars[i], s.coefficients.at(i))
+                        val realBase = vars.size
+                        for (i in reals.indices) action(discreteCount + reals[i], s.coefficients.at(realBase + i))
+                        return true
+                    }
+
+                    is LinearStorage.Float64 -> {
+                        val vars = factor.vars
+                        val reals = factor.realVars
+                        for (i in vars.indices) action(vars[i], normalizeZeroBits(s.discreteCoefficients.at(i)))
+                        for (i in reals.indices) {
+                            action(discreteCount + reals[i], normalizeZeroBits(s.realCoefficients.at(i)))
+                        }
+                        return true
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            is Clause -> {
+                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
+                return true
+            }
+
+            is Cardinality -> {
+                for (lit in factor.literals) action(nInt + Lit.variable(lit), if (Lit.isPositive(lit)) 1L else 0L)
+                return true
+            }
+
+            else -> Unit
+        }
+        forEachVertex(factor) { g -> action(g, 0L) }
+        return false
     }
 
     // Connected components over non-singleton vertices only. Singleton vertices can never split or change colour,
@@ -350,15 +403,21 @@ internal class SymmetryIncidence private constructor(val problem: Problem) {
                 if ((fi and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return null
                 val factor = problem.factors[fi]
                 val factorPortWork = saturatedMul(factor.symmetryKeyWeight(), factor.symmetryPortHashWeight())
+                incidence.factorPortWork[fi] = factorPortWork
                 var factorArcs = 0
-                incidence.forEachVertex(factor) { g ->
+                var hasDuplicate = false
+                val cacheable = incidence.forEachVertexWithPortKey(factor) { g, portKey ->
                     val factors = incidence.incident[g]
                     if (factors.isEmpty() || factors.last() != fi) {
                         factors.add(fi)
+                        incidence.incidentPortKey[g].add(portKey)
                         incidence.portWork[g] = saturatedAdd(incidence.portWork[g], factorPortWork)
                         factorArcs++
+                    } else {
+                        hasDuplicate = true
                     }
                 }
+                incidence.factorCacheable[fi] = cacheable && !hasDuplicate
                 incidence.arcs += factorArcs
                 cancellation.charge(1L + factorArcs)
             }
@@ -458,6 +517,8 @@ internal class RefinementPartition private constructor(
     private val dirtyCells = IntArrayList()
     private val dirtyCellMembers = arrayOfNulls<IntArrayList>(totalVars)
     private val changedVertices = IntArrayList()
+    private val portHashCache = arrayOfNulls<MutableLongIntMap>(problem.factors.size)
+    private val touchedCacheFactors = IntArrayList()
 
     private val trailOldCid = IntArrayList()
     private val trailOldStart = IntArrayList()
@@ -646,29 +707,30 @@ internal class RefinementPartition private constructor(
         val d = dirty.size
         val allDirty = d == len
         val dirtySigs = arrayOfNulls<RefineKey>(d)
-        for (i in 0 until d) {
-            val w = dirty[i]
-            cancellation.charge(saturatedAdd(1L, incidence.portWork[w]))
-            if (cancellation()) return RefineStatus.CANCELLED
-            dirtySigs[i] = portSignature(w, cid)
-        }
-
-        val cleanSig: RefineKey? = if (allDirty) {
-            null
-        } else {
-            val uClean = findCleanVertex(oldStart, len)
-            cancellation.charge(saturatedAdd(1L, incidence.portWork[uClean]))
-            if (cancellation()) return RefineStatus.CANCELLED
-            val sig = portSignature(uClean, cid)
-            var anyDifferent = false
+        val cleanSig: RefineKey?
+        try {
             for (i in 0 until d) {
-                if (dirtySigs[i] != sig) {
-                    anyDifferent = true
-                    break
-                }
+                val w = dirty[i]
+                dirtySigs[i] = portSignature(w, cid, cancellation) ?: return RefineStatus.CANCELLED
             }
-            if (!anyDifferent) return RefineStatus.EQUITABLE
-            sig
+
+            cleanSig = if (allDirty) {
+                null
+            } else {
+                val uClean = findCleanVertex(oldStart, len)
+                val sig = portSignature(uClean, cid, cancellation) ?: return RefineStatus.CANCELLED
+                var anyDifferent = false
+                for (i in 0 until d) {
+                    if (dirtySigs[i] != sig) {
+                        anyDifferent = true
+                        break
+                    }
+                }
+                if (!anyDifferent) return RefineStatus.EQUITABLE
+                sig
+            }
+        } finally {
+            clearPortHashCache()
         }
 
         val buckets = HashMap<RefineKey, IntArrayList>()
@@ -758,18 +820,52 @@ internal class RefinementPartition private constructor(
         error("Expected at least one clean vertex in partially dirty cell")
     }
 
+    private fun clearPortHashCache() {
+        for (i in 0 until touchedCacheFactors.size) {
+            portHashCache[touchedCacheFactors[i]]?.clear()
+        }
+        touchedCacheFactors.clear()
+    }
+
     // `oldColour` plus the sorted incident factor-key hashes with `g` remapped to `WL_FOCAL`. One hash word per
     // port rather than the full `StructuralKey` keeps large keys (a table's tuples) cheap; a collision only
-    // coarsens the partition, and every candidate is verified, so it never admits a false symmetry.
-    private fun portSignature(g: Int, oldColour: Int): RefineKey {
+    // coarsens the partition, and every candidate is verified, so it never admits a false symmetry. Within one
+    // `splitDirtyCell` call, every vertex shares `oldColour` and variable space, so a cacheable symmetric factor
+    // produces the identical hash for every member with the same `portKey` (coefficient / literal polarity).
+    private fun portSignature(g: Int, oldColour: Int, cancellation: ExecutionControl): RefineKey? {
+        cancellation.charge(1L)
         val incident = incidence.incident[g]
+        val portKeys = incidence.incidentPortKey[g]
         val portHashes = LongArray(incident.size)
         val saved = colours[g]
         colours[g] = WL_FOCAL
-        for (i in portHashes.indices) {
-            portHashes[i] = problem.factors[incident[i]].remapStructuralHash(colours.remap).toLong()
+        try {
+            for (i in portHashes.indices) {
+                val fi = incident[i]
+                if (incidence.factorCacheable[fi]) {
+                    val key = portKeys[i]
+                    val existing = portHashCache[fi]
+                    if (existing != null && existing.containsKey(key)) {
+                        cancellation.charge(1L)
+                        portHashes[i] = existing.getOrDefault(key, 0).toLong()
+                        continue
+                    }
+                    cancellation.charge(incidence.factorPortWork[fi])
+                    if (cancellation()) return null
+                    val h = problem.factors[fi].remapStructuralHash(colours.remap)
+                    val map = existing ?: MutableLongIntMap().also { portHashCache[fi] = it }
+                    if (map.isEmpty()) touchedCacheFactors.add(fi)
+                    map.put(key, h)
+                    portHashes[i] = h.toLong()
+                } else {
+                    cancellation.charge(incidence.factorPortWork[fi])
+                    if (cancellation()) return null
+                    portHashes[i] = problem.factors[fi].remapStructuralHash(colours.remap).toLong()
+                }
+            }
+        } finally {
+            colours[g] = saved
         }
-        colours[g] = saved
         portHashes.sort()
         // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
         val words = LongArray(4 + portHashes.size)

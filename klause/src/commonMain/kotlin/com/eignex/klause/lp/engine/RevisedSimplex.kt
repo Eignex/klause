@@ -2101,8 +2101,8 @@ internal class RevisedSimplex(
             return CoreStepOutcome.Done(null)
         }
         val updates = solver().updateCount
-        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
         val depth = model.exactState?.depth ?: 0
+        val residualChecked = !deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)
         val minUpdates = if (depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
         if (updates < minUpdates || progress.optimalResidualRecoveryTried) {
             return CoreStepOutcome.Done(result)
@@ -2478,7 +2478,14 @@ internal class RevisedSimplex(
         }
         recordDegeneracy(scaledDuals)
         val y = DoubleArray(m) { numerical.sourceDual(it, scaledDuals[it]) }
-        if (!deferUnscaledSourceDiagnostics || numerical.applied) recordSourceResiduals(beta, y)
+        val depth = model.exactState?.depth ?: 0
+        if (!deferUnscaledSourceDiagnostics || (numerical.applied && depth == 0)) {
+            recordSourceResiduals(beta, y)
+        } else if (numerical.applied) {
+            if (!obj.isFinite()) throw LpScalingArithmeticException()
+            for (v in primal) if (!v.isFinite()) throw LpScalingArithmeticException()
+            for (v in y) if (!v.isFinite()) throw LpScalingArithmeticException()
+        }
         return@profiled floatResult(basis, obj, y, primal, optimal = true)
     }
 

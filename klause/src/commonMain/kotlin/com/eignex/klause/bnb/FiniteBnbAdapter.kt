@@ -47,7 +47,9 @@ import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
@@ -137,6 +139,7 @@ import com.eignex.util.numbers.toLongSaturated
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
+import kotlin.math.sqrt
 
 // Pluggable finite-domain propagation and LP adapter for `BnbEngine`.
 //
@@ -261,6 +264,9 @@ internal class FiniteBnbAdapter(
     private var lastNodeCertModel: LpModel? = null
     private var lastNodeCertDuals: DoubleArray? = null
     private var lastNodeCert: FloatDeductionCertificate? = null
+    private var cachedIntegralBaseModel: ExactLpModel? = null
+    private var cachedIntegralObjectiveRef: ExactLpObjective? = null
+    private var cachedIntegralObjectiveValue: Boolean? = null
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
 
     init {
@@ -641,6 +647,16 @@ internal class FiniteBnbAdapter(
         if (workingModel == null || stop()) return Double.NEGATIVE_INFINITY to null
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         if (numericalMode) {
+            val state = workingModel.exactState
+            val baseModel = state?.baseModel
+            val objRef = state?.model?.objective
+            val knownIntegral = if (baseModel != null && baseModel === cachedIntegralBaseModel &&
+                objRef === cachedIntegralObjectiveRef
+            ) {
+                cachedIntegralObjectiveValue
+            } else {
+                null
+            }
             val cert = FloatDeductionCertificate.of(
                 workingModel,
                 res.duals,
@@ -648,11 +664,18 @@ internal class FiniteBnbAdapter(
                 feasibilityTolerance = feasibilityTolerance,
                 cancellation = stop,
                 retainCitations = false,
+                knownIntegralObjective = knownIntegral,
             )
             lastNodeCertModel = workingModel
             lastNodeCertDuals = res.duals
             lastNodeCert = cert
             if (cert != null) {
+                val isIntObj = cert.isIntegralObjective()
+                if (knownIntegral == null && baseModel != null && objRef != null) {
+                    cachedIntegralBaseModel = baseModel
+                    cachedIntegralObjectiveRef = objRef
+                    cachedIntegralObjectiveValue = isIntObj
+                }
                 val full = sumDown(cert.roundedLowerBound, relaxation.objectiveConstant)
                 if (full.isFinite()) return full to null
             }
@@ -1694,21 +1717,49 @@ internal class FiniteBnbAdapter(
         )
         val structuralCap = lpTuning.cut.maxRootCutsPerRound / 2
         if (structuralCap <= 0) return
-        val structural = ArrayList<Cut>(structuralCap)
+        val candidates = ArrayList<Cut>()
         for (sep in structuralSeparators) {
-            if (stop() || round.workSpent || structural.size >= structuralCap) break
+            if (stop() || round.workSpent) break
             val produced = sep.separate(ctx)
             round.candidates += produced.size
             for (cut in produced) {
-                if (structural.size >= structuralCap) break
-                if (cut.global && addToCutPool(cut, curRel, allowGlobalExport = allowGlobalExport)) {
-                    structural.add(cut)
-                }
+                if (cut.global) candidates.add(cut)
+            }
+        }
+        if (candidates.isEmpty()) return
+        if (candidates.size > 1) {
+            candidates.sortByDescending { cutEfficacyAt(it, primal) }
+        }
+        val structural = ArrayList<Cut>(minOf(structuralCap, candidates.size))
+        for (cut in candidates) {
+            if (structural.size >= structuralCap) break
+            if (addToCutPool(cut, curRel, allowGlobalExport = allowGlobalExport)) {
+                structural.add(cut)
             }
         }
         for (cut in structural) {
             cutToScopedRow(cut, takeCutRowId())?.let(round.rows::add)
         }
+    }
+
+    private fun cutEfficacyAt(cut: Cut, primal: DoubleArray): Double {
+        val terms = cut.terms
+        var lhs = 0.0
+        var normSq = 0.0
+        for (i in 0 until terms.size) {
+            val col = terms.columnAt(i)
+            val c = terms.coefficientAt(i).toDouble()
+            if (col in primal.indices) lhs += c * primal[col]
+            normSq += c * c
+        }
+        if (!(normSq > 0.0)) return 0.0
+        val rhs = cut.rhs.toDouble()
+        val violation = when (cut.rel) {
+            Relation.LE -> lhs - rhs
+            Relation.GE -> rhs - lhs
+            Relation.EQ -> abs(lhs - rhs)
+        }
+        return if (violation > 0.0) violation / sqrt(normSq) else 0.0
     }
 
     // Re-solve warm-started from the previous optimal basis (extended with new cut slacks).
@@ -2600,6 +2651,9 @@ internal class FiniteBnbAdapter(
         lastNodeCertModel = null
         lastNodeCertDuals = null
         lastNodeCert = null
+        cachedIntegralBaseModel = null
+        cachedIntegralObjectiveRef = null
+        cachedIntegralObjectiveValue = null
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }
