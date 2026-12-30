@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult
@@ -82,6 +81,7 @@ internal object BoundedIntegerProbing {
         }
         val state = PropagationState(PropagationProblem(problem), base.toAssumptions(), nativeSat = true)
         state.cancelFloor = 0
+        state.trackExplanations = false
         val accounting = RootWorkAccounting(token, state)
         return try {
             if (!state.seeded) return RootBakeOutcome(PropagationResult.Unsat(), complete = true)
@@ -204,8 +204,7 @@ internal object BoundedIntegerProbing {
                     stopped = true
                     return null
                 }
-                val exclusion = session.equalityLit(variable, value, positive = false)
-                val repair = session.addLearnedClause(Clause(intArrayOf(exclusion)), lbd = 1, permanent = true)
+                val repair = session.excludeIntAtRoot(variable, value)
                 if (repair is PropagationResult.Unsat) return repair
                 val merged = acc.merge(repair as PropagationResult.Implied)
                 if (merged is PropagationResult.Unsat) return merged

@@ -1130,6 +1130,33 @@ class PropagationSession private constructor(
         return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
     }
 
+    @Suppress("ReturnCount")
+    internal fun excludeIntAtRoot(v: Int, value: Long): PropagationResult {
+        bakedUnsat?.let { return it }
+        check(decisionLevel == 0) { "root exclusions apply only at decision level 0" }
+        recordScopedAssertion()
+        val base = state.undoTop
+        state.finiteWork.cancellation = cancellation
+        state.finiteMutationInterruptible = true
+        val kept = try {
+            state.excludeIntValue(v, value, null)
+        } catch (_: FinitePropagationInterrupted) {
+            state.runCancelled = true
+            return PropagationResult.Implied.EMPTY
+        } finally {
+            state.finiteMutationInterruptible = false
+        }
+        val conflict = if (kept) {
+            state.runToFixpoint(allFactors = false, cancellation = cancellation)
+        } else {
+            state.conflictLevels ?: emptyIntArray()
+        }
+        if (conflict != null) return revertAndUnsat(conflict)
+        if (state.runCancelled) return PropagationResult.Implied.EMPTY
+        levelStates[levelTop - 1] = state.mark()
+        return impliedSince(base)
+    }
+
     /**
      * Register a learned [clause] for the rest of the session and propagate it immediately. Opens no trail level.
      * Returns the result of asserting it: [PropagationResult.Unsat] when that cascades into another conflict.
