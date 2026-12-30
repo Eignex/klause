@@ -134,17 +134,26 @@ class SmtWordsTest {
     }
 
     @Test
-    fun `a repeated condition of words should reuse one auxiliary variable`() {
-        for (condition in listOf("(and p q)", "(or p q)", "(xor p q)", "(ite p q r)")) {
-            val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) " +
-                "(declare-const w (_ BitVec 1)) "
-            val selection = "(assert (= w (ite $condition #b1 #b0))) "
+    fun `a repeated conjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(and p q)")
 
-            val once = admitSmt(declarations + selection)
-            val repeated = admitSmt(declarations + selection.repeat(30))
+    @Test
+    fun `a repeated disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(or p q)")
 
-            assertEquals(once.model.numBoolVars, repeated.model.numBoolVars, condition)
-        }
+    @Test
+    fun `a repeated exclusive disjunction should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(xor p q)")
+
+    @Test
+    fun `a repeated conditional should reuse one auxiliary variable`() = assertRepetitionAddsNoVariable("(ite p q r)")
+
+    private fun assertRepetitionAddsNoVariable(condition: String) {
+        val declarations = "(declare-const p Bool) (declare-const q Bool) (declare-const r Bool) " +
+            "(declare-const w (_ BitVec 1)) "
+        val selection = "(assert (= w (ite $condition #b1 #b0))) "
+
+        val once = admitSmt(declarations + selection)
+        val repeated = admitSmt(declarations + selection.repeat(30))
+
+        assertEquals(once.model.numBoolVars, repeated.model.numBoolVars)
     }
 
     @Test
