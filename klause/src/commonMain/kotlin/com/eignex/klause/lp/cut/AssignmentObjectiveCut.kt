@@ -4,7 +4,7 @@ import com.eignex.klause.ir.values
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.MinCostAssignment
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.collections.IntArrayList
@@ -60,7 +60,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
 
     private fun assignmentMin(
         vars: IntArray,
-        session: PropagationSession,
+        session: DomainView,
         maxAssignmentValues: Int,
         work: SeparationWork,
     ): Long? {
@@ -73,7 +73,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
 
     private fun indexDomainValues(
         vars: IntArray,
-        session: PropagationSession,
+        session: DomainView,
         maxAssignmentValues: Int,
         valueIndex: MutableLongIntMap,
         work: SeparationWork,
@@ -95,7 +95,7 @@ internal class AssignmentObjectiveCut(private val intCoef: LongArray) : CutSepar
 
     private fun solveAssignment(
         vars: IntArray,
-        session: PropagationSession,
+        session: DomainView,
         valueIndex: MutableLongIntMap,
         optionCount: Int,
         work: SeparationWork,

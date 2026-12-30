@@ -17,7 +17,7 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
@@ -26,7 +26,7 @@ internal class CutContext(
     val problem: Problem,
     val relaxation: LpRelaxation,
     val primal: DoubleArray,
-    val session: PropagationSession,
+    val session: DomainView,
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val onWork: (Long) -> Unit = {},
     val feasibilityTolerance: Double = problem.semantics.effective.feasibilityTolerance.simplexFeasibilityTolerance(),

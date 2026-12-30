@@ -24,7 +24,6 @@ import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.VarStatus
 import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.engine.strongerThan
-import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -32,8 +31,6 @@ import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.stats.LpRoute
-import com.eignex.klause.theory.finiteLinearModel
-import com.eignex.klause.theory.unconditionalFiniteLinearModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.klause.util.WorkMeter
@@ -182,8 +179,11 @@ internal class LeafRealSolver(
     private val context: LpSolveContext = LpSolveContext.Production,
     private val pricing: LpPricingOptions = LpPricingOptions(),
     private val citeFloatInfeasibility: Boolean = false,
+    private val encodingProvider: LeafLinearEncodingProvider? = null,
 ) : AutoCloseable {
-    private val encoders by lazy { problem.selectedFactorProjections() }
+    private val directEncoding: LeafLinearEncoding? =
+        if (encodingProvider == null && problem.hasDirectLinearLeafSupport()) DirectLeafLinearEncoding(problem)
+        else null
     private val sources = LpRetainedSources(problem, CpToLpRelaxation(problem, objective, projections = null))
     private var trail = LpBoundTrail(LpRetainedSources.emptyModel())
     private val solvers = LpSolveSession(context, pricing)
@@ -191,25 +191,17 @@ internal class LeafRealSolver(
     private var nextWitness = 0L
     private var closed = false
     private var activeSolve: LpSolveCursor<*>? = null
-    private var cachedLinearEncoding: Problem? = null
-    private var checkedUnconditionalEncoding = false
     private var toleranceModel: LeafToleranceModel? = null
     private var toleranceSolver: LeafRealSolver? = null
 
     private fun resolveSourceEncoding(
         sample: Sample,
         cancellation: ExecutionControl,
-        sourceEncoding: Problem?,
-    ): Problem? {
-        if (sourceEncoding != null) return sourceEncoding
-        if (!checkedUnconditionalEncoding) {
-            val unconditional = encoders.unconditionalFiniteLinearModel(cancellation)
-            if (!cancellation()) {
-                cachedLinearEncoding = unconditional
-                checkedUnconditionalEncoding = true
-            }
-        }
-        return cachedLinearEncoding ?: encoders.finiteLinearModel(sample, cancellation)
+        sourceEncoding: LeafLinearEncoding?,
+    ): LeafLinearEncoding? = when {
+        sourceEncoding != null -> sourceEncoding
+        encodingProvider != null -> encodingProvider.resolve(sample, cancellation)
+        else -> directEncoding
     }
 
     private fun retainedToleranceSolver(widened: LeafToleranceModel): LeafRealSolver {
@@ -254,7 +246,7 @@ internal class LeafRealSolver(
         refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
         sink: LpStatsSink? = this.sink,
-        sourceEncoding: Problem? = null,
+        sourceEncoding: LeafLinearEncoding? = null,
         realPins: DoubleArray? = null,
     ): LeafRealResult {
         check(!closed) { "real leaf solver is closed" }
@@ -306,7 +298,7 @@ internal class LeafRealSolver(
         toleranceCheck: ((Sample) -> Boolean)? = null,
         refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
-        sourceEncoding: Problem? = null,
+        sourceEncoding: LeafLinearEncoding? = null,
         sink: LpStatsSink? = this.sink,
         realPins: DoubleArray? = null,
     ): LpSolveCursor<LeafRealResult> {

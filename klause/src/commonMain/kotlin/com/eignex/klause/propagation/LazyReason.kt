@@ -118,44 +118,6 @@ private fun PropagationState.lazyMarker(owner: Int, payloadSize: Int): IntArray 
     return out
 }
 
-// Receives premises one at a time: a literal false now, or an integer bound that holds now.
-internal interface PremiseSink {
-    fun literal(literal: Int)
-    fun bound(variable: Int, upper: Boolean, endpoint: Long)
-}
-
-// The premises of a deduction no factor owns, kept as a lazy reason payload: literals, each false when the deduction is
-// made, then the integer bounds `v ≤ e` or `v ≥ e` it reads, each holding then. Bound atoms are allocated only when
-// analysis builds the reason, at the endpoint recorded here, so the reason cites each bound at the strength the
-// deduction used whatever the domain reads later.
-internal class PremiseList : PremiseSink {
-    val literals = IntArrayList()
-    private val bounds = IntArrayList()
-
-    override fun literal(literal: Int) {
-        literals.add(literal)
-    }
-
-    override fun bound(variable: Int, upper: Boolean, endpoint: Long) {
-        bounds.add((variable shl 1) or (if (upper) 1 else 0))
-        bounds.add((endpoint ushr Int.SIZE_BITS).toInt())
-        bounds.add(endpoint.toInt())
-    }
-
-    fun clear() {
-        literals.clear()
-        bounds.clear()
-    }
-
-    fun payload(): IntArray {
-        val out = IntArray(1 + literals.size + bounds.size)
-        out[0] = literals.size
-        for (i in 0 until literals.size) out[1 + i] = literals[i]
-        for (i in 0 until bounds.size) out[1 + literals.size + i] = bounds[i]
-        return out
-    }
-}
-
 internal fun PropagationState.premiseReason(payload: IntArray): IntArray {
     val out = lazyMarker(PREMISES, payload.size)
     payload.copyInto(out, LAZY_PAYLOAD)

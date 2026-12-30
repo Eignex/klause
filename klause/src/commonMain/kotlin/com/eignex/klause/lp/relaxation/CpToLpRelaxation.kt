@@ -46,9 +46,9 @@ import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.DomainView
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
@@ -128,7 +128,7 @@ internal class CpToLpRelaxation(
     private val linMaxTightFace: Boolean = false,
     internal val auxiliarySources: LpAuxiliarySources = LpAuxiliarySources(),
     deferred: Boolean = false,
-    private val projections: PreparedFactorProjections? = (problem as? BakedProblem)?.factorProjections,
+    private val projections: PreparedFactorProjections? = problem.attachedFactorProjections(),
     elementIndexes: Set<Int>? = null,
     private val templateStats: LpStatsSink? = null,
     private val reuseSourceTemplates: Boolean = true,
@@ -277,7 +277,7 @@ internal class CpToLpRelaxation(
             (factor is Product && (factor.kind == Product.Kind.MIXED || factor.finiteChoices?.hasGuards == true))
 
     fun build(
-        session: PropagationSession,
+        session: DomainView,
         extraCuts: List<Cut> = emptyList(),
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): LpRelaxation = build(SessionDomains(session), extraCuts, cancellation)
