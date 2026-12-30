@@ -2,11 +2,11 @@ package com.eignex.klause.solver.search
 
 import com.eignex.klause.stats.GLUE_LBD
 import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import kotlin.time.TimeSource
 
@@ -69,6 +69,7 @@ internal class SearchLearning(
 
     // Level-indexed deferred watch rechecks triggered on backtracking below a clause's watch level.
     private val deferredRechecks = DeferredWatchRecheckQueue()
+    private var levelMarks = GenerationMarks(0)
 
     // Clause ids learned under an active repair binding scope.
     private var inBindingScope = false
@@ -189,6 +190,7 @@ internal class SearchLearning(
         }
         clearQueues()
         deferredRechecks.release()
+        levelMarks = GenerationMarks(0)
         bindingScopedClauses.clear()
         inBindingScope = false
         propagatedTrail = 0
@@ -303,6 +305,31 @@ internal class SearchLearning(
     private fun computeClauseLbd(literals: IntArray, host: ClauseWatchHost): Int {
         chargeOrdinary(literals.size.toLong())
         return literalBlockDistance(literals) { host.levelOf(it) }
+    }
+
+    // Reads the level of each literal once and in order, except that a unit clause needs none.
+    internal inline fun literalBlockDistance(literals: IntArray, levelOf: (Int) -> Int): Int = when (literals.size) {
+        1 -> 1
+        2 -> if (levelOf(literals[0]) == levelOf(literals[1])) 1 else 2
+        3 -> {
+            val l0 = levelOf(literals[0])
+            val l1 = levelOf(literals[1])
+            val l2 = levelOf(literals[2])
+            var distinct = 1
+            if (l1 != l0) distinct++
+            if (l2 != l0 && l2 != l1) distinct++
+            distinct
+        }
+        else -> {
+            levelMarks.clear()
+            var distinct = 0
+            for (literal in literals) {
+                val level = levelOf(literal)
+                levelMarks.ensureCapacity(level + 1)
+                if (levelMarks.add(level)) distinct++
+            }
+            distinct
+        }
     }
 
     fun unassignedPermanentLiteral(
@@ -459,26 +486,6 @@ internal class SearchLearning(
 
     private companion object {
         val EMPTY_INT_ARRAY = IntArray(0)
-    }
-}
-
-// Reads the level of each literal once and in order, except that a unit clause needs none.
-internal inline fun literalBlockDistance(literals: IntArray, levelOf: (Int) -> Int): Int = when (literals.size) {
-    1 -> 1
-    2 -> if (levelOf(literals[0]) == levelOf(literals[1])) 1 else 2
-    3 -> {
-        val l0 = levelOf(literals[0])
-        val l1 = levelOf(literals[1])
-        val l2 = levelOf(literals[2])
-        var distinct = 1
-        if (l1 != l0) distinct++
-        if (l2 != l0 && l2 != l1) distinct++
-        distinct
-    }
-    else -> {
-        val levels = IntHashSet(literals.size)
-        for (literal in literals) levels.add(levelOf(literal))
-        levels.size
     }
 }
 

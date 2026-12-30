@@ -19,7 +19,6 @@ import com.eignex.klause.solver.search.TrailUnassignListener
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.Vsids
 import com.eignex.klause.solver.search.WatchedClauseStore
-import com.eignex.klause.solver.search.literalBlockDistance
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.UNASSIGNED
@@ -269,7 +268,7 @@ internal class PolynomialBooleanPropagation(
         }
         if (firstLevel <= 0) return false
         if (firstLevel > secondLevel) {
-            val lbd = literalBlockDistance(clause) {
+            val lbd = learning.literalBlockDistance(clause) {
                 arithmetic.step()
                 trail.levelOf(it)
             }
