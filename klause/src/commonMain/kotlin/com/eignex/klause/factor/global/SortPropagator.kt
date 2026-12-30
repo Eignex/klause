@@ -7,6 +7,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.util.StrongComponentScratch
+import com.eignex.klause.util.labelStrongComponents
 import com.eignex.klause.util.siftHeapDown
 import com.eignex.klause.util.siftHeapUp
 
@@ -42,18 +44,11 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
 
     private val f = IntArray(n)
     private val fPrime = IntArray(n)
-    private val xyGraph = Array(n) { IntArray(n) }
     private val sccMembers = IntArray(n)
     private val sccOffsets = IntArray(n + 1)
-    private val dfsNodes = IntArray(n)
     private val sccNumbers = IntArray(n)
     private val pq = MinHeap(n)
-    private val s1 = IntStack(n)
-    private val s2 = Stack2(n)
-
-    // (root, rightMost, maxX) triples read from Stack2: slots 0/1 are node ids, slot 2 is a value.
-    private val recup = LongArray(3)
-    private val recup2 = LongArray(3)
+    private val scratch = StrongComponentScratch(n)
     private var currentScc = 0
     private var ySnapped = false
 
@@ -142,18 +137,12 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
 
         // (c) Condense the xy-intersection graph into SCCs, then tighten each xs to the range its
         // component's ys span.
-        for (row in xyGraph) row.fill(-1)
-        for (j in 0 until n) {
-            var tmp = 0
-            val jprime = f[j]
-            for (i in 0 until n) {
-                if (j != i && intersect(i, jprime)) {
-                    xyGraph[j][tmp] = i
-                    tmp++
-                }
-            }
-        }
-        dfs()
+        currentScc = labelStrongComponents(
+            n, scratch, sccNumbers,
+            first = { 0 },
+            next = { _, i -> if (i + 1 < n) i + 1 else -1 },
+            target = { j, i -> if (i != j && intersect(i, f[j])) i else -1 },
+        )
         collectSccMembers()
         return tightenSccLowerBounds() && tightenSccUpperBounds()
     }
@@ -325,73 +314,6 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return i
     }
 
-    private fun dfs() {
-        dfsNodes.fill(0)
-        s1.clear()
-        s2.clear()
-        currentScc = 0
-        for (i in 0 until n) {
-            if (dfsNodes[i] == 0) dfsVisit(i)
-        }
-        while (s1.size > 0 && !s2.isEmpty()) {
-            s2.peek(recup)
-            var i: Int
-            do {
-                i = s1.pop()
-                sccNumbers[i] = currentScc
-            } while (s1.size > 0 && i != recup[0].toInt())
-            currentScc++
-            s2.pop()
-        }
-    }
-
-    private fun dfsVisit(node: Int) {
-        dfsNodes[node] = 1
-        if (s2.isEmpty()) {
-            s1.push(node)
-            s2.push(node, node, xub(f[node]))
-            var i = 0
-            while (xyGraph[node][i] != -1) {
-                if (dfsNodes[xyGraph[node][i]] == 0) dfsVisit(xyGraph[node][i])
-                i++
-            }
-        } else {
-            while (s2.peek(recup) && recup[2] < ylb(node)) {
-                var i = s1.pop()
-                while (i != recup[0].toInt()) {
-                    sccNumbers[i] = currentScc
-                    i = s1.pop()
-                }
-                sccNumbers[i] = currentScc
-                s2.pop()
-                currentScc++
-            }
-            s1.push(node)
-            recup[0] = node.toLong()
-            recup[1] = node.toLong()
-            recup[2] = xub(f[node])
-            mergeStack(node)
-            var i = 0
-            while (xyGraph[node][i] != -1) {
-                if (dfsNodes[xyGraph[node][i]] == 0) dfsVisit(xyGraph[node][i])
-                i++
-            }
-        }
-        dfsNodes[node] = 2
-    }
-
-    private fun mergeStack(node: Int) {
-        s2.peek(recup2)
-        while (!s2.isEmpty() && yub(recup2[1].toInt()) >= xlb(f[node])) {
-            recup[0] = recup2[0]
-            recup[1] = node.toLong()
-            recup[2] = if (recup[2] > recup2[2]) recup[2] else recup2[2]
-            s2.pop()
-            s2.peek(recup2)
-        }
-        s2.push(recup[0].toInt(), recup[1].toInt(), recup[2])
-    }
-
     private class MinHeap(capacity: Int) {
         private val elems = IntArray(capacity)
         private val keys = LongArray(capacity)
@@ -428,54 +350,6 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
             val k = keys[a]
             keys[a] = keys[b]
             keys[b] = k
-        }
-    }
-
-    private class IntStack(capacity: Int) {
-        private val data = IntArray(capacity)
-        var size = 0
-            private set
-
-        fun clear() {
-            size = 0
-        }
-
-        fun push(v: Int) {
-            data[size++] = v
-        }
-
-        fun pop(): Int = data[--size]
-    }
-
-    private class Stack2(capacity: Int) {
-        private val roots = IntArray(capacity)
-        private val rightMosts = IntArray(capacity)
-        private val maxXs = LongArray(capacity)
-        private var size = 0
-
-        fun clear() {
-            size = 0
-        }
-
-        fun isEmpty() = size == 0
-
-        fun push(root: Int, rightMost: Int, maxX: Long) {
-            roots[size] = root
-            rightMosts[size] = rightMost
-            maxXs[size] = maxX
-            size++
-        }
-
-        fun pop() {
-            if (size > 0) size--
-        }
-
-        fun peek(out: LongArray): Boolean {
-            if (size == 0) return false
-            out[0] = roots[size - 1].toLong()
-            out[1] = rightMosts[size - 1].toLong()
-            out[2] = maxXs[size - 1]
-            return true
         }
     }
 }
