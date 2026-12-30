@@ -77,6 +77,15 @@ internal open class LearnedPolicyRows(
                 allocationWork(pageAt(index), (size and PAGE_MASK) + 1)
         }
 
+    // The next admission's growth at one unit a row slot or table entry, 0 when its page has room.
+    val growthWork: Long
+        get() {
+            val index = size ushr PAGE_SHIFT
+            val held = pageAt(index)?.capacity ?: 0
+            val required = (size and PAGE_MASK) + 1
+            return tableWork(index) + if (required <= held) 0 else held + pageCapacityFor(required)
+        }
+
     private fun pageFor(index: Int, required: Int, allocated: (Long) -> Unit): Page {
         val page = pageAt(index)
         allocated(tableWork(index) + allocationWork(page, required))
@@ -119,10 +128,26 @@ internal open class LearnedPolicyRows(
         checkNotNull(pageAt(index ushr PAGE_SHIFT)).values[(index and PAGE_MASK) * columns + column] = value
     }
 
+    fun hasStage(index: Int, stage: Int): Boolean = this[index, LearnedRowColumn.STAGES] and stage != 0
+
+    fun addStage(index: Int, stage: Int) {
+        this[index, LearnedRowColumn.STAGES] = this[index, LearnedRowColumn.STAGES] or stage
+    }
+
+    // A released row reads as retired with no other stage set and has no slot to write.
+    fun clearStage(index: Int, stage: Int) {
+        if (!hasStage(index, stage)) return
+        this[index, LearnedRowColumn.STAGES] = this[index, LearnedRowColumn.STAGES] and stage.inv()
+    }
+
     fun admission(index: Int): Long = pageAt(index ushr PAGE_SHIFT)?.let { page ->
         val slot = index and PAGE_MASK
         if (page.retained and (1 shl slot) != 0) page.admissions[slot] else 0L
     } ?: 0L
+
+    fun setAdmission(index: Int, value: Long) {
+        checkNotNull(pageAt(index ushr PAGE_SHIFT)).admissions[index and PAGE_MASK] = value
+    }
 
     fun propagator(index: Int): Any? = pageAt(index ushr PAGE_SHIFT)?.propagators
         ?.getOrNull(index and PAGE_MASK)
@@ -153,6 +178,17 @@ internal open class LearnedPolicyRows(
         page.admissions[slot] = admission
         if (objectColumns) checkNotNull(page.propagators)[slot] = value
         size++
+    }
+
+    // Starts row [index] over for a new clause, every other column zero.
+    fun renew(index: Int, lbd: Int, permanent: Boolean, admission: Long) {
+        val row = rowValues(index)
+        val at = rowOffset(index)
+        row.fill(0, at, at + columns)
+        row[at + LearnedRowColumn.LBD] = lbd
+        row[at + LearnedRowColumn.PERMANENT] = if (permanent) 1 else 0
+        row[at + LearnedRowColumn.ORIGIN] = OWN_ORIGIN
+        setAdmission(index, admission)
     }
 
     fun enqueueRetired(index: Int) {

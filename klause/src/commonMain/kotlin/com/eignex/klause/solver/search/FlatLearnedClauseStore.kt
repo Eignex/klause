@@ -16,50 +16,26 @@ internal class FlatLearnedClauseStore(
 ) : WatchedLiteralPool(MAX_DENSE_CLAUSE_LITERAL, initialDense = 0) {
     private val midLbd = maxOf(glueLbd, DEFAULT_MID_LBD)
 
-    // Paged parallel-array metadata indexed by (id ushr PAGE_SHIFT, id and PAGE_MASK).
-    // Page 0 grows from LEARNED_INITIAL_CLAUSE_CAPACITY up to LEARNED_CLAUSE_PAGE_SIZE; later pages allocate full size
-    // with zero copying. Slots >= nextClauseId are never read before findOrAdd initializes every field.
-    private class ClausePage(capacity: Int) {
-        var lbd = IntArray(capacity)
-        var tier = ByteArray(capacity)
-        var flags = ByteArray(capacity)
-        var usedEpoch = LongArray(capacity)
-        var serial = LongArray(capacity)
-        var reasonCount = IntArray(capacity)
-        var hash = IntArray(capacity)
+    // One row per clause id, retired ones included until their id is recycled. A retired clause has no serial, so its
+    // admission key records the retirement order instead.
+    private val rows = LearnedPolicyRows(Column.COUNT, objectColumns = false, reserve = false)
 
-        // Posting indices for each attached non-unit clause's two watched literals (slots `slot shl 1` and
-        // `(slot shl 1) + 1`), kept aligned across watch-list swaps and compactions so watch replacement is O(1).
-        var watchPos = IntArray(capacity shl 1)
-        var sigNext = IntArray(capacity)
-        var sigPrev = IntArray(capacity)
-        var bucketPrev = IntArray(capacity)
-        var bucketNext = IntArray(capacity)
-        var bucketOfClause = IntArray(capacity)
+    // The columns this store adds to the shared policy columns.
+    private object Column {
+        const val HASH = 6
 
-        val capacity: Int get() = lbd.size
-
-        fun growTo(nextCapacity: Int) {
-            lbd = lbd.copyOf(nextCapacity)
-            tier = tier.copyOf(nextCapacity)
-            flags = flags.copyOf(nextCapacity)
-            usedEpoch = usedEpoch.copyOf(nextCapacity)
-            serial = serial.copyOf(nextCapacity)
-            reasonCount = reasonCount.copyOf(nextCapacity)
-            hash = hash.copyOf(nextCapacity)
-            watchPos = watchPos.copyOf(nextCapacity shl 1)
-            sigNext = sigNext.copyOf(nextCapacity)
-            sigPrev = sigPrev.copyOf(nextCapacity)
-            bucketPrev = bucketPrev.copyOf(nextCapacity)
-            bucketNext = bucketNext.copyOf(nextCapacity)
-            bucketOfClause = bucketOfClause.copyOf(nextCapacity)
-        }
+        // Posting indices of an attached non-unit clause's two watched literals, kept aligned across watch-list swaps
+        // and compactions so watch replacement is O(1).
+        const val WATCH_FIRST = 7
+        const val WATCH_SECOND = 8
+        const val SIG_NEXT = 9
+        const val SIG_PREV = 10
+        const val BUCKET_PREV = 11
+        const val BUCKET_NEXT = 12
+        const val BUCKET = 13
+        const val USE_EPOCH = 14
+        const val COUNT = 15
     }
-
-    private var pages: Array<ClausePage?> = EMPTY_PAGES
-
-    private fun pageOf(id: Int): ClausePage = checkNotNull(pages[id ushr LEARNED_CLAUSE_PAGE_SHIFT])
-    private fun slotOf(id: Int): Int = id and LEARNED_CLAUSE_PAGE_MASK
 
     // Order-independent signature hash table for clause deduplication, with doubly-linked chains for O(1) unlink.
     // Heads encode id + 1 so growing the table needs no eager fill pass.
@@ -152,7 +128,6 @@ internal class FlatLearnedClauseStore(
         sparseIndex?.remove(literal)
     }
 
-    private var nextClauseId = 0
     private var nextSerial = 0L
     private var nextRetireSerial = 0L
     var size = 0
@@ -170,68 +145,39 @@ internal class FlatLearnedClauseStore(
 
     private fun activeMeter(): WorkMeter? = charge ?: meterSource?.invoke()
 
-    val allocatedSlots: Int get() = nextClauseId
+    val allocatedSlots: Int get() = rows.size
     val usedLiteralInts: Int
         get() = (0 until clauses.size step ClausePages.PAGE_SIZE).sumOf { clauses.pageOrNull(it)?.slab?.size ?: 0 }
     val hasPermanent: Boolean get() = permanentClauses.size > 0
     val reclaimActive: Boolean get() = reclaimPhase != RECLAIM_IDLE
 
-    fun isRetired(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_RETIRED) != 0
-    fun isPermanent(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PERMANENT) != 0
-    fun isAttached(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_ATTACHED) != 0
-    fun isPendingAttach(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_ATTACH) != 0
-    fun isPendingRecheck(id: Int): Boolean = (pageOf(id).flags[slotOf(id)].toInt() and FLAG_PENDING_RECHECK) != 0
-
-    fun setPendingAttach(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() or FLAG_PENDING_ATTACH).toByte()
-    }
-
-    fun clearPendingAttach(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() and FLAG_PENDING_ATTACH.inv()).toByte()
-    }
-
-    fun setPendingRecheck(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() or FLAG_PENDING_RECHECK).toByte()
-    }
-
-    fun clearPendingRecheck(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() and FLAG_PENDING_RECHECK.inv()).toByte()
-    }
-
-    fun markAsserted(id: Int): Boolean {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        if ((flags and FLAG_ASSERTED) != 0) return false
-        page.flags[slot] = (flags or FLAG_ASSERTED).toByte()
+    // True on the first mark of the clause's lifetime.
+    private fun markOnce(id: Int, stage: Int): Boolean {
+        if (rows.hasStage(id, stage)) return false
+        rows.addStage(id, stage)
         return true
     }
 
-    fun markConsumed(id: Int): Boolean {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        if ((flags and FLAG_CONSUMED) != 0) return false
-        page.flags[slot] = (flags or FLAG_CONSUMED).toByte()
-        return true
-    }
-
-    fun lbdOf(id: Int): Int = pageOf(id).lbd[slotOf(id)]
+    fun isRetired(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.RETIRED)
+    fun isPermanent(id: Int): Boolean = rows[id, LearnedRowColumn.PERMANENT] == 1
+    fun isAttached(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.ATTACHED)
+    fun isPendingAttach(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.PENDING_ATTACH)
+    fun isPendingRecheck(id: Int): Boolean = rows.hasStage(id, LearnedRowStage.RECHECK_QUEUED)
+    fun setPendingAttach(id: Int) = rows.addStage(id, LearnedRowStage.PENDING_ATTACH)
+    fun clearPendingAttach(id: Int) = rows.clearStage(id, LearnedRowStage.PENDING_ATTACH)
+    fun setPendingRecheck(id: Int) = rows.addStage(id, LearnedRowStage.RECHECK_QUEUED)
+    fun clearPendingRecheck(id: Int) = rows.clearStage(id, LearnedRowStage.RECHECK_QUEUED)
+    fun markAsserted(id: Int): Boolean = markOnce(id, LearnedRowStage.ASSERTED)
+    fun markConsumed(id: Int): Boolean = markOnce(id, LearnedRowStage.CONSUMED)
+    fun lbdOf(id: Int): Int = rows[id, LearnedRowColumn.LBD]
+    private fun reasonCountOf(id: Int): Int = rows[id, LearnedRowColumn.BOOL_REASONS]
     fun lengthOf(id: Int): Int = clauses.length(id)
     fun incrementReasonCount(id: Int) {
-        pageOf(id).reasonCount[slotOf(id)]++
+        rows[id, LearnedRowColumn.BOOL_REASONS] = reasonCountOf(id) + 1
     }
 
     fun decrementReasonCount(id: Int) {
-        pageOf(id).reasonCount[slotOf(id)]--
+        rows[id, LearnedRowColumn.BOOL_REASONS] = reasonCountOf(id) - 1
     }
 
     fun explanationOf(id: Int): SearchExplanation {
@@ -281,60 +227,51 @@ internal class FlatLearnedClauseStore(
         advanceSignatures(meter)
         meter?.charge(literals.size.toLong() + 16L)
         val reuseFree = reclaimPhase == RECLAIM_IDLE && freeClauseIds.size > 0
-        val id = if (reuseFree) freeClauseIds[freeClauseIds.size - 1] else nextClauseId
-        ensureClauseCapacity(id + 1, meter)
+        val id = if (reuseFree) freeClauseIds[freeClauseIds.size - 1] else rows.size
         if (reuseFree) {
             freeClauseIds.truncateTo(freeClauseIds.size - 1)
+            rows.renew(id, lbd, permanent, nextSerial++)
         } else {
-            nextClauseId++
+            meter?.charge(rows.growthWork)
+            rows.add(0, lbd, permanent, OWN_ORIGIN, nextSerial++, null)
         }
         clauses.addAt(id, literals)
 
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.lbd[slot] = lbd
-        page.flags[slot] = if (permanent) FLAG_PERMANENT.toByte() else 0
-        page.usedEpoch[slot] = -1L
-        page.serial[slot] = nextSerial++
-        page.reasonCount[slot] = 0
-        page.hash[slot] = hash
-        page.bucketPrev[slot] = -1
-        page.bucketNext[slot] = -1
-        page.bucketOfClause[slot] = -1
-        val watchBase = slot shl 1
-        page.watchPos[watchBase] = -1
-        page.watchPos[watchBase + 1] = -1
+        val row = rows.rowValues(id)
+        val at = rows.rowOffset(id)
+        row[at + Column.USE_EPOCH] = -1
+        row[at + Column.HASH] = hash
+        row[at + Column.BUCKET_PREV] = -1
+        row[at + Column.BUCKET_NEXT] = -1
+        row[at + Column.BUCKET] = -1
+        row[at + Column.WATCH_FIRST] = -1
+        row[at + Column.WATCH_SECOND] = -1
 
         linkSignature(id, hash)
         if (permanent) {
             permanentCount++
             keepPermanently(id)
         } else if (literals.size == 1 || lbd <= glueLbd) {
-            page.tier[slot] = TIER_CORE
+            row[at + LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
         } else {
-            val tier = if (lbd <= midLbd) TIER_MID_IDLE else TIER_LOCAL
-            page.tier[slot] = tier
-            linkBucket(id, bucketIndex(tier, lbd))
+            val tier = if (lbd <= midLbd) ClauseTier.MID else ClauseTier.LOCAL
+            row[at + LearnedRowColumn.TIER] = tier.ordinal
+            linkBucket(id, bucketIndex(tier, used = false, lbd))
         }
         size++
         return id
     }
 
     private fun promoteToPermanent(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        if ((flags and FLAG_PERMANENT) != 0) return
+        if (isPermanent(id)) return
         permanentCount++
-        page.flags[slot] = (flags or FLAG_PERMANENT).toByte()
+        rows[id, LearnedRowColumn.PERMANENT] = 1
         unlinkBucket(id)
         keepPermanently(id)
     }
 
     private fun keepPermanently(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.tier[slot] = TIER_CORE
+        rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
         if (lengthOf(id) >= 2) {
             permanentClauses.add(id)
             permanentWitness.add(-1)
@@ -358,32 +295,19 @@ internal class FlatLearnedClauseStore(
         resetPermanentLitScan()
     }
 
-    fun isProtected(id: Int): Boolean {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        return (flags and (FLAG_RETIRED or FLAG_PERMANENT or FLAG_PENDING_ATTACH)) != 0 ||
-            lengthOf(id) == 1 ||
-            page.lbd[slot] <= glueLbd ||
-            page.reasonCount[slot] > 0
-    }
+    fun isProtected(id: Int): Boolean =
+        rows.hasStage(id, LearnedRowStage.RETIRED or LearnedRowStage.PENDING_ATTACH) || isPermanent(id) ||
+            lengthOf(id) == 1 || lbdOf(id) <= glueLbd || reasonCountOf(id) > 0
 
     fun retire(id: Int, budget: ReclamationPreparation) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        check((flags and (FLAG_RETIRED or FLAG_PENDING_ATTACH)) == 0 && page.reasonCount[slot] == 0)
+        check(!rows.hasStage(id, LearnedRowStage.RETIRED or LearnedRowStage.PENDING_ATTACH) && reasonCountOf(id) == 0)
         budget.fund(LEARNED_RETIRE_WORK)
         retireUnchecked(id)
     }
 
     fun retireScoped(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        check((page.flags[slot].toInt() and FLAG_PERMANENT) == 0) {
-            "permanent root-valid lemmas are not retired when a binding ends"
-        }
-        check(page.reasonCount[slot] == 0)
+        check(!isPermanent(id)) { "permanent root-valid lemmas are not retired when a binding ends" }
+        check(reasonCountOf(id) == 0)
         retireUnchecked(id)
     }
 
@@ -403,15 +327,11 @@ internal class FlatLearnedClauseStore(
         if (watchOrder.clause == id) watchOrder.reset()
         unlinkBucket(id)
         unlinkSignature(id)
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.flags[slot] = (page.flags[slot].toInt() or FLAG_RETIRED).toByte()
+        rows.addStage(id, LearnedRowStage.RETIRED)
         clauses.release(id)
-        val watchBase = slot shl 1
-        page.watchPos[watchBase] = -1
-        page.watchPos[watchBase + 1] = -1
-        // Retired clauses no longer track usage epochs; reuse the slot to record retirement order for safe recycling.
-        page.usedEpoch[slot] = nextRetireSerial++
+        rows[id, Column.WATCH_FIRST] = -1
+        rows[id, Column.WATCH_SECOND] = -1
+        rows.setAdmission(id, nextRetireSerial++)
         size--
         retiredSlots++
     }
@@ -420,14 +340,13 @@ internal class FlatLearnedClauseStore(
     fun clearAll() {
         check(size == 0)
         clauses.trimTo(0)
-        nextClauseId = 0
+        rows.truncateTo(0)
         permanentCount = 0
         retiredSlots = 0
         sigCount = 0
         sigHead.fill(0)
         migratingHead = null
         migratingSlot = 0
-        pages = if (pages.isNotEmpty() && pages[0] != null) arrayOf(pages[0]) else EMPTY_PAGES
         bucketHead.fill(-1)
         bucketTail.fill(-1)
         unitClauses.clear()
@@ -492,10 +411,8 @@ internal class FlatLearnedClauseStore(
             }
             val id = capCursor
             budget.fund(1L)
-            val page = pageOf(id)
-            val slot = slotOf(id)
-            val prev = page.bucketPrev[slot]
-            if (page.serial[slot] <= capBoundary && !isProtected(id) && page.usedEpoch[slot] < capUseEpoch) {
+            val prev = rows[id, Column.BUCKET_PREV]
+            if (rows.admission(id) <= capBoundary && !isProtected(id) && useEpochOf(id) < capUseEpoch) {
                 retire(id, budget)
                 onRetired(id)
                 if (!capDropped) {
@@ -528,18 +445,15 @@ internal class FlatLearnedClauseStore(
             }
             val id = agingCursor
             if (!demotionPending) budget.fund(1L)
-            val page = pageOf(id)
-            val slot = slotOf(id)
             // A clause can be used again between paying for inspection and funding the move.
-            if (page.usedEpoch[slot] < prevReductionEpoch) {
+            if (useEpochOf(id) < prevReductionEpoch) {
                 demotionPending = true
                 budget.fund(1L)
-                val lbd = page.lbd[slot]
-                val target = if (lbd <= midLbd) TIER_MID_IDLE else TIER_LOCAL
-                moveBucket(id, target, lbd)
+                val lbd = lbdOf(id)
+                moveBucket(id, if (lbd <= midLbd) ClauseTier.MID else ClauseTier.LOCAL, used = false, lbd)
             } else {
                 demotionPending = false
-                agingCursor = page.bucketPrev[slot]
+                agingCursor = rows[id, Column.BUCKET_PREV]
             }
         }
     }
@@ -566,8 +480,6 @@ internal class FlatLearnedClauseStore(
         trailSize: Int = -1,
     ): ComponentResult {
         val meter = activeMeter()
-        val page = pageOf(id)
-        val slot = slotOf(id)
         val clause = clauses.pageFor(id)
         val literals = clause.slab
         val start = clause.offsets[id and ClausePages.PAGE_MASK]
@@ -578,7 +490,7 @@ internal class FlatLearnedClauseStore(
         }
         val l0 = literals[start]
         if (len == 1) {
-            page.flags[slot] = (page.flags[slot].toInt() or FLAG_ATTACHED).toByte()
+            rows.addStage(id, LearnedRowStage.ATTACHED)
             val truth0 = host.truth(l0)
             if (truth0 == true) {
                 // Level-0 unit assignments are never retracted, so they do not need re-propagation on backjump.
@@ -597,10 +509,9 @@ internal class FlatLearnedClauseStore(
         }
         val l1 = literals[start + 1]
         val binary = len == 2
-        val base = slot shl 1
-        page.watchPos[base] = addWatch(l0, blocker = l1, clause = id, binary = binary)
-        page.watchPos[base + 1] = addWatch(l1, blocker = l0, clause = id, binary = binary)
-        page.flags[slot] = (page.flags[slot].toInt() or FLAG_ATTACHED).toByte()
+        rows[id, Column.WATCH_FIRST] = addWatch(l0, blocker = l1, clause = id, binary = binary)
+        rows[id, Column.WATCH_SECOND] = addWatch(l1, blocker = l0, clause = id, binary = binary)
+        rows.addStage(id, LearnedRowStage.ATTACHED)
         return deduceFromWatches(id, l0, l1, host)
     }
 
@@ -611,11 +522,8 @@ internal class FlatLearnedClauseStore(
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
     ): ComponentResult {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        if ((flags and FLAG_RETIRED) != 0) return ComponentResult.Consistent
-        if ((flags and FLAG_ATTACHED) == 0) return attach(id, host, cancelled, trailSize)
+        if (isRetired(id)) return ComponentResult.Consistent
+        if (!isAttached(id)) return attach(id, host, cancelled, trailSize)
         val meter = activeMeter()
         val clause = clauses.pageFor(id)
         val literals = clause.slab
@@ -639,7 +547,7 @@ internal class FlatLearnedClauseStore(
             return ComponentResult.Consistent
         }
         // Re-learning can reorder the literals of a pinned reason before its first read.
-        if (page.reasonCount[slot] > 0 && preserveReason != null) {
+        if (reasonCountOf(id) > 0 && preserveReason != null) {
             val implied = if (host.truth(old0) == true) old0 else old1
             preserveReason(implied ushr 1)
         }
@@ -659,47 +567,48 @@ internal class FlatLearnedClauseStore(
     @Suppress("LongParameterList")
     private fun updateRecheckedWatches(id: Int, len: Int, old0: Int, old1: Int, new0: Int, new1: Int) {
         if (new0 == old0 && new1 == old1) return
-        val watchPos = pageOf(id).watchPos
-        val base = slotOf(id) shl 1
+        val row = rows.rowValues(id)
+        val first = rows.rowOffset(id) + Column.WATCH_FIRST
+        val second = first + 1
         if (new0 == old1 && new1 == old0) {
-            val tmp = watchPos[base]
-            watchPos[base] = watchPos[base + 1]
-            watchPos[base + 1] = tmp
+            val tmp = row[first]
+            row[first] = row[second]
+            row[second] = tmp
             return
         }
         if (len <= 2) return
         when {
             new0 == old0 -> {
-                removeWatchSlot(old1, watchPos, base + 1)
-                updateWatchBlocker(new0, watchPos[base], new1, id)
-                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                removeWatchSlot(old1, row, second)
+                updateWatchBlocker(new0, row[first], new1, id)
+                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
             new1 == old1 -> {
-                removeWatchSlot(old0, watchPos, base)
-                updateWatchBlocker(new1, watchPos[base + 1], new0, id)
-                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                removeWatchSlot(old0, row, first)
+                updateWatchBlocker(new1, row[second], new0, id)
+                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
             }
             new0 == old1 -> {
-                removeWatchSlot(old0, watchPos, base)
-                val kept = watchPos[base + 1]
-                watchPos[base] = kept
-                watchPos[base + 1] = -1
+                removeWatchSlot(old0, row, first)
+                val kept = row[second]
+                row[first] = kept
+                row[second] = -1
                 updateWatchBlocker(new0, kept, new1, id)
-                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
             new1 == old0 -> {
-                removeWatchSlot(old1, watchPos, base + 1)
-                val kept = watchPos[base]
-                watchPos[base + 1] = kept
-                watchPos[base] = -1
+                removeWatchSlot(old1, row, second)
+                val kept = row[first]
+                row[second] = kept
+                row[first] = -1
                 updateWatchBlocker(new1, kept, new0, id)
-                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
             }
             else -> {
-                removeWatchSlot(old0, watchPos, base)
-                removeWatchSlot(old1, watchPos, base + 1)
-                watchPos[base] = addWatch(new0, blocker = new1, clause = id, binary = false)
-                watchPos[base + 1] = addWatch(new1, blocker = new0, clause = id, binary = false)
+                removeWatchSlot(old0, row, first)
+                removeWatchSlot(old1, row, second)
+                row[first] = addWatch(new0, blocker = new1, clause = id, binary = false)
+                row[second] = addWatch(new1, blocker = new0, clause = id, binary = false)
             }
         }
     }
@@ -769,12 +678,12 @@ internal class FlatLearnedClauseStore(
         var work = 1L
         val outcome = propagateWatches(
             falsified, watching,
-            admit = { entry ->
+            visit = {
                 work++
-                val live = !isRetired(watchClause(entry))
-                if (live) watchVisits++
-                live
+                watchVisits++
             },
+            // Retirement releases the literals, and the page that holds them is needed next anyway.
+            live = { clauses.length(it) != 0 },
             truth = { trail.literalTruth(it) },
             isFalse = { trail.isFalseLiteral(it) },
             charge = { work += it },
@@ -789,18 +698,17 @@ internal class FlatLearnedClauseStore(
             onSwapWatches = { clause, source ->
                 if (watchOrder.clause == clause) watchOrder.reset()
                 resetPermanentLitScanIfCursor(clause)
-                val watchPos = pageOf(clause).watchPos
-                val base = slotOf(clause) shl 1
-                if (watchPos[base] == source) {
-                    val tmp = watchPos[base]
-                    watchPos[base] = watchPos[base + 1]
-                    watchPos[base + 1] = tmp
+                val row = rows.rowValues(clause)
+                val first = rows.rowOffset(clause) + Column.WATCH_FIRST
+                if (row[first] == source) {
+                    row[first] = row[first + 1]
+                    row[first + 1] = source
                 }
             },
             onWatchReplaced = { clause, addedPos ->
                 if (watchOrder.clause == clause) watchOrder.reset()
                 resetPermanentLitScanIfCursor(clause)
-                pageOf(clause).watchPos[(slotOf(clause) shl 1) + 1] = addedPos
+                rows[clause, Column.WATCH_SECOND] = addedPos
             },
             onWatchMoved = { entry, from, to ->
                 onWatchMoved(falsified, entry, from, to)
@@ -814,36 +722,33 @@ internal class FlatLearnedClauseStore(
     }
 
     fun noteUsedInConflict(id: Int, host: ClauseWatchHost) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val flags = page.flags[slot].toInt()
-        if ((flags and FLAG_RETIRED) != 0) return
-        page.usedEpoch[slot] = useEpoch
-        if ((flags and FLAG_PERMANENT) != 0 || lengthOf(id) <= 1) return
+        if (isRetired(id)) return
+        rows[id, Column.USE_EPOCH] = useEpoch.toInt()
+        if (isPermanent(id) || lengthOf(id) <= 1) return
         val newLbd = computeLbd(id, host)
-        if (newLbd < page.lbd[slot]) {
-            page.lbd[slot] = newLbd
+        if (newLbd < lbdOf(id)) {
+            rows[id, LearnedRowColumn.LBD] = newLbd
             if (newLbd <= glueLbd) {
                 unlinkBucket(id)
-                page.tier[slot] = TIER_CORE
+                rows[id, LearnedRowColumn.TIER] = ClauseTier.CORE.ordinal
                 return
             }
         }
-        val lbd = page.lbd[slot]
-        if (lbd > glueLbd && page.tier[slot] != TIER_MID_USED) {
-            moveBucket(id, TIER_MID_USED, lbd)
-        }
+        if (lbdOf(id) > glueLbd) keepAsUsed(id)
     }
 
     private fun noteUsed(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
         // Core clauses stay out of the reduction buckets for their entire remaining lifetime.
-        val tier = page.tier[slot]
-        if (tier == TIER_CORE) return
-        page.usedEpoch[slot] = useEpoch
-        if (tier != TIER_MID_USED) moveBucket(id, TIER_MID_USED, page.lbd[slot])
+        if (rows[id, LearnedRowColumn.TIER] == ClauseTier.CORE.ordinal) return
+        rows[id, Column.USE_EPOCH] = useEpoch.toInt()
+        keepAsUsed(id)
     }
+
+    private fun keepAsUsed(id: Int) {
+        if (!rows.hasStage(id, LearnedRowStage.USED)) moveBucket(id, ClauseTier.MID, used = true, lbdOf(id))
+    }
+
+    private fun useEpochOf(id: Int): Int = rows[id, Column.USE_EPOCH]
 
     private fun imply(id: Int, literal: Int, host: ClauseWatchHost): ComponentResult {
         noteUsed(id)
@@ -1008,7 +913,7 @@ internal class FlatLearnedClauseStore(
             if (!shouldReclaim()) return
             budget.fund(8L)
             reclaimPhase = RECLAIM_SWEEP_WATCHES
-            reclaimIdBoundary = nextClauseId
+            reclaimIdBoundary = rows.size
             reclaimRetireCutoff = nextRetireSerial
             reclaimDenseLimit = denseWatches.size
             reclaimWatchIdx = 0
@@ -1096,13 +1001,10 @@ internal class FlatLearnedClauseStore(
         while (reclaimClauseCursor < reclaimIdBoundary) {
             val id = reclaimClauseCursor
             budget.fund(1L)
-            val page = pageOf(id)
-            val slot = slotOf(id)
-            val flags = page.flags[slot].toInt()
-            if ((flags and FLAG_RETIRED) != 0 && (flags and FLAG_FREED) == 0 &&
-                page.usedEpoch[slot] < reclaimRetireCutoff
+            if (isRetired(id) && !rows.hasStage(id, LearnedRowStage.FREED) &&
+                rows.admission(id) < reclaimRetireCutoff
             ) {
-                page.flags[slot] = (flags or FLAG_FREED).toByte()
+                rows.addStage(id, LearnedRowStage.FREED)
                 freeClauseIds.add(id)
                 retiredSlots--
             }
@@ -1136,9 +1038,9 @@ internal class FlatLearnedClauseStore(
         return distinct
     }
 
-    private fun removeWatchSlot(literal: Int, watchPos: IntArray, slotIndex: Int) {
-        val pos = watchPos[slotIndex]
-        watchPos[slotIndex] = -1
+    private fun removeWatchSlot(literal: Int, row: IntArray, column: Int) {
+        val pos = row[column]
+        row[column] = -1
         if (pos < 0) return
         val list = watchesOf(literal) ?: return
         if (watchScan.list === list) watchScan.reset()
@@ -1162,19 +1064,18 @@ internal class FlatLearnedClauseStore(
     private fun onWatchMoved(listLiteral: Int, entry: Long, from: Int, to: Int) {
         if (entry == DEAD_WATCH) return
         val id = watchClause(entry)
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val base = slot shl 1
-        val p0 = page.watchPos[base]
-        val p1 = page.watchPos[base + 1]
+        val row = rows.rowValues(id)
+        val first = rows.rowOffset(id) + Column.WATCH_FIRST
+        val p0 = row[first]
+        val p1 = row[first + 1]
         if (p0 == from) {
             if (p1 != from || clauses.literalAt(id, 0) == listLiteral) {
-                page.watchPos[base] = to
+                row[first] = to
             } else {
-                page.watchPos[base + 1] = to
+                row[first + 1] = to
             }
         } else if (p1 == from) {
-            page.watchPos[base + 1] = to
+            row[first + 1] = to
         }
     }
 
@@ -1182,10 +1083,8 @@ internal class FlatLearnedClauseStore(
         var id = head[hash and (head.size - 1)] - 1
         while (id >= 0) {
             meter?.charge(1L)
-            val page = pageOf(id)
-            val slot = slotOf(id)
-            if (page.hash[slot] == hash && sameLiterals(id, literals, meter)) return id
-            id = page.sigNext[slot]
+            if (rows[id, Column.HASH] == hash && sameLiterals(id, literals, meter)) return id
+            id = rows[id, Column.SIG_NEXT]
         }
         return -1
     }
@@ -1198,24 +1097,20 @@ internal class FlatLearnedClauseStore(
     private fun prependSignature(id: Int, hash: Int) {
         val bucket = hash and (sigHead.size - 1)
         val next = sigHead[bucket] - 1
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.sigNext[slot] = next
-        page.sigPrev[slot] = -1
-        if (next >= 0) pageOf(next).sigPrev[slotOf(next)] = id
+        rows[id, Column.SIG_NEXT] = next
+        rows[id, Column.SIG_PREV] = -1
+        if (next >= 0) rows[next, Column.SIG_PREV] = id
         sigHead[bucket] = id + 1
     }
 
     private fun unlinkSignature(id: Int) {
         signatureUnlinkVisits++
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val prev = page.sigPrev[slot]
-        val next = page.sigNext[slot]
+        val prev = rows[id, Column.SIG_PREV]
+        val next = rows[id, Column.SIG_NEXT]
         if (prev >= 0) {
-            pageOf(prev).sigNext[slotOf(prev)] = next
+            rows[prev, Column.SIG_NEXT] = next
         } else {
-            val hash = page.hash[slot]
+            val hash = rows[id, Column.HASH]
             val bucket = hash and (sigHead.size - 1)
             if (sigHead[bucket] == id + 1) {
                 sigHead[bucket] = next + 1
@@ -1226,9 +1121,9 @@ internal class FlatLearnedClauseStore(
                 old[oldBucket] = next + 1
             }
         }
-        if (next >= 0) pageOf(next).sigPrev[slotOf(next)] = prev
-        page.sigPrev[slot] = -1
-        page.sigNext[slot] = -1
+        if (next >= 0) rows[next, Column.SIG_PREV] = prev
+        rows[id, Column.SIG_PREV] = -1
+        rows[id, Column.SIG_NEXT] = -1
         sigCount--
     }
 
@@ -1246,12 +1141,10 @@ internal class FlatLearnedClauseStore(
             meter?.charge(1L)
             val id = old[migratingSlot] - 1
             if (id >= 0) {
-                val page = pageOf(id)
-                val slot = slotOf(id)
-                val next = page.sigNext[slot]
+                val next = rows[id, Column.SIG_NEXT]
                 old[migratingSlot] = next + 1
-                if (next >= 0) pageOf(next).sigPrev[slotOf(next)] = -1
-                prependSignature(id, page.hash[slot])
+                if (next >= 0) rows[next, Column.SIG_PREV] = -1
+                prependSignature(id, rows[id, Column.HASH])
             } else if (++migratingSlot == old.size) {
                 migratingHead = null
                 return
@@ -1259,33 +1152,25 @@ internal class FlatLearnedClauseStore(
         }
     }
 
-    private fun bucketIndex(tier: Byte, lbd: Int): Int {
-        val band = when (tier) {
-            TIER_MID_USED -> BAND_MID_USED
-            TIER_MID_IDLE -> BAND_MID_IDLE
-            else -> BAND_LOCAL
-        }
+    private fun bucketIndex(tier: ClauseTier, used: Boolean, lbd: Int): Int {
+        val band = if (used) BAND_MID_USED else if (tier == ClauseTier.MID) BAND_MID_IDLE else BAND_LOCAL
         return band * MAX_TRACKED_LBD + (lbd.coerceIn(1, MAX_TRACKED_LBD) - 1)
     }
 
     private fun linkBucket(id: Int, bucket: Int) {
         val tail = bucketTail[bucket]
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.bucketPrev[slot] = tail
-        page.bucketNext[slot] = -1
-        if (tail >= 0) pageOf(tail).bucketNext[slotOf(tail)] = id else bucketHead[bucket] = id
+        rows[id, Column.BUCKET_PREV] = tail
+        rows[id, Column.BUCKET_NEXT] = -1
+        if (tail >= 0) rows[tail, Column.BUCKET_NEXT] = id else bucketHead[bucket] = id
         bucketTail[bucket] = id
-        page.bucketOfClause[slot] = bucket
+        rows[id, Column.BUCKET] = bucket
     }
 
     private fun unlinkBucket(id: Int) {
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        val bucket = page.bucketOfClause[slot]
+        val bucket = rows[id, Column.BUCKET]
         if (bucket < 0) return
-        val prev = page.bucketPrev[slot]
-        val next = page.bucketNext[slot]
+        val prev = rows[id, Column.BUCKET_PREV]
+        val next = rows[id, Column.BUCKET_NEXT]
         if (capActive && capBucket == bucket && capCursor == id) {
             capCursor = prev
         }
@@ -1293,20 +1178,20 @@ internal class FlatLearnedClauseStore(
             agingCursor = prev
             demotionPending = false
         }
-        if (prev >= 0) pageOf(prev).bucketNext[slotOf(prev)] = next else bucketHead[bucket] = next
-        if (next >= 0) pageOf(next).bucketPrev[slotOf(next)] = prev else bucketTail[bucket] = prev
-        page.bucketPrev[slot] = -1
-        page.bucketNext[slot] = -1
-        page.bucketOfClause[slot] = -1
+        if (prev >= 0) rows[prev, Column.BUCKET_NEXT] = next else bucketHead[bucket] = next
+        if (next >= 0) rows[next, Column.BUCKET_PREV] = prev else bucketTail[bucket] = prev
+        rows[id, Column.BUCKET_PREV] = -1
+        rows[id, Column.BUCKET_NEXT] = -1
+        rows[id, Column.BUCKET] = -1
     }
 
-    private fun moveBucket(id: Int, nextTier: Byte, lbd: Int) {
-        if (nextTier == TIER_MID_USED) agingDue = true
-        val target = bucketIndex(nextTier, lbd)
-        val page = pageOf(id)
-        val slot = slotOf(id)
-        page.tier[slot] = nextTier
-        if (page.bucketOfClause[slot] == target) return
+    // A used row is in the middle tier whatever its LBD, until a reduction finds it idle.
+    private fun moveBucket(id: Int, tier: ClauseTier, used: Boolean, lbd: Int) {
+        if (used) agingDue = true
+        rows[id, LearnedRowColumn.TIER] = tier.ordinal
+        if (used) rows.addStage(id, LearnedRowStage.USED) else rows.clearStage(id, LearnedRowStage.USED)
+        val target = bucketIndex(tier, used, lbd)
+        if (rows[id, Column.BUCKET] == target) return
         unlinkBucket(id)
         linkBucket(id, target)
     }
@@ -1369,40 +1254,6 @@ internal class FlatLearnedClauseStore(
         return true
     }
 
-    private fun ensureClauseCapacity(required: Int, meter: WorkMeter?) {
-        val lastId = required - 1
-        val pageIndex = lastId ushr LEARNED_CLAUSE_PAGE_SHIFT
-        val slot = lastId and LEARNED_CLAUSE_PAGE_MASK
-        if (pageIndex < pages.size) {
-            val existing = pages[pageIndex]
-            if (existing != null && slot < existing.capacity) return
-        }
-        if (pageIndex >= pages.size) {
-            val oldSize = pages.size
-            val nextSize = maxOf(pageIndex + 1, if (oldSize == 0) 1 else oldSize shl 1)
-            meter?.charge((oldSize + nextSize).toLong())
-            pages = pages.copyOf(nextSize)
-        }
-        val existing = pages[pageIndex]
-        if (existing == null) {
-            val capacity = if (pageIndex == 0) {
-                var cap = LEARNED_INITIAL_CLAUSE_CAPACITY
-                while (cap <= slot) cap = minOf(LEARNED_CLAUSE_PAGE_SIZE, cap shl 1)
-                cap
-            } else {
-                LEARNED_CLAUSE_PAGE_SIZE
-            }
-            meter?.charge(capacity.toLong())
-            pages[pageIndex] = ClausePage(capacity)
-        } else if (slot >= existing.capacity) {
-            val oldCap = existing.capacity
-            var nextCap = oldCap
-            while (nextCap <= slot) nextCap = minOf(LEARNED_CLAUSE_PAGE_SIZE, nextCap shl 1)
-            meter?.charge((oldCap + nextCap).toLong())
-            existing.growTo(nextCap)
-        }
-    }
-
     private fun mix(value: Int): Int {
         var mixed = value xor (value ushr 16)
         mixed *= -2048144789
@@ -1415,26 +1266,10 @@ internal class FlatLearnedClauseStore(
         const val PERMANENT_SCAN_NONE = -1
         const val PERMANENT_SCAN_CANCELLED = Int.MIN_VALUE
 
-        private val EMPTY_PAGES = emptyArray<ClausePage?>()
-
-        private const val TIER_CORE: Byte = 0
-        private const val TIER_MID_USED: Byte = 1
-        private const val TIER_MID_IDLE: Byte = 2
-        private const val TIER_LOCAL: Byte = 3
-
         private const val BAND_MID_USED = 0
         private const val BAND_MID_IDLE = 1
         private const val BAND_LOCAL = 2
         private const val NUM_BUCKETS = 3 * MAX_TRACKED_LBD
-
-        private const val FLAG_RETIRED = 1
-        private const val FLAG_PERMANENT = 2
-        private const val FLAG_ATTACHED = 4
-        private const val FLAG_PENDING_ATTACH = 8
-        private const val FLAG_PENDING_RECHECK = 16
-        private const val FLAG_ASSERTED = 32
-        private const val FLAG_CONSUMED = 64
-        private const val FLAG_FREED = 128
 
         private const val RECLAIM_IDLE = 0
         private const val RECLAIM_SWEEP_WATCHES = 1
