@@ -612,7 +612,8 @@ private fun tightenRatchetBound(
     state.reevaluateFactor(boundFactorId) {
         when (val invariant = state.factors[boundFactorId]) {
             is ObjectiveBoundInvariant -> bound.tightenBelowSum(state.longPayload[boundFactorId])
-            is FloatObjectiveBoundInvariant -> bound.tightenBelowRealSum(invariant.currentSum(state, boundFactorId))
+            is FloatObjectiveBoundInvariant ->
+                bound.tightenBelowRealSum(invariant.currentSum(state, boundFactorId), objectiveValue)
             else -> bound.tightenBelow(objectiveValue)
         }
     }
