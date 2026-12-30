@@ -71,7 +71,7 @@ internal class AssumptionQuery(
             val current = session.boolValue(lit ushr 1)
             if (current == ((lit and 1) == 0)) continue
             if (current != null) return contradicted(lit)
-            val pushed = session.push(SearchDecision.Bool(lit))
+            val pushed = session.pushBoolean(lit)
             if (pushed == ComponentResult.Indeterminate) return AssumptionSearchResult.Indeterminate
             if (session.lastPushCreatedLevel()) pushedAssumptions.add(lit)
             if (pushed is ComponentResult.Conflict) {

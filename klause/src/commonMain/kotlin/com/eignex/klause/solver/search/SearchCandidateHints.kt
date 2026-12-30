@@ -22,6 +22,14 @@ fun interface SearchCandidateHints {
  */
 class HintedBooleanBranching(private val delegate: BooleanBranching, private val hints: SearchCandidateHints) :
     BooleanBranching {
+    internal fun nextBooleanLiteral(context: SearchContext): Int {
+        val literal = delegate.nextBooleanLiteralOrFallback(context)
+        if (literal < 0) return literal
+        val variable = literal ushr 1
+        val preferred = hints.preferredBool(variable) ?: return literal
+        return if (preferred) variable shl 1 else (variable shl 1) or 1
+    }
+
     override fun alternatives(context: SearchContext): List<SearchDecision>? {
         val alternatives = delegate.alternatives(context) ?: return null
         if (alternatives.size != 2) return alternatives

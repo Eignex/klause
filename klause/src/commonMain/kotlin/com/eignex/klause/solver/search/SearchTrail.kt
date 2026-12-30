@@ -6,7 +6,9 @@ import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 
 internal class SearchTrail {
-    private val decisions = ArrayList<SearchDecision>()
+    // Non-negative entries record Boolean decisions by literal; -1 delegates to [nonBoolDecisions].
+    private val decisionLiterals = IntArrayList()
+    private var nonBoolDecisions: ArrayList<SearchDecision?>? = null
 
     // Packed as (trailOrdinal << 32) | (decisionLevel << 1) | value; negative marks unassigned.
     private var denseBoolAssignments = EMPTY_LONG_ARRAY
@@ -24,8 +26,18 @@ internal class SearchTrail {
     private val premiseIdentity = Any()
     private var premiseSerial = 0L
     private val premiseLevelStamps = LongArrayList().apply { add(++premiseSerial) }
-    val decisionLevel: Int get() = decisions.size
-    fun decisionPrefix(root: Int): List<SearchDecision> = decisions.subList(root, decisions.size).toList()
+    val decisionLevel: Int get() = decisionLiterals.size
+
+    fun decisionPrefix(root: Int): List<SearchDecision> {
+        val count = decisionLevel - root
+        if (count <= 0) return emptyList()
+        val explicit = nonBoolDecisions
+        return List(count) { offset ->
+            val index = root + offset
+            val literal = decisionLiterals[index]
+            if (literal >= 0) SearchDecision.Bool(literal) else checkNotNull(explicit?.get(index))
+        }
+    }
 
     internal class PremisePrefix(
         val owner: Any,
@@ -145,8 +157,30 @@ internal class SearchTrail {
     fun upperPremise(variable: Int): SearchAtomPremise =
         intFacts[variable]?.upperPremise ?: SearchAtomPremise.Unavailable
 
+    fun enterBool(literal: Int) {
+        if (literal < 0) {
+            enter(SearchDecision.Bool(literal))
+            return
+        }
+        decisionLiterals.add(literal)
+        nonBoolDecisions?.add(null)
+        trailStartAtLevel.add(boolTrail.size)
+        premiseLevelStamps.add(++premiseSerial)
+        priorIntFactsAtLevel.add(null)
+    }
+
     fun enter(decision: SearchDecision) {
-        decisions.add(decision)
+        if (decision is SearchDecision.Bool && decision.literal >= 0) {
+            enterBool(decision.literal)
+            return
+        }
+        val level = decisionLiterals.size
+        decisionLiterals.add(-1)
+        val explicit = nonBoolDecisions ?: ArrayList<SearchDecision?>(level + 1).also { list ->
+            repeat(level) { list.add(null) }
+            nonBoolDecisions = list
+        }
+        explicit.add(decision)
         trailStartAtLevel.add(boolTrail.size)
         premiseLevelStamps.add(++premiseSerial)
         priorIntFactsAtLevel.add(null)
@@ -158,8 +192,10 @@ internal class SearchTrail {
         putPackedAssignment(variable, packed)
         val literal = (variable shl 1) or if (value == 1) 0 else 1
         boolTrail.add(literal)
-        atoms?.assertion(literal)?.let {
-            pendingAssertions.addDecision(SearchDecision.Theory(it), source)
+        if (atoms != null && atoms.hasRegisteredTheoryAssertions) {
+            atoms.assertion(literal)?.let {
+                pendingAssertions.addDecision(SearchDecision.Theory(it), source)
+            }
         }
     }
 
@@ -183,7 +219,8 @@ internal class SearchTrail {
                 }
             }
         }
-        decisions.subList(level, decisionLevel).clear()
+        nonBoolDecisions?.subList(level, decisionLevel)?.clear()
+        decisionLiterals.truncateTo(level)
         boolTrail.truncateTo(targetTrailSize)
         trailStartAtLevel.truncateTo(level + 1)
         premiseLevelStamps.truncateTo(level + 1)

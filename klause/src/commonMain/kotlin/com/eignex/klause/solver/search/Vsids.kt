@@ -109,6 +109,28 @@ class Vsids(
                 ?: secondary.pick(state, keepBooleans = false, allowRefill = true)
         }
 
+    internal fun pickBool(state: BranchingState, rng: Random): Int {
+        ensureSized(state)
+        val first = first?.also { it.adopt(state) }
+        val second = second?.also { it.adopt(state) }
+        if (ints != null) {
+            return when (val picked = pick(state, rng)) {
+                null -> -1
+                is VarRef.Bool -> picked.varId
+                is VarRef.IntVar -> error("Boolean branching was offered integer variable ${picked.varId}")
+            }
+        }
+        val primary = checkNotNull(first)
+        if (second == null) return primary.pickBool(state, keepBooleans = false)
+        var picked = primary.pickBool(state, keepBooleans = false, allowRefill = false)
+        if (picked >= 0) return picked
+        picked = second.pickBool(state, keepBooleans = false, allowRefill = false)
+        if (picked >= 0) return picked
+        picked = primary.pickBool(state, keepBooleans = false, allowRefill = true)
+        if (picked >= 0) return picked
+        return second.pickBool(state, keepBooleans = false, allowRefill = true)
+    }
+
     private fun pickHigherOf(
         state: BranchingState,
         boolHeap: DecisionHeap?,

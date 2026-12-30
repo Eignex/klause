@@ -104,6 +104,27 @@ internal class DecisionHeap(
         return null
     }
 
+    fun pickBool(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): Int {
+        check(intCount == 0) { "Boolean-only pick requires a tier without integers" }
+        val pending = lastPickedBool
+        if (pending >= 0) {
+            if (!heap.contains(pending) && state.needsBoolDecision(firstBool + pending)) {
+                heap.restore(pending)
+            }
+            lastPickedBool = -1
+        }
+        do {
+            while (heap.size > 0) {
+                val slot = heap.extractMax()
+                val variable = firstBool + slot
+                if (!state.needsBoolDecision(variable)) continue
+                if (keepBooleans) heap.restore(slot) else lastPickedBool = slot
+                return variable
+            }
+        } while (allowRefill && refill(state))
+        return -1
+    }
+
     // Restores every open variable missing from the heap. A pick rescans this way before it reports none.
     fun refill(state: BranchingState): Boolean {
         val before = heap.size

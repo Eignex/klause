@@ -159,4 +159,25 @@ class SearchTrailTest {
         assertEquals(0, queue.headPosition)
         assertNull(queue.headSource)
     }
+
+    @Test
+    fun `decision prefix should preserve mixed primitive Boolean and explicit decisions across retractions`() {
+        val trail = SearchTrail()
+        val bound = SearchDecision.IntAtMost(variable = 0, upper = 3L)
+
+        trail.enterBool(2)
+        trail.enter(bound)
+        trail.enterBool(5)
+
+        assertEquals(
+            listOf(SearchDecision.Bool(2), bound, SearchDecision.Bool(5)),
+            trail.decisionPrefix(0),
+        )
+        assertEquals(listOf(bound, SearchDecision.Bool(5)), trail.decisionPrefix(1))
+
+        trail.retractTo(1, listener = null)
+        trail.enterBool(7)
+
+        assertEquals(listOf(SearchDecision.Bool(2), SearchDecision.Bool(7)), trail.decisionPrefix(0))
+    }
 }

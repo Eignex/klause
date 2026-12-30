@@ -34,6 +34,9 @@ interface SearchExecutionAccounting {
     /** Charge one committed decision, without converting its native currency in search. */
     fun recordDecision(decision: SearchDecision): Boolean = true
 
+    /** Charge one committed Boolean literal decision without boxing into [SearchDecision.Bool]. */
+    fun recordBooleanDecision(literal: Int): Boolean = recordDecision(SearchDecision.Bool(literal))
+
     /** Charge one admitted complete check. */
     fun consumeCheck(): Boolean = true
 
@@ -44,7 +47,9 @@ interface SearchExecutionAccounting {
     val stopCause: SearchStopCause? get() = if (exhausted) SearchStopCause.WorkAllowance else null
 
     /** Unmetered accounting. */
-    data object Unlimited : SearchExecutionAccounting
+    data object Unlimited : SearchExecutionAccounting {
+        override fun recordBooleanDecision(literal: Int): Boolean = true
+    }
 }
 
 /** Execution services available to components and alternate coordinators through [SearchContext]. */
@@ -94,6 +99,10 @@ class SearchExecutionControlAdapter(
     }
 
     override fun recordDecision(decision: SearchDecision): Boolean = accounting.recordDecision(decision).also {
+        if (!it) reportStop(accounting.stopCause ?: SearchStopCause.DecisionAllowance)
+    }
+
+    override fun recordBooleanDecision(literal: Int): Boolean = accounting.recordBooleanDecision(literal).also {
         if (!it) reportStop(accounting.stopCause ?: SearchStopCause.DecisionAllowance)
     }
 
