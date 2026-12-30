@@ -24,11 +24,8 @@ internal fun BigFraction.outwardRealBox(): RealBox = enclosedBy { _, below, abov
 
 internal fun numericalReciprocalBox(box: RealBox): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
-    if (box.isPoint && box.lower == 0.0) return RealBox.EMPTY
-    if (box.lower > 0.0) {
-        return RealBox(divideLower(1.0, box.upper), divideUpper(1.0, box.lower))
-    }
-    if (box.upper < 0.0) {
+    if (box.isZero) return RealBox.EMPTY
+    if (box.lower > 0.0 || box.upper < 0.0) {
         return RealBox(divideLower(1.0, box.upper), divideUpper(1.0, box.lower))
     }
     if (box.lower == 0.0) return RealBox(divideLower(1.0, box.upper), Double.POSITIVE_INFINITY)
@@ -38,8 +35,8 @@ internal fun numericalReciprocalBox(box: RealBox): RealBox {
 
 internal fun numericalQuotientBox(num: RealBox, den: RealBox): RealBox {
     if (num.isEmpty || den.isEmpty) return RealBox.EMPTY
-    if (den.isPoint && den.lower == 0.0) return RealBox.EMPTY
-    if (num.isPoint && num.lower == 0.0) return RealBox.ZERO
+    if (den.isZero) return RealBox.EMPTY
+    if (num.isZero) return RealBox.ZERO
     if (den.lower > 0.0 || den.upper < 0.0) {
         return num.overCorners(den, ::divideLower, ::divideUpper)
     }
@@ -56,7 +53,7 @@ internal fun numericalQuotientBox(num: RealBox, den: RealBox): RealBox {
 
 internal fun numericalExpBox(box: RealBox, step: () -> Unit): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
-    if (box.isPoint && box.lower == 0.0) return RealBox.ONE
+    if (box.isZero) return RealBox.ONE
     val lo = if (box.lower ==
         0.0) 1.0 else if (box.lower.isFinite()) numericalExponential(box.lower, step).lower else 0.0
     val hi = when {
