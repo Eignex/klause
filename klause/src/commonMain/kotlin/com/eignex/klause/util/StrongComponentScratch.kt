@@ -11,16 +11,19 @@ internal class StrongComponentScratch(val capacity: Int) {
     val iterStack = IntArray(capacity)
 }
 
-// Writes the component of every node below [total] to [sccId], numbered in completion order. [target] maps an entry
-// of [adj] to its head node, or to a negative value when the edge is absent.
+// Writes the component of every node below [total] to [sccId], numbered in completion order, and returns the
+// component count. [target] maps an entry of [adj] to its head node, or to a negative value when the edge is absent.
+@Suppress("LongParameterList")
 internal inline fun labelStrongComponents(
     adj: Array<IntArrayList>,
     total: Int,
     scratch: StrongComponentScratch,
     sccId: IntArray,
+    root: () -> Unit = {},
     target: (Int) -> Int,
-) = labelStrongComponents(
+): Int = labelStrongComponents(
     total, scratch, sccId,
+    root = root,
     first = { node -> if (adj[node].isEmpty()) -1 else 0 },
     next = { node, position -> if (position + 1 < adj[node].size) position + 1 else -1 },
     target = { node, position -> target(adj[node][position]) },
@@ -28,6 +31,7 @@ internal inline fun labelStrongComponents(
 
 // The edges of a node are the cursors from [first] through [next] until a negative one, each leading to [target] unless
 // that is negative. [root] runs before each search from a new root, and a caller may return out of any of the lambdas.
+// Returns the number of components written in completion order (reverse topological order of the condensation DAG).
 // Inline, since it runs per propagation. Iterative to avoid recursion-depth blowup on large graphs.
 // Tarjan, "Depth-first search and linear graph algorithms", SIAM J. Comput. 1(2), 1972,
 // https://doi.org/10.1137/0201010
@@ -40,7 +44,7 @@ internal inline fun labelStrongComponents(
     first: (Int) -> Int,
     next: (Int, Int) -> Int,
     target: (Int, Int) -> Int,
-) {
+): Int {
     val index = scratch.index
     index.fill(-1, 0, total)
     val lowlink = scratch.lowlink
@@ -100,4 +104,5 @@ internal inline fun labelStrongComponents(
             }
         }
     }
+    return nextScc
 }
