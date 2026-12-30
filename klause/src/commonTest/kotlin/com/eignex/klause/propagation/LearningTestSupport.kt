@@ -86,13 +86,6 @@ internal fun clauseSession(numBoolVars: Int, vararg clauses: Clause, nativeSat: 
 internal fun cleanupFinished(session: PropagationSession): Boolean =
     session.explanationState.sweepRetiredLearnedMemory(ReclamationPreparation(0L, 0L, { false }, {}))
 
-internal fun sweepFinished(sweep: (ReclamationPreparation) -> Unit): Boolean = try {
-    sweep(ReclamationPreparation(0L, 0L, { false }, {}))
-    true
-} catch (_: ReclamationPreparation.Deferred) {
-    false
-}
-
 // A state over [problem] without assumptions that records undo entries and stands at decision [level].
 internal fun recordingState(problem: Problem, level: Int = 0): PropagationState {
     val state = PropagationState(problem, Assumptions.None)
