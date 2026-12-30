@@ -21,8 +21,8 @@ import com.eignex.klause.lp.primal.pumpFlips
 import com.eignex.klause.lp.primal.pumpRounds
 import com.eignex.klause.lp.primal.resultBelow
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction

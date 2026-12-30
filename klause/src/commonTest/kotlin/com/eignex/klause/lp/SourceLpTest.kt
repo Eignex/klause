@@ -1,10 +1,12 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.exactColumnLower
+import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedSplit
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SmtStatsSink
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction

@@ -1,6 +1,6 @@
 package com.eignex.klause.lp.engine
 
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.util.numbers.BigFraction
 
 internal sealed interface LpReferenceResult {

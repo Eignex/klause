@@ -9,6 +9,8 @@ import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.NumberedBooleanScope
+import com.eignex.klause.solver.resources.RootWorkMeter
+import com.eignex.klause.solver.resources.rootConstructionEntries
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 

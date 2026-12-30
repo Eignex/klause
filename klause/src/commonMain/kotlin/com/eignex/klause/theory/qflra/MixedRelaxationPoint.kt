@@ -2,7 +2,7 @@ package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.reconstructRational
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction

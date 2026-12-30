@@ -6,8 +6,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.asFraction
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.asFraction
 import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.objectiveUnboundedBelow
 import com.eignex.klause.lp.statesOneBranch

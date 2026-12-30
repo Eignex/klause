@@ -1,6 +1,6 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.BigFraction

@@ -1,10 +1,10 @@
 package com.eignex.klause.theory.qflra
 
-import com.eignex.klause.lp.exactColumnLower
-import com.eignex.klause.lp.exactColumnUpper
+import com.eignex.klause.ir.exactColumnLower
+import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.lp.satisfiesSourceRows
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE

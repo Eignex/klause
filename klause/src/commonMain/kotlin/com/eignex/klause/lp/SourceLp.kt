@@ -22,8 +22,8 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.lp.engine.inequalityLpModel
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkMeter

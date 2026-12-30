@@ -15,6 +15,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.exactRow
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
@@ -24,16 +25,15 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
-import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.solver.objective.gapAllowance
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -752,9 +752,13 @@ internal class NumericalLinearSearch(
         NumericalLinearLpResult.Infeasible -> if (pointOnly) {
             NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
         } else {
-            fixedPose(frame.box, frame.condition)
+            fixedPose(frame.box, frame.condition, NumericalRepairExit.LP_INFEASIBLE)
         }
-        is NumericalLinearLpResult.Stopped -> NumericalRepairStep.Finished(NumericalRepairExit.LP_STOPPED)
+        is NumericalLinearLpResult.Stopped -> if (!pointOnly && solved.termination == LpFloatTermination.NUMERICAL) {
+            fixedPose(frame.box, frame.condition, NumericalRepairExit.LP_STOPPED)
+        } else {
+            NumericalRepairStep.Finished(NumericalRepairExit.LP_STOPPED)
+        }
     }
 
     private fun repairSplit(
@@ -824,14 +828,18 @@ internal class NumericalLinearSearch(
         else -> frac
     }
 
-    private fun fixedPose(box: BranchBox, condition: SourceCondition): NumericalRepairStep {
+    private fun fixedPose(
+        box: BranchBox,
+        condition: SourceCondition,
+        fallbackExit: NumericalRepairExit,
+    ): NumericalRepairStep {
         val model = source.problem
         val integers = LongArray(model.numIntVars)
         for (id in integers.indices) {
-            val value = box.lower[id] ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
-            if (value != box.upper[id]) return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+            val value = box.lower[id] ?: return NumericalRepairStep.Finished(fallbackExit)
+            if (value != box.upper[id]) return NumericalRepairStep.Finished(fallbackExit)
             integers[id] = value.numeratorLongOrNull()
-                ?: return NumericalRepairStep.Finished(NumericalRepairExit.LP_INFEASIBLE)
+                ?: return NumericalRepairStep.Finished(fallbackExit)
         }
         val bools = BooleanArray(model.numBoolVars) { condition.bools.getValue(it) }
         return NumericalRepairStep.FixedPose(

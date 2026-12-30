@@ -19,14 +19,14 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.impliedLinearRows
-import com.eignex.klause.lp.rowsInto
+import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.projection.executionCapabilities
-import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.finite.verifyOpenWitness
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction

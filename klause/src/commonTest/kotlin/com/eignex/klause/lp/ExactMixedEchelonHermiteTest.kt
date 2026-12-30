@@ -1,7 +1,8 @@
 package com.eignex.klause.lp
 
+import com.eignex.klause.ir.exactRow
 import com.eignex.klause.simplex.exact.ExactDoubleBoundedRow
-import com.eignex.klause.simplex.exact.ExactRationalInequality
+import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test

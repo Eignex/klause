@@ -67,6 +67,12 @@ internal class ComponentLpSolver(
     override var lastTermination: LpFloatTermination? = null
         private set
 
+    override fun discardRetainedBasis() {
+        if (activeSolve != null) return
+        reusable.fill(null)
+        for (child in solvers) (child as? RetainedLpSolver)?.discardRetainedBasis()
+    }
+
     override val lastMetrics: LpSolveMetrics
         get() {
             val staged = activeStaging?.let { metrics + it.metrics } ?: metrics

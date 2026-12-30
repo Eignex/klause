@@ -3,8 +3,8 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.propagation.RootWorkMeter
-import com.eignex.klause.propagation.rootConstructionEntries
+import com.eignex.klause.solver.resources.RootWorkMeter
+import com.eignex.klause.solver.resources.rootConstructionEntries
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveInvocationStats
 import com.eignex.klause.stats.PresolveLane
