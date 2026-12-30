@@ -3,6 +3,7 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -67,5 +68,58 @@ class SearchLeafRetriesTest {
         assertTrue(accepted > 0)
         assertTrue(stopped)
         assertTrue(spent >= 20L)
+    }
+
+    @Test
+    fun `leaf replay should report recorded integer bound decisions instead of internal atoms`() {
+        val atoms = SearchAtomRegistry(sourceBooleanCount = 1)
+        val session = SearchSession(emptyList(), atoms = atoms)
+        session.initialize()
+        val original = SearchDecision.IntAtMost(0, 1)
+        session.push(original)
+        val attempted = ArrayList<SearchDecision>()
+        val committed = ArrayList<SearchDecision>()
+        val observer = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                attempted.add(decision)
+            }
+
+            override fun onCommit(decision: SearchDecision, decisionLevel: Int) {
+                committed.add(decision)
+            }
+        }
+        val retries = SearchLeafRetries(
+            session, { 0 }, { true },
+            committed = { decision ->
+                observer.onCommit(decision, session.decisionLevel)
+                true
+            },
+            pause = { false },
+            cancelled = { SearchRunEvent.Indeterminate.Cancelled },
+            observer = observer,
+            openRun = {
+                SearchRun(
+                    session,
+                    SearchSolveParams(),
+                    BooleanBranching.None,
+                    SearchDecisionBudget.Unlimited,
+                    observer,
+                    SearchModelContinuation.Chronological,
+                    SearchModelPolicy.SurfaceAll,
+                    SearchNodePolicy.ExpandAll,
+                    SearchRunLifecycle.None,
+                    SearchBranchSelection.Default,
+                    session.decisionLevel,
+                    retryLeaves = false,
+                )
+            },
+        )
+
+        assertTrue(retries.retain())
+        session.popTo(0)
+        retries.next()
+
+        assertEquals(listOf(original), attempted)
+        assertEquals(listOf(original), committed)
     }
 }

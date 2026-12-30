@@ -235,6 +235,50 @@ class BacktrackSolverTest {
     }
 
     @Test
+    fun `unsat core should include factor that removed an interior integer value`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.NE, 6),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 6),
+            Linear(intArrayOf(1), intArrayOf(1), LinearOp.GE, 1),
+        )
+        val verdict = assertIs<SolveResult.Unsat>(
+            BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        val core = verdict.core ?: error("expected propagation-derived unsat core, got null")
+        assertEquals(setOf(0, 1), core.factorIds.toSet())
+        val coreOnly = Problem(
+            problem.numBoolVars,
+            problem.numIntVars,
+            arrayOf(IntDomain(0, 9), IntDomain(0, 9)),
+            Array(core.size) { problem.factors[core.factorIds[it]] },
+        )
+        assertIs<SolveResult.Unsat>(BacktrackSolver(coreOnly.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `unsat core should include earlier factor whose integer bound was overwritten`() {
+        val domains = arrayOf(IntDomain(0, 4), IntDomain(-3, -1), IntDomain(2, 5))
+        val problem = intProblem(
+            domains,
+            Linear(intArrayOf(-3, -3, -4), intArrayOf(2, 0, 1), LinearOp.LE, -14),
+            Linear(intArrayOf(-4, 3), intArrayOf(2, 0), LinearOp.EQ, -5),
+        )
+        val verdict = assertIs<SolveResult.Unsat>(
+            BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        val core = verdict.core ?: error("expected propagation-derived unsat core, got null")
+        assertEquals(setOf(0, 1), core.factorIds.toSet())
+        val coreOnly = Problem(
+            problem.numBoolVars,
+            problem.numIntVars,
+            domains,
+            Array(core.size) { problem.factors[core.factorIds[it]] },
+        )
+        assertIs<SolveResult.Unsat>(BacktrackSolver(coreOnly.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
     fun `maxInstructions should cap the search when smaller than maxDecisions`() {
         val p = boolProblem(10, Cardinality(IntArray(10) { Lit.make(it, true) }, min = 0, max = 10))
         val tight = BacktrackSolver(p.bake()).solve(

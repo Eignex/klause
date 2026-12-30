@@ -115,14 +115,30 @@ private inline fun PropagationState.collectDecisions(levels: IntArray, collect: 
     return out.toIntArray()
 }
 
-// Every factor whose firing transitively contributed, walking both int endpoint reasons. Empty when no seed was
-// recorded, such as a seed-assumption contradiction that never reached a factor.
+// Every factor whose firing transitively contributed, walking bool pins and every int narrowing on the current path.
+// Empty when no seed was recorded, such as a seed-assumption contradiction that never reached a factor.
 internal fun PropagationState.extractConflictFactors(): IntArray {
     if (conflictSeedFactors.isEmpty()) return emptyIntArray()
     val scratch = conflictFactorScratch
     scratch.clear()
     val reasons = booleanReasons
     val frontier = scratch.frontier
+    fun addIntReasons(v: Int) {
+        val rMin = intMinReason[v]
+        if (rMin >= 0) scratch.add(rMin)
+        val rMax = intMaxReason[v]
+        if (rMax >= 0) scratch.add(rMax)
+        boundHistory.forEachNarrowingFactor(v) { scratch.add(it) }
+    }
+    fun addVarReasons(v: Int) {
+        if (v < numBoolVars) {
+            val r = reasons.factorAt(v)
+            if (r >= 0) scratch.add(r)
+        } else {
+            val atomId = v - numBoolVars
+            if (atomId < atoms.intVar.size) addIntReasons(atoms.intVar[atomId])
+        }
+    }
     conflictSeedFactors.forEach { fid ->
         scratch.add(fid)
     }
@@ -149,32 +165,20 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
             val clauses = checkNotNull(generalLearnedClauses)
             val index = fid - baseFactorCount
             for (i in 0 until clauses.literalCountOf(index)) {
-                val v = Lit.variable(clauses.literalOf(index, i))
-                if (v >= numBoolVars) continue
-                val r = reasons.factorAt(v)
-                if (r >= 0) scratch.add(r)
+                addVarReasons(Lit.variable(clauses.literalOf(index, i)))
             }
         } else if (fid < baseFactorCount && problem.factors[fid] is Clause) {
             val lits = (problem.factors[fid] as Clause).literals
             for (lit in lits) {
-                val v = Lit.variable(lit)
-                if (v >= numBoolVars) continue
-                val r = reasons.factorAt(v)
-                if (r >= 0) scratch.add(r)
+                addVarReasons(Lit.variable(lit))
             }
         } else {
             for (v in factorBoolVars(fid)) {
-                // Atom causation is captured by the underlying integer endpoint reasons.
-                if (v >= numBoolVars) continue
-                val r = reasons.factorAt(v)
-                if (r >= 0) scratch.add(r)
+                addVarReasons(v)
             }
         }
         for (v in factorIntVars(fid)) {
-            val rMin = intMinReason[v]
-            if (rMin >= 0) scratch.add(rMin)
-            val rMax = intMaxReason[v]
-            if (rMax >= 0) scratch.add(rMax)
+            addIntReasons(v)
         }
     }
     return frontier.toIntArray()

@@ -5,6 +5,7 @@ import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.paused
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -18,11 +19,14 @@ internal class BoundHistory private constructor(
     private val holeHistLvl: Array<IntArrayList?>,
     private val holeHistPos: Array<IntArrayList?>,
     private val rootHoleHist: Array<RootHoleHistory?>,
+    private val narrowingFactorList: Array<IntArrayList?>,
+    private val narrowingFactorSet: Array<IntHashSet?>,
 ) {
     constructor(size: Int) : this(
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
         arrayOfNulls(size), arrayOfNulls(size), arrayOfNulls(size),
+        arrayOfNulls(size), arrayOfNulls(size),
     )
 
     private var survivorRestrictionHistory: MutableMap<Int, RevRef<SurvivorRestrictionHistory?>>? = null
@@ -199,6 +203,33 @@ internal class BoundHistory private constructor(
         holeHistPos[v]?.truncateTo(size)
     }
 
+    // Distinct base factors that narrowed `v` along the current path, in first-narrowing order so LIFO undo
+    // keeps any earlier narrowing by the same factor active until that earlier entry is undone.
+    fun recordNarrowingFactor(v: Int, fid: Int) {
+        if (fid < 0) return
+        val seen = narrowingFactorSet[v] ?: IntHashSet(4).also { narrowingFactorSet[v] = it }
+        if (!seen.add(fid)) return
+        val list = narrowingFactorList[v] ?: IntArrayList(initialCapacity = 4).also { narrowingFactorList[v] = it }
+        list.add(fid)
+    }
+
+    fun narrowingFactorCount(v: Int): Int = narrowingFactorList[v]?.size ?: 0
+
+    fun truncateNarrowingFactors(v: Int, size: Int) {
+        val list = narrowingFactorList[v] ?: return
+        if (list.size <= size) return
+        val seen = narrowingFactorSet[v]
+        if (seen != null) {
+            for (slot in list.size - 1 downTo size) seen.remove(list[slot])
+        }
+        list.truncateTo(size)
+    }
+
+    inline fun forEachNarrowingFactor(v: Int, action: (Int) -> Unit) {
+        val list = narrowingFactorList[v] ?: return
+        for (i in 0 until list.size) action(list[i])
+    }
+
     inline fun forEachHoleReason(action: (IntArray?) -> Unit) {
         for (reasons in holeHistAnt) {
             if (reasons == null) continue
@@ -224,9 +255,11 @@ internal class BoundHistory private constructor(
             val holeHistLvl = paused(arrayOfNulls<IntArrayList>(size))
             val holeHistPos = paused(arrayOfNulls<IntArrayList>(size))
             val rootHoleHist = arrayOfNulls<RootHoleHistory>(size)
+            val narrowingFactorList = paused(arrayOfNulls<IntArrayList>(size))
+            val narrowingFactorSet = paused(arrayOfNulls<IntHashSet>(size))
             yield(BoundHistory(
                 holeHistAnt, boundMoves, boundMovePriorMin, boundMovePriorMax, holeHistVal,
-                holeHistIndex, holeHistLvl, holeHistPos, rootHoleHist,
+                holeHistIndex, holeHistLvl, holeHistPos, rootHoleHist, narrowingFactorList, narrowingFactorSet,
             ))
         }
     }

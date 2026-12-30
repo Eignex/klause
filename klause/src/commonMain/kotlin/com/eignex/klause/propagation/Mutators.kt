@@ -212,9 +212,10 @@ private inline fun PropagationState.tightenBoundImpl(
     val d = intDomains[v]
     if (if (isMin) bound <= d.min else bound >= d.max) return true
     if (if (isMin) bound > d.max else bound < d.min) {
-        // The opposite bound's reason and the current factor both seed the core.
+        // The opposite bound's reason, earlier narrowings on `v`, and the current factor seed the core.
         recordConflictLevels(intLevel[v], currentLevel)
         seedConflictFactor(if (isMin) intMaxReason[v] else intMinReason[v])
+        seedIntNarrowingReasons(v)
         seedConflictFactor(currentFactor)
         return false
     }
@@ -242,6 +243,7 @@ private inline fun PropagationState.tightenBoundImpl(
         antecedents
     }
     intDomains[v] = newDomain
+    recordIntNarrowingFactor(v)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     if (isMin) {
@@ -462,6 +464,7 @@ private fun PropagationState.commitDomain(
 ): Int {
     val before = intDomains[v]
     intDomains[v] = domain
+    recordIntNarrowingFactor(v)
     noteLearnedUse(currentFactor)
     intLevel[v] = maxOf(intLevel[v], currentLevel)
     var moved = 0
@@ -484,8 +487,17 @@ private fun PropagationState.emptiedDomain(v: Int): Boolean {
     recordConflictLevels(intLevel[v], currentLevel)
     seedConflictFactor(intMinReason[v])
     seedConflictFactor(intMaxReason[v])
+    seedIntNarrowingReasons(v)
     seedConflictFactor(currentFactor)
     return false
+}
+
+private fun PropagationState.recordIntNarrowingFactor(v: Int) {
+    if (currentFactor in 0 until baseFactorCount) boundHistory.recordNarrowingFactor(v, currentFactor)
+}
+
+private fun PropagationState.seedIntNarrowingReasons(v: Int) {
+    boundHistory.forEachNarrowingFactor(v) { seedConflictFactor(it) }
 }
 
 internal fun PropagationState.seedConflictFactor(fid: Int) {

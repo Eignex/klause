@@ -1,7 +1,11 @@
 package com.eignex.klause.solution
 
+import com.eignex.util.arrays.emptyBooleanArray
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class AssumptionsTest {
 
@@ -58,5 +62,43 @@ class AssumptionsTest {
         val b = a.withBool(0, false).withBool(5, true).withBool(2, false)
         assertEquals(listOf(0, 2, 5), b.boolKeys.toList())
         assertEquals(listOf(false, false, true), b.boolValues.toList())
+    }
+
+    @Test
+    fun `merging scopes should retain restrictions violated by an exact pin`() {
+        val pin = Assumptions(ints = mapOf(0 to 3L))
+        val violatedMin = pin.mergedWith(Assumptions.None.withTightenedMin(0, 5L))
+        val violatedMax = pin.mergedWith(Assumptions.None.withTightenedMax(0, 2L))
+        val violatedHole = pin.mergedWith(Assumptions.None.withIntHole(0, 3L))
+        val violatedSet = pin.mergedWith(
+            Assumptions(
+                emptyIntArray(),
+                emptyBooleanArray(),
+                emptyIntArray(),
+                emptyLongArray(),
+                DeducedRestrictions(
+                    intSetKeys = intArrayOf(0),
+                    intSetOffsets = intArrayOf(0, 2),
+                    intSetValues = longArrayOf(1L, 5L),
+                ),
+            ),
+        )
+        val satisfied = pin.mergedWith(
+            Assumptions.None.withTightenedMin(0, 2L).withTightenedMax(0, 5L).withIntHole(0, 4L),
+        )
+
+        assertEquals(5L, violatedMin.deductions.intMinOrNull(0))
+        assertEquals(2L, violatedMax.deductions.intMaxOrNull(0))
+        assertEquals(listOf(0), violatedHole.deductions.intHoleVarIds.toList())
+        assertEquals(listOf(3L), violatedHole.deductions.intHoleValues.toList())
+        assertEquals(listOf(1L, 5L), violatedSet.deductions.intSetSurvivorsAt(0).toList())
+        assertNull(satisfied.deductions.intMinOrNull(0))
+        assertNull(satisfied.deductions.intMaxOrNull(0))
+        assertEquals(emptyList(), satisfied.deductions.intHoleVarIds.toList())
+
+        val scopes = listOf(pin, Assumptions.None.withTightenedMin(0, 5L), Assumptions.None.withIntHole(0, 3L))
+        assertEquals(scopes.fold(Assumptions.None) { acc, next -> acc.mergedWith(next) }, Assumptions.mergeAll(scopes))
+        assertEquals(5L, Assumptions.None.withTightenedMin(0, 5L).withInt(0, 3L).deductions.intMinOrNull(0))
+        assertNull(Assumptions.None.withTightenedMin(0, 2L).withInt(0, 3L).deductions.intMinOrNull(0))
     }
 }

@@ -141,12 +141,15 @@ internal fun FlatZincCompiler.emitFloatMinMax(c: FznConstraint, max: Boolean) {
 // c = a / b posted as b * c = a.
 internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
     expectArity(c, 3)
+    val numerator = resolveFloatVarOrConst(c.args[0])
     val denominator = resolveFloatVarOrConst(c.args[1])
+    val quotient = resolveFloatVarOrConst(c.args[2])
     if ((denominator as? FloatRef.Const)?.value == 0.0) {
-        failHere("float_div: division by zero")
+        postFalseFactor()
+        return
     }
     if (denominator is FloatRef.Var) postFloatBound(denominator.bk.varId, LinearOp.NE, 0.0)
-    postFloatTimes(denominator, resolveFloatVarOrConst(c.args[2]), resolveFloatVarOrConst(c.args[0]))
+    postFloatTimes(denominator, quotient, numerator)
 }
 
 internal fun FlatZincCompiler.emitFloatTimes(c: FznConstraint) {
@@ -249,6 +252,10 @@ internal fun FlatZincCompiler.evalFloatVarArray(e: FznExpr): List<FloatCoordinat
         is FlatZincArray.Vars ->
             arr.floatCoordinates
                 ?: failHere("`${e.name}` is not a float var array")
+
+        is FlatZincArray.FloatParam -> arr.values.map(::constFloat)
+
+        is FlatZincArray.IntParam -> arr.values.map { constFloat(exactFloatInteger(it)) }
 
         else -> failHere("`${e.name}` is not a float var array")
     }

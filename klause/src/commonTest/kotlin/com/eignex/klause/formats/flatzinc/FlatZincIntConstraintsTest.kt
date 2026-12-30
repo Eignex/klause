@@ -468,6 +468,35 @@ class FlatZincIntConstraintsTest {
         }
     }
 
+    @Test
+    fun `empty integer and Boolean linear sums should compare zero against the bound`() {
+        for (source in listOf(
+            "constraint int_lin_eq([], [], 0); solve satisfy;",
+            "constraint int_lin_ne([], [], 1); solve satisfy;",
+            "constraint int_lin_le([], [], 0); solve satisfy;",
+            "constraint bool_lin_eq([], [], 0); solve satisfy;",
+            "constraint bool_lin_le([], [], 0); solve satisfy;",
+            "constraint int_lin_eq_reif([], [], 0, true); solve satisfy;",
+            "constraint int_lin_ne_reif([], [], 0, false); solve satisfy;",
+            "constraint int_lin_le_reif([], [], -1, false); solve satisfy;",
+            "constraint int_lin_eq_imp([], [], 0, true); solve satisfy;",
+            "constraint int_lin_eq_imp([], [], 1, false); solve satisfy;",
+        )) {
+            assertIs<SolveResult.Sat>(solveFlatZinc(source), source)
+        }
+        for (source in listOf(
+            "constraint int_lin_eq([], [], 1); solve satisfy;",
+            "constraint int_lin_ne([], [], 0); solve satisfy;",
+            "constraint int_lin_le([], [], -1); solve satisfy;",
+            "constraint bool_lin_eq([], [], 1); solve satisfy;",
+            "constraint bool_lin_le([], [], -1); solve satisfy;",
+            "constraint int_lin_eq_reif([], [], 1, true); solve satisfy;",
+            "constraint int_lin_eq_imp([], [], 1, true); solve satisfy;",
+        )) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source), source)
+        }
+    }
+
     // The values that the solutions of the presolved model give the named Boolean variables.
     private fun presolvedAssignments(source: String, vararg names: String): Set<List<Boolean>> {
         val program = parseFlatZinc(source)
