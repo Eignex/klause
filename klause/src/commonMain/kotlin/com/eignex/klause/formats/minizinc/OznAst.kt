@@ -1,16 +1,17 @@
 package com.eignex.klause.formats.minizinc
 
-internal enum class OznParamKind {
-    ANY,
-    INT,
-    FLOAT,
-    BOOL,
-    STRING,
-    SET,
-    ARRAY,
+internal sealed interface OznType {
+    data object Any : OznType
+    data object Int : OznType
+    data object Float : OznType
+    data object Bool : OznType
+    data object String : OznType
+    data class Set(val element: OznType) : OznType
+    data class Array(val element: OznType) : OznType
+    data class Opt(val inner: OznType) : OznType
 }
 
-internal data class OznParam(val name: String, val kind: OznParamKind, val isOpt: Boolean = false)
+internal data class OznParam(val name: String, val type: OznType)
 
 // A declared type is not retained for variables: the evaluator drives everything off the initializer.
 internal sealed interface OznItem {
@@ -19,7 +20,7 @@ internal sealed interface OznItem {
         val name: String,
         val params: List<OznParam>,
         val body: OznExpr?,
-        val returnKind: OznParamKind = OznParamKind.ANY,
+        val returnType: OznType = OznType.Any,
     ) : OznItem
     data class Output(val items: List<OznExpr>) : OznItem
 }

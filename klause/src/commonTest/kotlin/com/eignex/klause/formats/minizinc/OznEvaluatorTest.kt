@@ -520,15 +520,23 @@ class OznEvaluatorTest {
     @Test
     fun `scalar function overloads should dispatch by scalar type and reject ambiguous matches`() {
         val overloaded = """
-            output [f(1), " ", f(true), " ", f(1.5), " ", f("ok"), " ", coerce(1), " ", f(asFloat(1))];
+            output [
+                f(1), " ", f(true), " ", f(1.5), " ", f("ok"), " ",
+                coerce(1), " ", f(asFloat(1)), " ", showFirst([1]), " ",
+                show(asFloatArray([2])), " ", pickEmpty([])
+            ];
             function string : f(int: x) = "int";
             function string : f(bool: x) = "bool";
             function string : f(float: x) = "float";
             function string : f(string: x) = "string";
             function string : coerce(float: x) = f(x);
             function float : asFloat(int: x) = x;
+            function string : showFirst(array [int] of float: xs) = show(xs[1]);
+            function array [int] of float : asFloatArray(array [int] of int: xs) = xs;
+            function string : pickEmpty(array [int] of int: xs) = "nonopt";
+            function string : pickEmpty(array [int] of opt int: xs) = "opt";
         """.trimIndent()
-        assertEquals("int bool float string float float\n", render(overloaded))
+        assertEquals("int bool float string float float 1.0 [2.0] nonopt\n", render(overloaded))
 
         val ambiguous = """
             output [g(1)];

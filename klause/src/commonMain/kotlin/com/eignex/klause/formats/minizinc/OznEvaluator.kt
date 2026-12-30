@@ -397,11 +397,11 @@ internal class OznEvaluator(items: List<OznItem>) {
     private fun evalUserFunction(name: String, args: List<OznValue>, ctx: Context): OznValue {
         val overloads = functions[name] ?: failOzn("unknown function `$name` in .ozn output")
         var chosen: OznItem.FunDecl? = null
-        var bestScore = -1
+        var bestScore = Int.MIN_VALUE
         var ambiguous = false
         for (decl in overloads) {
             val score = matchOverloadScore(decl.params, args) ?: continue
-            if (score > bestScore) {
+            if (chosen == null || score > bestScore) {
                 bestScore = score
                 chosen = decl
                 ambiguous = false
@@ -414,10 +414,10 @@ internal class OznEvaluator(items: List<OznItem>) {
         ctx.work.charge(1L)
         val locals = HashMap<String, OznValue>(target.params.size)
         for (i in target.params.indices) {
-            locals[target.params[i].name] = coerceValue(args[i], target.params[i].kind)
+            locals[target.params[i].name] = coerceValue(args[i], target.params[i].type, ctx.work.cancellation)
         }
         val callCtx = Context(ctx.bindings, locals, ctx.globals, ctx.evaluatingGlobals, ctx.work)
-        return coerceValue(eval(checkNotNull(target.body), callCtx), target.returnKind)
+        return coerceValue(eval(checkNotNull(target.body), callCtx), target.returnType, ctx.work.cancellation)
     }
 
     private fun reshapeArray(name: String, args: List<OznValue>): OznValue.ArrayV {
@@ -749,15 +749,31 @@ private fun matchOverloadScore(params: List<OznParam>, args: List<OznValue>): In
     var score: Int? = if (params.size == args.size) 0 else null
     var i = 0
     while (score != null && i < params.size) {
-        val step = matchParamScore(params[i], args[i])
+        val step = matchTypeScore(params[i].type, args[i])
         score = if (step == null) null else score + step
         i++
     }
     return score
 }
 
-private fun coerceValue(value: OznValue, kind: OznParamKind): OznValue =
-    if (kind == OznParamKind.FLOAT && value is OznValue.IntV) OznValue.FloatV(value.value.toDouble()) else value
+private fun coerceValue(value: OznValue, type: OznType, cancellation: ExecutionControl): OznValue = when (type) {
+    is OznType.Opt -> if (value is OznValue.AbsentV) value else coerceValue(value, type.inner, cancellation)
+    OznType.Float -> if (value is OznValue.IntV) OznValue.FloatV(value.value.toDouble()) else value
+    is OznType.Array -> if (value is OznValue.ArrayV && needsCoercion(type.element)) {
+        checkOznWork(value.elements.size.toLong(), cancellation)
+        OznValue.ArrayV(value.elements.map { coerceValue(it, type.element, cancellation) }, value.axes)
+    } else {
+        value
+    }
+    else -> value
+}
+
+private fun needsCoercion(type: OznType): Boolean = when (type) {
+    OznType.Float -> true
+    is OznType.Opt -> needsCoercion(type.inner)
+    is OznType.Array -> needsCoercion(type.element)
+    else -> false
+}
 
 private fun unicodeCodePointCount(text: String): Int {
     var count = 0
@@ -773,35 +789,66 @@ private fun unicodeCodePointCount(text: String): Int {
     return count
 }
 
-private fun matchParamScore(param: OznParam, arg: OznValue): Int? = when {
-    arg is OznValue.AbsentV -> when {
-        param.isOpt -> SCORE_OPT_MATCH
-        param.kind == OznParamKind.ANY -> SCORE_ANY_MATCH
+private fun matchTypeScore(type: OznType, arg: OznValue): Int? = when (type) {
+    is OznType.Opt -> if (arg is OznValue.AbsentV) {
+        SCORE_OPT_MATCH
+    } else {
+        matchNonOptTypeScore(type.inner, arg)?.let { it - SCORE_NON_OPT_BONUS }
+    }
+    else -> if (arg is OznValue.AbsentV) {
+        if (type == OznType.Any) SCORE_ANY_MATCH else null
+    } else {
+        matchNonOptTypeScore(type, arg)
+    }
+}
+
+private fun matchNonOptTypeScore(type: OznType, arg: OznValue): Int? = when (type) {
+    is OznType.Opt -> matchTypeScore(type, arg)
+    OznType.Any -> SCORE_ANY_MATCH + SCORE_NON_OPT_BONUS
+    OznType.Int -> if (arg is OznValue.IntV) SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS else null
+    OznType.Float -> when (arg) {
+        is OznValue.FloatV -> SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS
+        is OznValue.IntV -> SCORE_COERCED_KIND + SCORE_NON_OPT_BONUS
         else -> null
     }
-    param.kind == OznParamKind.ANY -> SCORE_ANY_MATCH + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.ARRAY && arg is OznValue.ArrayV ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.SET && (arg is OznValue.SetV || arg is OznValue.RangeV) ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.INT && arg is OznValue.IntV ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.FLOAT && arg is OznValue.FloatV ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.FLOAT && arg is OznValue.IntV ->
-        SCORE_COERCED_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.BOOL && arg is OznValue.BoolV ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    param.kind == OznParamKind.STRING && arg is OznValue.StringV ->
-        SCORE_EXACT_KIND + if (param.isOpt) 0 else SCORE_NON_OPT_BONUS
-    else -> null
+    OznType.Bool -> if (arg is OznValue.BoolV) SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS else null
+    OznType.String -> if (arg is OznValue.StringV) SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS else null
+    is OznType.Set -> matchSetElementType(type.element, arg)
+    is OznType.Array -> matchArrayElementType(type.element, arg)
+}
+
+private fun matchSetElementType(element: OznType, arg: OznValue): Int? {
+    val unwrapped = if (element is OznType.Opt) element.inner else element
+    val base = when {
+        arg !is OznValue.SetV && arg !is OznValue.RangeV -> null
+        unwrapped == OznType.Int -> SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS
+        unwrapped == OznType.Any -> SCORE_ANY_MATCH + SCORE_NON_OPT_BONUS
+        else -> null
+    }
+    return base?.let { if (element is OznType.Opt) it - SCORE_NON_OPT_BONUS else it }
+}
+
+private fun matchArrayElementType(element: OznType, arg: OznValue): Int? {
+    if (arg !is OznValue.ArrayV) return null
+    var minElemScore = emptyElementScore(element)
+    for (item in arg.elements) {
+        val itemScore = matchTypeScore(element, item) ?: return null
+        if (itemScore < minElemScore) minElemScore = itemScore
+    }
+    return minElemScore
+}
+
+private fun emptyElementScore(element: OznType): Int = when (element) {
+    OznType.Any -> SCORE_ANY_MATCH + SCORE_NON_OPT_BONUS
+    is OznType.Opt -> emptyElementScore(element.inner) - SCORE_NON_OPT_BONUS
+    else -> SCORE_EXACT_KIND + SCORE_NON_OPT_BONUS
 }
 
 private const val SCORE_ANY_MATCH = 1
 private const val SCORE_OPT_MATCH = 2
 private const val SCORE_NON_OPT_BONUS = 2
-private const val SCORE_COERCED_KIND = 3
-private const val SCORE_EXACT_KIND = 5
+private const val SCORE_COERCED_KIND = 4
+private const val SCORE_EXACT_KIND = 6
 
 private fun reduceNumeric(args: List<OznValue>, takeMin: Boolean): OznValue {
     val singleSet = if (args.size == 1) reduceSingleSet(args[0], takeMin) else null

@@ -46,7 +46,7 @@ internal class OznParser(private val tokens: List<OznToken>) {
 
     private fun parseFunDecl(): OznItem.FunDecl {
         expectKeyword("function")
-        val (returnKind, _) = parseType()
+        val returnType = parseType()
         expectPunct(":")
         val name = expectIdent()
         expectPunct("(")
@@ -61,15 +61,15 @@ internal class OznParser(private val tokens: List<OznToken>) {
         expectPunct(")")
         skipAnnotations()
         val body = if (acceptPunct("=")) parseExpr() else null
-        return OznItem.FunDecl(name, params, body, returnKind)
+        return OznItem.FunDecl(name, params, body, returnType)
     }
 
     private fun parseParam(): OznParam {
-        val (kind, isOpt) = parseType()
+        val type = parseType()
         expectPunct(":")
         val name = expectIdent()
         skipAnnotations()
-        return OznParam(name, kind, isOpt)
+        return OznParam(name, type)
     }
 
     private fun parseVarDecl(): OznItem.VarDecl {
@@ -102,8 +102,8 @@ internal class OznParser(private val tokens: List<OznToken>) {
         }
     }
 
-    // Returns the coarse parameter kind and optionality for function overload dispatch.
-    private fun parseType(): Pair<OznParamKind, Boolean> {
+    // Returns the declared type for function overload dispatch and numeric coercion.
+    private fun parseType(): OznType {
         var isOpt = false
         var isAny = false
         while (true) {
@@ -114,34 +114,32 @@ internal class OznParser(private val tokens: List<OznToken>) {
                 else -> break
             }
         }
-        val kind = when {
+        val base: OznType = when {
             acceptKeyword("array") -> {
                 expectPunct("[")
                 parseExprs()
                 expectPunct("]")
                 expectKeyword("of")
-                parseType()
-                OznParamKind.ARRAY
+                OznType.Array(parseType())
             }
             acceptKeyword("set") -> {
                 expectKeyword("of")
-                parseType()
-                OznParamKind.SET
+                OznType.Set(parseType())
             }
-            acceptKeyword("int") -> OznParamKind.INT
-            acceptKeyword("float") -> OznParamKind.FLOAT
-            acceptKeyword("bool") -> OznParamKind.BOOL
-            acceptKeyword("string") -> OznParamKind.STRING
+            acceptKeyword("int") -> OznType.Int
+            acceptKeyword("float") -> OznType.Float
+            acceptKeyword("bool") -> OznType.Bool
+            acceptKeyword("string") -> OznType.String
             else -> {
                 val expr = parseExpr()
                 if (isAny || (expr is OznExpr.Ident && expr.name.startsWith("$"))) {
-                    OznParamKind.ANY
+                    OznType.Any
                 } else {
-                    OznParamKind.INT
+                    OznType.Int
                 }
             }
         }
-        return kind to isOpt
+        return if (isOpt) OznType.Opt(base) else base
     }
 
     private fun parseExpr(): OznExpr = parseLogical()
