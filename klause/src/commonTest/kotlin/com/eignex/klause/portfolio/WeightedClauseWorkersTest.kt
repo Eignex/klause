@@ -179,7 +179,7 @@ class WeightedClauseWorkersTest {
     }
 
     @Test
-    fun `parallel weighted invocation should expose shared pools and sharing metadata on construction`() {
+    fun `parallel weighted invocation should expose sharing metadata and meters on construction`() {
         val source = prepareSource()
         val baked = source.problem.bake()
         val plan = baked.prepareExecutionPlan(objective = null, preferFinite = true)
@@ -215,9 +215,9 @@ class WeightedClauseWorkersTest {
             ) { slot -> factory.materialize(slot.index, slot.seed, slot.nodeBudget) }
         }
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).bindInvocation(binding)
-        var hasContributions = false
-        var hasSharedBound = false
+        var hasSharingMeter = false
         var hasSharing = false
+        var hasWeightedProof = false
 
         PortfolioInvocation(
             plan,
@@ -225,14 +225,14 @@ class WeightedClauseWorkersTest {
             PortfolioInvocationControls(parallelism = 2),
             evidence,
         ) { workers ->
-            hasContributions = workers.any { it.sharedPools?.contributions != null }
-            hasSharedBound = workers.any { it.sharedPools?.bounds != null }
+            hasSharingMeter = workers.any { it.sharingMeter != null }
             hasSharing = workers.any { it.sharing.isNotEmpty() }
+            hasWeightedProof = workers.any { it.weightedClauseProof != null }
             PortfolioInvocationPolicy()
         }.close()
 
-        assertTrue(hasContributions)
-        assertTrue(hasSharedBound)
+        assertTrue(hasSharingMeter)
         assertTrue(hasSharing)
+        assertTrue(hasWeightedProof)
     }
 }
