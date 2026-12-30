@@ -78,8 +78,16 @@ class CongruenceClosureTest {
         assertEquals(setOf(l0 xor 1, l1 xor 1, l4 xor 1), assertNotNull(cc.explainEquality(fa, fd)).toSet())
     }
 
-    @Test
-    fun `multi hop congruence explanation deduplicates premises and preserves order across frame reuse`() {
+    private class MultiHopFixture(
+        val cc: CongruenceClosure,
+        val fg01: Int,
+        val fg23: Int,
+        val f0: Int,
+        val f7: Int,
+        val lits: IntArray,
+    )
+
+    private fun buildMultiHopFixture(): MultiHopFixture {
         val cc = CongruenceClosure()
         val f = cc.addConstant()
         val g = cc.addConstant()
@@ -95,22 +103,58 @@ class CongruenceClosureTest {
         val f0 = cc.addApp(f, chain[0])
         val f7 = cc.addApp(f, chain[7])
         assertTrue(cc.propagate(charge = {}, cancelled = { false }, onMerge = complete))
+        return MultiHopFixture(cc, fg01, fg23, f0, f7, lits)
+    }
 
-        val smallBefore = assertNotNull(cc.explainEquality(fg01, fg23))
-        assertEquals(setOf(lits[0] xor 1, lits[1] xor 1, lits[2] xor 1), smallBefore.toSet())
+    @Test
+    fun `multi hop congruence explanation deduplicates premises and preserves order across frame reuse`() {
+        val fixture = buildMultiHopFixture()
+
+        val smallBefore = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
+        assertEquals(setOf(fixture.lits[0] xor 1, fixture.lits[1] xor 1, fixture.lits[2] xor 1), smallBefore.toSet())
         assertEquals(3, smallBefore.size)
 
-        val large = assertNotNull(cc.explainEquality(f0, f7))
-        assertEquals(lits.map { it xor 1 }.toSet(), large.toSet())
-        assertEquals(lits.size, large.size)
+        val large = assertNotNull(fixture.cc.explainEquality(fixture.f0, fixture.f7))
+        assertEquals(fixture.lits.map { it xor 1 }.toSet(), large.toSet())
+        assertEquals(fixture.lits.size, large.size)
 
-        val smallAfter = assertNotNull(cc.explainEquality(fg01, fg23))
+        val smallAfter = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
         assertContentEquals(smallBefore, smallAfter)
+    }
 
+    @Test
+    fun `extra literal appends at end when absent from equality premises`() {
+        val fixture = buildMultiHopFixture()
+        val base = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
         val extra = Lit.make(99, true)
-        assertContentEquals(smallBefore + extra, assertNotNull(cc.explainEquality(fg01, fg23, extraLiteral = extra)))
-        assertContentEquals(smallBefore, assertNotNull(cc.explainEquality(fg01, fg23, extraLiteral = lits[1] xor 1)))
-        assertContentEquals(intArrayOf(extra), assertNotNull(cc.explainEquality(fg01, fg01, extraLiteral = extra)))
+
+        val explained = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23, extraLiteral = extra))
+
+        assertContentEquals(base + extra, explained)
+    }
+
+    @Test
+    fun `extra literal is not duplicated when already present in equality premises`() {
+        val fixture = buildMultiHopFixture()
+        val base = assertNotNull(fixture.cc.explainEquality(fixture.fg01, fixture.fg23))
+        val existingPremise = fixture.lits[1] xor 1
+
+        val explained = assertNotNull(
+            fixture.cc.explainEquality(fixture.fg01, fixture.fg23, extraLiteral = existingPremise),
+        )
+
+        assertContentEquals(base, explained)
+    }
+
+    @Test
+    fun `reflexive equality with extra literal returns only that literal`() {
+        val cc = CongruenceClosure()
+        val a = cc.addConstant()
+        val extra = Lit.make(99, true)
+
+        val explained = assertNotNull(cc.explainEquality(a, a, extraLiteral = extra))
+
+        assertContentEquals(intArrayOf(extra), explained)
     }
 
     @Test
