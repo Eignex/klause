@@ -335,6 +335,8 @@ internal class SmtFixedModel(
                             name in definitions -> apply(expression, emptyList(), result)
                             name in constructors -> stack += constructorValue(name, emptyList(), result)
                             name in declaredNames -> stack += function(name, emptyList(), result)
+                            name in knownAbstractValues ->
+                                stack += SmtValue.Uninterpreted(knownAbstractValues.getValue(name), expression.text)
                             name == "pi" -> stack += real(arithmetic.pi())
                             else -> stack += function(name, emptyList(), result)
                         }
