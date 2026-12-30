@@ -139,4 +139,21 @@ class NativeWatchEntriesTest {
             assertEquals(emptyBytes, entries.primitiveBytes)
         }
     }
+
+    @Test
+    fun `later overflow pages should allocate full page capacity without intra-page growth copies`() {
+        for (geometryOnly in listOf(false, true)) {
+            val entries = NativeWatchEntries(geometryOnly = geometryOnly)
+            repeat(16) { entries.append(it.toLong()) }
+            entries.append(16L)
+            val secondSlotWork = entries.append(17L)
+
+            for (index in 18 until 32) {
+                assertEquals(secondSlotWork, entries.append(index.toLong()))
+            }
+            if (!geometryOnly) {
+                assertEquals(List(32) { it.toLong() }, List(entries.size) { entries[it] })
+            }
+        }
+    }
 }

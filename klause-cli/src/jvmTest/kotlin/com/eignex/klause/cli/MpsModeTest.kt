@@ -622,6 +622,34 @@ class MpsModeTest {
     }
 
     @Test
+    fun `exact cp solve should complete an open mps model across a small lp work quantum`() {
+        val mps = """
+            NAME T
+            OBJSENSE
+             MIN
+            ROWS
+             N COST
+             G LOWER
+             L UPPER
+            COLUMNS
+             X COST 1 LOWER 3
+             X UPPER 3
+            RHS
+             RHS LOWER 1 UPPER 2
+            BOUNDS
+             FR B X
+            ENDATA
+        """.trimIndent() + "\n"
+        val text = solveSource(
+            ".mps",
+            mps,
+            "--exact", "-e", "cp", "-p", "1", "--tune", "lp.source-lp-work-quantum=1",
+        )
+
+        assertPrints(text, "o 1/3", "v X=1/3", "s OPTIMUM FOUND")
+    }
+
+    @Test
     fun `unfunded numerical local search should decline before publishing a source point`() {
         val text = solveSource(
             ".mps",

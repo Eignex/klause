@@ -71,48 +71,126 @@ internal abstract class WatchedLiteralPool(
         return pos
     }
 
+    // Resumable top-2 watch-ordering scan over one clause's literals, storing offsets relative to clause start so
+    // arena compaction and short work grants make monotonic progress without mutating [literalPool] before completion.
+    protected class WatchOrder {
+        var clause = -1
+        var host: ClauseWatchHost? = null
+        var trailSize = -1
+        var offset = 0
+        var best0Offset = 0
+        var best0Rank = Int.MIN_VALUE
+        var best1Offset = 1
+        var best1Rank = Int.MIN_VALUE
+
+        fun matches(clauseId: Int, watchHost: ClauseWatchHost, currentTrailSize: Int): Boolean =
+            clause == clauseId && host === watchHost && trailSize == currentTrailSize
+
+        fun bind(clauseId: Int, watchHost: ClauseWatchHost, currentTrailSize: Int) {
+            clause = clauseId
+            host = watchHost
+            trailSize = currentTrailSize
+        }
+
+        fun save(nextOffset: Int, firstOffset: Int, firstRank: Int, secondOffset: Int, secondRank: Int) {
+            offset = nextOffset
+            best0Offset = firstOffset
+            best0Rank = firstRank
+            best1Offset = secondOffset
+            best1Rank = secondRank
+        }
+
+        fun reset() {
+            clause = -1
+            host = null
+            trailSize = -1
+            offset = 0
+        }
+    }
+
+    protected fun canResumeOrder(
+        order: WatchOrder?,
+        clause: Int,
+        host: ClauseWatchHost,
+        trailSize: Int,
+        start: Int,
+        len: Int,
+    ): Boolean = order != null &&
+        order.matches(clause, host, trailSize) &&
+        order.offset in 2 until len &&
+        (
+            trailSize >= 0 ||
+                (
+                    watchRank(literalPool[physical(start + order.best0Offset)], host) == order.best0Rank &&
+                        watchRank(literalPool[physical(start + order.best1Offset)], host) == order.best1Rank
+                    )
+            )
+
     // Among falsified literals the deepest is preferred: it is unassigned first, so the watch stays
     // valid after a backjump. Leaves [literalPool] unchanged if [stopped] interrupts or [charge] throws.
+    @Suppress("LongParameterList")
     protected inline fun orderWatches(
         start: Int,
         end: Int,
         host: ClauseWatchHost,
         stopped: () -> Boolean = { false },
+        order: WatchOrder? = null,
+        clause: Int = -1,
+        trailSize: Int = -1,
         charge: (Long) -> Unit,
     ): Boolean {
-        if (end - start <= 1) return true
-        var steps = 0
-        var best0 = start
-        var best0Rank = watchRank(literalPool[physical(start)], host)
-        for (candidate in start + 1 until end) {
-            if (++steps > CANCELLATION_POLL_MAX_INTERVAL) {
-                if (stopped()) return false
-                steps = 1
-            }
+        val len = end - start
+        if (len <= 1) return true
+        var best0Offset: Int
+        var best0Rank: Int
+        var best1Offset: Int
+        var best1Rank: Int
+        var offset: Int
+        if (canResumeOrder(order, clause, host, trailSize, start, len)) {
+            val saved = checkNotNull(order)
+            best0Offset = saved.best0Offset
+            best0Rank = saved.best0Rank
+            best1Offset = saved.best1Offset
+            best1Rank = saved.best1Rank
+            offset = saved.offset
+            saved.reset()
+        } else {
+            order?.reset()
+            val rank0 = watchRank(literalPool[physical(start)], host)
+            val rank1 = watchRank(literalPool[physical(start + 1)], host)
             charge(1L)
-            val rank = watchRank(literalPool[physical(candidate)], host)
-            if (rank > best0Rank) {
-                best0 = candidate
-                best0Rank = rank
-            }
+            val secondBetter = rank1 > rank0
+            best0Offset = if (secondBetter) 1 else 0
+            best0Rank = if (secondBetter) rank1 else rank0
+            best1Offset = if (secondBetter) 0 else 1
+            best1Rank = if (secondBetter) rank0 else rank1
+            offset = 2
         }
-        var best1 = start + 1
-        var best1Rank = watchRank(literalPool[physical(if (best1 == best0) start else best1)], host)
-        for (candidate in start + 2 until end) {
+        var steps = 0
+        while (offset < len && (best0Rank < Int.MAX_VALUE || best1Rank < Int.MAX_VALUE)) {
             if (++steps > CANCELLATION_POLL_MAX_INTERVAL) {
-                if (stopped()) return false
+                if (stopped()) {
+                    order?.bind(clause, host, trailSize)
+                    order?.save(offset, best0Offset, best0Rank, best1Offset, best1Rank)
+                    return false
+                }
                 steps = 1
             }
             charge(1L)
-            val source = if (candidate == best0) start else candidate
-            val rank = watchRank(literalPool[physical(source)], host)
-            if (rank > best1Rank) {
-                best1 = candidate
+            val rank = watchRank(literalPool[physical(start + offset)], host)
+            if (rank > best0Rank) {
+                best1Offset = best0Offset
+                best1Rank = best0Rank
+                best0Offset = offset
+                best0Rank = rank
+            } else if (rank > best1Rank) {
+                best1Offset = offset
                 best1Rank = rank
             }
+            offset++
         }
-        swapLiterals(start, best0)
-        swapLiterals(start + 1, best1)
+        swapLiterals(start, start + best0Offset)
+        swapLiterals(start + 1, start + if (best1Offset == 0) best0Offset else best1Offset)
         return true
     }
 

@@ -22,6 +22,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.SparseSourceLpPolicy
@@ -583,6 +584,18 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val bound = assertIs<SourceClaim.Bound>(assertNotNull(snapshot.bound).claim)
         assertEquals(SourceValue.Rational(BigFraction.ZERO), bound.value)
         assertEquals(TerminationReason.Cancelled, snapshot.reason)
+    }
+
+    @Test
+    fun `an unsliced exact invocation should finish across a single work quantum`() {
+        val source = minimizing(integer, "lower" to premise(-1L, integer to -2L))
+        val result = LinearAuthorityInvocation(
+            source,
+            TheoryParams(),
+            lpTuning = LpTuning.DEFAULT.copy(sourceLpWorkQuantum = 1L),
+        ).runOneSlice()
+
+        assertOptimal(source, result, BigFraction.ONE)
     }
 
     private fun minimizing(

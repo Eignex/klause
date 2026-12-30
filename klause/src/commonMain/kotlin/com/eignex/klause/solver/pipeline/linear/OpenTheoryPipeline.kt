@@ -340,13 +340,17 @@ internal object OpenTheoryPipeline {
         val context = values?.context
         val binding = EngineInvocation(request.preparedPlan, ModelIdentity.of(request.model, objective), objective,
             scope = context?.scope, condition = context?.scope?.condition)
+        val stop = params.cancellation.includingStop(params.timeout)
         if (context == null) {
             val integral = integralMinimizer(request, objective, tuning.lp)
             if (integral != null) {
                 return integral.descent(params).use { descent ->
-                    OpenTheoryExecution.Optimize(requireNotNull(descent.runSlice(
-                        params.cancellation.includingStop( params.timeout), Long.MAX_VALUE, -1,
-                    ) { assignment, _ -> values?.publish(assignment.toSample(request.model, binding), publication) }))
+                    val outcome = driveToCompletion {
+                        descent.runSlice(stop, Long.MAX_VALUE, -1) { assignment, _ ->
+                            values?.publish(assignment.toSample(request.model, binding), publication)
+                        }
+                    }
+                    OpenTheoryExecution.Optimize(outcome)
                 }
             }
         }
@@ -359,20 +363,26 @@ internal object OpenTheoryPipeline {
             gapTolerance = request.gapTolerance,
             tuning = tuning,
         ).use { descent ->
-            val result = requireNotNull(descent.runSlice(
-                params.cancellation.includingStop( params.timeout), Long.MAX_VALUE, -1,
-            ) { incumbent -> values?.publish(incumbent.sample, publication) })
+            val result = driveToCompletion {
+                descent.runSlice(stop, Long.MAX_VALUE, -1) { incumbent ->
+                    values?.publish(incumbent.sample, publication)
+                }
+            }
             val authority = descent.linearResult
             val folded = if (authority == null) {
                 result.openOptimum(objective, descent.objectiveGapBound, descent.unboundedWitness)
             } else requireNotNull(values).completed(
-                authority, params.cancellation.includingStop( params.timeout),
+                authority, stop,
                 if (params.timeout()) TerminationReason.Timeout else TerminationReason.Cancelled)
             val evidence = if (authority == null && descent.provedLimit != null) {
                 OpenEvidence(limitBound = descent.provedLimit)
             } else OpenEvidence()
             OpenTheoryExecution.Optimize(folded, evidence)
         }
+    }
+
+    private inline fun <T : Any> driveToCompletion(step: () -> T?): T {
+        while (true) step()?.let { return it }
     }
 
     private fun sourceObjective(request: OpenTheoryRequest, params: TheoryParams): OpenSourceObjective? =

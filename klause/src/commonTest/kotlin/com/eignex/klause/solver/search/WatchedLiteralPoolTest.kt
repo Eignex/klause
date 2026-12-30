@@ -44,6 +44,7 @@ class WatchedLiteralPoolTest {
 
     private class TrailWatchHost(
         val trail: SearchTrail = SearchTrail(),
+        private val assignImplied: Boolean = false,
     ) : ClauseWatchHost {
         val impliedLiterals = ArrayList<Int>()
 
@@ -61,6 +62,7 @@ class WatchedLiteralPoolTest {
 
         override fun implied(clause: Int, literal: Int): ComponentResult {
             impliedLiterals.add(literal)
+            if (assignImplied && truth(literal) == null) assignLiteral(literal)
             return ComponentResult.Consistent
         }
 
@@ -293,5 +295,52 @@ class WatchedLiteralPoolTest {
         host.assignLiteral(7)
         assertIs<ComponentResult.Consistent>(store.propagate(6, host, host.trail))
         assertEquals(listOf(2, 4), host.impliedLiterals)
+    }
+
+    @Test
+    fun `short grants should finish attaching a wide learned clause and imply its unit literal`() {
+        var work = 0L
+        val learning = SearchLearning(SearchLearnedDbParams(), WorkMeter { work += it })
+        val host = TrailWatchHost(assignImplied = true)
+        val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
+        val clause = IntArray(width) { 2 * it }
+        for (i in 0 until width - 1) host.assignLiteral(clause[i] xor 1)
+        learning.learn(clause, host)
+
+        var completed = false
+        for (grant in 1..16) {
+            work = 0L
+            val result = learning.propagate(host, host.trail) { work >= CANCELLATION_POLL_MAX_INTERVAL }
+            if (result is ComponentResult.Consistent) {
+                completed = true
+                break
+            }
+        }
+
+        assertTrue(completed)
+        assertEquals(listOf(clause.last()), host.impliedLiterals)
+    }
+
+    @Test
+    fun `retraction during paused watch ordering should restart against the restored assignment`() {
+        var work = 0L
+        val learning = SearchLearning(SearchLearnedDbParams(), WorkMeter { work += it })
+        val host = TrailWatchHost(assignImplied = true)
+        val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
+        val clause = IntArray(width) { 2 * it }
+        host.trail.enter(SearchDecision.Bool(clause[0] xor 1))
+        for (i in 0 until width - 1) host.assignLiteral(clause[i] xor 1)
+        learning.learn(clause, host)
+
+        work = 0L
+        assertIs<ComponentResult.Indeterminate>(
+            learning.propagate(host, host.trail) { work >= CANCELLATION_POLL_MAX_INTERVAL },
+        )
+        host.trail.retractTo(0, listener = null)
+        learning.onRetraction(host.trail.boolTrail.size, host.trail.decisionLevel)
+        for (i in 1 until width) host.assignLiteral(clause[i] xor 1)
+
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail))
+        assertEquals(listOf(clause[0]), host.impliedLiterals)
     }
 }
