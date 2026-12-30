@@ -413,7 +413,15 @@ internal class OznEvaluator(items: List<OznItem>) {
         val target = chosen ?: failOzn("no matching overload for `$name` with ${args.size} argument(s)")
         ctx.work.charge(1L)
         val locals = HashMap<String, OznValue>(target.params.size)
-        for (i in target.params.indices) locals[target.params[i].name] = args[i]
+        for (i in target.params.indices) {
+            val param = target.params[i]
+            val arg = args[i]
+            locals[param.name] = if (param.kind == OznParamKind.FLOAT && arg is OznValue.IntV) {
+                OznValue.FloatV(arg.value.toDouble())
+            } else {
+                arg
+            }
+        }
         val callCtx = Context(ctx.bindings, locals, ctx.globals, ctx.evaluatingGlobals, ctx.work)
         return eval(checkNotNull(target.body), callCtx)
     }
@@ -690,7 +698,7 @@ private fun evalToEnum(args: List<OznValue>, integer: (OznValue) -> Long): OznVa
 
 private fun evalCard(args: List<OznValue>): OznValue.IntV = when (val s = singleArg("card", args)) {
     is OznValue.SetV -> OznValue.IntV(s.values.size.toLong())
-    is OznValue.RangeV -> OznValue.IntV(s.size.toLong())
+    is OznValue.RangeV -> OznValue.IntV(if (s.hi < s.lo) 0L else addExact(subExact(s.hi, s.lo), 1L))
     else -> failOzn("card: expected set or range, got $s")
 }
 

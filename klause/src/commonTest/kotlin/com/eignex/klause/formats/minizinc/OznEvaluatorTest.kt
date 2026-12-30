@@ -520,13 +520,14 @@ class OznEvaluatorTest {
     @Test
     fun `scalar function overloads should dispatch by scalar type and reject ambiguous matches`() {
         val overloaded = """
-            output [f(1), " ", f(true), " ", f(1.5), " ", f("ok")];
+            output [f(1), " ", f(true), " ", f(1.5), " ", f("ok"), " ", coerce(1)];
             function string : f(int: x) = "int";
             function string : f(bool: x) = "bool";
             function string : f(float: x) = "float";
             function string : f(string: x) = "string";
+            function string : coerce(float: x) = f(x);
         """.trimIndent()
-        assertEquals("int bool float string\n", render(overloaded))
+        assertEquals("int bool float string float\n", render(overloaded))
 
         val ambiguous = """
             output [g(1)];
@@ -534,6 +535,12 @@ class OznEvaluatorTest {
             function string : g(int: x) = "second";
         """.trimIndent()
         assertFailsWith<OznParseException> { render(ambiguous) }
+    }
+
+    @Test
+    fun `card on a large range should compute cardinality without materializing`() {
+        assertEquals("3000000000\n", render("output [show(card(1..3000000000))];"))
+        assertEquals("0\n", render("output [show(card(5..2))];"))
     }
 
     @Test

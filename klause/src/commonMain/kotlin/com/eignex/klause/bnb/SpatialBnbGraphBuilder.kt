@@ -1003,15 +1003,25 @@ internal object SpatialBnbGraphBuilder {
                 val hiShift = accepted.upper?.let { strictShift(it, accepted.upperStrict) } ?: BigFraction.ZERO
                 val lo = accepted.lower?.let { it + loShift }
                 val hi = accepted.upper?.let { it - hiShift }
-                val usesRealMargin = !rowStrictMargin.isZero && (!loShift.isZero || !hiShift.isZero) && !integerActivity
-                val row = shiftedRow(
-                    lo,
-                    hi,
-                    accepted.lowerStrict && loShift.isZero,
-                    accepted.upperStrict && hiShift.isZero,
-                    usesRealMargin,
-                )
-                if (factor.reification == Linear.Reification.NONE) linearRows.add(row) else guard(activator, row)
+                val loMargin = accepted.lower != null && !loShift.isZero && !rowStrictMargin.isZero && !integerActivity
+                val hiMargin = accepted.upper != null && !hiShift.isZero && !rowStrictMargin.isZero && !integerActivity
+                fun emitActive(row: SpatialLinearRow) {
+                    if (factor.reification == Linear.Reification.NONE) linearRows.add(row) else guard(activator, row)
+                }
+                if (lo != null && hi != null && loMargin != hiMargin) {
+                    emitActive(shiftedRow(lo, null, accepted.lowerStrict && loShift.isZero, false, loMargin))
+                    emitActive(shiftedRow(null, hi, false, accepted.upperStrict && hiShift.isZero, hiMargin))
+                } else {
+                    emitActive(
+                        shiftedRow(
+                            lo,
+                            hi,
+                            accepted.lowerStrict && loShift.isZero,
+                            accepted.upperStrict && hiShift.isZero,
+                            loMargin || hiMargin,
+                        ),
+                    )
+                }
                 if (factor.reification == Linear.Reification.EQUIVALENT) {
                     // !(lo <= a^T x <= hi) <=> a^T x < lo OR a^T x > hi
                     val left = accepted.lower?.let { below(it, strict = !accepted.lowerStrict) }
