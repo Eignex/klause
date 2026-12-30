@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.test.Test
@@ -109,13 +110,13 @@ class RevisedSimplexArtificialBoundsTest {
                     sliced.openSolve().use { cursor ->
                         var step = cursor.advance(1L)
                         var pauses = 0
-                        while (step is LpSolveStep.Paused && pauses < 64) {
+                        while (step is WorkStep.Paused && pauses < 64) {
                             pauses++
                             assertNull(sliced.solvedExactState)
                             assertNull(sliced.infeasibleRay)
                             step = cursor.advance(1L)
                         }
-                        val result = assertNotNull(assertIs<LpSolveStep.Completed<FloatLpResult?>>(step).value)
+                        val result = assertNotNull(assertIs<WorkStep.Completed<FloatLpResult?>>(step).value)
 
                         assertTrue(pauses > 0)
                         val phases = assertNotNull(sliced.progressTrace).samples.map { it.phase }

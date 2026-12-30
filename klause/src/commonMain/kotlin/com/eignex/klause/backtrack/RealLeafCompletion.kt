@@ -3,8 +3,6 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
@@ -29,6 +27,8 @@ import com.eignex.klause.theory.leafLinearEncodingProvider
 import com.eignex.klause.theory.requiresRealCompletionSearch
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BigFraction
 
 // Completes the real coordinates of a discrete leaf: the leaf LP first, then the exact searches for a leaf the LP
@@ -57,7 +57,7 @@ internal class RealLeafCompletion(
         private set
 
     private var solver: LeafRealSolver? = null
-    private var pendingSolve: LpSolveCursor<LeafRealResult>? = null
+    private var pendingSolve: WorkCursor<LeafRealResult>? = null
     private var pendingResult: LeafRealResult? = null
 
     // A leaf whose objective reads no real coordinate is completed the way a satisfaction leaf is: an exact search
@@ -161,8 +161,8 @@ internal class RealLeafCompletion(
         val allowance = slice.remainingLpWork()
         if (allowance == 0L) return null
         return when (val step = cursor.advance(allowance ?: 0L, { !slice.workBounded && sliceExpired() })) {
-            LpSolveStep.Paused -> null
-            is LpSolveStep.Completed -> {
+            WorkStep.Paused -> null
+            is WorkStep.Completed -> {
                 pendingSolve = null
                 cursor.close()
                 checked(sample, step.value).also { pendingResult = it }

@@ -18,7 +18,6 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
@@ -37,6 +36,7 @@ import com.eignex.klause.portfolio.WorkerObjectiveView
 import com.eignex.klause.portfolio.WorkerProofAuthority
 import com.eignex.klause.portfolio.WorkerRequirements
 import com.eignex.klause.portfolio.binaryIntegers
+import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult

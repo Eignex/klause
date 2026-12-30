@@ -76,3 +76,8 @@ internal const val PROPAGATION_WORK_PER_NODE: Long = 4_000L
 
 internal fun instructionAllowance(nodes: Long): Long =
     if (nodes < 0L) Long.MAX_VALUE else ceil(nodes * LS_INSTRUCTIONS_PER_WORK).toLong()
+
+// LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per
+// node. Rounded up, so a completion is never free.
+internal fun lpWorkToMoves(lpWork: Double): Long =
+    ceil(lpWork / LP_WORK_PER_NODE * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)

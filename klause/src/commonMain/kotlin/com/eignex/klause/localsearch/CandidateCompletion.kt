@@ -1,8 +1,9 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.util.arrays.emptyIntArray
 
 /**
@@ -19,7 +20,9 @@ fun interface CandidateCompletion {
 }
 
 internal interface ResumableCandidateCompletion : CandidateCompletion {
-    fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>?
+    fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>?
+
+    fun repeatsLinearLeaf(target: LinearObjective): Boolean = false
 }
 
 /** What a [CandidateCompletion] made of one candidate; a refutation covers the candidate, never the model. */

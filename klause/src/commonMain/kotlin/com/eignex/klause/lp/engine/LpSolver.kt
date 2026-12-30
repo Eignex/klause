@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.util.numbers.BigFraction
 
 // Engine-local: consumers adapt it into their own statistics rather than making the kernel depend on solver results.
@@ -323,12 +324,12 @@ internal interface ResumableLpSolver : RetainedLpSolver {
     fun openSolve(
         allowance: LpFloatAllowance? = null,
         retainFundingStop: Boolean = false,
-    ): LpSolveCursor<FloatLpResult?>
+    ): WorkCursor<FloatLpResult?>
     fun openSolve(
         allowance: LpFloatAllowance? = null,
         retainFundingStop: Boolean = false,
         warm: Basis? = null,
-    ): LpSolveCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
+    ): WorkCursor<FloatLpResult?> = openSolve(allowance, retainFundingStop)
     fun promoteSolve(allowance: LpFloatAllowance): Boolean = false
 }
 

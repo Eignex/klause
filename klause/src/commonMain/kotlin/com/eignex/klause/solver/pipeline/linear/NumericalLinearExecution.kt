@@ -13,7 +13,6 @@ import com.eignex.klause.ir.semantic
 import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.lp.SourceLpBudget
@@ -49,6 +48,7 @@ import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.weighs
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -428,7 +428,7 @@ private fun numericalLinearWalk(
             val point = if (repair == null || source == null || budget.paused || budget.operationDenied) null else {
                 source.completeReals(repair, candidate, random, checking, funding.availableWork)
             }
-            val work = LeafRealCompletion.movesFor((funding.spent - charged).toDouble())
+            val work = lpWorkToMoves((funding.spent - charged).toDouble())
             charged = funding.spent
             when {
                 checking() -> Completion.Undecided(work)

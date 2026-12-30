@@ -12,7 +12,6 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseTimer
 import com.eignex.klause.lp.engine.LpSolvePhase
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
@@ -28,6 +27,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.suppressing
@@ -161,7 +161,7 @@ private fun LpEngine.resumableStandaloneRootBound(
     val actual = resumable.lastMetrics
     val delta = actual - pending.reported
     pending.reported = actual
-    if (step is LpSolveStep.Paused) {
+    if (step is WorkStep.Paused) {
         val bound = try {
             checkOrdinaryRootBound(relaxation, null, resumable, cancellation, recordContinued = false)
         } finally {
@@ -171,7 +171,7 @@ private fun LpEngine.resumableStandaloneRootBound(
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, sourceProblem = problem)
         return bound
     }
-    val result = (step as LpSolveStep.Completed<FloatLpResult?>).value
+    val result = (step as WorkStep.Completed<FloatLpResult?>).value
     val termination = resumable.lastTermination
     try {
         observeRootWork(delta, finished = true)

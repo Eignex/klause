@@ -16,7 +16,6 @@ import com.eignex.klause.ir.complement
 import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.solution.Assumptions
@@ -24,6 +23,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.plan.SharedPolynomialModel
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialConflictCore
@@ -333,7 +333,7 @@ internal fun polynomialRealCompletion(
 }
 
 private fun completionMoves(deltaWork: Long): Long =
-    LeafRealCompletion.movesFor(deltaWork.coerceAtLeast(0L).toDouble())
+    lpWorkToMoves(deltaWork.coerceAtLeast(0L).toDouble())
 
 @Suppress("LongParameterList")
 private fun buildRealWitness(

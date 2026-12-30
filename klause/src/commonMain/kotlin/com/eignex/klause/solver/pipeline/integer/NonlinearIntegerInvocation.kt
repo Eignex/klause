@@ -1,11 +1,9 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
-import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchArm
@@ -13,6 +11,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -50,6 +49,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.sourceSemantics
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.SourceArithmetic
@@ -335,7 +335,7 @@ internal class NonlinearIntegerInvocation(
         val completion = built.sourceCompletion(
             source.boolCount,
             { it },
-            { LeafRealCompletion.movesFor(native.workSpent.toDouble()) },
+            { lpWorkToMoves(native.workSpent.toDouble()) },
         ) { condition, slice ->
             checkCondition(condition, slice, shared)
         }

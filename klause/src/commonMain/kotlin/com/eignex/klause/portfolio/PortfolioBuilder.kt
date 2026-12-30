@@ -13,7 +13,6 @@ import com.eignex.klause.localsearch.LocalSearchPreparation
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
@@ -31,6 +30,7 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.resources.NodeBudget
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile

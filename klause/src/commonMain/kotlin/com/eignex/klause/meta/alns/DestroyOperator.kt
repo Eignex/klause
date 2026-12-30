@@ -2,12 +2,12 @@ package com.eignex.klause.meta.alns
 
 import com.eignex.klause.localsearch.LocalSearchOccurrences
 import com.eignex.klause.localsearch.LocalSearchProblem
-import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
+import com.eignex.klause.solver.search.SharedRootLpPoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.argsortBy

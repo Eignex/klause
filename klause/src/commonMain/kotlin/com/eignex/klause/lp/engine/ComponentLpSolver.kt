@@ -1,6 +1,9 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
+import com.eignex.klause.util.immediateWork
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.util.arrays.binarySearchInt
@@ -32,7 +35,7 @@ internal class ComponentLpSolver(
     private class CheckedBound(val policy: LpCertificationPolicy, val bound: CertifiedLpBound)
     private var checkedBounds = arrayOfNulls<CheckedBound>(parts.size)
     private var deductions = ComponentLpDeductionCache(parts.size, tuning)
-    private var activeSolve: LpSolveCursor<FloatLpResult?>? = null
+    private var activeSolve: WorkCursor<FloatLpResult?>? = null
     private var activeChild: LpSolver? = null
     private var activeStaging: LpComponentStaging? = null
     private var solveStarted = false
@@ -121,14 +124,14 @@ internal class ComponentLpSolver(
         check(activeSolve == null) { "LP solve is suspended" }
         queryAllowance?.let { return openSolve(it).complete() }
         solveStarted = true
-        return immediateLpSolve { invoke { s -> s.solve(null) } }
+        return immediateWork { invoke { s -> s.solve(null) } }
     }
 
     override fun solvePrimal(warm: Basis?): FloatLpResult? {
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
         val effective = queryAllowance
-        return immediateLpSolve {
+        return immediateWork {
             invoke(effective) { solver ->
                 if (effective != null && solver is PersistentLpSolver) {
                     solver.withFloatAllowance(remainingAllowance(effective)) { solver.solvePrimal(null) }
@@ -143,7 +146,7 @@ internal class ComponentLpSolver(
         check(activeSolve == null) { "LP solve is suspended" }
         solveStarted = true
         val effective = allowance ?: queryAllowance
-        return immediateLpSolve {
+        return immediateWork {
             invoke(effective) { solver ->
                 check(solver is RetainedLpSolver)
                 solver.resolveBounds(remainingAllowance(effective))
@@ -152,10 +155,10 @@ internal class ComponentLpSolver(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): LpSolveCursor<FloatLpResult?> {
+    override fun openSolve(allowance: LpFloatAllowance?, retainFundingStop: Boolean): WorkCursor<FloatLpResult?> {
         check(!isClosed && activeSolve == null) { "LP solve is closed or suspended" }
         val effective = allowance ?: queryAllowance
-        return LpSolveCursor<FloatLpResult?>(completed = { activeSolve = null }) {
+        return WorkCursor<FloatLpResult?>(completed = { activeSolve = null }) {
             val reuse = solveStarted
             solveStarted = true
             invoke(effective) { child ->
@@ -167,11 +170,11 @@ internal class ComponentLpSolver(
                             activeChild = child
                             started = true
                             var step = cursor.advance(shouldPause = { shouldPause(currentWork) })
-                            while (step is LpSolveStep.Paused) {
+                            while (step is WorkStep.Paused) {
                                 pauseAt(currentWork)
                                 step = cursor.advance(shouldPause = { shouldPause(currentWork) })
                             }
-                            (step as LpSolveStep.Completed<FloatLpResult?>).value
+                            (step as WorkStep.Completed<FloatLpResult?>).value
                         }
                     } else {
                         activeChild = child

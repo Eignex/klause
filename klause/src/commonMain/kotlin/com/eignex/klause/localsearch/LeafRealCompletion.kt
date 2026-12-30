@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
@@ -16,8 +15,7 @@ import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
-import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.RealOptimizationResult
@@ -31,7 +29,7 @@ import com.eignex.klause.theory.AbsRealCompletion
 import com.eignex.klause.theory.TheoryLeafLinearEncoding
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
-import kotlin.math.ceil
+import com.eignex.klause.util.WorkCursor
 
 // Completes a local-search candidate the way a backtrack leaf is completed: pin every Boolean and integer column
 // and solve the residual LP over the continuous columns. The candidate's own continuous values are only guesses.
@@ -123,7 +121,7 @@ internal class LeafRealCompletion(
         val costs = realCosts ?: return linear
         val optimization = choiceSearch?.optimize(candidate, costs, context) ?: return linear
         val step = optimization.use { it.advance(cancellation) }
-        val work = linear.work + movesFor(optimization.work.toDouble())
+        val work = linear.work + lpWorkToMoves(optimization.work.toDouble())
         // A completion the optimization does not improve on keeps the LP's point.
         val kept = (linear as? Completion.Witness)?.let { Completion.Witness(it.sample, work) }
             ?: Completion.Undecided(work)
@@ -141,7 +139,7 @@ internal class LeafRealCompletion(
 
     private fun exactSearch(search: AbsRealCompletion, candidate: Sample, cancellation: ExecutionControl): Completion {
         val checked = search.complete(candidate, cancellation, solveContext = context)
-        val work = movesFor(checked.work.toDouble())
+        val work = lpWorkToMoves(checked.work.toDouble())
         return when (val result = checked.result) {
             is AbsRealCompletion.Result.Witness -> {
                 val coordinates = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
@@ -155,11 +153,11 @@ internal class LeafRealCompletion(
     }
 
     // Every proposal substitutes the same LP point when no column or row depends on the proposal.
-    fun repeatsLinearLeaf(target: LinearObjective): Boolean = objective === target &&
+    override fun repeatsLinearLeaf(target: LinearObjective): Boolean = objective === target &&
         problem.numIntVars == 0 && problem.numBoolVars == 0 && problem.numRealVars > 0 &&
         encoding.independentOfCandidate
 
-    override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? =
+    override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
         openContinuous(candidate, cancellation)
 
     // Resumable LP completion for pure-continuous and mixed discrete-continuous leaves, retaining simplex state
@@ -168,13 +166,13 @@ internal class LeafRealCompletion(
         candidate: Sample,
         cancellation: ExecutionControl,
         realPins: DoubleArray? = null,
-    ): LpSolveCursor<Completion>? {
+    ): WorkCursor<Completion>? {
         if (problem.numRealVars == 0 || absCompletion != null || choiceSearch != null) return null
-        return LpSolveCursor {
+        return WorkCursor {
             val discrete = discreteRows.decide(candidate, cancellation)
-            if (discrete !is Completion.Witness) return@LpSolveCursor discrete
+            if (discrete !is Completion.Witness) return@WorkCursor discrete
             val encoded = encoding.modelFor(candidate, cancellation)
-                ?: return@LpSolveCursor Completion.Undecided(movesFor(0.0)).after(discrete.work)
+                ?: return@WorkCursor Completion.Undecided(lpWorkToMoves(0.0)).after(discrete.work)
             val sink = LpStatsSink(LpRoute.STANDALONE)
             val real = await(
                 leafSolver().openSolve(
@@ -196,7 +194,7 @@ internal class LeafRealCompletion(
         realPins: DoubleArray? = null,
         observeLeaf: (LeafRealResult) -> Unit = {},
     ): Completion {
-        val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(movesFor(0.0))
+        val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(lpWorkToMoves(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
         val real = leafSolver().solve(
             candidate,
@@ -231,7 +229,7 @@ internal class LeafRealCompletion(
     ): Completion {
         val stats = sink.snapshot()
         val pointWork = stats.scheduling.standalonePointWork.toDouble()
-        val work = movesFor(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
+        val work = lpWorkToMoves(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum + pointWork)
         observeLp?.invoke(real.verdict, stats)
         if (cancellation()) return Completion.Undecided(work)
         if (real.toleranceCompletion) {
@@ -257,12 +255,5 @@ internal class LeafRealCompletion(
         val retained = solver
         solver = null
         retained?.close()
-    }
-
-    companion object {
-        // LP work in local-search moves, at the rates a portfolio weighs a node by: LP work per node, and moves per
-        // node. Rounded up, so a completion is never free.
-        fun movesFor(lpWork: Double): Long =
-            ceil(lpWork / LP_WORK_PER_NODE * LS_INSTRUCTIONS_PER_WORK).toLong().coerceAtLeast(1L)
     }
 }

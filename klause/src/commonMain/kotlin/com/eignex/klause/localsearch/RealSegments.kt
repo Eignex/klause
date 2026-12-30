@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.lp.relaxation.forProblem
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.stats.LpRoute
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -126,7 +127,7 @@ internal class RealSegments(private val state: LocalSearchState, private val equ
             floatAccept = accepts.takeIf { context.numericalDeductions },
         )
         val stats = sink.snapshot()
-        state.proposalWork += LeafRealCompletion.movesFor(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum)
+        state.proposalWork += lpWorkToMoves(stats.standaloneWorkOps.sum + stats.componentWorkOps.sum)
         state.probe.pollScoring()
         certified.floatOptimum?.let { return it.primal }
         val exact = certified.exactPrimal ?: return null

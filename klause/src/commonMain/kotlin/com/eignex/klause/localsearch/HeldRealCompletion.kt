@@ -10,19 +10,20 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.counting
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.arrays.emptyDoubleArray
@@ -75,23 +76,23 @@ internal class HeldRealCompletion(
     fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
         withHeld(candidate, cancellation) { nearestTo(candidate, it, cancellation) }
 
-    override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? =
-        LpSolveCursor {
+    override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
+        WorkCursor {
             val discrete = discreteRows.decide(candidate, cancellation)
-            if (discrete !is Completion.Witness) return@LpSolveCursor discrete
+            if (discrete !is Completion.Witness) return@WorkCursor discrete
             var charged = 0L
             val heldReals = held(cancellation.counting { charged += it })
-            val heldWork = discrete.work + if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
-            if (heldReals == null) return@LpSolveCursor Completion.Undecided(heldWork)
+            val heldWork = discrete.work + if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble())
+            if (heldReals == null) return@WorkCursor Completion.Undecided(heldWork)
             val checked = checkPoint(candidate, cancellation)
-            if (checked is Completion.Witness) return@LpSolveCursor checked.after(heldWork)
-            if (cancellation()) return@LpSolveCursor Completion.Undecided(heldWork + checked.work)
+            if (checked is Completion.Witness) return@WorkCursor checked.after(heldWork)
+            if (cancellation()) return@WorkCursor Completion.Undecided(heldWork + checked.work)
             var work = heldWork + checked.work
             if (heldReals.size < problem.numRealVars) {
                 val kept = completeAroundCursor(candidate, heldReals, cancellation).after(work)
-                if (kept is Completion.Witness) return@LpSolveCursor kept
+                if (kept is Completion.Witness) return@WorkCursor kept
                 work = kept.work
-                if (cancellation()) return@LpSolveCursor Completion.Undecided(work)
+                if (cancellation()) return@WorkCursor Completion.Undecided(work)
             }
             nearestToCursor(candidate, heldReals, cancellation).after(work)
         }
@@ -100,15 +101,15 @@ internal class HeldRealCompletion(
         override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
             nearest(candidate, cancellation)
 
-        override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): LpSolveCursor<Completion>? =
-            LpSolveCursor {
+        override fun openCompletion(candidate: Sample, cancellation: ExecutionControl): WorkCursor<Completion>? =
+            WorkCursor {
                 val discrete = discreteRows.decide(candidate, cancellation)
-                if (discrete !is Completion.Witness) return@LpSolveCursor discrete
+                if (discrete !is Completion.Witness) return@WorkCursor discrete
                 var charged = 0L
                 val heldReals = held(cancellation.counting { charged += it })
                 val heldWork = discrete.work +
-                    if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
-                if (heldReals == null) return@LpSolveCursor Completion.Undecided(heldWork)
+                    if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble())
+                if (heldReals == null) return@WorkCursor Completion.Undecided(heldWork)
                 nearestToCursor(candidate, heldReals, cancellation).after(heldWork)
             }
     }
@@ -129,7 +130,7 @@ internal class HeldRealCompletion(
         if (discrete !is Completion.Witness) return discrete
         var charged = 0L
         val held = held(cancellation.counting { charged += it })
-        val work = discrete.work + if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble())
+        val work = discrete.work + if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble())
         return if (held == null) Completion.Undecided(work) else complete(held).after(work)
     }
 
@@ -280,7 +281,7 @@ internal class HeldRealCompletion(
         return finishNearest(candidate, completed, pinned, acceptance, cancellation)
     }
 
-    private suspend fun LpSolveCursor<Completion>.nearestToCursor(
+    private suspend fun WorkCursor<Completion>.nearestToCursor(
         candidate: Sample,
         held: IntArray,
         cancellation: ExecutionControl,
@@ -319,7 +320,7 @@ internal class HeldRealCompletion(
     private fun checkPoint(candidate: Sample, cancellation: ExecutionControl): Completion {
         var charged = 0L
         val counted = cancellation.counting { charged += it }
-        fun work() = LeafRealCompletion.movesFor(charged.toDouble())
+        fun work() = lpWorkToMoves(charged.toDouble())
         val acceptance = capturedRealAcceptance(problem, counted)
         if (acceptance != null) {
             val accepted = acceptance(candidate)
@@ -380,7 +381,7 @@ internal class HeldRealCompletion(
         return finishAround(candidate, held, completed, acceptance, cancellation)
     }
 
-    private suspend fun LpSolveCursor<Completion>.completeAroundCursor(
+    private suspend fun WorkCursor<Completion>.completeAroundCursor(
         candidate: Sample,
         held: IntArray,
         cancellation: ExecutionControl,
@@ -429,7 +430,7 @@ internal class HeldRealCompletion(
     ): Pinning {
         var charged = 0L
         val view = problem.pinning(candidate, pinned, numerical, cancellation.counting { charged += it })
-        return Pinning(view, if (charged == 0L) 0L else LeafRealCompletion.movesFor(charged.toDouble()))
+        return Pinning(view, if (charged == 0L) 0L else lpWorkToMoves(charged.toDouble()))
     }
 
     private class Pinning(val view: Problem?, val work: Long)

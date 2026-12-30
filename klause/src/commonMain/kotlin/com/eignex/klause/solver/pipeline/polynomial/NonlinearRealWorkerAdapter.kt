@@ -14,7 +14,6 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.localSearchSupports
@@ -52,6 +51,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.FiniteFactorEnforcement
 import com.eignex.klause.solver.search.FiniteFactorEnforcer
@@ -476,7 +476,7 @@ internal object NonlinearRealWorkerAdapter {
             val workBefore = invocation.stats.workSpent
             val query = invocation.check(condition, stop, collectConflictCore = true)
             val spent = (invocation.stats.workSpent - workBefore).coerceAtLeast(0L)
-            val work = LeafRealCompletion.movesFor(spent.toDouble())
+            val work = lpWorkToMoves(spent.toDouble())
             when (query) {
                 is QfNraResult.Satisfiable -> Completion.Witness(
                     certified(model.capture(query.assignment, candidate.bools, candidate.ints)), work = work,

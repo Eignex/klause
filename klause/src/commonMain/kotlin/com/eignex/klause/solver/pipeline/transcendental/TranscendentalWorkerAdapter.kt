@@ -7,12 +7,10 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.meta.alns.NeighborhoodAlns
 import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
-import com.eignex.klause.meta.alns.neighborhoodAlnsWorker
 import com.eignex.klause.meta.alns.tightestBounds
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchArm
@@ -20,6 +18,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.portfolio.labelPrefix
+import com.eignex.klause.portfolio.neighborhoodAlnsWorker
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -46,6 +45,7 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.resources.lpWorkToMoves
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
@@ -354,7 +354,7 @@ internal class TranscendentalWorkerAdapter(
         val completion = built.sourceCompletion(
             source.boolCount,
             source.integerCoordinates::get,
-            { LeafRealCompletion.movesFor(service.work.toDouble()) },
+            { lpWorkToMoves(service.work.toDouble()) },
             ::check,
         )
         return SymbolicSatisfaction(

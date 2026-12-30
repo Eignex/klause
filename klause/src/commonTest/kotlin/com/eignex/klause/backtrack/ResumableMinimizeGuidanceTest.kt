@@ -18,7 +18,6 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveCursor
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
@@ -31,6 +30,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -156,7 +156,7 @@ class ResumableMinimizeGuidanceTest {
 
                     override fun openSolve(
                         allowance: LpFloatAllowance?, retainFundingStop: Boolean,
-                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
+                    ): WorkCursor<FloatLpResult?> = WorkCursor {
                         while (true) {
                             pauses++
                             pausedWork += if (pauses == 1) 1_000L else 5_000L * LP_WORK_PER_NODE
@@ -232,7 +232,7 @@ class ResumableMinimizeGuidanceTest {
                     override fun openSolve(
                         allowance: LpFloatAllowance?,
                         retainFundingStop: Boolean,
-                    ): LpSolveCursor<FloatLpResult?> = LpSolveCursor {
+                    ): WorkCursor<FloatLpResult?> = WorkCursor {
                         rootSolveRan = true
                         while (true) {
                             pausedWork += 5_000L

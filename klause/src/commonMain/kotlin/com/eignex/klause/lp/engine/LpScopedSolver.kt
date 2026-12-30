@@ -4,6 +4,7 @@ import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
@@ -47,7 +48,7 @@ internal class LpScopedSolver(
     private var trail = LpBoundTrail(initial)
     private var solver: RetainedLpSolver? = null
     private var declinedComponentMatrix: ExactLpModel? = null
-    private class PendingFloat(val cursor: LpSolveCursor<FloatLpResult?>, var allowance: LpFloatAllowance?) {
+    private class PendingFloat(val cursor: WorkCursor<FloatLpResult?>, var allowance: LpFloatAllowance?) {
         var reported = LpSolveMetrics()
     }
     private var pendingFloat: PendingFloat? = null
@@ -941,7 +942,7 @@ internal class LpScopedSolver(
             val actual = current.lastMetrics
             lastMetrics = actual - pending.reported
             pending.reported = actual
-            if (step is LpSolveStep.Paused) {
+            if (step is WorkStep.Paused) {
                 lastFloatTermination = current.lastTermination
                 if (token() || cancellation()) discardFloatProgress()
                 return null
@@ -954,7 +955,7 @@ internal class LpScopedSolver(
                 lastFloatTermination = LpFloatTermination.CANCELLED
                 return null
             }
-            return current to (step as LpSolveStep.Completed<FloatLpResult?>).value
+            return current to (step as WorkStep.Completed<FloatLpResult?>).value
         } catch (primary: Throwable) {
             primary.suppressing { discardFloatProgress() }
             throw primary

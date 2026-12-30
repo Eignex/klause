@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
@@ -35,6 +34,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -79,7 +79,7 @@ class LeafRealSolverTest {
         val cursor = LeafRealSolver(problem, null).use { owner ->
             owner.openSolve(sample, refinementLimits = context.refinementLimits,
                 continuationLimits = context.continuationLimits).use {
-                assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+                assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value
             }
         }
 
@@ -132,7 +132,7 @@ class LeafRealSolverTest {
             LeafRealSolver(problem, null, context = context).use { owner ->
                 assertEquals(LpVerdict.INDETERMINATE, owner.solve(sample, toleranceCheck = check).verdict)
                 owner.openSolve(sample, toleranceCheck = check).use { cursor ->
-                    val step = assertIs<LpSolveStep.Completed<LeafRealResult>>(cursor.advance())
+                    val step = assertIs<WorkStep.Completed<LeafRealResult>>(cursor.advance())
                     assertEquals(LpVerdict.INDETERMINATE, step.value.verdict)
                 }
             }
@@ -160,9 +160,9 @@ class LeafRealSolverTest {
                 assertEquals(LpVerdict.INFEASIBLE, owner.solve(sample, toleranceCheck = { true }).verdict)
                 owner.openSolve(sample, toleranceCheck = { true }).use { cursor ->
                     var step = cursor.advance(1L)
-                    while (step is LpSolveStep.Paused) step = cursor.advance(1L)
+                    while (step is WorkStep.Paused) step = cursor.advance(1L)
                     assertEquals(LpVerdict.INFEASIBLE,
-                        assertIs<LpSolveStep.Completed<LeafRealResult>>(step).value.verdict)
+                        assertIs<WorkStep.Completed<LeafRealResult>>(step).value.verdict)
                 }
             }
         }
@@ -181,7 +181,7 @@ class LeafRealSolverTest {
         val next = Sample(booleanArrayOf(), longArrayOf(1L))
         LeafRealSolver(problem, objective).use { owner ->
             val pending = owner.openSolve(first)
-            assertIs<LpSolveStep.Paused>(pending.advance(shouldPause = { true }))
+            assertIs<WorkStep.Paused>(pending.advance(shouldPause = { true }))
             assertFailsWith<IllegalStateException> { owner.solve(next) }
 
             owner.releaseSolvers()
@@ -588,7 +588,7 @@ class LeafRealSolverTest {
             "opened" to {
                 LeafRealSolver(problem, objective, context = context).use { owner ->
                     owner.openSolve(leaf, toleranceCheck = accept).use {
-                        assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+                        assertIs<WorkStep.Completed<LeafRealResult>>(it.advance()).value
                     }
                 }
             },
@@ -731,8 +731,8 @@ class LeafRealSolverTest {
             val solved = owner.solve(leaf, toleranceCheck = accept)
             val opened = owner.openSolve(leaf, toleranceCheck = accept).use { cursor ->
                 var step = cursor.advance(workLimit = 1L)
-                while (step is LpSolveStep.Paused) step = cursor.advance(workLimit = 1L)
-                assertIs<LpSolveStep.Completed<LeafRealResult>>(step).value
+                while (step is WorkStep.Paused) step = cursor.advance(workLimit = 1L)
+                assertIs<WorkStep.Completed<LeafRealResult>>(step).value
             }
 
             for (result in listOf(solved, opened)) {

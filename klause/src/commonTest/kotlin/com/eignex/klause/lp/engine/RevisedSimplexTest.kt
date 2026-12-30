@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkStep
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -126,9 +127,9 @@ class RevisedSimplexTest {
 
         RevisedSimplex(model).use { solver ->
             solver.openSolve(LpFloatAllowance(Long.MAX_VALUE, 1), retainFundingStop = true).use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance())
+                assertIs<WorkStep.Paused>(cursor.advance())
                 assertTrue(solver.promoteSolve(LpFloatAllowance(Long.MAX_VALUE, 16)))
-                val result = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value
+                val result = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value
 
                 assertEquals(13.0, assertNotNull(result).primal[x], 1e-9)
             }
@@ -323,12 +324,12 @@ class RevisedSimplexTest {
                     sliced.openSolve().use { cursor ->
                         var step = cursor.advance(1L)
                         var pauses = 0
-                        while (step is LpSolveStep.Paused && pauses < 64) {
+                        while (step is WorkStep.Paused && pauses < 64) {
                             pauses++
                             assertNull(sliced.solvedExactState)
                             step = cursor.advance(1L)
                         }
-                        val result = assertIs<LpSolveStep.Completed<FloatLpResult?>>(step).value
+                        val result = assertIs<WorkStep.Completed<FloatLpResult?>>(step).value
 
                         assertTrue(pauses > 0)
                         assertEquals(expected?.objective, result?.objective)
@@ -355,7 +356,7 @@ class RevisedSimplexTest {
         val model = halfIntegralModel()
         val limit = RevisedSimplex(model).use { owner ->
             owner.openSolve().use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { true }))
+                assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
                 owner.currentWork
             }
         }
@@ -364,9 +365,9 @@ class RevisedSimplexTest {
             val expected = uninterrupted.solve()
             RevisedSimplex(model, workLimit = limit).use { sliced ->
                 sliced.openSolve().use { cursor ->
-                    assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { true }))
+                    assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
 
-                    val result = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance()).value
+                    val result = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance()).value
 
                     assertEquals(expected?.objective, result?.objective)
                     assertEquals(expected?.primal?.toList(), result?.primal?.toList())
@@ -395,10 +396,10 @@ class RevisedSimplexTest {
         var cancelled = false
         RevisedSimplex(halfIntegralModel(), cancellation = ExecutionControl { cancelled }).use { solver ->
             solver.openSolve().use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = { true }))
+                assertIs<WorkStep.Paused>(cursor.advance(shouldPause = { true }))
 
                 cancelled = true
-                val step = assertIs<LpSolveStep.Completed<FloatLpResult?>>(cursor.advance())
+                val step = assertIs<WorkStep.Completed<FloatLpResult?>>(cursor.advance())
 
                 assertNull(step.value)
                 assertEquals(LpFloatTermination.CANCELLED, solver.lastTermination)
