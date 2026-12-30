@@ -93,13 +93,15 @@ private fun buildAutomaton(trs: InternedTransitions, initial: Int, accepting: In
 
 internal fun Compiler.Builder.regular(e: XmlElement) {
     val text = requireNotNull(e.child("transitions")).textContent
-    val automaton = automata.get(text) {
+    val startText = requireNotNull(e.child("start")).textContent
+    val finalText = requireNotNull(e.child("final")).textContent
+    val automaton = automata.get(text, startText, finalText) {
         // The start state is interned first (id 1), then the transitions, then any final absent from
         // them, so state ids follow first-occurrence order in the source.
-        val start = requireNotNull(e.child("start")).textContent.trim()
+        val start = startText.trim()
         val trs = internTransitions(text, start)
         if (trs.symbols.isEmpty()) throw UnsupportedXcsp3Exception("regular/mdd: no transitions")
-        val finals = requireNotNull(e.child("final")).textContent.splitWhitespace()
+        val finals = finalText.splitWhitespace()
         buildAutomaton(trs, trs.stateId(start), IntArray(finals.size) { trs.stateId(finals[it]) })
     }
     emitRegular(listVars(e), automaton)

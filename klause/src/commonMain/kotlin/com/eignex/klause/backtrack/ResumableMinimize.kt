@@ -72,6 +72,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
+import com.eignex.klause.util.floorDouble
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.toLongOrNull
@@ -1478,7 +1479,8 @@ internal class ResumableMinimize(
     // this is the sole root capture.
     private fun initRootLp(token: ExecutionControl): Boolean {
         if (lpEngine.rootBoundHandoffTracked && rootBoundHandoffBaseline == null) {
-            val domain = lpEngine.linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.toDouble()
+            val domain = lpEngine.linearLowerBound(objective, session)
+                .takeUnless { it == Long.MIN_VALUE }?.floorDouble()
             val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
             rootBoundHandoffBaseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
         }

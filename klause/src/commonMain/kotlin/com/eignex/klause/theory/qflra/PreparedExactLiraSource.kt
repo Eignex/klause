@@ -1,5 +1,7 @@
 package com.eignex.klause.theory.qflra
 
+import com.eignex.klause.ir.ExactRowForm
+import com.eignex.klause.ir.ExactRowTermPool
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
@@ -8,10 +10,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactRowForm
-import com.eignex.klause.lp.ExactRowTermPool
-import com.eignex.klause.lp.exactForm
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution

@@ -451,11 +451,11 @@ class Xcsp3GlobalsTest {
     }
 
     @Test
-    fun `cardinality should default to closed and honor explicit closed attributes`() {
+    fun `cardinality should default to open and honor explicit closed attributes`() {
         val uncoveredVars = """<var id="x">0</var><var id="y">1</var>"""
         val cases = listOf(
             Triple("<cardinality><list>x y</list><values>1</values><occurs>1</occurs></cardinality>",
-                uncoveredVars, emptySet()),
+                uncoveredVars, setOf(listOf(0L, 1L))),
             Triple("""<cardinality><list>x y</list><values closed="true">1</values><occurs>1</occurs></cardinality>""",
                 uncoveredVars, emptySet()),
             Triple("""<cardinality closed="true"><list>x y</list><values>1</values><occurs>1</occurs></cardinality>""",
@@ -472,6 +472,19 @@ class Xcsp3GlobalsTest {
 
             assertEquals(expected, solutions(parsed, 2), constraint)
         }
+    }
+
+    @Test
+    fun `cardinality with ranged occurs should leave uncovered values open by default`() {
+        val vars = """<var id="x">0</var><var id="y">1..2</var>"""
+        val open = parse("<cardinality><list>x y</list><values>1</values><occurs>0..1</occurs></cardinality>", vars)
+        val closed = parse(
+            """<cardinality closed="true"><list>x y</list><values>1</values><occurs>0..1</occurs></cardinality>""",
+            vars,
+        )
+
+        assertEquals(setOf(listOf(0L, 1L), listOf(0L, 2L)), solutions(open, 2))
+        assertEquals(emptySet(), solutions(closed, 2))
     }
 
     @Test

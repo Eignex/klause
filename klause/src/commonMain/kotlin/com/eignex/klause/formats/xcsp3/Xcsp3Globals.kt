@@ -585,8 +585,8 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
         parseInts(valuesEl.textContent)
             ?: throw UnsupportedXcsp3Exception("cardinality: non-constant <values>")
         ).widenToLong()
-    // XCSP3 defaults `closed` to true, forbidding values outside <values> unless closed="false".
-    val closed = statedBoolean(e, valuesEl, "cardinality", "closed") ?: true
+    // XCSP3 defaults `closed` to false, permitting values outside <values> unless closed="true".
+    val closed = statedBoolean(e, valuesEl, "cardinality", "closed") ?: false
     val occursText = requireNotNull(e.child("occurs")).textContent.trim()
     val occTokens = occursText.splitWhitespace()
     val counts = if (occTokens.any { ".." in it }) {

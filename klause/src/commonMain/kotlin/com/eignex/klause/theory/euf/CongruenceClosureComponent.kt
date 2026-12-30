@@ -98,6 +98,7 @@ class CongruenceClosureComponent : SearchComponent {
     private val applicationListeners = ArrayList<(symbol: Int, args: IntArray) -> Unit>()
     private var context: SearchContext? = null
     private var pendingInitRecheck = false
+    private var lastLookupCancelled = false
 
     /** Number of allocated E-graph nodes (including internal curried application nodes). */
     val termCount: Int get() = cc.nodeCount
@@ -243,8 +244,15 @@ class CongruenceClosureComponent : SearchComponent {
     fun areEqual(a: Int, b: Int): Boolean = cc.areEqual(a, b)
 
     /** True when an active disequality or distinct-constant axiom separates [a] and [b]. */
-    fun areDisequal(a: Int, b: Int): Boolean =
-        findActiveDisequality(a, b) != null || findDistinctConflictPair(a, b) != null
+    fun areDisequal(a: Int, b: Int): Boolean = areDisequalOrNull(a, b) == true
+
+    // Tri-state lookup for peer theories: null means cancellation interrupted the bucket scan.
+    internal fun areDisequalOrNull(a: Int, b: Int): Boolean? {
+        if (findActiveDisequality(a, b) != null) return true
+        if (lastLookupCancelled) return null
+        if (findDistinctConflictPair(a, b) != null) return true
+        return if (lastLookupCancelled) null else false
+    }
 
     /** Members currently in [term]'s equivalence class. */
     fun classMembers(term: Int): IntArray {
@@ -268,6 +276,7 @@ class CongruenceClosureComponent : SearchComponent {
             lits.add(diseq.literal)
             if (cc.find(diseq.lhs) == cc.find(a)) diseq.lhs to diseq.rhs else diseq.rhs to diseq.lhs
         } else {
+            if (lastLookupCancelled) return null
             findDistinctConflictPair(a, b) ?: return null
         }
         if (!addEqualityProof(lits, a, sideOfA) || !addEqualityProof(lits, b, sideOfB)) return null
@@ -870,20 +879,39 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     private fun findActiveDisequality(a: Int, b: Int): EqualityWatch? {
+        lastLookupCancelled = false
         val repA = cc.find(a)
         val repB = cc.find(b)
         if (repA == repB) return null
         val list = if (diseqsByRep[repA].size <= diseqsByRep[repB].size) diseqsByRep[repA] else diseqsByRep[repB]
-        for (i in 0 until list.size) {
-            val diseq = eqWatches[list[i]]
-            val dl = cc.find(diseq.lhs)
-            val dr = cc.find(diseq.rhs)
-            if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) return diseq
+        val size = list.size
+        if (size == 0) return null
+        val ctx = context
+        val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
+        var i = 0
+        while (i < size) {
+            val end = minOf(i + chunk, size)
+            for (j in i until end) {
+                val diseq = eqWatches[list[j]]
+                val dl = cc.find(diseq.lhs)
+                val dr = cc.find(diseq.rhs)
+                if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) {
+                    chargeContext((j - i + 1).toLong())
+                    return diseq
+                }
+            }
+            chargeContext((end - i).toLong())
+            i = end
+            if (ctx?.cancelled() == true) {
+                lastLookupCancelled = true
+                return null
+            }
         }
         return null
     }
 
     private fun findDistinctConflictPair(a: Int, b: Int): Pair<Int, Int>? {
+        lastLookupCancelled = false
         val repA = cc.find(a)
         val repB = cc.find(b)
         if (repA == repB) return null
@@ -891,11 +919,27 @@ class CongruenceClosureComponent : SearchComponent {
         val groupsB = distinctGroupsByRep[repB]
         if (groupsA.size == 0 || groupsB.size == 0) return null
         val smaller = if (groupsA.size <= groupsB.size) groupsA else groupsB
-        for (i in 0 until smaller.size) {
-            val groupMap = distinctRepByGroup[smaller[i]] ?: continue
-            val termA = groupMap.getOrDefault(repA, -1)
-            val termB = groupMap.getOrDefault(repB, -1)
-            if (termA >= 0 && termB >= 0 && termA != termB) return termA to termB
+        val size = smaller.size
+        val ctx = context
+        val chunk = EUF_CHARGE_FLUSH_THRESHOLD.toInt()
+        var i = 0
+        while (i < size) {
+            val end = minOf(i + chunk, size)
+            for (j in i until end) {
+                val groupMap = distinctRepByGroup[smaller[j]] ?: continue
+                val termA = groupMap.getOrDefault(repA, -1)
+                val termB = groupMap.getOrDefault(repB, -1)
+                if (termA >= 0 && termB >= 0 && termA != termB) {
+                    chargeContext((j - i + 1).toLong())
+                    return termA to termB
+                }
+            }
+            chargeContext((end - i).toLong())
+            i = end
+            if (ctx?.cancelled() == true) {
+                lastLookupCancelled = true
+                return null
+            }
         }
         return null
     }

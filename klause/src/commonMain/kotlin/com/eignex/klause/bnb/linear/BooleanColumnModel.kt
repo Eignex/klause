@@ -2,6 +2,7 @@ package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactComparison
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearForm
@@ -10,14 +11,14 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ToleranceRowScale
+import com.eignex.klause.ir.exactForm
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.add
-import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
+import com.eignex.klause.lp.rowsInto
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective

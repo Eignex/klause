@@ -40,8 +40,8 @@ import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
-import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.solver.validation.RealToleranceScope
+import com.eignex.klause.solver.validation.finite.FinitePointCheck
 import com.eignex.klause.solver.validation.readsRealSlack
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats

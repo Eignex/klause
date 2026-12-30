@@ -39,9 +39,14 @@ class XmlElement(
         if (!directTextHasPercent) directText else expandParams(directText, tokens, usedIndices),
     )
 
-    /** Parameter indices explicitly referenced (`%i` / `%i..%j`) in this element's full text —
+    /** Parameter indices explicitly referenced (`%i` / `%i..%j`) in this element and its descendants —
      *  the complement of what `%...` expands to. */
-    fun explicitParamIndices(): Set<Int> = buildSet { collectExplicitParams(textContent, this) }
+    fun explicitParamIndices(): Set<Int> = buildSet { collectExplicitParams(this) }
+
+    private fun collectExplicitParams(into: MutableSet<Int>) {
+        if (directTextHasPercent) collectExplicitParams(directText, into)
+        for (child in children) child.collectExplicitParams(into)
+    }
 }
 
 // Reports each placeholder of [text] with its extent and indices: `%i` has no `hi` and `%...` neither index, both given

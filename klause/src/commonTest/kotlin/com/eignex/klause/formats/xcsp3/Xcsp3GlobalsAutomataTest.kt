@@ -149,4 +149,29 @@ class Xcsp3GlobalsAutomataTest {
         assertIs<SolveResult.Sat>(baked.solve(x to -1L))
         assertIs<SolveResult.Sat>(baked.solve(x to 0L))
     }
+
+    @Test
+    fun `a regular group with parameterized final or start states should not share the first row automaton`() {
+        val varyingFinal = parse(
+            """<group>
+                <regular><list>%0</list><transitions>(q,0,s0)(q,1,s1)</transitions>
+                <start>q</start><final>%1</final></regular>
+                <args>x s0</args>
+                <args>y s1</args>
+            </group>""",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+        assertEquals(setOf(listOf(0L, 1L)), solutions(varyingFinal, 2))
+
+        val varyingStart = parse(
+            """<group>
+                <regular><list>%0</list><transitions>(q0,0,end)(q1,1,end)</transitions>
+                <start>%1</start><final>end</final></regular>
+                <args>x q0</args>
+                <args>y q1</args>
+            </group>""",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+        assertEquals(setOf(listOf(0L, 1L)), solutions(varyingStart, 2))
+    }
 }

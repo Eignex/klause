@@ -426,4 +426,178 @@ class DifferencePropagationComponentTest {
         assertTrue(calls > 1)
         assertContentEquals(intArrayOf(Lit.negate(diseqGuard)), assertNotNull(conflict.explanation).literals)
     }
+
+    @Test
+    fun `closing zero-weight cycles skips unrelated disequalities outside merged components`() {
+        fun measureCycleWork(unrelatedDisequalities: Int): Long {
+            val pairs = 32
+            val edges = buildList(1 + pairs * 3) {
+                add(RealDifferenceEdge(0, 1, BigFraction.ONE))
+                for (i in 0 until pairs) {
+                    val a = 2 + i * 2
+                    val b = a + 1
+                    add(RealDifferenceEdge(1, a, BigFraction.ONE))
+                    add(RealDifferenceEdge(a, b, BigFraction.ZERO))
+                    add(RealDifferenceEdge(b, a, BigFraction.ZERO, guard = Lit.make(i, true)))
+                }
+            }
+            val disequalities = List(unrelatedDisequalities) { i ->
+                RealDifferenceDisequality(0, 1, BigFraction.ofLong(i + 1L))
+            }
+            val fragment = RealDifferenceFragment(edges, disequalities)
+            val graph = assertNotNull(DifferencePropagation.prepare(fragment, pairs, ExecutionControl.Never))
+            val session = startedSession(pairs)
+            val trail = IntArrayList()
+            val values = IntArray(pairs) { LIRA_UNASSIGNED }
+            val levels = IntArray(pairs) { it + 1 }
+            assertIs<ComponentResult.Consistent>(
+                graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+            )
+            var work = 0L
+            val metered = ExecutionControl(accounting = WorkMeter { work += it })
+            for (variable in 0 until pairs) {
+                trail.add(variable)
+                values[variable] = LIRA_TRUE
+                assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, metered, null))
+            }
+            return work
+        }
+
+        assertEquals(measureCycleWork(unrelatedDisequalities = 1), measureCycleWork(unrelatedDisequalities = 1024))
+    }
+
+    @Test
+    fun `closing a cycle refutes checked disequalities on the merged component across retract`() {
+        val closeA = Lit.make(0, true)
+        val closeB = Lit.make(1, true)
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ONE),
+                RealDifferenceEdge(1, 2, BigFraction.ONE),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO),
+                RealDifferenceEdge(3, 2, BigFraction.ZERO, guard = closeA),
+                RealDifferenceEdge(1, 4, BigFraction.ONE),
+                RealDifferenceEdge(4, 5, BigFraction.ZERO),
+                RealDifferenceEdge(5, 4, BigFraction.ZERO, guard = closeB),
+            ),
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                RealDifferenceDisequality(2, 3, BigFraction.ZERO),
+                RealDifferenceDisequality(4, 5, BigFraction.ZERO),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 2, ExecutionControl.Never))
+        val session = startedSession(2)
+        val trail = IntArrayList()
+        val values = IntArray(2) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1, 1)
+        val unlimited = ExecutionControl.Never
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        val firstConflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, unlimited, null),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(closeA)), assertNotNull(firstConflict.explanation).literals)
+
+        graph.retract(0, 0)
+        trail.clear()
+        values.fill(LIRA_UNASSIGNED)
+        trail.add(1)
+        values[1] = LIRA_TRUE
+        val secondConflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, unlimited, null),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(closeB)), assertNotNull(secondConflict.explanation).literals)
+    }
+
+    @Test
+    fun `short work grants resume scoped rechecks across a merged component disequality chain`() {
+        val chainLength = 256
+        val closeGuard = Lit.make(0, true)
+        val disequalities = buildList(chainLength + 2) {
+            add(RealDifferenceDisequality(2, 3, BigFraction.ZERO))
+            for (i in 1..chainLength) {
+                add(RealDifferenceDisequality(2, 3, BigFraction.ofLong(i.toLong())))
+            }
+            add(RealDifferenceDisequality(0, 1, BigFraction.ONE))
+        }
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ONE),
+                RealDifferenceEdge(1, 2, BigFraction.ONE),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO),
+                RealDifferenceEdge(3, 2, BigFraction.ZERO, guard = closeGuard),
+            ),
+            disequalities,
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 1, ExecutionControl.Never))
+        val session = startedSession(1)
+        val trail = IntArrayList()
+        val values = IntArray(1) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1)
+        assertIs<ComponentResult.Consistent>(
+            graph.propagate(trail, values, levels, session, ExecutionControl.Never, null),
+        )
+
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        var result: ComponentResult = ComponentResult.Indeterminate
+        var calls = 0
+        while (result is ComponentResult.Indeterminate && calls < 64) {
+            var work = 0L
+            val grant = ExecutionControl(Cancellation { work >= 32L }, WorkMeter { work += it })
+            calls++
+            result = graph.propagate(trail, values, levels, session, grant, null)
+        }
+
+        val conflict = assertIs<ComponentResult.Conflict>(result)
+        assertTrue(calls > 1)
+        assertContentEquals(intArrayOf(Lit.negate(closeGuard)), assertNotNull(conflict.explanation).literals)
+    }
+
+    @Test
+    fun `retracting a deeper level preserves an unchecked pending tight edge at a surviving level`() {
+        val closeA = Lit.make(0, true)
+        val closeB = Lit.make(1, true)
+        val fragment = RealDifferenceFragment(
+            listOf(
+                RealDifferenceEdge(0, 1, BigFraction.ONE),
+                RealDifferenceEdge(1, 2, BigFraction.ONE),
+                RealDifferenceEdge(2, 3, BigFraction.ZERO),
+                RealDifferenceEdge(3, 2, BigFraction.ZERO, guard = closeA),
+                RealDifferenceEdge(1, 4, BigFraction.ONE),
+                RealDifferenceEdge(4, 5, BigFraction.ZERO),
+                RealDifferenceEdge(5, 4, BigFraction.ZERO, guard = closeB),
+            ),
+            listOf(
+                RealDifferenceDisequality(0, 1, BigFraction.ONE),
+                RealDifferenceDisequality(2, 3, BigFraction.ZERO),
+            ),
+        )
+        val graph = assertNotNull(DifferencePropagation.prepare(fragment, 2, ExecutionControl.Never))
+        val session = startedSession(2)
+        val trail = IntArrayList()
+        val values = IntArray(2) { LIRA_UNASSIGNED }
+        val levels = intArrayOf(1, 2)
+        val unlimited = ExecutionControl.Never
+        assertIs<ComponentResult.Consistent>(graph.propagate(trail, values, levels, session, unlimited, null))
+
+        trail.add(0)
+        values[0] = LIRA_TRUE
+        trail.add(1)
+        values[1] = LIRA_TRUE
+        var work = 0L
+        val tightGrant = ExecutionControl(Cancellation { work >= 4L }, WorkMeter { work += it })
+        assertIs<ComponentResult.Indeterminate>(graph.propagate(trail, values, levels, session, tightGrant, null))
+
+        graph.retract(1, 1)
+        trail.truncateTo(1)
+        values[1] = LIRA_UNASSIGNED
+        val conflict = assertIs<ComponentResult.Conflict>(
+            graph.propagate(trail, values, levels, session, unlimited, null),
+        )
+        assertContentEquals(intArrayOf(Lit.negate(closeA)), assertNotNull(conflict.explanation).literals)
+    }
 }

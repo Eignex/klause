@@ -4,6 +4,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.times
 import kotlin.test.Test
@@ -68,6 +69,16 @@ class RationalReconstructionTest {
             val result = reconstructExactVector(listOf(value), bigIntOf(10), ReconstructionMeter())
             assertEquals(listOf(BigFraction.of(bigIntOf(sign), bigIntOf(3))), result)
         }
+    }
+
+    @Test
+    fun `wide continued fractions should stop at the last admissible negative convergent`() {
+        val scale = BIG_ONE shl 100
+        val value = BigFraction.of(bigIntOf(-31) * scale, bigIntOf(100) * scale + BIG_ONE)
+
+        val result = reconstructExactVector(listOf(value), bigIntOf(10), ReconstructionMeter())
+
+        assertEquals(listOf(BigFraction.of(-1L, 3L)), result)
     }
 
     @Test

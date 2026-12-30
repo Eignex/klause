@@ -1,12 +1,12 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.ExactColumnValues
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.authoredSize
-import com.eignex.klause.lp.ExactColumnValues
-import com.eignex.klause.lp.exactComparison
+import com.eignex.klause.ir.exactComparison
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.util.ExecutionControl

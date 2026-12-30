@@ -1223,12 +1223,15 @@ class DatatypeTheoryComponent(
                 bindTesterLiteral(term, c, lit, table)
                 takePendingConflict()?.let { return it.toCheck() }
             }
-            if (nullary >= 0 && term != nullary && cc.areDisequal(term, nullary)) {
-                val lit = table[c]
-                if (context.litTruth(lit) != false) {
-                    val proof = cc.explainDisequality(term, nullary) ?: return ComponentCheck.Indeterminate
-                    val res = implyTesterLiteral(context, lit xor 1, proof)
-                    if (res !is ComponentResult.Consistent) return res.toCheck()
+            if (nullary >= 0 && term != nullary) {
+                val disequal = cc.areDisequalOrNull(term, nullary) ?: return ComponentCheck.Indeterminate
+                if (disequal) {
+                    val lit = table[c]
+                    if (context.litTruth(lit) != false) {
+                        val proof = cc.explainDisequality(term, nullary) ?: return ComponentCheck.Indeterminate
+                        val res = implyTesterLiteral(context, lit xor 1, proof)
+                        if (res !is ComponentResult.Consistent) return res.toCheck()
+                    }
                 }
             }
         }

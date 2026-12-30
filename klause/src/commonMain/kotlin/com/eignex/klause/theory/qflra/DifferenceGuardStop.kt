@@ -41,6 +41,22 @@ internal class DifferenceGuardStop(
         return next
     }
 
+    inline fun advanceChainUnmetered(
+        start: Int,
+        nextOf: (Int) -> Int,
+        matches: (Int) -> Boolean,
+    ): Int {
+        if (accountingSource != null || checkNativeAllowance || interrupted) return start
+        var steps = remaining - 1
+        var current = start
+        while (current >= 0 && steps > 0 && matches(current)) {
+            current = nextOf(current)
+            steps--
+        }
+        remaining = steps + 1
+        return current
+    }
+
     fun forcePoll(): Boolean {
         remaining = DIFFERENCE_GUARD_POLL_INTERVAL
         if (!nativeStop()) interrupted = context.cancelled() || owner.isCancelled()
