@@ -7,29 +7,14 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class StrongComponentScratchTest {
-    private fun adjacency(size: Int, vararg edges: Pair<Int, Int>): Array<IntArrayList> {
-        val adj = Array(size) { IntArrayList() }
-        for ((from, to) in edges) adj[from].add(to)
-        return adj
-    }
-
     @Test
     fun `resuming an interrupted walk matches an uninterrupted walk on cycles and tails`() {
         val total = 10
-        val adj = adjacency(
-            total,
-            0 to 1,
-            1 to 2,
-            2 to 0,
-            1 to 3,
-            3 to 4,
-            4 to 3,
-            2 to 5,
-            5 to 6,
-            6 to 7,
-            7 to 5,
-            5 to 8,
+        val adj = Array(total) { IntArrayList() }
+        val edges = listOf(
+            0 to 1, 1 to 2, 2 to 0, 1 to 3, 3 to 4, 4 to 3, 2 to 5, 5 to 6, 6 to 7, 7 to 5, 5 to 8,
         )
+        for ((from, to) in edges) adj[from].add(to)
         val expected = IntArray(total)
         val expectedCount = labelStrongComponents(adj, total, StrongComponentScratch(total), expected) { it }
 
@@ -61,7 +46,8 @@ class StrongComponentScratchTest {
     @Test
     fun `clearing scratch restarts the component walk after graph changes`() {
         val total = 6
-        val adj = adjacency(total, 0 to 1, 1 to 2, 2 to 3, 3 to 4, 4 to 5)
+        val adj = Array(total) { IntArrayList() }
+        for (i in 0 until total - 1) adj[i].add(i + 1)
         val sccId = IntArray(total)
         val scratch = StrongComponentScratch(total)
         var steps = 0
