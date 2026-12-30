@@ -92,43 +92,55 @@ class SurvivorsDomainTest {
     }
 
     @Test
-    fun `includeInteriorValues should reselect contiguous runs and bitset representations`() {
-        val toContiguous = SurvivorsDomain(
-            0L,
-            4L,
-            longArrayOf(0L, 4L),
-            DomainStorageSettings(bitsetThreshold = 0),
-        ).includeInteriorValues(longArrayOf(1L, 2L, 3L))
-        assertTrue(toContiguous is ContiguousDomain)
-        assertEquals(5L, toContiguous.valueCount)
+    fun `includeInteriorValues should collapse to contiguous when all gaps close`() {
+        val domain = SurvivorsDomain(0L, 4L, longArrayOf(0L, 4L), DomainStorageSettings(bitsetThreshold = 0))
 
-        val toRuns = SurvivorsDomain(0L, 10_003L, longArrayOf(0L, 3L, 10_000L, 10_003L))
-            .includeInteriorValues(longArrayOf(1L, 2L, 10_001L, 10_002L))
-        assertTrue(toRuns is RunsDomain)
+        val restored = domain.includeInteriorValues(longArrayOf(1L, 2L, 3L))
+
+        assertTrue(restored is ContiguousDomain)
+        assertEquals(5L, restored.valueCount)
+    }
+
+    @Test
+    fun `includeInteriorValues should transition to runs when merged gaps form runs`() {
+        val domain = SurvivorsDomain(0L, 10_003L, longArrayOf(0L, 3L, 10_000L, 10_003L))
+
+        val restored = domain.includeInteriorValues(longArrayOf(1L, 2L, 10_001L, 10_002L))
+
+        assertTrue(restored is RunsDomain)
         assertEquals(
             listOf(0L, 1L, 2L, 3L, 10_000L, 10_001L, 10_002L, 10_003L),
-            (0 until 8).map(toRuns.values::valueAt),
+            (0 until 8).map(restored.values::valueAt),
         )
+    }
 
+    @Test
+    fun `includeInteriorValues should transition to bitset when merged survivors reach parity`() {
         // Span 3001 needs 47 bitset words (2 * words = 94); merging to 101 scattered survivors crosses into bitset.
         val base = LongArray(80) { i -> if (i == 79) 3_000L else i.toLong() * 2L }
         val baseDomain = intDomainFromSurvivors(base)
         assertTrue(baseDomain is SurvivorsDomain)
         val extra = LongArray(21) { i -> (79 + i).toLong() * 2L }
-        val toBitset = baseDomain.includeInteriorValues(extra)
-        assertTrue(toBitset is BitsetDomain)
-        assertEquals(101L, toBitset.valueCount)
+
+        val restored = baseDomain.includeInteriorValues(extra)
+
+        assertTrue(restored is BitsetDomain)
+        assertEquals(101L, restored.valueCount)
     }
 
     @Test
     fun `includeInteriorValues should reject unsorted duplicate present and boundary inputs`() {
         val d = SurvivorsDomain(1L, 20L, longArrayOf(1L, 10L, 20L))
-
-        assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(longArrayOf(12L, 5L)) }
-        assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(longArrayOf(5L, 5L)) }
-        assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(longArrayOf(5L, 10L)) }
-        assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(longArrayOf(1L, 5L)) }
-        assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(longArrayOf(5L, 20L)) }
+        val invalidInputs = listOf(
+            longArrayOf(12L, 5L),
+            longArrayOf(5L, 5L),
+            longArrayOf(5L, 10L),
+            longArrayOf(1L, 5L),
+            longArrayOf(5L, 20L),
+        )
+        for (invalid in invalidInputs) {
+            assertFailsWith<IllegalArgumentException> { d.includeInteriorValues(invalid) }
+        }
 
         val valid = d.includeInteriorValues(longArrayOf(5L, 12L))
         assertEquals(listOf(1L, 5L, 10L, 12L, 20L), (0 until valid.values.size).map(valid.values::valueAt))

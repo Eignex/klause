@@ -155,12 +155,16 @@ class RunsDomainTest {
     @Test
     fun `includeInteriorValues should reject unsorted duplicate present and boundary inputs`() {
         val domain = RunsDomain(0L, 10_000L, longArrayOf(0L, 10L, 20L, 10_000L))
-
-        assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(15L, 12L)) }
-        assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(12L, 12L)) }
-        assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(10L, 15L)) }
-        assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(0L, 15L)) }
-        assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(longArrayOf(15L, 10_000L)) }
+        val invalidInputs = listOf(
+            longArrayOf(15L, 12L),
+            longArrayOf(12L, 12L),
+            longArrayOf(10L, 15L),
+            longArrayOf(0L, 15L),
+            longArrayOf(15L, 10_000L),
+        )
+        for (invalid in invalidInputs) {
+            assertFailsWith<IllegalArgumentException> { domain.includeInteriorValues(invalid) }
+        }
 
         val valid = domain.includeInteriorValues(longArrayOf(12L, 15L))
         assertTrue(12L in valid && 15L in valid && 13L !in valid)

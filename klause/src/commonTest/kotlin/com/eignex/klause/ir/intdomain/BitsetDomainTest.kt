@@ -158,30 +158,59 @@ class BitsetDomainTest {
     }
 
     @Test
-    fun `includeInteriorValues should restore single-word and multi-word bitset holes`() {
-        val small = ContiguousDomain(0L, 30L).excludeValue(5L).excludeValue(12L).excludeValue(25L)
-        val smallPartial = small.includeInteriorValues(longArrayOf(5L, 25L))
-        assertTrue(smallPartial is BitsetDomain)
-        assertTrue(5L in smallPartial && 25L in smallPartial && 12L !in smallPartial)
-        assertEquals(30L, smallPartial.valueCount)
+    fun `includeInteriorValues should restore partial holes in bitset domains`() {
+        val cases = listOf(
+            Triple(
+                ContiguousDomain(0L, 30L).excludeValue(5L).excludeValue(12L).excludeValue(25L),
+                longArrayOf(5L, 25L),
+                longArrayOf(12L),
+            ),
+            Triple(
+                ContiguousDomain(0L, 200L).excludeValues(longArrayOf(63L, 64L, 127L, 128L, 190L))!!,
+                longArrayOf(63L, 128L, 190L),
+                longArrayOf(64L, 127L),
+            ),
+        )
+        for ((domain, restore, remainingHoles) in cases) {
+            val restored = domain.includeInteriorValues(restore)
 
-        val smallFull = small.includeInteriorValues(longArrayOf(5L, 12L, 25L))
-        assertTrue(smallFull is ContiguousDomain)
-        assertEquals(ContiguousDomain(0L, 30L), smallFull)
+            assertTrue(restored is BitsetDomain)
+            assertEquals(domain.valueCount + restore.size, restored.valueCount)
+            for (v in restore) assertTrue(v in restored)
+            for (h in remainingHoles) assertFalse(h in restored)
+        }
+    }
 
-        val wideHoles = longArrayOf(63L, 64L, 127L, 128L, 190L)
-        val wide = ContiguousDomain(0L, 200L).excludeValues(wideHoles)!!
-        val widePartial = wide.includeInteriorValues(longArrayOf(63L, 128L, 190L))
-        assertTrue(widePartial is BitsetDomain)
-        assertTrue(63L in widePartial && 128L in widePartial && 190L in widePartial)
-        assertFalse(64L in widePartial || 127L in widePartial)
-        assertEquals(199L, widePartial.valueCount)
+    @Test
+    fun `includeInteriorValues should collapse bitset to contiguous when all holes are restored`() {
+        val cases = listOf(
+            ContiguousDomain(0L, 30L) to longArrayOf(5L, 12L, 25L),
+            ContiguousDomain(0L, 200L) to longArrayOf(63L, 64L, 127L, 128L, 190L),
+        )
+        for ((full, holes) in cases) {
+            val carved = full.excludeValues(holes)!!
 
-        val wideFull = wide.includeInteriorValues(wideHoles)
-        assertTrue(wideFull is ContiguousDomain)
-        assertEquals(ContiguousDomain(0L, 200L), wideFull)
+            val restored = carved.includeInteriorValues(holes)
 
-        assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(longArrayOf(128L, 64L)) }
-        assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(longArrayOf(0L, 64L)) }
+            assertTrue(restored is ContiguousDomain)
+            assertEquals(full, restored)
+        }
+    }
+
+    @Test
+    fun `includeInteriorValues should reject unsorted duplicate and boundary inputs`() {
+        val wide = ContiguousDomain(0L, 200L).excludeValues(longArrayOf(63L, 64L, 127L, 128L))!!
+        val invalidInputs = listOf(
+            longArrayOf(128L, 64L),
+            longArrayOf(64L, 64L),
+            longArrayOf(0L, 64L),
+            longArrayOf(64L, 200L),
+        )
+        for (invalid in invalidInputs) {
+            assertFailsWith<IllegalArgumentException> { wide.includeInteriorValues(invalid) }
+        }
+
+        val valid = wide.includeInteriorValues(longArrayOf(64L, 128L))
+        assertTrue(64L in valid && 128L in valid)
     }
 }
