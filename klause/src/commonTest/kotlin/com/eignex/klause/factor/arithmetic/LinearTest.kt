@@ -6,9 +6,11 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -35,7 +37,9 @@ import com.eignex.klause.solver.pipeline.source
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -496,6 +500,114 @@ class LinearTest {
                 assertEquals(LpVerdict.ATTAINED_OPTIMUM, disabled.verdict)
                 assertTrue(enabled.refutingFactors.contains(0))
             }
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should remap and round-trip through ProblemJson`() {
+        val json = ProblemJson()
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
+        val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val threeHalves = BigFraction.of(bigIntOf(3), bigIntOf(2))
+        val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
+        val cases = listOf(
+            Triple(
+                "lower strict mixed denominators",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = BigFraction.ZERO, upper = fiveHalves, lowerStrict = true,
+                ),
+                setOf(1L, 2L),
+            ),
+            Triple(
+                "upper strict mixed denominators",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = fiveHalves, upper = BigFraction.ofLong(4), upperStrict = true,
+                ),
+                setOf(3L),
+            ),
+            Triple(
+                "both strict mixed denominators",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = third, upper = fiveHalves, lowerStrict = true, upperStrict = true,
+                ),
+                setOf(1L, 2L),
+            ),
+            Triple(
+                "fractional coefficient with strict lower",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(half),
+                    lower = BigFraction.ZERO, upper = fiveSixths, lowerStrict = true,
+                ),
+                setOf(1L),
+            ),
+            Triple(
+                "strict lower collapsing to equality",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = half, upper = BigFraction.ONE, lowerStrict = true,
+                ),
+                setOf(1L),
+            ),
+            Triple(
+                "strict upper collapsing to equality",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = BigFraction.ONE, upper = threeHalves, upperStrict = true,
+                ),
+                setOf(1L),
+            ),
+            Triple(
+                "both strict collapsing to equality with distinct divisors",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = half, upper = fourThirds, lowerStrict = true, upperStrict = true,
+                ),
+                setOf(1L),
+            ),
+            Triple(
+                "strict lower leaving no integer point",
+                Linear.exactInterval(
+                    intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE),
+                    lower = BigFraction.ZERO, upper = half, lowerStrict = true,
+                ),
+                emptySet<Long>(),
+            ),
+        )
+        for ((label, row, expected) in cases) {
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+            val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.intValue(0) }.toSet()
+            assertEquals(expected, solutions, "$label solutions")
+
+            val forward = VarRemap(intArrayOf(), intArrayOf(1))
+            val back = VarRemap(intArrayOf(), intArrayOf(0, 0))
+            val remapped = row.remap(forward)
+            assertEquals(row.structuralKey(), remapped.remap(back).structuralKey(), "$label remap")
+            assertEquals(remapped.structuralKey().hashCode(), row.remapStructuralHash(forward), "$label hash")
+
+            val reloaded = json.decodeFromString(json.encodeToString(problem))
+            val decoded = assertIs<Linear>(reloaded.factors.single(), "$label json")
+            assertEquals(row.structuralKey(), decoded.structuralKey(), "$label json key")
+
+            val authored = row.toleranceRows()
+            val authoredPoints = (0L..5L).filter { value ->
+                authored.all { side ->
+                    val c = side.constants as IntegralConstants
+                    val lhs = c.exactCoeff(0) * bigIntOf(value)
+                    when (side.relation) {
+                        LinearOp.LE -> lhs <= c.exactBound
+                        LinearOp.GE -> lhs >= c.exactBound
+                        LinearOp.EQ -> lhs == c.exactBound
+                        LinearOp.NE -> lhs != c.exactBound
+                    }
+                }
+            }.toSet()
+            assertEquals(expected, authoredPoints, "$label toleranceRows")
         }
     }
 }
