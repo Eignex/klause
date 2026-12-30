@@ -70,6 +70,14 @@ class WatchedLiteralPoolTest {
             ComponentResult.Conflict(SearchExplanation(intArrayOf(clause)))
     }
 
+    private class WatchTieCase(
+        val clause: IntArray,
+        val trueLiterals: IntArray,
+        val falseLiterals: IntArray,
+        val expectedWatches: IntArray,
+        val unwatched: Int,
+    )
+
     @Test
     fun `first watch conflict should skip suffix compaction while a leading hole charges suffix compaction`() {
         val suffixCount = 2_000
@@ -342,5 +350,108 @@ class WatchedLiteralPoolTest {
 
         assertIs<ComponentResult.Consistent>(learning.propagate(host, host.trail))
         assertEquals(listOf(clause[0]), host.impliedLiterals)
+    }
+
+    @Test
+    fun `second watch tie should keep a tied literal past slot zero when a later literal outranks it`() {
+        val cases = listOf(
+            WatchTieCase(
+                clause = intArrayOf(0, 2, 4),
+                trueLiterals = intArrayOf(4),
+                falseLiterals = intArrayOf(),
+                expectedWatches = intArrayOf(4, 2),
+                unwatched = 0,
+            ),
+            WatchTieCase(
+                clause = intArrayOf(0, 6, 2, 4),
+                trueLiterals = intArrayOf(4),
+                falseLiterals = intArrayOf(6),
+                expectedWatches = intArrayOf(4, 2),
+                unwatched = 0,
+            ),
+            WatchTieCase(
+                clause = intArrayOf(0, 6, 4, 2),
+                trueLiterals = intArrayOf(4),
+                falseLiterals = intArrayOf(6),
+                expectedWatches = intArrayOf(4, 0),
+                unwatched = 2,
+            ),
+            WatchTieCase(
+                clause = intArrayOf(0, 2, 4),
+                trueLiterals = intArrayOf(),
+                falseLiterals = intArrayOf(0, 2),
+                expectedWatches = intArrayOf(4, 2),
+                unwatched = 0,
+            ),
+        )
+
+        for (case in cases) {
+            val store = WatchedClauseStore(initialClauses = 1, initialLiterals = case.clause.size)
+            val host = RecordingWatchHost()
+            for (lit in case.trueLiterals) host.assignLiteral(lit, true)
+            for (lit in case.falseLiterals) host.assignLiteral(lit, false)
+            val clauseId = store.add(case.clause)
+
+            assertIs<ComponentResult.Consistent>(store.attach(clauseId, host))
+
+            val ordered = store.explanationOf(clauseId).literals
+            assertContentEquals(case.expectedWatches, ordered.copyOfRange(0, 2))
+
+            val verifyHost = RecordingWatchHost()
+            for (lit in case.clause) verifyHost.assignLiteral(lit, false)
+            assertIs<ComponentResult.Consistent>(store.propagate(case.unwatched, verifyHost))
+            assertTrue(verifyHost.conflictedClauses.isEmpty())
+            assertIs<ComponentResult.Conflict>(store.propagate(case.expectedWatches[1], verifyHost))
+        }
+    }
+
+    @Test
+    fun `short grants should preserve second watch tie ordering across paused wide clause attachment`() {
+        var work = 0L
+        val store = FlatLearnedClauseStore(glueLbd = 0, charge = WorkMeter { work += it })
+        val host = TrailWatchHost()
+        val width = 4 * CANCELLATION_POLL_MAX_INTERVAL
+        val clause = IntArray(width) { 2 * it }
+        for (i in 2 until width - 1) host.assignLiteral(clause[i] xor 1)
+        host.assignLiteral(clause.last())
+        val clauseId = store.add(clause, lbd = 1)
+        val trailSize = host.trail.boolTrail.size
+
+        work = 0L
+        assertIs<ComponentResult.Indeterminate>(
+            store.attach(
+                clauseId,
+                host,
+                cancelled = { work >= CANCELLATION_POLL_MAX_INTERVAL },
+                trailSize = trailSize,
+            ),
+        )
+        var completed = false
+        for (grant in 1..16) {
+            work = 0L
+            val result = store.attach(
+                clauseId,
+                host,
+                cancelled = { work >= CANCELLATION_POLL_MAX_INTERVAL },
+                trailSize = trailSize,
+            )
+            if (result is ComponentResult.Consistent) {
+                completed = true
+                break
+            }
+        }
+
+        assertTrue(completed)
+        val ordered = store.explanationOf(clauseId).literals
+        assertEquals(clause.last(), ordered[0])
+        assertEquals(clause[1], ordered[1])
+
+        val verifyHost = TrailWatchHost()
+        verifyHost.assignLiteral(clause[0] xor 1)
+        for (i in 2 until width) verifyHost.assignLiteral(clause[i] xor 1)
+        assertIs<ComponentResult.Consistent>(store.propagate(clause[0], verifyHost, verifyHost.trail))
+        assertTrue(verifyHost.impliedLiterals.isEmpty())
+        assertIs<ComponentResult.Consistent>(store.propagate(clause.last(), verifyHost, verifyHost.trail))
+        assertEquals(listOf(clause[1]), verifyHost.impliedLiterals)
     }
 }
