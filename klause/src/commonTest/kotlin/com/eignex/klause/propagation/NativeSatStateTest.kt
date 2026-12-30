@@ -556,18 +556,17 @@ class NativeSatStateTest {
 
     @Test
     fun `ternary replacement should relocate watches and propagate for base and learned clauses`() {
-        val session = session(7, intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)))
-        session.addLearnedClause(Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true), Lit.make(5, true))), lbd = 3)
+        val clause = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))
+        for (learned in listOf(false, true)) {
+            val session = if (learned) session(5, or(3, true, 4, true)) else session(3, clause)
+            if (learned) session.addLearnedClause(Clause(clause), lbd = 3)
 
-        session.pinBool(0, false)
-        session.pinBool(3, false)
-        session.popToLevel(0)
-        session.pinBool(2, false)
-        session.pinBool(1, false)
-        session.pinBool(5, false)
-        session.pinBool(4, false)
+            session.pinBool(0, false)
+            session.popToLevel(0)
+            session.pinBool(2, false)
+            session.pinBool(1, false)
 
-        assertEquals(true, session.boolValue(0))
-        assertEquals(true, session.boolValue(3))
+            assertEquals(true, session.boolValue(0), "learned=$learned")
+        }
     }
 }
