@@ -479,35 +479,83 @@ private fun liftable(state: PropagationState, v: Int, citeMin: Boolean, level: I
     return reason < 0 && decisions.size == level && decisions[level - 1] == state.problem.numBoolVars + v
 }
 
-private class CompactProgress : PausedScan<CompactScan>()
+private class CompactProgress(private val ownerState: PropagationState) : PausedScan<CompactScan>() {
+    override fun park(state: PropagationState, scan: CompactScan) {
+        if (!hasPending) ownerState.pausedCompactScans++
+        super.park(state, scan)
+    }
 
-internal interface CompactLinearRange {
-    val sumLo: Long
-    val sumHi: Long
+    override fun restore() {
+        if (hasPending) {
+            super.restore()
+            ownerState.pausedCompactScans--
+        }
+    }
+}
+
+internal const val SETTLE_UNDECIDED = 0
+internal const val SETTLE_TRUE = 1
+internal const val SETTLE_FALSE = 2
+internal const val SETTLE_NEEDS_ALL_BOUNDS = 3
+
+internal interface CompactBoundsReason {
     fun collectAllBoundsReason(state: PropagationState, vars: IntArray): IntArray?
 }
 
-private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
-    private var scanned = 0
-    override var sumLo = 0L
-    override var sumHi = 0L
-    var loOverflow = false
-    var hiOverflow = false
-    var productOverflow = false
+// Two full passes of at most this many terms stay within one poll batch without touching finiteWork.
+private const val HALF_PREPARATION_BATCH = PROPAGATION_PREPARATION_BATCH_SIZE / 2
 
+@Suppress("LongParameterList")
+private fun newCompactScan(
+    state: PropagationState,
+    interruptible: Boolean,
+    scanned: Int = 0,
+    sumLo: Long = 0L,
+    sumHi: Long = 0L,
+    loOverflow: Boolean = false,
+    hiOverflow: Boolean = false,
+    productOverflow: Boolean = false,
+    widest: ULong = 0uL,
+    enforcing: Boolean = false,
+    untilPoll: Int = PROPAGATION_PREPARATION_BATCH_SIZE,
+): CompactScan {
+    state.compactScanAllocations++
+    return CompactScan(
+        interruptible = interruptible,
+        scanned = scanned,
+        sumLo = sumLo,
+        sumHi = sumHi,
+        loOverflow = loOverflow,
+        hiOverflow = hiOverflow,
+        productOverflow = productOverflow,
+        widest = widest,
+        enforcing = enforcing,
+        untilPoll = untilPoll,
+    )
+}
+
+@Suppress("LongParameterList")
+private class CompactScan(
+    val interruptible: Boolean,
+    private var scanned: Int = 0,
+    var sumLo: Long = 0L,
+    var sumHi: Long = 0L,
+    var loOverflow: Boolean = false,
+    var hiOverflow: Boolean = false,
+    var productOverflow: Boolean = false,
     // Ordered Long endpoints span at most ULong.MAX_VALUE. The widest span also records overflow.
-    private var widest = 0uL
+    private var widest: ULong = 0uL,
+    var enforcing: Boolean = false,
+    // The queue polls between fires. Polling across short fires can abort a trial that must
+    // restart from its first row on every slice. A long fire polls in preparation-sized batches.
+    private var untilPoll: Int = PROPAGATION_PREPARATION_BATCH_SIZE,
+) : CompactBoundsReason {
     val maxTermWidth: Long get() = widest.toLong()
     val termWidthOverflow: Boolean get() = maxTermWidth < 0L
-    var enforcing = false
     var next = 0
     var feasibility: OverflowActivity? = null
     var exclusion: WideExclusion? = null
     var reason: ExclusionReason? = null
-
-    // The queue polls between fires. Polling across short fires can abort a trial that must
-    // restart from its first row on every slice. A long fire polls in preparation-sized batches.
-    private var untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE
 
     fun visit(state: PropagationState) {
         if (interruptible && state.work >= state.workLimit) throw FinitePropagationInterrupted()
@@ -535,14 +583,25 @@ private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
     }
 
     private fun sumUntil(state: PropagationState, coeffs: LongArray, vars: IntArray, end: Int): Int {
+        var loSum = sumLo
+        var hiSum = sumHi
+        var maxSpan = widest
+        var loOv = loOverflow
+        var hiOv = hiOverflow
+        val domains = state.intDomains
         for (i in scanned until end) {
-            val d = state.intDomains[vars[i]]
+            val d = domains[vars[i]]
             val c = coeffs[i]
             val min = d.min
             val max = d.max
             // Signed 32-bit operands fit both endpoint products in a word.
             val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
             if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+                sumLo = loSum
+                sumHi = hiSum
+                widest = maxSpan
+                loOverflow = loOv
+                hiOverflow = hiOv
                 productOverflow = true
                 return i + 1
             }
@@ -550,12 +609,17 @@ private class CompactScan(val interruptible: Boolean) : CompactLinearRange {
             val b = c * max
             val lo = if (a <= b) a else b
             val hi = if (a <= b) b else a
-            widest = maxOf(widest, (hi - lo).toULong())
-            loOverflow = loOverflow or addOverflows(sumLo, lo)
-            hiOverflow = hiOverflow or addOverflows(sumHi, hi)
-            sumLo += lo
-            sumHi += hi
+            maxSpan = maxOf(maxSpan, (hi - lo).toULong())
+            loOv = loOv or addOverflows(loSum, lo)
+            hiOv = hiOv or addOverflows(hiSum, hi)
+            loSum += lo
+            hiSum += hi
         }
+        sumLo = loSum
+        sumHi = hiSum
+        widest = maxSpan
+        loOverflow = loOv
+        hiOverflow = hiOv
         return end
     }
 
@@ -679,6 +743,60 @@ internal fun propagateLinearBounds(
     extraLit, includeExtraLit, factorId, termIndex,
 )
 
+private fun canStartCompactFast(state: PropagationState, size: Int): Boolean =
+    size <= PROPAGATION_PREPARATION_BATCH_SIZE && state.workLimit - state.work >= size
+
+// Accumulates a short row in local registers so completed fires never allocate a resumable scan.
+private inline fun sumCompactFast(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    finish: (
+        scanned: Int,
+        sumLo: Long,
+        sumHi: Long,
+        widest: ULong,
+        loOverflow: Boolean,
+        hiOverflow: Boolean,
+        productOverflow: Boolean,
+    ) -> Boolean,
+): Boolean {
+    var sumLo = 0L
+    var sumHi = 0L
+    var widest = 0uL
+    var loOverflow = false
+    var hiOverflow = false
+    var productOverflow = false
+    val domains = state.intDomains
+    val n = vars.size
+    var scanned = 0
+    while (scanned < n) {
+        val d = domains[vars[scanned]]
+        val c = coeffs[scanned]
+        val min = d.min
+        val max = d.max
+        // Signed 32-bit operands fit both endpoint products in a word.
+        val productBits = (c xor (c shr 63)) or (min xor (min shr 63)) or (max xor (max shr 63))
+        if (productBits ushr 31 != 0L && (mulOverflows(c, min) || mulOverflows(c, max))) {
+            productOverflow = true
+            scanned++
+            break
+        }
+        val a = c * min
+        val b = c * max
+        val lo = if (a <= b) a else b
+        val hi = if (a <= b) b else a
+        widest = maxOf(widest, (hi - lo).toULong())
+        loOverflow = loOverflow or addOverflows(sumLo, lo)
+        hiOverflow = hiOverflow or addOverflows(sumHi, hi)
+        sumLo += lo
+        sumHi += hi
+        scanned++
+    }
+    state.work += scanned
+    return finish(scanned, sumLo, sumHi, widest, loOverflow, hiOverflow, productOverflow)
+}
+
 @Suppress("LongParameterList")
 internal fun propagateLinearInterval(
     state: PropagationState,
@@ -695,30 +813,115 @@ internal fun propagateLinearInterval(
     termIndex: IntArray? = null,
 ): Boolean {
     if (hasLower && hasUpper && lower > upper) return false
+    if (state.pausedCompactScans == 0 && canStartCompactFast(state, vars.size)) {
+        return propagateLinearIntervalFast(
+            state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+            extraLit, includeExtraLit, factorId, termIndex,
+        )
+    }
+    return propagateLinearIntervalResumable(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+        extraLit, includeExtraLit, factorId, termIndex,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun propagateLinearIntervalFast(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+): Boolean = sumCompactFast(state, coeffs, vars) { scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv ->
+    if (prodOv || loOv || hiOv) {
+        return@sumCompactFast finishEnforceFromScan(
+            state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+            extraLit, includeExtraLit, factorId, termIndex, resumable = true, isIndicated = false,
+            scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv,
+        )
+    }
+    enforceCompactFast(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+        extraLit, includeExtraLit, factorId, termIndex, resumable = true, isIndicated = false,
+        sumLo, sumHi, widest,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun propagateLinearIntervalResumable(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+): Boolean {
     // Composite factors own the payload and may run several rows before they can yield.
     val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
     val standalone = owner is LinearPropagator || owner is LinearIntervalPropagator
     val progress = if (standalone) state.refPayload[factorId] as? CompactProgress else null
-    val direct = factorId < 0 && state.currentFactor < 0
-    val scan = progress?.resume(state) ?: CompactScan(interruptible = standalone || direct)
-    return try {
-        scan.sum(state, coeffs, vars)
-        val ok = scan.enforce(
+    val paused = progress?.resume(state)
+    if (paused == null && canStartCompactFast(state, vars.size)) {
+        return propagateLinearIntervalFast(
             state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
             extraLit, includeExtraLit, factorId, termIndex,
         )
-        progress?.restore()
-        ok
-    } catch (stop: FinitePropagationInterrupted) {
-        if (standalone) {
-            val slot = progress ?: CompactProgress().also { state.refPayload[factorId] = it }
-            slot.park(state, scan)
-        }
-        throw stop
     }
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = paused ?: newCompactScan(state, interruptible = standalone || direct)
+    return runIntervalCompactScan(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+        extraLit, includeExtraLit, factorId, termIndex, standalone, progress, scan,
+    )
 }
 
-// Reuses one resumable activity scan across indicator settling and demanded bound enforcement, avoiding
+@Suppress("LongParameterList")
+private fun runIntervalCompactScan(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+    ownsSlot: Boolean,
+    progress: CompactProgress?,
+    scan: CompactScan,
+): Boolean = try {
+    scan.sum(state, coeffs, vars)
+    val ok = scan.enforce(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+        extraLit, includeExtraLit, factorId, termIndex,
+    )
+    progress?.restore()
+    ok
+} catch (stop: FinitePropagationInterrupted) {
+    if (ownsSlot) {
+        val slot = progress ?: CompactProgress(state).also { state.refPayload[factorId] = it }
+        slot.park(state, scan)
+    }
+    throw stop
+}
+
+// Reuses one activity scan across indicator settling and demanded bound enforcement, avoiding
 // a second pass when the indicator is active and leaving pair-equality payloads untouched.
 @Suppress("LongParameterList")
 internal fun propagateIndicatedCompactLinear(
@@ -733,40 +936,289 @@ internal fun propagateIndicatedCompactLinear(
     complementOverflow: Boolean,
     cause: Int,
 ): Boolean {
+    if (state.pausedCompactScans == 0 && canStartCompactFast(state, vars.size)) {
+        return propagateIndicatedCompactFast(
+            state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+        )
+    }
+    return propagateIndicatedCompactResumable(
+        state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+    )
+}
+
+@Suppress("LongParameterList", "ReturnCount")
+private fun propagateIndicatedCompactFast(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    factorId: Int,
+    resumable: Boolean,
+    indicator: IndicatedLinearPropagator,
+    effectiveOp: LinearOp?,
+    effectiveBound: Long,
+    complementOverflow: Boolean,
+    cause: Int,
+): Boolean = sumCompactFast(state, coeffs, vars) { scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv ->
+    if (prodOv || loOv || hiOv) {
+        return@sumCompactFast finishIndicatedFromScan(
+            state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+            scanned, sumLo, sumHi, widest, loOv, hiOv, prodOv,
+        )
+    }
+    when (indicator.settleCompact(state, factorId, coeffs, hasRange = true, sumLo, sumHi, scan = null)) {
+        SETTLE_TRUE -> return@sumCompactFast true
+        SETTLE_FALSE -> return@sumCompactFast false
+        SETTLE_NEEDS_ALL_BOUNDS -> return@sumCompactFast finishIndicatedFromScan(
+            state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+            scanned, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
+        )
+    }
+    if (effectiveOp == null) return@sumCompactFast true
+    if (complementOverflow) return@sumCompactFast false
+    enforceCompactFast(
+        state, coeffs, vars,
+        lower = effectiveBound, upper = effectiveBound,
+        hasLower = effectiveOp != LinearOp.LE,
+        hasUpper = effectiveOp != LinearOp.GE,
+        excludesPoint = effectiveOp == LinearOp.NE,
+        extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
+        resumable = resumable, isIndicated = true,
+        sumLo = sumLo, sumHi = sumHi, widest = widest,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun propagateIndicatedCompactResumable(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    factorId: Int,
+    resumable: Boolean,
+    indicator: IndicatedLinearPropagator,
+    effectiveOp: LinearOp?,
+    effectiveBound: Long,
+    complementOverflow: Boolean,
+    cause: Int,
+): Boolean {
+    val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
+    val ownsSlot = resumable && owner is IndicatedLinearPropagator
+    val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
+    val paused = progress?.resume(state)
+    if (paused == null && canStartCompactFast(state, vars.size)) {
+        return propagateIndicatedCompactFast(
+            state, coeffs, vars, factorId, resumable, indicator, effectiveOp, effectiveBound, complementOverflow, cause,
+        )
+    }
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = paused ?: newCompactScan(state, interruptible = ownsSlot || direct)
+    return runIndicatedCompactScan(
+        state, coeffs, vars, factorId, ownsSlot, progress, scan, indicator, effectiveOp, effectiveBound,
+        complementOverflow, cause,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun finishIndicatedFromScan(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    factorId: Int,
+    resumable: Boolean,
+    indicator: IndicatedLinearPropagator,
+    effectiveOp: LinearOp?,
+    effectiveBound: Long,
+    complementOverflow: Boolean,
+    cause: Int,
+    scanned: Int,
+    sumLo: Long,
+    sumHi: Long,
+    widest: ULong,
+    loOverflow: Boolean,
+    hiOverflow: Boolean,
+    productOverflow: Boolean,
+): Boolean {
     val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
     val ownsSlot = resumable && owner is IndicatedLinearPropagator
     val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
     val direct = factorId < 0 && state.currentFactor < 0
-    val scan = progress?.resume(state) ?: CompactScan(interruptible = ownsSlot || direct)
-    return try {
-        scan.sum(state, coeffs, vars)
-        val settled = if (!scan.enforcing) {
-            scan.settleOrStartIndicatedCompact(
-                state, factorId, coeffs, indicator, effectiveOp, complementOverflow,
-            )
-        } else {
-            null
-        }
-        val ok = settled ?: run {
-            val op = checkNotNull(effectiveOp)
-            scan.enforce(
-                state, coeffs, vars,
-                lower = effectiveBound, upper = effectiveBound,
-                hasLower = op != LinearOp.LE,
-                hasUpper = op != LinearOp.GE,
-                excludesPoint = op == LinearOp.NE,
-                extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
-            )
-        }
-        progress?.restore()
-        ok
-    } catch (stop: FinitePropagationInterrupted) {
-        if (ownsSlot) {
-            val slot = progress ?: CompactProgress().also { state.refPayload[factorId] = it }
-            slot.park(state, scan)
-        }
-        throw stop
+    val scan = newCompactScan(
+        state = state,
+        interruptible = ownsSlot || direct,
+        scanned = scanned,
+        sumLo = sumLo,
+        sumHi = sumHi,
+        loOverflow = loOverflow,
+        hiOverflow = hiOverflow,
+        productOverflow = productOverflow,
+        widest = widest,
+        enforcing = false,
+        untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE - scanned,
+    )
+    return runIndicatedCompactScan(
+        state, coeffs, vars, factorId, ownsSlot, progress, scan, indicator, effectiveOp, effectiveBound,
+        complementOverflow, cause,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun runIndicatedCompactScan(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    factorId: Int,
+    ownsSlot: Boolean,
+    progress: CompactProgress?,
+    scan: CompactScan,
+    indicator: IndicatedLinearPropagator,
+    effectiveOp: LinearOp?,
+    effectiveBound: Long,
+    complementOverflow: Boolean,
+    cause: Int,
+): Boolean = try {
+    scan.sum(state, coeffs, vars)
+    val settled = if (!scan.enforcing) {
+        scan.settleOrStartIndicatedCompact(
+            state, factorId, coeffs, indicator, effectiveOp, complementOverflow,
+        )
+    } else {
+        null
     }
+    val ok = settled ?: run {
+        val op = checkNotNull(effectiveOp)
+        scan.enforce(
+            state, coeffs, vars,
+            lower = effectiveBound, upper = effectiveBound,
+            hasLower = op != LinearOp.LE,
+            hasUpper = op != LinearOp.GE,
+            excludesPoint = op == LinearOp.NE,
+            extraLit = cause, includeExtraLit = true, factorId = factorId, termIndex = null,
+        )
+    }
+    progress?.restore()
+    ok
+} catch (stop: FinitePropagationInterrupted) {
+    if (ownsSlot) {
+        val slot = progress ?: CompactProgress(state).also { state.refPayload[factorId] = it }
+        slot.park(state, scan)
+    }
+    throw stop
+}
+
+@Suppress("LongParameterList", "ReturnCount")
+private fun enforceCompactFast(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+    resumable: Boolean,
+    isIndicated: Boolean,
+    sumLo: Long,
+    sumHi: Long,
+    widest: ULong,
+): Boolean {
+    val n = vars.size
+    val maxTermWidth = widest.toLong()
+    if (excludesPoint) {
+        if (sumLo == upper && sumHi == lower) return false
+        if ((upper !in sumLo..sumHi ||
+                (maxTermWidth >= 0L && (subOverflows(sumHi, sumLo) || sumHi - sumLo > maxTermWidth))) &&
+            state.workLimit - state.work >= n
+        ) {
+            state.work += n
+            return true
+        }
+        return finishEnforceFromScan(
+            state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = true,
+            extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+            scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
+        )
+    }
+    if ((hasUpper && sumLo > upper) || (hasLower && sumHi < lower)) return false
+    if (maxTermWidth >= 0L) {
+        val loSlackCoversTerms = !hasUpper || (!subOverflows(upper, sumLo) && upper - sumLo >= maxTermWidth)
+        val hiSlackCoversTerms = !hasLower || (!subOverflows(sumHi, lower) && sumHi - lower >= maxTermWidth)
+        if (loSlackCoversTerms && hiSlackCoversTerms) {
+            if (state.workLimit - state.work >= n) {
+                state.work += n
+                return true
+            }
+            return finishEnforceFromScan(
+                state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = false,
+                extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+                scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
+            )
+        }
+    }
+    if (state.workLimit == Long.MAX_VALUE && n <= HALF_PREPARATION_BATCH) {
+        return tightenLinearTerms(
+            state, coeffs, vars, lower, upper, hasLower, hasUpper, sumLo, sumHi,
+            extraLit, includeExtraLit, factorId, termIndex, scan = null,
+        )
+    }
+    return finishEnforceFromScan(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint = false,
+        extraLit, includeExtraLit, factorId, termIndex, resumable, isIndicated,
+        scanned = n, sumLo, sumHi, widest, loOverflow = false, hiOverflow = false, productOverflow = false,
+    )
+}
+
+@Suppress("LongParameterList")
+private fun finishEnforceFromScan(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    lower: Long,
+    upper: Long,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    excludesPoint: Boolean,
+    extraLit: Int,
+    includeExtraLit: Boolean,
+    factorId: Int,
+    termIndex: IntArray?,
+    resumable: Boolean,
+    isIndicated: Boolean,
+    scanned: Int,
+    sumLo: Long,
+    sumHi: Long,
+    widest: ULong,
+    loOverflow: Boolean,
+    hiOverflow: Boolean,
+    productOverflow: Boolean,
+): Boolean {
+    val owner = if (factorId in 0 until state.totalFactorCount) state.factorAt(factorId) else null
+    val ownsSlot = if (isIndicated) {
+        resumable && owner is IndicatedLinearPropagator
+    } else {
+        owner is LinearPropagator || owner is LinearIntervalPropagator
+    }
+    val progress = if (ownsSlot) state.refPayload[factorId] as? CompactProgress else null
+    val direct = factorId < 0 && state.currentFactor < 0
+    val scan = newCompactScan(
+        state = state,
+        interruptible = ownsSlot || direct,
+        scanned = scanned,
+        sumLo = sumLo,
+        sumHi = sumHi,
+        loOverflow = loOverflow,
+        hiOverflow = hiOverflow,
+        productOverflow = productOverflow,
+        widest = widest,
+        enforcing = isIndicated,
+        untilPoll = PROPAGATION_PREPARATION_BATCH_SIZE - scanned,
+    )
+    return runIntervalCompactScan(
+        state, coeffs, vars, lower, upper, hasLower, hasUpper, excludesPoint,
+        extraLit, includeExtraLit, factorId, termIndex, ownsSlot, progress, scan,
+    )
 }
 
 @Suppress("LongParameterList")
@@ -778,10 +1230,11 @@ private fun CompactScan.settleOrStartIndicatedCompact(
     effectiveOp: LinearOp?,
     complementOverflow: Boolean,
 ): Boolean? {
-    val range = if (productOverflow || loOverflow || hiOverflow) null else this
-    val decided = indicator.settleCompact(state, factorId, coeffs, range)
+    val hasRange = !productOverflow && !loOverflow && !hiOverflow
+    val decided = indicator.settleCompact(state, factorId, coeffs, hasRange, sumLo, sumHi, scan = this)
     return when {
-        decided != null -> decided
+        decided == SETTLE_TRUE -> true
+        decided == SETTLE_FALSE -> false
         effectiveOp == null -> true
         complementOverflow -> false
         else -> {
