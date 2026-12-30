@@ -5,10 +5,6 @@ import com.eignex.klause.backtrack.lp.lbTreeSearch
 import com.eignex.klause.backtrack.lp.lpBranchPick
 import com.eignex.klause.backtrack.lp.lpFeasibilityPump
 import com.eignex.klause.backtrack.lp.lpRoundingProbe
-import com.eignex.klause.backtrack.lp.orderRootValues
-import com.eignex.klause.backtrack.lp.pickRootComponent
-import com.eignex.klause.backtrack.lp.prepareRootComponentOrder
-import com.eignex.klause.backtrack.lp.prepareRootComponentTrial
 import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.engine.GapBoundedSearch
@@ -344,7 +340,6 @@ internal class ResumableMinimize(
         get() = rootStage == RootStage.LayoutPending || rootStage == RootStage.RoundingPending
 
     private var rootRoundingAttempted = false
-    private var restartRootTargetsPending = false
     private var treeBudgetExhausted = false
     private val pooledIncumbents = params.pooledIncumbents?.let { IncumbentSubscription(it) }
     private val traversal by lazy(LazyThreadSafetyMode.NONE) { OptimizationTraversalPolicy() }
@@ -757,12 +752,10 @@ internal class ResumableMinimize(
         rootStage = RootStage.Unopened
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
-        restartRootTargetsPending = false
         lpEngine.discardRootLayoutPreparation()
         lpEngine.resetRootBoundSearch()
         lpEngine.rootRoundingWarmStart = null
         lpEngine.rootRoundingInterrupted = false
-        lpEngine.clearRootPrimalTargets()
         treeBudgetExhausted = false
         incumbents = minimizingSampleExchange(problem, params.toleranceCheck)
         objVarBest = null
@@ -1354,10 +1347,9 @@ internal class ResumableMinimize(
         prepareRootLayout(if (pausable) params.cancellation else ExecutionControl.Never)
         if (rootStage == RootStage.LayoutPending) return null
         val rootToken = rootLpBudget()
-        val admissionStarted = if (lpEngine.lpRelaxer != null || lpEngine.retainedRootEnabled) {
+        val admissionStarted = if (lpEngine.lpRelaxer != null) {
             TimeSource.Monotonic.markNow()
-        } else
-            null
+        } else null
         var admissionOutcome = "DUTY_SKIPPED"
         if (rootLpDutyCycle.allows(lpEngine.totalSolveWork())) {
             val before = lpEngine.totalSolveWork()
@@ -1434,7 +1426,6 @@ internal class ResumableMinimize(
             return null
         }
         if (handoffRootBound()) return null
-        if (handoffRootTargets(rootToken)) return null
         var installed: MinimizeResult.WithSample? = null
 
         // A rounding is a leaf of this arm's propagation; the first one to improve the incumbent stops the heuristic.
@@ -1466,7 +1457,7 @@ internal class ResumableMinimize(
 
     private fun handoffRootBound(afterQuery: Boolean = false): Boolean {
         val plan = lpEngine.params.lpPlan
-        if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 || plan.componentOwnership ||
+        if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 ||
             plan.lbTreeSearch || !lpEngine.ordinaryRootHandoffActive ||
             !lpEngine.rootRoundingQueryPaused || lpEngine.measuredRootLowerBound == null
         ) return false
@@ -1483,29 +1474,6 @@ internal class ResumableMinimize(
         rootStage = RootStage.Complete
         lpEngine.handoffRootBoundSearch()
         sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "BOUND_SEARCH_HANDOFF", 0L)
-        return true
-    }
-    private fun handoffRootTargets(rootToken: ExecutionControl): Boolean {
-        val plan = lpEngine.params.lpPlan
-        if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 ||
-            !plan.branching || plan.lbTreeSearch || !lpEngine.retainedRootEnabled
-        ) return false
-        val pending = lpEngine.rootRoundingWarmStart ?: return false
-        if (pending.primal == null) {
-            lpEngine.retainRootPartialPrimalGuidance(pending.relaxation, rootToken)
-        }
-        val guide = lpEngine.rootRoundingWarmStart ?: return false
-        if (guide.primal == null || rootToken()) return false
-        if (lpEngine.rootPrimalTargets?.coordinates !== guide.primal &&
-            !lpEngine.retainRootPrimalTargets(rootToken)
-        )
-            return false
-        if (lpEngine.prepareRootComponentTrial(objective, rootToken)) return false
-        if (rootToken()) return false
-        rootStage = RootStage.Complete
-        lpEngine.rootRoundingInterrupted = false
-        lpEngine.rootRoundingWarmStart = null
-        sink.lp.observePrimalPhase("PRIMAL_CP_GUIDANCE", "SEARCH_HANDOFF", 0L)
         return true
     }
 
@@ -1573,25 +1541,16 @@ internal class ResumableMinimize(
 
         override fun onRestart() {
             lpHints?.resetHistory()
-            restartRootTargetsPending = incumbents.current() == null &&
-                lpEngine.rootPrimalTargets?.components?.offered == true
-            lpEngine.restartRootPrimalTargets()
         }
 
-        override fun pick(session: PropagationSession): VarRef? {
-            if (incumbents.current() == null) {
-                lpEngine.pickRootComponent(session, params.cancellation)?.let { return it }
-            }
-            return lpEngine.lpBranchPick(session, lpHints, solver.tuning)
-        }
+        override fun pick(session: PropagationSession): VarRef? =
+            lpEngine.lpBranchPick(session, lpHints, solver.tuning)
 
         override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
             lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
 
-        override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> {
-            val rooted = lpEngine.orderRootValues(variable, values)
-            return lpHints?.order(variable, rooted) ?: rooted
-        }
+        override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> =
+            lpHints?.order(variable, values) ?: values
 
         override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> =
             lpHints?.orderCheckedHistory(lpEngine, variable, alternatives) ?: alternatives
@@ -1628,18 +1587,7 @@ internal class ResumableMinimize(
             val gapCutoff = lpBound < effectiveBound
             lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
             lpHints?.beginNode(context.decisionLevel, lpBound)
-            if (restartRootTargetsPending && context.decisionLevel == 0 && incumbents.current() == null) {
-                restartRootTargetsPending = false
-                lpEngine.refreshRootPrimalTargets(session, params.cancellation)
-            }
-            val noIncumbent = incumbents.current() == null
-            val deferSimplex = noIncumbent &&
-                lpEngine.prepareRootComponentOrder(session, params.cancellation) != null
-            if (deferSimplex) {
-                sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ORDER", "NODE_QUERY_DEFERRED", 0L)
-            }
-            val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1,
-                singleObj?.ascending ?: true, deferSimplex = deferSimplex)
+            val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1, singleObj?.ascending ?: true)
             lpEngine.fixingCutoff = Double.NaN
             lpHints?.finishNode()
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on

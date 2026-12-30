@@ -18,7 +18,6 @@ import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpNumericalDirectionalBounds
 import com.eignex.klause.lp.engine.LpPricingOptions
-import com.eignex.klause.lp.engine.LpPrimalGuidance
 import com.eignex.klause.lp.engine.LpProbeDirections
 import com.eignex.klause.lp.engine.LpProbeMetrics
 import com.eignex.klause.lp.engine.LpScopedMetrics
@@ -146,8 +145,6 @@ internal class LpPropagator(
     val state: LpExactState? get() = owner?.state
     val metrics: LpScopedMetrics? get() = owner?.metrics
     val floatTermination get() = owner?.lastFloatTermination
-
-    val primalGuidanceState: String get() = withOwner { it.primalGuidanceState } ?: "ABSENT_OWNER"
 
     fun boundPremise(witness: Long): SearchAtomPremise = witnesses[witness] ?: SearchAtomPremise.Unavailable
 
@@ -493,9 +490,6 @@ internal class LpPropagator(
             current.prepare(token, workAllowance)
         }
     } == true
-
-    fun partialPrimalGuidance(token: ExecutionControl): LpPrimalGuidance? =
-        withOwner { it.partialPrimalGuidance(token) }
 
     fun solveFloat(
         warm: Basis? = null,

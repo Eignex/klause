@@ -4,8 +4,6 @@ import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisRepairStop
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.saturatedAdd
 import com.eignex.klause.simplex.basis.BasisRepair as SolverBasisRepair
 
 internal data class BasisBoundState(val hasLower: Boolean, val hasUpper: Boolean, val fixed: Boolean) {
@@ -30,14 +28,6 @@ internal class EngineBasisState(
     val ownerUnitRows: IntArray get() = storedOwnerUnitRows.copyOf()
 }
 
-internal enum class ExactBasisRankEvidence {
-    UNAVAILABLE,
-    RESOURCE_DECLINED,
-    CANCELLED,
-    SINGULAR,
-    NONSINGULAR,
-}
-
 internal enum class BasisRepairDecline {
     CANCELLED,
     UNSUPPORTED,
@@ -47,94 +37,35 @@ internal enum class BasisRepairDecline {
     LOGICAL_FALLBACK_FAILED,
 }
 
-internal data class BasisRepairMetrics(
-    val attempts: Long = 0,
-    val successes: Long = 0,
-    val repairedUnitSuccesses: Long = 0,
-    val logicalFallbacks: Long = 0,
-    val logicalFallbackSuccesses: Long = 0,
-    val logicalFallbackFailures: Long = 0,
-    val avoidedLogicalRebuilds: Long = 0,
-    val declines: Map<BasisRepairDecline, Long> = emptyMap(),
-    val rankEvidence: Map<ExactBasisRankEvidence, Long> = emptyMap(),
-)
-
 internal sealed interface BasisRecoveryResult {
-    val rankEvidence: ExactBasisRankEvidence
+    class Recovered(val state: EngineBasisState, val repaired: Boolean) : BasisRecoveryResult
 
-    class Recovered(
-        val state: EngineBasisState,
-        val repaired: Boolean,
-        override val rankEvidence: ExactBasisRankEvidence,
-    ) : BasisRecoveryResult
-
-    class Failed(val decline: BasisRepairDecline, override val rankEvidence: ExactBasisRankEvidence) :
-        BasisRecoveryResult
+    class Failed(val decline: BasisRepairDecline) : BasisRecoveryResult
 }
 
-internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits = ExactRankLimits()) {
-    private var attempts = 0L
-    private var successes = 0L
-    private var repairedUnitSuccesses = 0L
-    private var logicalFallbacks = 0L
-    private var logicalFallbackSuccesses = 0L
-    private var logicalFallbackFailures = 0L
-    private var avoidedLogicalRebuilds = 0L
-    private val declines = mutableMapOf<BasisRepairDecline, Long>()
-    private val rankEvidence = mutableMapOf<ExactBasisRankEvidence, Long>()
-
-    val metrics: BasisRepairMetrics
-        get() = BasisRepairMetrics(
-            attempts,
-            successes,
-            repairedUnitSuccesses,
-            logicalFallbacks,
-            logicalFallbackSuccesses,
-            logicalFallbackFailures,
-            avoidedLogicalRebuilds,
-            declines.toMap(),
-            rankEvidence.toMap(),
-        )
-
+internal class EngineBasisRepairer {
     fun recover(
         solver: BasisSolver,
         requested: IntArray,
         structuralColumns: Int,
         bounds: Array<BasisBoundState>,
         statuses: Array<VarStatus>,
-        exactModel: LpModel?,
         cancellation: ExecutionControl = ExecutionControl.Never,
         control: BasisRepairControl = BasisRepairControl(cancellation),
-        numericalMode: Boolean = false,
     ): BasisRecoveryResult {
-        attempts = saturatedAdd(attempts, 1L)
-        val evidence = if (numericalMode) {
-            ExactBasisRankEvidence.UNAVAILABLE
-        } else {
-            exactBasisRankEvidence(exactModel, requested, exactRankLimits, cancellation)
-        }
-        rankEvidence[evidence] = saturatedAdd(rankEvidence[evidence] ?: 0L, 1L)
-        if (evidence == ExactBasisRankEvidence.RESOURCE_DECLINED) recordDecline(BasisRepairDecline.RESOURCE_DECLINED)
-        if (evidence == ExactBasisRankEvidence.CANCELLED || cancellation()) {
-            return failed(BasisRepairDecline.CANCELLED, evidence)
-        }
-        if (!control.check()) return stopped(control, evidence)
-        fun repairDeclined(decline: BasisRepairDecline): BasisRecoveryResult =
-            fallback(solver, structuralColumns, bounds, statuses, evidence, decline, control)
+        if (cancellation()) return BasisRecoveryResult.Failed(BasisRepairDecline.CANCELLED)
+        if (!control.check()) return stopped(control)
         val repaired = try {
             control.measure(solver) { solver.refactorizeRepairing(requested, control) }
         } catch (failure: ArithmeticException) {
             if (control.callbackFailure === failure) throw failure
-            return repairDeclined(BasisRepairDecline.NUMERICAL_FAILURE)
+            return fallback(solver, structuralColumns, bounds, statuses, control)
         }
-        if (!control.check()) return stopped(control, evidence)
-        if (repaired == null) return repairDeclined(BasisRepairDecline.UNSUPPORTED)
+        if (!control.check()) return stopped(control)
+        if (repaired == null) return fallback(solver, structuralColumns, bounds, statuses, control)
         val candidate = decodeBasisRepair(repaired, structuralColumns, bounds, statuses)
-            ?: return repairDeclined(BasisRepairDecline.INVALID_REPAIR)
-        successes = saturatedAdd(successes, 1L)
-        avoidedLogicalRebuilds = saturatedAdd(avoidedLogicalRebuilds, 1L)
-        if (repaired.repaired) repairedUnitSuccesses = saturatedAdd(repairedUnitSuccesses, 1L)
-        return BasisRecoveryResult.Recovered(candidate, repaired = true, evidence)
+            ?: return fallback(solver, structuralColumns, bounds, statuses, control)
+        return BasisRecoveryResult.Recovered(candidate, repaired = true)
     }
 
     private fun fallback(
@@ -142,21 +73,14 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
         structuralColumns: Int,
         bounds: Array<BasisBoundState>,
         statuses: Array<VarStatus>,
-        evidence: ExactBasisRankEvidence,
-        repairDecline: BasisRepairDecline,
         control: BasisRepairControl,
     ): BasisRecoveryResult {
-        recordDecline(repairDecline)
-        if (!control.check()) return stopped(control, evidence)
-        logicalFallbacks = saturatedAdd(logicalFallbacks, 1L)
+        if (!control.check()) return stopped(control)
         val logicals = IntArray(bounds.size - structuralColumns) { structuralColumns + it }
         val state = normalizeBasisState(logicals, bounds, statuses)
-            ?: run {
-                logicalFallbackFailures = saturatedAdd(logicalFallbackFailures, 1L)
-                return failed(BasisRepairDecline.LOGICAL_FALLBACK_FAILED, evidence)
-            }
+            ?: return BasisRecoveryResult.Failed(BasisRepairDecline.LOGICAL_FALLBACK_FAILED)
         control.charge(logicals.size.toLong())
-        if (!control.check()) return stopped(control, evidence)
+        if (!control.check()) return stopped(control)
         val factorized = try {
             control.measure(solver) { solver.refactorize(logicals) }
         } catch (failure: ArithmeticException) {
@@ -165,15 +89,11 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
         }
         val admitted = control.check()
         if (!factorized || !admitted) {
-            logicalFallbackFailures = saturatedAdd(logicalFallbackFailures, 1L)
-            return failed(
+            return BasisRecoveryResult.Failed(
                 if (!admitted) stopDecline(control) else BasisRepairDecline.LOGICAL_FALLBACK_FAILED,
-                evidence,
             )
         }
-        successes = saturatedAdd(successes, 1L)
-        logicalFallbackSuccesses = saturatedAdd(logicalFallbackSuccesses, 1L)
-        return BasisRecoveryResult.Recovered(state, repaired = false, evidence)
+        return BasisRecoveryResult.Recovered(state, repaired = false)
     }
 
     private fun stopDecline(control: BasisRepairControl): BasisRepairDecline =
@@ -183,17 +103,8 @@ internal class EngineBasisRepairer(private val exactRankLimits: ExactRankLimits 
             BasisRepairDecline.RESOURCE_DECLINED
         }
 
-    private fun stopped(control: BasisRepairControl, evidence: ExactBasisRankEvidence): BasisRecoveryResult.Failed =
-        failed(stopDecline(control), evidence)
-
-    private fun failed(decline: BasisRepairDecline, evidence: ExactBasisRankEvidence): BasisRecoveryResult.Failed {
-        recordDecline(decline)
-        return BasisRecoveryResult.Failed(decline, evidence)
-    }
-
-    private fun recordDecline(decline: BasisRepairDecline) {
-        declines[decline] = saturatedAdd(declines[decline] ?: 0L, 1L)
-    }
+    private fun stopped(control: BasisRepairControl): BasisRecoveryResult.Failed =
+        BasisRecoveryResult.Failed(stopDecline(control))
 }
 
 internal fun decodeBasisRepair(
@@ -269,112 +180,3 @@ internal fun LpModel.basisBoundStates(numericalMode: Boolean = false): Array<Bas
             exact?.fixed ?: fixed(column),
         )
     }
-
-internal data class ExactRankLimits(
-    val maxDimension: Int = 16,
-    val maxUpdates: Int = 4096,
-    val maxInputDigits: Int = 4096,
-    val maxIntermediateDigits: Int = 4096,
-) {
-    init {
-        require(maxDimension >= 0 && maxUpdates >= 0 && maxInputDigits >= 0 && maxIntermediateDigits >= 0)
-    }
-}
-
-internal fun exactBasisRankEvidence(
-    model: LpModel?,
-    headings: IntArray,
-    limits: ExactRankLimits = ExactRankLimits(),
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): ExactBasisRankEvidence {
-    model ?: return ExactBasisRankEvidence.UNAVAILABLE
-    if (model.exactState == null || headings.size != model.m || headings.any { it !in 0 until model.numVars }) {
-        return ExactBasisRankEvidence.UNAVAILABLE
-    }
-    if (model.m > limits.maxDimension) return ExactBasisRankEvidence.RESOURCE_DECLINED
-    val matrix = Array(model.m) { Array(model.m) { BigFraction.ZERO } }
-    var inputDigits = 0
-    for (column in headings.indices) {
-        if (cancellation()) return ExactBasisRankEvidence.CANCELLED
-        model.forEachRationalColumn(headings[column]) { row, value ->
-            matrix[row][column] = value
-            inputDigits = boundedAdd(inputDigits, fractionDigits(value), limits.maxInputDigits + 1)
-        }
-        if (inputDigits > limits.maxInputDigits) return ExactBasisRankEvidence.RESOURCE_DECLINED
-    }
-    var updates = 0
-    for (column in matrix.indices) {
-        if (cancellation()) return ExactBasisRankEvidence.CANCELLED
-        var pivot = -1
-        for (row in column until matrix.size) {
-            if (++updates > limits.maxUpdates) return ExactBasisRankEvidence.RESOURCE_DECLINED
-            if (!matrix[row][column].isZero) {
-                pivot = row
-                break
-            }
-        }
-        if (pivot == -1) return ExactBasisRankEvidence.SINGULAR
-        if (pivot != column) {
-            val swap = matrix[pivot]
-            matrix[pivot] = matrix[column]
-            matrix[column] = swap
-        }
-        for (row in column + 1 until matrix.size) {
-            if (cancellation()) return ExactBasisRankEvidence.CANCELLED
-            if (matrix[row][column].isZero) continue
-            val factor = safeDivide(matrix[row][column], matrix[column][column], limits)
-                ?: return ExactBasisRankEvidence.RESOURCE_DECLINED
-            for (entry in column until matrix.size) {
-                if (++updates > limits.maxUpdates) return ExactBasisRankEvidence.RESOURCE_DECLINED
-                if (updates % 32 == 0 && cancellation()) return ExactBasisRankEvidence.CANCELLED
-                val product = safeMultiply(factor, matrix[column][entry], limits)
-                    ?: return ExactBasisRankEvidence.RESOURCE_DECLINED
-                matrix[row][entry] = safeSubtract(matrix[row][entry], product, limits)
-                    ?: return ExactBasisRankEvidence.RESOURCE_DECLINED
-            }
-        }
-    }
-    return ExactBasisRankEvidence.NONSINGULAR
-}
-
-private fun safeDivide(left: BigFraction, right: BigFraction, limits: ExactRankLimits): BigFraction? {
-    if (right.isZero || !withinProductDigits(left.num.toString(), right.den.toString(), limits) ||
-        !withinProductDigits(left.den.toString(), right.num.toString(), limits)
-    ) {
-        return null
-    }
-    return left * right.reciprocal()
-}
-
-private fun safeMultiply(left: BigFraction, right: BigFraction, limits: ExactRankLimits): BigFraction? {
-    if (!withinProductDigits(left.num.toString(), right.num.toString(), limits) ||
-        !withinProductDigits(left.den.toString(), right.den.toString(), limits)
-    ) {
-        return null
-    }
-    return left * right
-}
-
-private fun safeSubtract(left: BigFraction, right: BigFraction, limits: ExactRankLimits): BigFraction? {
-    val leftNum = decimalDigits(left.num.toString())
-    val rightNum = decimalDigits(right.num.toString())
-    val leftDen = decimalDigits(left.den.toString())
-    val rightDen = decimalDigits(right.den.toString())
-    if (leftNum + rightDen + 1 > limits.maxIntermediateDigits ||
-        rightNum + leftDen + 1 > limits.maxIntermediateDigits ||
-        leftDen + rightDen > limits.maxIntermediateDigits
-    ) {
-        return null
-    }
-    return left - right
-}
-
-private fun withinProductDigits(left: String, right: String, limits: ExactRankLimits): Boolean =
-    decimalDigits(left) + decimalDigits(right) <= limits.maxIntermediateDigits
-
-private fun fractionDigits(value: BigFraction): Int =
-    boundedAdd(decimalDigits(value.num.toString()), decimalDigits(value.den.toString()), Int.MAX_VALUE)
-
-private fun decimalDigits(value: String): Int = value.length - if (value.startsWith('-')) 1 else 0
-
-private fun boundedAdd(left: Int, right: Int, cap: Int): Int = if (left > cap - right) cap else left + right

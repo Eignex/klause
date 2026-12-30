@@ -295,66 +295,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `completed component points supply fresh guidance without resolving`() {
-        val builder = LpBuilder()
-        repeat(3) { builder.addVar(0L, 5L, cost = 1L) }
-        builder.addRow(intArrayOf(0), longArrayOf(1L), Relation.GE, 2L)
-        builder.addRow(intArrayOf(1), longArrayOf(2L), Relation.GE, 1L)
-        builder.addRow(intArrayOf(2), longArrayOf(2L), Relation.GE, 1L)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        val factory = RecordingLpEngineFactory()
-        state.componentOwner(factory).use { owner ->
-            val point = assertNotNull(owner.resolveBounds())
-            val queries = factory.floatAllowances.size
-
-            val guide = assertNotNull(owner.partialPrimalGuidance())
-
-            assertTrue(guide.known.all { it })
-            assertEquals(point.primal.toList(), guide.coordinates.toList())
-            assertEquals(queries, factory.floatAllowances.size)
-        }
-    }
-
-    @Test
-    fun `fresh guidance retains returned children after parent cancellation`() {
-        for (completed in listOf(false, true)) {
-            val state = unevenComponents().authorityState()
-            var queryCancelled = false
-            var queries = 0
-            val factory = persistentEngineFactory { request ->
-                val delegate = request.production()
-                object : PersistentLpSolver by delegate {
-                    private var bounded = false
-                    override val lastTermination: LpFloatTermination?
-                        get() = if (bounded) LpFloatTermination.PIVOTS else delegate.lastTermination
-
-                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? {
-                        if (++queries == 3) queryCancelled = true
-                        val result = delegate.resolveBounds(allowance) ?: return null
-                        if (completed) return result
-                        bounded = true
-                        return FloatLpResult(result.basis, result.objective, result.duals, result.primal,
-                            pivots = result.pivots, optimal = false, exactState = result.exactState)
-                    }
-                }
-            }
-            assertIs<ComponentLpSolver>(newRetainedLpSolver(assertNotNull(state.ownerWorkingModel()),
-                ExecutionControl { queryCancelled }, factory = factory)).use { owner ->
-                assertNull(owner.resolveBounds())
-                assertEquals(LpFloatTermination.CANCELLED, owner.lastTermination)
-                assertNull(owner.partialPrimalGuidance(ExecutionControl { true }))
-
-                val guide = assertNotNull(owner.partialPrimalGuidance())
-
-                assertEquals(listOf(false, true, true), guide.known.toList())
-                assertTrue(guide.coordinates.filterIndexed { index, _ -> guide.known[index] }.all { it.isFinite() })
-                assertNull(owner.partialBoundDuals(ExecutionControl.Never))
-                assertNull(owner.exactBound())
-            }
-        }
-    }
-
-    @Test
     fun `an isolated improving direction withholds complete component points and tableaux`() {
         val state = separateCovers(2, coefficient = 2L) { addRealVar(0.0, null, cost = -1.0) }.authorityState()
         state.componentOwner().use {
@@ -442,17 +382,6 @@ class ComponentLpSolverTest {
     }
 
     @Test
-    fun `tableau component queries should share their pivot allowance`() {
-        newComponentTableauCutSolver(separateCovers(2, coefficient = 2L), iterationLimit = 1).use { owner ->
-            val result = owner.solve()
-
-            assertNull(result)
-            assertEquals(LpFloatTermination.PIVOTS, owner.lastTermination)
-            assertTrue(owner.lastPivots <= 1)
-        }
-    }
-
-    @Test
     fun `unchanged children should reuse checked bounds and charge no numerical work`() {
         val state = separateCovers(2, coefficient = 2L).authorityState()
         state.componentOwner().use {
@@ -500,8 +429,9 @@ class ComponentLpSolverTest {
 
     @Test
     fun `tableau cuts should lift only their owning rows and structural columns`() {
-        val model = separateCovers(2, coefficient = 2L)
-        newComponentTableauCutSolver(model).use { owner ->
+        val state = separateCovers(2, coefficient = 2L).authorityState()
+        val model = assertNotNull(state.ownerWorkingModel())
+        assertIs<ComponentLpSolver>(newRetainedLpSolver(model)).use { owner ->
             assertEquals(2, assertNotNull(owner.solve()).blocks)
 
             val cuts = owner.tableauCuts(TableauCutRequest(2, 0)).gomory
@@ -521,8 +451,9 @@ class ComponentLpSolverTest {
 
     @Test
     fun `component tableau cuts should read each block from its live factors`() {
-        val model = separateCovers(2, coefficient = 2L)
-        newComponentTableauCutSolver(model).use { owner ->
+        val state = separateCovers(2, coefficient = 2L).authorityState()
+        val model = assertNotNull(state.ownerWorkingModel())
+        assertIs<ComponentLpSolver>(newRetainedLpSolver(model)).use { owner ->
             val result = assertNotNull(owner.solve())
             val request = TableauCutRequest(2, 2)
             val fresh = integerTableauCuts(model, result.basis, result.primal, request)

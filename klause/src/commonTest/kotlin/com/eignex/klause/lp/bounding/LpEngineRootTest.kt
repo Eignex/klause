@@ -13,7 +13,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
-import com.eignex.klause.lp.engine.TableauCutRequest
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
@@ -79,7 +78,6 @@ class LpEngineRootTest {
             assertTrue(checkNotNull(after?.get("SOLVED")) > checkNotNull(before?.get("SOLVED")))
             assertTrue(checkNotNull(after["REUSED"]) > checkNotNull(before["REUSED"]))
             assertNull(engine.rootRoundingWarmStart)
-            assertNull(engine.rootPrimalTargets)
             assertNotNull(sink.snapshot().lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("ADMITTED"))
         }
     }
@@ -237,157 +235,6 @@ class LpEngineRootTest {
     }
 
     @Test
-    fun `a restored root refreshes expired preferences without another lp query`() {
-        val problem = Problem(0, 6, Array(6) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(4, 5), LinearOp.GE, 1),
-        )).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(6) { 2L })
-        val factory = RecordingLpEngineFactory()
-        LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("refreshed-root-preferences"),
-            LpSolveContext(factory)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            val shared = engine.initializedSearch(cp)
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            assertTrue(engine.retainRootPrimalTargets(ExecutionControl.Never))
-            engine.rootRoundingWarmStart = null
-            val expired = assertNotNull(engine.rootPrimalTargets)
-            shared.push(SearchDecision.IntAtLeast(0, 1L))
-            shared.restart()
-            engine.clearRootPrimalTargets()
-            val queries = factory.floatAllowances.size
-            val before = engine.totalSolveWork()
-
-            val refreshed = engine.refreshRootPrimalTargets(cp.session, ExecutionControl.Never)
-
-            assertTrue(refreshed)
-            assertFalse(expired === engine.rootPrimalTargets)
-            assertNull(engine.rootRoundingWarmStart)
-            assertEquals(queries, factory.floatAllowances.size)
-            assertTrue(engine.totalSolveWork() > before)
-        }
-    }
-
-    @Test
-    fun `root preference refresh declines live search restrictions`() {
-        val problem = boundedLpEngineProblem().bake()
-        val factory = RecordingLpEngineFactory()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, probe = true, componentOwnership = true,
-                rootCutHarvest = false)), SolveStatsSink("nested-root-preference-refresh"),
-            LpSolveContext(factory)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            val shared = engine.initializedSearch(cp)
-            engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            engine.rootRoundingWarmStart = null
-            shared.push(SearchDecision.IntAtLeast(0, 1L))
-            val before = engine.totalSolveWork()
-            val queries = factory.floatAllowances.size
-
-            val refreshed = engine.refreshRootPrimalTargets(cp.session, ExecutionControl.Never)
-
-            assertFalse(refreshed)
-            assertNull(engine.rootPrimalTargets)
-            assertEquals(before, engine.totalSolveWork())
-            assertEquals(queries, factory.floatAllowances.size)
-        }
-    }
-
-    @Test
-    fun `invocation boundaries pause root layout without cancelling its lifetime`() {
-        val problem = boundedLpEngineProblem().bake()
-        var current: LpEngine? = null
-        var sliceStart = Long.MAX_VALUE
-        val invocation = ExecutionControl { (current?.totalSolveWork() ?: 0L) > sliceStart }
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), cancellation = invocation),
-            SolveStatsSink("root-layout-invocation-boundary"),
-            projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
-            current = engine
-            val before = engine.totalSolveWork()
-            sliceStart = before
-
-            val readyInFirstSlice = engine.prepareRootLayout(ExecutionControl.Never, invocation)
-            val paid = engine.totalSolveWork()
-            sliceStart = Long.MAX_VALUE
-            val ready = engine.prepareRootLayout(ExecutionControl.Never, invocation)
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-            assertFalse(readyInFirstSlice)
-            assertTrue(paid > before)
-            assertTrue(ready)
-            assertEquals(3.0, bound)
-        }
-    }
-
-    @Test
-    fun `root layout resumption does not renew spent construction work`() {
-        LpEngine(boundedLpEngineProblem(), LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true, rootMaxWork = 1L,
-                probe = false, rootCutHarvest = false)), SolveStatsSink("spent-root-layout")).use { engine ->
-            engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never)
-            val spent = engine.totalSolveWork()
-
-            engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never)
-            val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-
-            assertTrue(spent > 0L)
-            assertEquals(spent, engine.totalSolveWork())
-            assertTrue(bound.isNaN())
-        }
-    }
-
-    @Test
-    fun `root query cancellation preserves completed preparation for node queries`() {
-        val problem = boundedLpEngineProblem().bake()
-        var rootPolls = 0
-        val rootToken = ExecutionControl { rootPolls++ > 0 }
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)), SolveStatsSink("retained-root-preparation"),
-            projections = FactorProjectionProviders.Default.prepare(problem)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            engine.initializedSearch(cp)
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-
-            val root = engine.rootLpRelaxationBound(relaxer, emptyList(), rootToken)
-            val node = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
-            val bound = assertNotNull(engine.solveNode(node.model, null, ExecutionControl.Never)?.second).objective
-
-            assertTrue(root.isNaN())
-            assertEquals(3.0, bound)
-        }
-    }
-
-    @Test
-    fun `source root bounds exclude live search restrictions`() {
-        val problem = boundedLpEngineProblem()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)),
-            SolveStatsSink("unconditional-source-root")).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            val shared = engine.initializedSearch(cp)
-            assertTrue(engine.prepareRootLayout(ExecutionControl.Never, ExecutionControl.Never))
-            shared.push(SearchDecision.IntAtLeast(0, 1L))
-
-            val root = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
-            val child = assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), cp.session))
-            val childBound = assertNotNull(engine.solveNode(child.model, null,
-                ExecutionControl.Never)?.second).objective
-
-            assertEquals(3.0, root)
-            assertEquals(4.0, childBound)
-        }
-    }
-
-    @Test
     fun `source root bounds accept noncompact exact rows`() {
         val coefficient = BigFraction.ofLong(Long.MAX_VALUE) + BigFraction.ONE
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, (0 until 2).map { block ->
@@ -395,8 +242,7 @@ class LpEngineRootTest {
                 listOf(coefficient, coefficient + BigFraction.ONE), LinearOp.GE, coefficient)
         })
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(4) { 1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false)),
             SolveStatsSink("noncompact-source-root")).use { engine ->
 
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
@@ -415,8 +261,7 @@ class LpEngineRootTest {
         val objective = LinearObjective(intCoefficients = LongArray(4) { 1L })
         assertNotNull(CpToLpRelaxation(problem, objective).build(RootDomains(problem)).model.doubleView)
         LpEngine(problem, objective,
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false)),
             SolveStatsSink("exact-retained-layout")).use { engine ->
 
             val relaxation = engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), PropagationSession(problem))
@@ -457,93 +302,12 @@ class LpEngineRootTest {
         val problem = source.withFactors(source.factors +
             Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1))
         LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false)),
+            LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false)),
             SolveStatsSink("root-layout-propagation")).use { engine ->
 
             val bound = engine.rootLpRelaxationBound(assertNotNull(engine.lpRelaxer), emptyList())
 
             assertEquals(4.0, bound)
-        }
-    }
-
-    @Test
-    fun `fixed root installation completes under its preparation token after slice expiry`() {
-        val problem = boundedLpEngineProblem().bake()
-        val factory = RecordingLpEngineFactory()
-        var sliceStopped = false
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), cancellation = ExecutionControl { sliceStopped },
-                solveBudgetMillis = 30_000L),
-            SolveStatsSink("root-installation-token"), LpSolveContext(factory)).use { engine ->
-            val base = assertNotNull(engine.lpRelaxer).build(RootDomains(problem))
-            sliceStopped = true
-            val installed = assertNotNull(engine.cpAdapter.sourceRootRelaxation(base, ExecutionControl.Never))
-            assertTrue(engine.propagator.prepare(ExecutionControl.Never, 100_000L))
-            val prepared = factory.calls.size
-            assertTrue(prepared > 0)
-            sliceStopped = false
-
-            val result = assertNotNull(engine.solveNode(installed.model, null, ExecutionControl.Never)?.second)
-
-            assertEquals(3.0, result.objective)
-            assertEquals(prepared, factory.calls.size)
-        }
-    }
-
-    @Test
-    fun `ordinary component roots honor an empty cut selection from a nonempty pool`() {
-        val problem = boundedLpEngineProblem()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(3) { 2L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
-            SolveStatsSink("ordinary-root-cut-selection")).use { engine ->
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            val base = relaxer.build(PropagationSession(problem))
-            val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->
-                assertNotNull(simplex.solve())
-                simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.first()
-            }
-            assertTrue(engine.cutPool.add(cut, base))
-            assertEquals(1, engine.lpGlobalCuts.size)
-            assertEquals(4.0, engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts))
-
-            val bound = engine.rootLpRelaxationBound(relaxer, emptyList())
-
-            assertEquals(3.0, bound)
-        }
-    }
-
-    @Test
-    fun `ordinary component roots retain global cuts for later node queries`() {
-        val problem = Problem(0, 4, Array(4) { IntDomain(0, 5) }, listOf(
-            Linear(intArrayOf(2, 2), intArrayOf(0, 1), LinearOp.LE, 3),
-            Linear(intArrayOf(2, 2), intArrayOf(2, 3), LinearOp.LE, 3),
-        ))
-        val factory = RecordingLpEngineFactory()
-        LpEngine(problem, LinearObjective(intCoefficients = LongArray(4) { -1L }),
-            LpParams(lpPlan = LpPlan(bounding = true, componentOwnership = true,
-                probe = false, rootCutHarvest = false), solveBudgetMillis = 30_000L),
-            SolveStatsSink("ordinary-root-cuts"), LpSolveContext(factory)).use { engine ->
-            val cp = CpSearchComponent(PropagationSession(problem))
-            engine.initializedSearch(cp)
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            val base = relaxer.build(cp.session)
-            val cut = engine.dualSimplex(base.model, ExecutionControl.Never).use { simplex ->
-                assertNotNull(simplex.solve())
-                simplex.tableauCuts(TableauCutRequest(8, 0)).gomory.first()
-            }
-            assertTrue(engine.cutPool.add(cut, base))
-            assertEquals(1, engine.lpGlobalCuts.size)
-
-            val bound = engine.rootLpRelaxationBound(relaxer, engine.lpGlobalCuts)
-            val constructed = factory.calls.size
-            val pruned = engine.pruneNode(cp.session, -1.0, -1, true)
-
-            assertEquals(-2.0, bound)
-            assertFalse(pruned)
-            assertEquals(constructed, factory.calls.size)
         }
     }
 }

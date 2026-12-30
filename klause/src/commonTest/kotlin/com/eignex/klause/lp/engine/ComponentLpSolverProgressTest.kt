@@ -6,69 +6,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ComponentLpSolverProgressTest {
-    @Test
-    fun `paused numerical children expose only their returned predecessors`() {
-        separateCovers(3, coefficient = 2L).authorityState().componentOwner().use { owner ->
-            var polls = 0
-            owner.openSolve().use { cursor ->
-                assertIs<LpSolveStep.Paused>(cursor.advance(shouldPause = {
-                    owner.lastMetrics.componentSolves >= 2 && ++polls >= 2
-                }))
-                val paid = owner.lastMetrics
-
-                val guidance = assertNotNull(owner.partialPrimalGuidance())
-
-                assertEquals(listOf(true, false, false), guidance.known.toList())
-                assertEquals(0.5, guidance.coordinates[0])
-                assertEquals(paid, owner.lastMetrics)
-            }
-        }
-    }
-
-    @Test
-    fun `partial guidance snapshots own their coordinate buffers`() {
-        unevenComponents().authorityState().componentOwner().use { owner ->
-            assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
-
-            assertGuidanceIsCopied(owner)
-        }
-    }
-
-    @Test
-    fun `cancelled partial guidance withholds coordinates`() {
-        unevenComponents().authorityState().componentOwner().use { owner ->
-            assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
-            for (stopAt in listOf(1, 4)) {
-                var polls = 0
-
-                val guide = owner.partialPrimalGuidance(ExecutionControl { ++polls >= stopAt })
-
-                assertNull(guide)
-            }
-        }
-    }
-
-    @Test
-    fun `partial guidance is withheld after a bound authority edit`() {
-        val trail = LpBoundTrail(assertNotNull(unevenComponents().authoritativeModel()))
-        trail.state.componentOwner().use { owner ->
-            assertNull(owner.resolveBounds(LpFloatAllowance(work = 0L, iterations = 2)))
-            assertNotNull(owner.partialPrimalGuidance())
-            assertTrue(trail.assertBound(1, false, ExactLpSide(ExactLpNumber.of(1L)), 7L))
-
-            assertTrue(owner.adopt(trail.state))
-
-            assertNull(owner.partialPrimalGuidance())
-        }
-    }
-
     @Test
     fun `a completed logical child withholds a point on a strict boundary`() {
         val integer = separateCovers(2, cost = 0L) { addRow(intArrayOf(), longArrayOf(), Relation.LE, 0L) }
@@ -154,18 +97,5 @@ class ComponentLpSolverProgressTest {
         assertFailsWith<IllegalStateException> { owner.resolveBounds() }
         owner.close()
         assertEquals(2, closed)
-    }
-
-    private fun assertGuidanceIsCopied(owner: ComponentLpSolver) {
-        val first = assertNotNull(owner.partialPrimalGuidance())
-        val coordinates = first.coordinates.toList()
-        val known = first.known.toList()
-        first.coordinates.fill(5.0)
-        first.known.fill(false)
-
-        val next = assertNotNull(owner.partialPrimalGuidance())
-
-        assertEquals(known, next.known.toList())
-        assertEquals(coordinates, next.coordinates.toList())
     }
 }

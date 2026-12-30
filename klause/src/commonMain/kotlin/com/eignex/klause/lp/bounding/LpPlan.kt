@@ -234,8 +234,6 @@ data class LpPlan(
     val booleanRlt: Boolean = false,
     /** Harvest globally valid cuts before search. Node separation remains independent. */
     val rootCutHarvest: Boolean = true,
-    /** Enable component-composed node hints, retained root guidance and private rounding. */
-    val componentOwnership: Boolean = false,
     /** Source-template retention and admission, independent of the enabled numerical techniques. */
     val sourcePreparation: LpSourcePreparation = LpSourcePreparation.ADMITTED,
     /** Permit completion-time separation for unary and cumulative resources within [cuts] rounds. */

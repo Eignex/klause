@@ -3,7 +3,7 @@ package com.eignex.klause.stats
 import com.eignex.klause.lp.engine.CutFamily
 import kotlin.time.TimeSource
 
-internal enum class LpCutRecipe { ORDINARY, STRUCTURAL, COMPONENT }
+internal enum class LpCutRecipe { ORDINARY, STRUCTURAL }
 
 internal class LpCutStats(private val record: (String, LpPhaseStats) -> Unit) {
     var recipe: LpRoute = LpRoute.NODE
