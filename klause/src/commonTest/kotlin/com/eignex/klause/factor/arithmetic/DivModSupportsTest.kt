@@ -125,6 +125,7 @@ class DivModSupportsTest {
         )
         val state = recordingState(problem)
         state.divModSupportCells = DIV_MOD_MAX_CACHED_CELLS
+        val cellsBefore = state.divModSupportCells
         val factor = state.factorAt(0)
         var pauses = 0
         var finished = false
@@ -142,7 +143,7 @@ class DivModSupportsTest {
         }
         assertTrue(finished)
         assertTrue(pauses > 1)
-        assertEquals(DIV_MOD_MAX_CACHED_CELLS, state.divModSupportCells)
+        assertEquals(cellsBefore, state.divModSupportCells)
         assertEquals(64L, state.intDomains[0].valueCount)
         assertTrue((0L..127L).all { (it in state.intDomains[0]) == (it % 2L == 1L) })
     }
