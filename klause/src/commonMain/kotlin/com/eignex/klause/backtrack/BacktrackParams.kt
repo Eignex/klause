@@ -216,9 +216,9 @@ data class BacktrackParams(
      */
     val objectiveLowerBoundSink: ((Double) -> Unit)? = null,
     /**
-     * Shared objective lower bound. Before each search slice the engine tightens its single ascending objective
-     * variable to `⌈supplier()⌉`, which removes no solution. `null` (default) disables it; a no-op without a
-     * single ascending objective variable.
+     * Shared objective lower bound. Before each search slice the engine converts `supplier()` through the single
+     * integer objective's coefficient and constant and tightens that variable's minimizing side, which removes no
+     * solution. `null` (default) disables it; a no-op without a single integer objective variable.
      */
     val objectiveLowerBoundSupplier: (() -> Double)? = null,
     /** Sink for each improving incumbent this worker finds, with its objective. `null` (default) disables it. */

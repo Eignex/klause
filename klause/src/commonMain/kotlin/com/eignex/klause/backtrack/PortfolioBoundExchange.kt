@@ -3,10 +3,16 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.floorDouble
-import kotlin.math.ceil
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.addExactOrNull
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.mulExactOrNull
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import kotlin.time.TimeSource
 
 // Level-0 bound exchange with sibling portfolio arms: imports a peer objective floor and globally valid variable
@@ -16,6 +22,7 @@ internal class PortfolioBoundExchange(
     private val problem: BakedProblem,
     private val session: PropagationSession,
     private val params: BacktrackParams,
+    private val objective: LinearObjective,
     private val singleObj: SingleIntObjective?,
     // The least optimality-gap cutoff a prune of this arm relied on: root facts hold only below it.
     private val gapFloor: () -> Double = { Double.POSITIVE_INFINITY },
@@ -24,21 +31,31 @@ internal class PortfolioBoundExchange(
 
     fun applySharedFloor() = params.timed(SharingChannel.Floor) {
         val supplier = params.objectiveLowerBoundSupplier ?: return@timed
-        val obj = singleObj?.takeIf { it.ascending } ?: return@timed
-        val bound = supplier()
-        if (!bound.isFinite()) return@timed
-        val floor = ceil(bound)
-        if (floor in Long.MIN_VALUE.toDouble()..Long.MAX_VALUE.toDouble()) {
-            session.implyIntAtLeast(obj.varId, floor.toLong())
+        val obj = singleObj ?: return@timed
+        if (obj.varId !in 0 until problem.numIntVars) return@timed
+        val coeff = objective.intCoefficientValues.getOrElse(obj.varId) { 0L }
+        if (coeff == 0L) return@timed
+        val bound = BigFraction.ofDouble(supplier()) ?: return@timed
+        val quotient = (bound - BigFraction.ofLong(objective.constant)) * BigFraction.ofLong(coeff).reciprocal()
+        if (coeff > 0L) {
+            val lo = quotient.ceilLongOrNull() ?: return@timed
+            if (lo > session.intDomain(obj.varId).min) session.implyIntAtLeast(obj.varId, lo)
+        } else {
+            val hi = quotient.floorLongOrNull() ?: return@timed
+            if (hi < session.intDomain(obj.varId).max) session.implyIntAtMost(obj.varId, hi)
         }
     }
 
     fun publishFloor() = params.timed(SharingChannel.Floor) {
         val sink = params.objectiveLowerBoundSink ?: return@timed
-        val obj = singleObj?.takeIf { it.ascending } ?: return@timed
-        if (session.decisionLevel != 0) return@timed
+        val obj = singleObj ?: return@timed
+        if (session.decisionLevel != 0 || obj.varId !in 0 until problem.numIntVars) return@timed
+        val coeff = objective.intCoefficientValues.getOrElse(obj.varId) { 0L }
+        if (coeff == 0L) return@timed
+        val domain = session.intDomain(obj.varId)
+        val endpoint = if (coeff > 0L) domain.min else domain.max
         // A root floor derived after a gap prune bounds only the points below that prune's cutoff.
-        val floor = minOf(session.intDomain(obj.varId).min.floorDouble(), gapFloor())
+        val floor = minOf(objectiveFloorDouble(coeff, endpoint, objective.constant), gapFloor())
         if (floor > lastPublishedFloor) {
             lastPublishedFloor = floor
             sink(floor)
@@ -92,4 +109,11 @@ internal inline fun BacktrackParams.importVarBounds(
             if (!proceed(v, false, hi, result)) return
         }
     }
+}
+
+private fun objectiveFloorDouble(coeff: Long, endpoint: Long, constant: Long): Double {
+    val compact = mulExactOrNull(coeff, endpoint)?.let { addExactOrNull(it, constant) }
+    if (compact != null) return compact.floorDouble()
+    val exact = bigIntOf(coeff) * bigIntOf(endpoint) + bigIntOf(constant)
+    return BigFraction.ofInteger(exact).floorDouble()
 }
