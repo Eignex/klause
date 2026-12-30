@@ -54,12 +54,26 @@ class NativeWatchListsTest {
         watches.append(2, moved)
         val start = watches.sourceStart(2)
         val capacity = watches.sourceCapacity(2, start)
-        val last = watches.sizeForScan(2, capacity) - 1
+        val size = watches.sizeForScan(2, capacity)
 
-        watches[2, 0] = watches.scanSplitPosting(2, last, start, capacity)
-        watches.removeLast(2)
+        watches.swapRemoveScanned(2, 0, size, capacity, watches.borrowContiguous(2))
 
         assertEquals(moved, watches.scanSplitPosting(2, 0, start, capacity))
+    }
+
+    @Test
+    fun `a scan should move the last posting across overflow pages`() {
+        for (budget in listOf(0L, Long.MAX_VALUE)) {
+            val watches = NativeWatchLists(emptyArray(), 6)
+            val entries = LongArray(33) { packNativeWatch(it, 4) }
+            for (entry in entries) watches.append(2, entry, budget)
+
+            watches.swapRemoveScanned(2, 1, watches.sizeForScan(2), 0, watches.borrowContiguous(2))
+
+            val expected = entries.copyOf(32)
+            expected[1] = entries.last()
+            assertContentEquals(expected, LongArray(watches.size(2)) { watches[2, it] })
+        }
     }
 
     @Test
