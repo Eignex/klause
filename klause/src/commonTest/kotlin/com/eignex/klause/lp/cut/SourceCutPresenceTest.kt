@@ -233,7 +233,7 @@ class SourceCutPresenceTest {
         val column = absent.colReq.indices.first { absent.colReq[it]?.toList() == listOf(0L, 2L, 1L, 2L) }
         assertEquals(0L, absent.model.upper[column])
         val literal = LpExplanation.premiseLit(absent, session, column, lowerSide = false)
-        assertEquals(session.equalityLit(0, 2), literal)
+        assertEquals(session.equalityLit(0, 2, positive = true), literal)
         assertEquals(false, session.litTruth(literal))
         val sources = assertNotNull(absent.sourceMap)
         val term = assertNotNull(sources.column(column)).expression()

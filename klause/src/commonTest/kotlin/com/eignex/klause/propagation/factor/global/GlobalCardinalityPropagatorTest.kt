@@ -313,11 +313,17 @@ class GlobalCardinalityPropagatorTest {
     fun `wide cover exclusions should cite presence before and after atom creation`() {
         val session = PropagationSession(optionalClosedCover(longArrayOf(10, 9000)))
         val state = session.explanationState
-        val early = listOf(session.equalityLit(0, 0L), session.equalityLit(0, 11L))
+        val early = listOf(
+            session.equalityLit(0, 0L, positive = true),
+            session.equalityLit(0, 11L, positive = true),
+        )
         val notPresent = Lit.make(0, false)
 
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
-        val late = listOf(session.equalityLit(0, 12L), session.equalityLit(0, 10000L))
+        val late = listOf(
+            session.equalityLit(0, 12L, positive = true),
+            session.equalityLit(0, 10000L, positive = true),
+        )
 
         for (equality in early + late) {
             assertEquals(false, session.litTruth(equality))
@@ -330,8 +336,8 @@ class GlobalCardinalityPropagatorTest {
     fun `wide cover bounds should cite presence and the missing cover values on their side`() {
         val session = PropagationSession(optionalClosedCover(longArrayOf(10, 20, 9000, 9010)))
         val state = session.explanationState
-        val missingLow = session.equalityLit(0, 10L)
-        val missingHigh = session.equalityLit(0, 9010L)
+        val missingLow = session.equalityLit(0, 10L, positive = true)
+        val missingHigh = session.equalityLit(0, 9010L, positive = true)
         val lower = state.atomVarGe(0, 20L) - 1
 
         assertIs<PropagationResult.Implied>(
@@ -348,12 +354,12 @@ class GlobalCardinalityPropagatorTest {
     @Test
     fun `undo should restore wide cover exclusions for an absent sibling`() {
         val session = PropagationSession(optionalClosedCover(longArrayOf(9000, 10)))
-        val early = session.equalityLit(0, 11L)
+        val early = session.equalityLit(0, 11L, positive = true)
         assertIs<PropagationResult.Implied>(session.pinBool(0, true))
         assertEquals(10L, session.intDomain(0).min)
         assertEquals(9000L, session.intDomain(0).max)
         assertEquals(false, session.litTruth(early))
-        val late = session.equalityLit(0, 12L)
+        val late = session.equalityLit(0, 12L, positive = true)
 
         session.popLast()
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
@@ -630,7 +636,7 @@ class GlobalCardinalityPropagatorTest {
             ),
         )
         val state = session.explanationState
-        val missingOutside = session.equalityLit(0, 0)
+        val missingOutside = session.equalityLit(0, 0, positive = true)
         check(session.seed(Assumptions.None.withBool(0, true).withIntHole(0, 0)) is PropagationResult.Implied)
 
         assertIs<PropagationResult.Implied>(session.pinBool(1, true))
