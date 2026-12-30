@@ -92,7 +92,7 @@ data class BacktrackParams(
     val adaptiveRestart: Boolean = false,
     /**
      * The exponential-moving-average variant of [adaptiveRestart]: a fast LBD average against a slow one, with
-     * the same trail-size blocking. See [EmaRestart]. Takes precedence over [adaptiveRestart] and
+     * the same trail-size blocking. Takes precedence over [adaptiveRestart] and
      * [lubyRestartBase]. Disabled by default.
      */
     val emaRestart: Boolean = false,
