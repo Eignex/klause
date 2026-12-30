@@ -50,3 +50,8 @@ internal const val QFNRA_ROOT_SNAP_INTEGER_SPAN: Long = 8L
 // Maximum integer-gap cell exclusions learned per single-cell CAD region before relaxing that region back to real
 // sampling so the caller's branch-and-bound can split unbounded strips without stalling on a single region.
 internal const val QFNRA_INTEGER_GAP_CONFLICTS_PER_REGION: Int = 64
+
+// Maximum projected polynomials created by integer-gap cell exclusions in one single-cell CAD region before relaxing
+// that region back to exact real sampling (set below the B&B node projection cutoff so the caller receives a
+// fractional real witness to round or split instead of tripping a blind cutoff branch).
+internal const val QFNRA_INTEGER_GAP_PROJECTIONS_PER_REGION: Long = 32L

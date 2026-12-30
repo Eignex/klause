@@ -347,6 +347,114 @@ class PolynomialSingleCellSearchTest {
         assertEquals(BigFraction.ZERO, point[1]?.rational)
     }
 
+    @Test
+    fun `integer gap exclusion relaxes to exact real sampling after projection budget`() {
+        // An unbounded integer-empty strip across 3 variables (x2 = (2*x0 + 2*x1 + 1)/2) has no integer solution;
+        // once integer-gap projections exceed the per-region cap, single-cell CAD returns an exact real witness
+        // so branch-and-bound can split instead of stalling in one region.
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val x2 = Polynomial.variable(2)
+        val two = constant(2)
+        val atoms = listOf(
+            PolynomialAtom(x0, PolynomialRelation.GE),
+            PolynomialAtom(x1, PolynomialRelation.GE),
+            PolynomialAtom(
+                arithmetic.subtract(
+                    arithmetic.multiply(two, x2),
+                    arithmetic.add(arithmetic.add(arithmetic.multiply(two, x0), arithmetic.multiply(two, x1)),
+                        Polynomial.ONE),
+                ),
+                PolynomialRelation.EQ,
+            ),
+            PolynomialAtom(
+                arithmetic.subtract(arithmetic.multiply(x0, x1), constant(100)),
+                PolynomialRelation.GE,
+            ),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams(maximumWork = 250_000L))
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+
+        val outcome = prepareSingleCellCadSearch(
+            formula, region, 3, searchArithmetic, searchAlgebraic, work, emptyMap(),
+            integerCoordinates = setOf(0, 1, 2),
+        ).complete()
+
+        val point = assertNotNull(outcome.point)
+        for (atom in atoms) assertTrue(atom.holds(searchAlgebraic.signAt(atom.polynomial, point)))
+    }
+
+    @Test
+    fun `quadratic discriminant division preserves vanishing leading coefficient and singular root soundness`() {
+        // Non-monomial leading coefficient (x0 + 1) multiplies x1^2; at x0 = -1 the leading term vanishes and leaves
+        // the linear root x1 = 1, while for x0 != -1 the discriminant (2*x0)^2 - 4*(x0+1)*(-1) decides real roots.
+        val sat = unprobedSource(
+            "(assert (and (= (+ (* (+ x0 1) x1 x1) (* 2 x0 x1) (- 1)) 0) (= x0 (- 1))))",
+        ).satisfyingAssignment()
+        assertEquals(BigFraction.MINUS_ONE, sat.realValue(0).rational)
+        assertEquals(BigFraction.ofLong(-1) * BigFraction.ofLong(2).reciprocal(), sat.realValue(1).rational)
+
+        // Everywhere-positive quadratic with non-monomial leading coefficient (x0^2 + 1)*x1^2 + x1 + 1 <= 0 is UNSAT.
+        val unsat = unprobedSource(
+            "(assert (<= (+ (* (+ (* x0 x0) 1) x1 x1) x1 1) 0))",
+        ).solve()
+        assertIs<QfNraResult.Unsatisfiable>(unsat)
+    }
+
+    @Test
+    fun `section projection without redundant leading coefficient preserves soundness when other leading vanishes`() {
+        // On section x1 = 1, (x0 - 2)*x1^2 - 1 = x0 - 3 vanishes at x0 = 3 and stays nonzero at x0 = 2 where
+        // the leading coefficient (x0 - 2) vanishes.
+        val satAtVanishingLead = unprobedSource(
+            "(assert (and (= x1 1) (< (+ (* (- x0 2) x1 x1) (- 1)) 0) (= x0 2)))",
+        ).satisfyingAssignment()
+        assertEquals(BigFraction.ofLong(2), satAtVanishingLead.realValue(0).rational)
+        assertEquals(BigFraction.ONE, satAtVanishingLead.realValue(1).rational)
+
+        // Coupled section conflict where the other quadratic's leading coefficient vanishes along x0 = 0.
+        val unsat = unprobedSource(
+            "(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (> (+ (* x0 x1 x1) (* x0 x0) 2) 5)))",
+        ).solve()
+        assertIs<QfNraResult.Unsatisfiable>(unsat)
+    }
+
+    @Test
+    fun `linear pre check refutes conflicting linear bounds and guides shifted window sampling`() {
+        // Shifted window [50, 60] avoids 0, 1, -1 while satisfying a nonlinear coupling at x0 = 50, x1 = 50.
+        val sat = unprobedSource(
+            "(assert (and (>= x0 50) (<= x0 60) (>= x1 50) (<= x1 60) (>= (* x0 x1) 2500)))",
+        ).satisfyingAssignment()
+        assertTrue(algebraic.compare(sat.realValue(0), algebraic.rational(BigFraction.ofLong(50))) >= 0)
+        assertTrue(algebraic.compare(sat.realValue(1), algebraic.rational(BigFraction.ofLong(50))) >= 0)
+
+        // Linear conflict at top level refutes immediately despite coupled degree-4 atoms on the same coordinate.
+        val unsat = unprobedSource(
+            "(assert (and (>= x0 1) (<= x0 3) (> x1 (+ x0 2)) (< x1 (+ x0 1)) " +
+                "(>= (+ (* x1 x1 x1 x1) (* x0 x1 x1) 1) 0)))",
+        ).solve()
+        assertIs<QfNraResult.Unsatisfiable>(unsat)
+    }
+
+    @Test
+    fun `multi level guard tower reuse and linear barrier chaining preserve exact refutation soundness`() {
+        // Three-level coupled sector/section system with nonlinear curves separated by a linear constraint.
+        val unsat = unprobedSource(
+            "(assert (and (>= x0 (- 2)) (<= x0 2) (>= x1 (* x0 x0)) (<= x1 (- 1)) " +
+                "(<= x2 (+ x1 1)) (>= (* x2 x2) (+ (* x0 x0) 2))))",
+        ).solve()
+        assertIs<QfNraResult.Unsatisfiable>(unsat)
+
+        // Satisfiable variant where the linear constraint separates two quadratic roots above and below the sample.
+        val sat = unprobedSource(
+            "(assert (and (>= x0 (- 2)) (<= x0 2) (> x1 (- (* x0 x0) 5)) (< x1 (+ (* x0 x0) 5)) " +
+                "(> x1 (- x0 1)) (= (+ (* x2 x2) (- (* x1 x1))) 1) (> x2 0)))",
+        ).satisfyingAssignment()
+        assertTrue(algebraic.sign(sat.realValue(2)) > 0)
+    }
+
     private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {
         val formula = PolynomialFormula.conjunction(atoms, arithmetic)
         val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())

@@ -212,7 +212,7 @@ internal class PolynomialArithmetic(
         return Polynomial.mergeCoefficient(merged, productMonomial, productCoeff)
     }
 
-    private fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
+    internal fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
         execution.iterator(sequence<Polynomial?> {
             val quotient = exactQuotient(
                 dividend, divisor, { a, b -> awaitResult(prepareMultiply(a, b)) },
@@ -396,6 +396,26 @@ internal class PolynomialArithmetic(
             left, right, variable,
             { a, b -> awaitResult(prepareMultiply(a, b)) }, { awaitResult(prepareDeterminant(it)) },
         ))
+    }.iterator())
+
+    fun preparePrincipalSubresultant(
+        left: Polynomial,
+        right: Polynomial,
+        variable: Int,
+        index: Int,
+    ): Iterator<Polynomial?> = execution.iterator(sequence<Polynomial?> {
+        step()
+        val a = coefficients(left, variable)
+        val b = coefficients(right, variable)
+        require(index in 0 until minOf(a.lastIndex, b.lastIndex)) {
+            "subresultant index $index out of range for degrees ${a.lastIndex} and ${b.lastIndex}"
+        }
+        observeSubresultant(left, right, variable, index)
+        if (index == 0 && a.lastIndex == 1 && b.lastIndex == 1) {
+            yield(subtract(awaitResult(prepareMultiply(a[1], b[0])), awaitResult(prepareMultiply(a[0], b[1]))))
+            return@sequence
+        }
+        yield(awaitResult(prepareDeterminant(matrix(a, b, index))))
     }.iterator())
 
     private inline fun principalSubresultants(
