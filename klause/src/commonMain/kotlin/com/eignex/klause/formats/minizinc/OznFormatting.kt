@@ -75,9 +75,24 @@ internal fun formatShowCall(
         stringifyDzn(args[0], cancellation)
     }
 
+    "showDznId" -> {
+        requireArity(name, args, 1)
+        formatDznId(requireString(name, args[0]))
+    }
+
     "show2dDzn" -> {
         requireArity(name, args, 1)
         stringify2dDzn(args[0], cancellation)
+    }
+
+    "show_indexed" -> {
+        requireArity(name, args, 2)
+        formatShowIndexed(args[0], args[1], cancellation)
+    }
+
+    "show2d_indexed" -> {
+        requireArity(name, args, 3)
+        formatShow2dIndexed(args[0], args[1], args[2], cancellation)
     }
 
     else -> throw OznParseException("unknown formatting function `$name` in .ozn output")
@@ -211,6 +226,8 @@ internal fun stringifyForShow(v: OznValue, cancellation: ExecutionControl = Exec
 
         is OznValue.StringV -> v.value
 
+        OznValue.AbsentV -> "<>"
+
         is OznValue.RangeV -> "${v.lo}..${v.hi}"
 
         is OznValue.SetV -> {
@@ -275,6 +292,8 @@ private fun stringifyJson(v: OznValue, cancellation: ExecutionControl): String {
         }
 
         is OznValue.StringV -> quoteJsonString(v.value)
+
+        OznValue.AbsentV -> "null"
 
         is OznValue.RangeV -> when {
             v.lo > v.hi -> "{\"set\": []}"
@@ -383,6 +402,8 @@ private fun stringifyDzn(v: OznValue, cancellation: ExecutionControl): String {
     return when (v) {
         is OznValue.StringV -> quoteDznString(v.value)
 
+        OznValue.AbsentV -> "<>"
+
         is OznValue.ArrayV -> {
             checkOznWork(v.elements.size.toLong(), cancellation)
             val oneBased1d = v.axes.size == 1 && v.elements.isNotEmpty() &&
@@ -438,6 +459,117 @@ private fun render2dGrid(
 
 // DZN strings leave the other control characters as they are.
 private fun quoteDznString(text: String): String = quoteString(text) { append(it) }
+
+private fun formatDznId(name: String): String {
+    if (isPlainDznIdentifier(name)) return name
+    return buildString(name.length + 2) {
+        append('\'')
+        for (ch in name) {
+            when (ch) {
+                '\'' -> append("\\'")
+                '\\' -> append("\\\\")
+                else -> append(ch)
+            }
+        }
+        append('\'')
+    }
+}
+
+private fun isPlainDznIdentifier(name: String): Boolean {
+    if (name.isEmpty() || name in DZN_RESERVED_KEYWORDS) return false
+    val first = name[0]
+    if (first !in 'A'..'Z' && first !in 'a'..'z' && first != '_') return false
+    for (i in 1 until name.length) {
+        val ch = name[i]
+        if (ch !in 'A'..'Z' && ch !in 'a'..'z' && ch !in '0'..'9' && ch != '_') return false
+    }
+    return true
+}
+
+private fun requireStringArray(name: String, value: OznValue, dimensions: Int): Pair<OznValue.ArrayV, List<String>> {
+    val array = (value as? OznValue.ArrayV)?.takeIf { it.axes.size == dimensions }
+        ?: throw OznParseException("$name: expected ${dimensions}D string array, got $value")
+    return array to array.elements.map { requireString(name, it) }
+}
+
+private fun formatShowIndexed(idxVal: OznValue, xVal: OznValue, cancellation: ExecutionControl): String {
+    val (_, idx) = requireStringArray("show_indexed", idxVal, 1)
+    val (_, x) = requireStringArray("show_indexed", xVal, 1)
+    if (idx.size != x.size) {
+        throw OznParseException("show_indexed: array lengths differ (${idx.size} != ${x.size})")
+    }
+    checkOznWork(x.size.toLong(), cancellation)
+    return buildString {
+        append('[')
+        for (i in x.indices) {
+            if (i > 0) append(", ")
+            append(idx[i]).append(": ").append(x[i])
+        }
+        append(']')
+    }
+}
+
+private fun formatShow2dIndexed(
+    rowHdrVal: OznValue,
+    colHdrVal: OznValue,
+    vsVal: OznValue,
+    cancellation: ExecutionControl,
+): String {
+    val (_, rowLabels) = requireStringArray("show2d_indexed", rowHdrVal, 1)
+    val (_, colLabels) = requireStringArray("show2d_indexed", colHdrVal, 1)
+    val (vs, cells) = requireStringArray("show2d_indexed", vsVal, 2)
+    if (cells.isEmpty()) return "[| |]"
+    val rows = vs.axes[0].size
+    val cols = vs.axes[1].size
+    if ((rowLabels.isNotEmpty() && rowLabels.size != rows) || (colLabels.isNotEmpty() && colLabels.size != cols)) {
+        throw OznParseException("show2d_indexed: header length mismatch for ${rows}x$cols grid")
+    }
+    checkOznWork(cells.size.toLong(), cancellation)
+    val rowHdrMax = if (rowLabels.isEmpty()) 0 else rowLabels.maxOf { it.length + 1 }
+    val colHdrMax = IntArray(cols) { c ->
+        var width = if (colLabels.isEmpty()) 0 else colLabels[c].length
+        for (r in 0 until rows) width = maxOf(width, cells[r * cols + c].length)
+        width
+    }
+    return renderShow2dIndexed(rows, cols, rowLabels, colLabels, cells, rowHdrMax, colHdrMax)
+}
+
+@Suppress("LongParameterList")
+private fun renderShow2dIndexed(
+    rows: Int,
+    cols: Int,
+    rowLabels: List<String>,
+    colLabels: List<String>,
+    cells: List<String>,
+    rowHdrMax: Int,
+    colHdrMax: IntArray,
+): String = buildString {
+    if (colLabels.isEmpty()) {
+        append('[')
+    } else {
+        append("[|").append(if (rowHdrMax == 0) " " else " ".repeat(rowHdrMax + 2))
+        for (c in 0 until cols) append(colLabels[c].padStart(colHdrMax[c])).append(": ")
+        append("\n ")
+    }
+    for (r in 0 until rows) {
+        append("| ")
+        if (rowLabels.isNotEmpty()) append(rowLabels[r].padStart(rowHdrMax - 1)).append(": ")
+        for (c in 0 until cols) {
+            if (c > 0) append(", ")
+            append(cells[r * cols + c].padStart(colHdrMax[c]))
+        }
+        append("\n ")
+    }
+    append("|]")
+}
+
+private val DZN_RESERVED_KEYWORDS: Set<String> = setOf(
+    "ann", "annotation", "any", "array", "bool", "case", "constraint", "default", "diff", "div",
+    "else", "elseif", "endif", "enum", "false", "float", "function", "if", "in", "include", "int",
+    "intersect", "let", "list", "maximize", "minimize", "mod", "not", "of", "op", "opt", "output",
+    "par", "predicate", "record", "satisfy", "set", "solve", "string", "subset", "superset",
+    "symdiff", "test", "then", "true", "tuple", "type", "union", "var", "where", "xor",
+)
 
 private const val CONTROL_CHAR_LIMIT = 0x20
 private const val HEX_RADIX = 16

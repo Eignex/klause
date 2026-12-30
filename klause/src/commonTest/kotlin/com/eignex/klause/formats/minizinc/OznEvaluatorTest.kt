@@ -394,4 +394,126 @@ class OznEvaluatorTest {
             assertEquals("$expected\n", render("output [show($expression)];"), expression)
         }
     }
+
+    @Test
+    fun `min and max should reduce sets and ranges without class cast errors`() {
+        val cases = listOf(
+            "min({5, 2, 4})" to "2",
+            "max({5, 2, 4})" to "5",
+            "min(3..9)" to "3",
+            "max(3..9)" to "9",
+            "min({-9223372036854775807, 42})" to "-9223372036854775807",
+            "max({-9223372036854775807, 42})" to "42",
+        )
+        for ((expression, expected) in cases) {
+            assertEquals("$expected\n", render("output [show($expression)];"), expression)
+        }
+        for (invalid in listOf("min({})", "max({})", "min(5..2)", "max(5..2)", "min(\"a\")")) {
+            assertFailsWith<OznParseException>(invalid) { render("output [show($invalid)];") }
+        }
+    }
+
+    @Test
+    fun `minizinc indexed comprehension output models should render 2d and custom index arrays`() {
+        val twoDim = """
+            output ["a = \n", let {
+                array [int] of string: r = [],
+                array [int] of string: c = [],
+                array [int,int] of string: g = [
+                    (i, j) : showDzn(a[i, j]) | i in index_set_1of2(a), j in index_set_2of2(a)
+                ]
+            } in (show2d_indexed(r, c, g)), ";\n"];
+            array [1..6] of int: flat;
+            array [1..2,1..3] of int: a = array2d(1..2, 1..3, flat);
+        """.trimIndent()
+        val twoDimOut = OznEvaluator(OznParser(OznLexer(twoDim).tokenize()).parse()).render(
+            mapOf("flat" to OznValue.ArrayV(listOf(1L, 2L, 3L, 4L, 5L, 1L).map(OznValue::IntV))),
+        )
+        assertEquals("a = \n[| 1, 2, 3\n | 4, 5, 1\n |];\n", twoDimOut)
+
+        val customOneDim = """
+            output ["a = ", let {
+                array [int] of string: idx = [showDzn(i) | i in index_set(a)],
+                array [int] of string: vals = [showDzn(a[j]) | j in index_set(a)]
+            } in (show_indexed(idx, vals)), ";\n"];
+            array [1..3] of int: flat;
+            array [0..2] of int: a = array1d(0..2, flat);
+        """.trimIndent()
+        val customOneDimOut = OznEvaluator(OznParser(OznLexer(customOneDim).tokenize()).parse()).render(
+            mapOf("flat" to OznValue.ArrayV(listOf(1L, 2L, 3L).map(OznValue::IntV))),
+        )
+        assertEquals("a = [0: 1, 1: 2, 2: 3];\n", customOneDimOut)
+
+        val customTwoDim = """
+            output ["a = \n", let {
+                array [int] of string: r = [i : showDzn(i) | i in index_set_1of2(a)],
+                array [int] of string: c = [j : showDzn(j) | j in index_set_2of2(a)],
+                array [int,int] of string: g = [
+                    (i, j) : showDzn(a[i, j]) | i in index_set_1of2(a), j in index_set_2of2(a)
+                ]
+            } in (show2d_indexed(r, c, g)), ";\n"];
+            array [1..4] of int: flat;
+            array [2..3,10..11] of int: a = array2d(2..3, 10..11, flat);
+        """.trimIndent()
+        val customTwoDimOut = OznEvaluator(OznParser(OznLexer(customTwoDim).tokenize()).parse()).render(
+            mapOf("flat" to OznValue.ArrayV(listOf(1L, 2L, 3L, 4L).map(OznValue::IntV))),
+        )
+        assertEquals("a = \n[|    10: 11: \n | 2:  1,  2\n | 3:  3,  4\n |];\n", customTwoDimOut)
+    }
+
+    @Test
+    fun `minizinc enum function items should render scalar set array and constructor outputs`() {
+        val enumOzn = """
+            output [
+                "c = ", _toString_Color(c, true, false), ";\n",
+                "s = ", _toString_Color(s, true, false), ";\n",
+                "cs = ", _toString_Color(cs, true, false), ";\n"
+            ];
+            function string : _toString_Color(array [${"$"}U] of opt Color: a, bool: dzn, bool: json) =
+                let {array [int] of opt Color: flat = array1d(a)} in
+                (("[" ++ join(", ", [_toString_Color(flat[i], dzn, json) | i in index_set(flat)])) ++ "]");
+            function string : _toString_Color(opt set of Color: x, bool: dzn, bool: json) =
+                if absent(x) then if json then "null" else "<>" endif
+                else ((("{" ++ if json then "\"set\":[" else "" endif) ++
+                    join(", ", [_toString_Color(e, dzn, json) | e in deopt(x)])) ++
+                    if json then "]" else "" endif) ++ "}" endif;
+            function string : _toString_Color(opt int: x, bool: dzn, bool: json) =
+                if occurs(x) then
+                    if dzn then showDznId(_enum_to_string_0_Color[deopt(x)])
+                    elseif json then ("{\"e\":" ++ show(_enum_to_string_0_Color[deopt(x)])) ++ "}"
+                    else _enum_to_string_0_Color[deopt(x)] endif
+                else if json then "null" else "<>" endif endif;
+            set of int: Color = 1..3;
+            array [1..3] of string: _enum_to_string_0_Color = ["Red", "a b", "if"];
+            int: c;
+            set of int: s;
+            array [1..2] of int: cs;
+        """.trimIndent()
+        val rendered = OznEvaluator(OznParser(OznLexer(enumOzn).tokenize()).parse()).render(
+            mapOf(
+                "c" to OznValue.IntV(2),
+                "s" to OznValue.SetV(longArrayOf(1, 3)),
+                "cs" to OznValue.ArrayV(listOf(OznValue.IntV(1), OznValue.IntV(2))),
+            ),
+        )
+        assertEquals("c = 'a b';\ns = {Red, 'if'};\ncs = [Red, 'a b'];\n", rendered)
+
+        val ctorOzn = """
+            output ["e = ", _toString_E(e, true, false), ";\n"];
+            function string : _toString_E(opt E: x, bool: dzn, bool: json) =
+                if absent(x) then "<>"
+                else (showDznId("C") ++ "(" ++ '_inner'('C_inv'(x), dzn, json)) ++ ")" endif;
+            function string : '_inner'(opt int: x, bool: dzn, bool: json) = show(x);
+            function opt _cid : 'C_inv'(opt E: x) =
+                if occurs(x) then 'C_inv'(deopt(x)) else to_enum(_cid, <>) endif;
+            function _cid : 'C_inv'(E: x) = to_enum(_cid, x - 0);
+            set of int: _cid = 1..3;
+            set of int: E = 1..3;
+            int: e;
+        """.trimIndent()
+        val ctorOut = OznEvaluator(OznParser(OznLexer(ctorOzn).tokenize()).parse()).render(
+            mapOf("e" to OznValue.IntV(2)),
+        )
+        assertEquals("e = C(2);\n", ctorOut)
+    }
 }
