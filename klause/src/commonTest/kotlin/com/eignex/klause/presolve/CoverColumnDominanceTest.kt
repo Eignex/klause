@@ -364,31 +364,52 @@ class CoverColumnDominanceTest {
     }
 
     @Test
-    fun `opposite polarity negative cost shared and overflowing channels should not admit cover dominance`() {
-        val oppositePolarity = boolProblem(
+    fun `an opposite polarity equivalence channel should not admit cover dominance`() {
+        val problem = boolProblem(
             3,
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(0, true))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(0, false))),
         )
-        val sharedGuard = boolProblem(
+
+        assertTrue(pins(problem, mapOf(0 to 2L, 1 to 1L, 2 to 5L)).isEmpty())
+    }
+
+    @Test
+    fun `a shared guard channel should not admit cover dominance`() {
+        val problem = boolProblem(
             4,
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
         )
-        val mirror = boolProblem(
+
+        assertTrue(pins(problem, mapOf(1 to 1L, 2 to 5L)).isEmpty())
+    }
+
+    @Test
+    fun `a negative cost equivalence channel should not admit cover dominance`() {
+        val problem = boolProblem(
             3,
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
             Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
             Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
         )
 
-        assertTrue(pins(oppositePolarity, mapOf(0 to 2L, 1 to 1L, 2 to 5L)).isEmpty())
-        assertTrue(pins(sharedGuard, mapOf(1 to 1L, 2 to 5L)).isEmpty())
-        assertTrue(pins(mirror, mapOf(0 to 10L, 1 to 6L, 2 to -5L)).isEmpty())
-        assertTrue(pins(mirror, mapOf(0 to Long.MAX_VALUE, 1 to 1L, 2 to 1L)).isEmpty())
+        assertTrue(pins(problem, mapOf(0 to 10L, 1 to 6L, 2 to -5L)).isEmpty())
+    }
+
+    @Test
+    fun `an overflowing equivalence channel cost should not admit cover dominance`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+        )
+
+        assertTrue(pins(problem, mapOf(0 to Long.MAX_VALUE, 1 to 1L, 2 to 1L)).isEmpty())
     }
 
     @Test
