@@ -176,9 +176,9 @@ internal class HyperSparseSolve(
                     arithmetic += eliminate(reachWorkspace.postorder[k], work)
                 }
             } else {
-                for (k in 0 until n) {
+                matrix.forEachInOrder(ascending = lower) { j ->
                     visits++
-                    arithmetic += eliminate(matrix.orderAt(if (lower) k else n - 1 - k), work)
+                    arithmetic += eliminate(j, work)
                 }
             }
             return TriangularSolveWork(sparse, reachCount, reachEntries, visits, arithmetic).also { lastWork = it }
@@ -440,6 +440,126 @@ private class BasisOverrides(private val size: Int) {
     }
 }
 
+private const val ORDER_LINK_NONE = 1
+private const val ORDER_LINK_OFFSET = 2
+
+// Doubly-linked triangular pivot order with monotonic ranks. Zero entries mean untouched identity links/ranks,
+// avoiding an O(n) initialization pass and keeping each move-to-last relink O(1).
+internal class BasisOrder private constructor(
+    val size: Int,
+    private val prev: IntArray,
+    private val next: IntArray,
+    private val rank: IntArray,
+    head: Int,
+    tail: Int,
+    private var nextRank: Int,
+) {
+    constructor(size: Int, initialNextRank: Int = size) : this(
+        size = size,
+        prev = IntArray(size),
+        next = IntArray(size),
+        rank = IntArray(size),
+        head = if (size == 0) -1 else 0,
+        tail = size - 1,
+        nextRank = initialNextRank,
+    ) {
+        require(size >= 0 && initialNextRank >= size)
+    }
+
+    var head: Int = head
+        private set
+    var tail: Int = tail
+        private set
+
+    fun prevOf(label: Int): Int {
+        val encoded = prev[label]
+        return if (encoded == 0) label - 1 else encoded - ORDER_LINK_OFFSET
+    }
+
+    fun nextOf(label: Int): Int {
+        val encoded = next[label]
+        return if (encoded == 0) {
+            if (label + 1 < size) label + 1 else -1
+        } else {
+            encoded - ORDER_LINK_OFFSET
+        }
+    }
+
+    fun rankOf(label: Int): Int {
+        val encoded = rank[label]
+        return if (encoded == 0) label else encoded - 1
+    }
+
+    fun moveToLast(pivot: Int): Long {
+        require(pivot in 0 until size)
+        if (pivot == tail) return 0L
+        val before = prevOf(pivot)
+        val after = nextOf(pivot)
+        if (before >= 0) {
+            next[before] = after + ORDER_LINK_OFFSET
+        } else {
+            head = after
+        }
+        prev[after] = before + ORDER_LINK_OFFSET
+        next[tail] = pivot + ORDER_LINK_OFFSET
+        prev[pivot] = tail + ORDER_LINK_OFFSET
+        next[pivot] = ORDER_LINK_NONE
+        tail = pivot
+        return if (nextRank == Int.MAX_VALUE) {
+            1L + renumber()
+        } else {
+            rank[pivot] = nextRank + 1
+            nextRank++
+            1L
+        }
+    }
+
+    private fun renumber(): Long {
+        var pos = 0
+        var node = head
+        while (node >= 0) {
+            rank[node] = pos + 1
+            pos++
+            node = nextOf(node)
+        }
+        nextRank = pos
+        return pos.toLong()
+    }
+
+    fun copy(): BasisOrder = BasisOrder(
+        size = size,
+        prev = prev.copyOf(),
+        next = next.copyOf(),
+        rank = rank.copyOf(),
+        head = head,
+        tail = tail,
+        nextRank = nextRank,
+    )
+
+    fun toIntArray(): IntArray {
+        val result = IntArray(size)
+        var out = 0
+        var node = head
+        while (node >= 0) {
+            result[out++] = node
+            node = nextOf(node)
+        }
+        return result
+    }
+
+    fun contentEquals(other: BasisOrder): Boolean {
+        if (this === other) return true
+        if (size != other.size || head != other.head || tail != other.tail) return false
+        var left = head
+        var right = other.head
+        while (left >= 0 && left == right) {
+            left = nextOf(left)
+            right = other.nextOf(right)
+        }
+        return left < 0 && right < 0
+    }
+}
+
 // Reads immutable base CSC directly and allocates column overrides and custom orders only on Forrest-Tomlin edits.
 internal class BasisTriangularMatrix private constructor(
     val size: Int,
@@ -447,7 +567,7 @@ internal class BasisTriangularMatrix private constructor(
     val baseIndices: IntArray,
     val baseValues: DoubleArray,
     private var overrides: BasisOverrides?,
-    private var customOrder: IntArray?,
+    customOrder: BasisOrder?,
 ) {
     constructor(matrix: SparseMatrix) : this(
         matrix.rows,
@@ -459,6 +579,9 @@ internal class BasisTriangularMatrix private constructor(
     ) {
         require(matrix.rows == matrix.cols)
     }
+
+    var customOrder: BasisOrder? = customOrder
+        private set
 
     var segmentTraversals = 0L
         private set
@@ -502,11 +625,34 @@ internal class BasisTriangularMatrix private constructor(
         edits[j] = slice
     }
 
-    fun orderAt(k: Int): Int = customOrder?.get(k) ?: k
+    fun rankOf(label: Int): Int = customOrder?.rankOf(label) ?: label
 
-    fun orderArray(): IntArray = customOrder ?: IntArray(size) { it }
+    inline fun forEachInOrder(ascending: Boolean, visit: (Int) -> Unit) {
+        val order = customOrder
+        if (order == null) {
+            if (ascending) {
+                for (j in 0 until size) visit(j)
+            } else {
+                for (j in size - 1 downTo 0) visit(j)
+            }
+        } else if (ascending) {
+            var j = order.head
+            while (j >= 0) {
+                visit(j)
+                j = order.nextOf(j)
+            }
+        } else {
+            var j = order.tail
+            while (j >= 0) {
+                visit(j)
+                j = order.prevOf(j)
+            }
+        }
+    }
 
-    fun orderCopy(): IntArray? = customOrder?.copyOf()
+    fun orderArray(): IntArray = customOrder?.toIntArray() ?: IntArray(size) { it }
+
+    fun orderCopy(): BasisOrder? = customOrder?.copy()
 
     fun orderEquals(other: BasisTriangularMatrix): Boolean {
         val a = customOrder
@@ -517,18 +663,22 @@ internal class BasisTriangularMatrix private constructor(
     }
 
     // Mutates the owned permutation in place once initialized; forks receive an independent copy via [orderCopy].
-    fun moveOrderToLastInPlace(position: Int, pivot: Int): IntArray {
-        val order = customOrder ?: IntArray(size) { it }.also { customOrder = it }
-        if (position + 1 < size) order.copyInto(order, position, position + 1, size)
-        order[size - 1] = pivot
-        return order
+    fun moveOrderToLastInPlace(pivot: Int): Long {
+        require(pivot in 0 until size)
+        var order = customOrder
+        if (order == null) {
+            if (pivot == size - 1) return 0L
+            order = BasisOrder(size)
+            customOrder = order
+        }
+        return order.moveToLast(pivot)
     }
 
     fun shareOrderFrom(other: BasisTriangularMatrix) {
         customOrder = other.customOrder
     }
 
-    fun fork(cancelled: () -> Boolean, copiedOrder: IntArray?): BasisTriangularMatrix? {
+    fun fork(cancelled: () -> Boolean, copiedOrder: BasisOrder?): BasisTriangularMatrix? {
         val source = overrides
         val copiedOverrides = if (source == null) null else source.fork(cancelled) ?: return null
         return BasisTriangularMatrix(size, basePointers, baseIndices, baseValues, copiedOverrides, copiedOrder)

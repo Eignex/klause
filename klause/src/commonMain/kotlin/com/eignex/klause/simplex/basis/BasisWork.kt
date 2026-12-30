@@ -224,7 +224,10 @@ internal val TriangularSolveWork.units: Long
     get() = saturatedAdd(saturatedAdd(reachEntries, pivotVisits.toLong()), arithmeticEntries)
 
 internal val ForrestTomlinWork.units: Long
-    get() = saturatedAdd(saturatedAdd(columnProducts, rowProducts), saturatedAdd(copiedEntries, clearedSlices))
+    get() = saturatedAdd(
+        saturatedAdd(columnProducts, rowProducts),
+        saturatedAdd(copiedEntries, saturatedAdd(clearedSlices, orderUpdates)),
+    )
 
 internal fun saturatedAdd(left: Long, right: Long): Long {
     require(left >= 0 && right >= 0)

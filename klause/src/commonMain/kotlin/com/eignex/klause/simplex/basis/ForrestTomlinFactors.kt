@@ -11,6 +11,7 @@ internal data class ForrestTomlinWork(
     val rowProducts: Long,
     val copiedEntries: Long,
     val clearedSlices: Long,
+    val orderUpdates: Long,
     val upperEntries: Int,
     val transformEntries: Int,
 )
@@ -28,7 +29,6 @@ internal class ForrestTomlinFactors private constructor(
     upperEntries: Int,
     transformEntries: Int,
     val diagonal: DoubleArray,
-    private var customPositionOf: IntArray?,
 ) {
     constructor(factors: LuFactors) : this(
         BasisTriangularMatrix(factors.upper),
@@ -38,7 +38,6 @@ internal class ForrestTomlinFactors private constructor(
         factors.upper.nnz,
         0,
         DoubleArray(factors.upper.rows) { j -> factors.upper[j, j] },
-        null,
     )
 
     private val n = upper.size
@@ -49,7 +48,7 @@ internal class ForrestTomlinFactors private constructor(
     private var heapSize = 0
     private val rowEdits by lazy(LazyThreadSafetyMode.NONE) { RowEdits(transpose) }
     private val columnEdits by lazy(LazyThreadSafetyMode.NONE) { ColumnEdits() }
-    private fun positionAt(col: Int): Int = customPositionOf?.get(col) ?: col
+    private fun rankOf(col: Int): Int = upper.rankOf(col)
     var upperEntries = upperEntries
         private set
     var transformEntries = transformEntries
@@ -81,7 +80,6 @@ internal class ForrestTomlinFactors private constructor(
             upperEntries,
             transformEntries,
             diagonal.copyOf(),
-            customPositionOf?.copyOf(),
         )
     }
 
@@ -117,6 +115,7 @@ internal class ForrestTomlinFactors private constructor(
     private var columnProducts = 0L
     private var rowProducts = 0L
     private var copiedEntries = 0L
+    private var orderUpdates = 0L
 
     // Each pass of `update` is its own method: one body holding every loop is compiled again for each loop it
     // enters on-stack, at the cost of the whole body each time.
@@ -138,6 +137,7 @@ internal class ForrestTomlinFactors private constructor(
         columnProducts = 0L
         rowProducts = 0L
         copiedEntries = 0L
+        orderUpdates = 0L
         lastUpdateWork = null
         try {
             return prepareAndPublishUpdate(pivot, spike, precomputedColumn, tolerance)
@@ -150,6 +150,7 @@ internal class ForrestTomlinFactors private constructor(
                 rowProducts,
                 copiedEntries,
                 clearedSlices,
+                orderUpdates,
                 upperEntries,
                 transformEntries,
             )
@@ -173,8 +174,8 @@ internal class ForrestTomlinFactors private constructor(
         scatterRow(pivot, 1.0)
         // The pivot row is discarded after elimination. Its incoming coefficient belongs only in scratch.
         row.set(pivot, column.values[pivot])
-        val position = positionAt(pivot)
-        eliminateSpikeRow(position)
+        val pivotRank = rankOf(pivot)
+        eliminateSpikeRow(pivotRank)
         column.requireFinite()
         multipliers.requireFinite()
         val diag = row.values[pivot]
@@ -191,10 +192,8 @@ internal class ForrestTomlinFactors private constructor(
         transforms.add(transform)
         columnEdits.publish(upper)
         rowEdits.publish()
-        val nextOrder = upper.moveOrderToLastInPlace(position, pivot)
+        orderUpdates += upper.moveOrderToLastInPlace(pivot)
         transpose.shareOrderFrom(upper)
-        val positions = customPositionOf ?: IntArray(n) { it }.also { customPositionOf = it }
-        for (k in position until n) positions[nextOrder[k]] = k
         diagonal[pivot] = diag
         upperEntries = entries
         transformEntries += transform.entries.count
@@ -259,14 +258,14 @@ internal class ForrestTomlinFactors private constructor(
     }
 
     // Eliminate the pivot row past its position in `order`, visiting only reached columns in order.
-    private fun eliminateSpikeRow(position: Int) {
+    private fun eliminateSpikeRow(pivotRank: Int) {
         heapSize = 0
         for (k in 0 until row.count) {
             val j = row.indices[k]
-            if (positionAt(j) > position) heapInsert(heap, heapSize++, j, ::positionAt)
+            if (rankOf(j) > pivotRank) heapInsert(heap, heapSize++, j, ::rankOf)
         }
         while (heapSize > 0) {
-            val j = heapRemoveLeast(heap, heapSize--, ::positionAt)
+            val j = heapRemoveLeast(heap, heapSize--, ::rankOf)
             val value = row.values[j]
             if (value == 0.0) continue
             val multiplier = value / diagonal[j]
@@ -277,7 +276,7 @@ internal class ForrestTomlinFactors private constructor(
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
                 val added = row.indices[idx]
-                if (positionAt(added) > position) heapInsert(heap, heapSize++, added, ::positionAt)
+                if (rankOf(added) > pivotRank) heapInsert(heap, heapSize++, added, ::rankOf)
             }
         }
     }

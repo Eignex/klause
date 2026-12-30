@@ -114,4 +114,19 @@ class MeasuredRealTest {
         assertNull(overflow.sign())
         assertFalse(overflow.isAtMostZero())
     }
+
+    @Test
+    fun `adding near the binary64 limit should decide the same sign in either operand order`() {
+        val small = MeasuredReal.exact(3.0 * powerOfTwo(970))
+        val large = MeasuredReal.exact(-Double.MAX_VALUE)
+
+        val forward = small + large
+        val reversed = large + small
+
+        assertTrue(forward.isDecided)
+        assertEquals(-1, forward.sign())
+        assertEquals(reversed.hi, forward.hi)
+        assertEquals(reversed.lo, forward.lo)
+        assertEquals(0.0, forward.error)
+    }
 }
