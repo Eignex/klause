@@ -112,6 +112,7 @@ internal class SmtDeferredSession(
             var state = SmtLiveState.Paused
             var lastCaptured: SmtCapturedModel? = null
             var lastAssignment: OpenTheoryAssignment? = null
+            var lastCost: BigFraction? = null
             var witnessRejected = false
             fun captureLatest() {
                 val current = live.result().model as? SmtCapturedModel ?: return
@@ -120,6 +121,7 @@ internal class SmtDeferredSession(
                 when (val built = witnessOf(current, stop)) {
                     is WitnessBuild.Ready -> {
                         lastAssignment = assignmentOf(built.witness, live.backend, live.model)
+                        lastCost = live.descent?.costs?.lastOrNull()
                         witnessRejected = false
                     }
                     WitnessBuild.Rejected -> witnessRejected = true
@@ -135,7 +137,7 @@ internal class SmtDeferredSession(
             captureLatest()
             val stats = solveStatsOf(live.counts, timedOut = params.timeout())
             if (optimize) {
-                optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment)
+                optimizeExecution(live, state, witnessRejected, params, stop, stats, lastAssignment, lastCost)
             } else {
                 satisfyExecution(live, state, witnessRejected, params, stop, stats, lastAssignment)
             }
@@ -210,6 +212,7 @@ internal class SmtDeferredSession(
         stop: ExecutionControl,
         stats: SolveStats,
         assignment: OpenTheoryAssignment?,
+        assignmentCost: BigFraction?,
     ): OpenTheoryExecution.Optimize {
         if (witnessRejected) {
             return OpenTheoryExecution.Optimize(
@@ -228,45 +231,45 @@ internal class SmtDeferredSession(
                 },
                 semantics,
             )
-        val bestCost = descent.costs.lastOrNull()
+        val provedBest = descent.costs.lastOrNull()
         return when (descent.end) {
             SmtDescentEnd.Infeasible -> OpenTheoryExecution.Optimize(
                 OpenTheoryOptimum.Infeasible(stats, semantics = semantics), semantics,
             )
 
-            SmtDescentEnd.Optimal -> if (assignment != null && bestCost != null) {
+            SmtDescentEnd.Optimal -> if (assignment != null && assignmentCost != null && assignmentCost == provedBest) {
                 OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Optimal(assignment, bestCost, stats, semantics = semantics), semantics,
+                    OpenTheoryOptimum.Optimal(assignment, assignmentCost, stats, semantics = semantics), semantics,
                 )
             } else {
                 OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Bounded(assignment, bestCost, stopReason(state, params, stop), stats,
+                    OpenTheoryOptimum.Bounded(assignment, assignmentCost, stopReason(state, params, stop), stats,
                         semantics = semantics),
                     semantics,
                 )
             }
 
-            SmtDescentEnd.Unbounded -> if (assignment != null && bestCost != null) {
+            SmtDescentEnd.Unbounded -> if (assignment != null && assignmentCost != null) {
                 OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Unbounded(assignment, bestCost, stats, semantics = semantics), semantics,
+                    OpenTheoryOptimum.Unbounded(assignment, assignmentCost, stats, semantics = semantics), semantics,
                 )
             } else {
                 OpenTheoryExecution.Optimize(
-                    OpenTheoryOptimum.Bounded(assignment, bestCost, stopReason(state, params, stop), stats,
+                    OpenTheoryOptimum.Bounded(assignment, assignmentCost, stopReason(state, params, stop), stats,
                         semantics = semantics),
                     semantics,
                 )
             }
 
             SmtDescentEnd.Unattained -> OpenTheoryExecution.Optimize(
-                OpenTheoryOptimum.Bounded(assignment, bestCost, TerminationReason.BudgetExhausted, stats,
+                OpenTheoryOptimum.Bounded(assignment, assignmentCost, TerminationReason.BudgetExhausted, stats,
                     semantics = semantics),
                 OpenEvidence(limitBound = descent.bound),
                 semantics,
             )
 
             SmtDescentEnd.Exhausted, SmtDescentEnd.Stopped -> OpenTheoryExecution.Optimize(
-                OpenTheoryOptimum.Bounded(assignment, bestCost, stopReason(state, params, stop), stats,
+                OpenTheoryOptimum.Bounded(assignment, assignmentCost, stopReason(state, params, stop), stats,
                     semantics = semantics),
                 semantics,
             )
