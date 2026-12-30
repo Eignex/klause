@@ -15,21 +15,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class BacktrackRelaxationTest {
-    private fun standalone(problem: Problem): BacktrackSolver =
-        BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
-
-    private fun realVariableProblem(): Problem = Problem(
-        numBoolVars = 0,
-        numIntVars = 0,
-        intDomains = emptyArray(),
-        factors = arrayOf(
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
-        ),
-        numRealVars = 1,
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(2.0),
-    )
-
     @Test
     fun `standalone backtrack should prove discrete optimality without a relaxation provider`() {
         val problem = Problem(
@@ -41,7 +26,8 @@ class BacktrackRelaxationTest {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(2L, 3L))
-        val result = assertIs<MinimizeResult.Optimal>(standalone(problem).minimize(objective))
+        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val result = assertIs<MinimizeResult.Optimal>(solver.minimize(objective))
         assertEquals(8.0, result.objective)
         assertEquals(4L, result.sample.intValue(0))
         assertEquals(0L, result.sample.intValue(1))
@@ -66,18 +52,43 @@ class BacktrackRelaxationTest {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
-        val result = assertIs<MinimizeResult.Optimal>(standalone(problem).minimize(objective))
+        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        val result = assertIs<MinimizeResult.Optimal>(solver.minimize(objective))
         assertEquals(6.0, result.objective)
     }
 
     @Test
     fun `standalone satisfaction should leave real problems undecided without a relaxation`() {
-        assertIs<SolveResult.Unknown>(standalone(realVariableProblem()).solve())
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
+        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        assertIs<SolveResult.Unknown>(solver.solve())
     }
 
     @Test
     fun `standalone optimization should leave real problems undecided without a relaxation`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(2.0),
+        )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-        assertIs<MinimizeResult.Unknown>(standalone(realVariableProblem()).minimize(objective))
+        val solver = BacktrackSolver(problem.bake(), LpSolveContext.Production, relaxation = null)
+        assertIs<MinimizeResult.Unknown>(solver.minimize(objective))
     }
 }
