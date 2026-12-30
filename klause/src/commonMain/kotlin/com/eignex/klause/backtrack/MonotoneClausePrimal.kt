@@ -180,9 +180,7 @@ internal class MonotoneClausePrimal private constructor(
             }
             projection = reduced
             openRepair(
-                BacktrackSolver(
-                    reduced.problem, solver.lpSolveContext, tuning = solver.tuning, lpTuning = solver.lpTuning,
-                ),
+                solver.forProblem(reduced.problem),
                 Assumptions.None,
             ) ?: return null
             trial = next

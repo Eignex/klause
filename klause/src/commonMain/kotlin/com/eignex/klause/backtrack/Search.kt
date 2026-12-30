@@ -1,11 +1,6 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.lp
-import com.eignex.klause.lp.lpOrNull
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.CpSearchComponent
@@ -147,7 +142,7 @@ internal class CpSatisfactionTraversal(
     private val problem: BakedProblem,
     private val params: BacktrackParams,
     private val sink: SolveStatsSink?,
-    solveContext: LpSolveContext,
+    private val relaxation: BacktrackRelaxationProvider? = null,
     propagationCancellation: ExecutionControl = params.cancellation,
     private val slice: TraversalSlice? = null,
     projection: PropagationProblem = PropagationProblem(problem),
@@ -161,10 +156,9 @@ internal class CpSatisfactionTraversal(
     private val onCompletedQuery: ((PropagationSession, Boolean) -> Unit)? = null,
     scored: ScoredModelRules? = null,
     tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : AutoCloseable {
     private val resources = SearchInvocationResources()
-    private val lpResources = ArrayList<LpSearchResource>()
+    private val relaxationResources = ArrayList<BacktrackSearchResource>()
     private var activeSink: SolveStatsSink? = sink
     private var rootInitializationInterrupted = false
     private val finite = FiniteTraversal(
@@ -188,7 +182,7 @@ internal class CpSatisfactionTraversal(
         slice,
         if (singleModel) params.leafColumns(cp.session) else null,
         rebindable,
-        lp = { rootLp },
+        relaxation = { rootRelaxation },
         scored = scored,
         sampleOf = { completion.sample(it, cp).withSourceSemantics(problem.semantics) },
         tuning = tuning,
@@ -197,7 +191,7 @@ internal class CpSatisfactionTraversal(
     private var run: SearchRun? = null
     private var sharedSession: SearchSession? = null
     private val executionControls: SearchExecutionControlAdapter
-    private var rootLp: LpFeasibilityComponent? = null
+    private var rootRelaxation: BacktrackFeasibilityRelaxation? = null
     private var rootPrepared = false
     private var initialization: Iterator<ComponentResult?>? = null
     private var deferredRoot = false
@@ -217,30 +211,28 @@ internal class CpSatisfactionTraversal(
                 cp.session.withholdsExports = true
                 cp.modelNogood = { model, sample -> scored.nogood(model, cp.session, sample) }
             }
-            completion = BacktrackCompletion.of(
-                problem, cp, params, sink, solveContext, propagationCancellation, slice, lpTuning,
-            )
-            completion.lpResource?.let {
-                resources.own(it)
-                lpResources.add(it)
-            }
-            val pureContinuousLeaf = problem.numBoolVars == 0 && problem.numIntVars == 0 &&
-                problem.numRealVars > 0 && params.componentFactory == null
-            val lp = if (!pureContinuousLeaf &&
-                (params.lpConfig != null || !params.lpPlan.hasDefaultNumericalSettings())
-            ) {
-                LpFeasibilityComponent(problem, cp, params, sink, solveContext, lpTuning).also {
-                    resources.own(it)
-                    lpResources.add(it)
-                    rootLp = it
-                }
+            completion = if (problem.numRealVars == 0) {
+                BacktrackCompletion.Discrete
             } else {
-                null
+                relaxation?.openCompletion(
+                    BacktrackCompletionRequest(problem, cp, params, sink, propagationCancellation, slice),
+                ) ?: BacktrackCompletion.UnsupportedReal
+            }
+            completion.searchResource?.let {
+                resources.own(it)
+                relaxationResources.add(it)
+            }
+            val feasibility = relaxation?.openFeasibility(
+                BacktrackFeasibilityRequest(problem, cp, params, sink),
+            )?.also {
+                resources.own(it)
+                relaxationResources.add(it)
+                rootRelaxation = it
             }
             val components = ArrayList<SearchComponent>()
             components += cp
             completion.addTo(components)
-            lp?.let { components += it.component }
+            feasibility?.let { components += it.component }
             components += params.componentFactory?.invoke().orEmpty()
             components.forEach(resources::ownComponent)
             resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(cp.session) })
@@ -259,7 +251,7 @@ internal class CpSatisfactionTraversal(
             finite.settleSeed(seed)
             if (coreProjection != null) seedConflict = seed as? PropagationResult.Unsat
             if (finite.rootOutcome == null) {
-                if (deferredRoot || lp?.preparesRoot == true) {
+                if (deferredRoot || feasibility?.preparesRoot == true) {
                     sharedSession = session
                 } else {
                     finite.settleRoot(session.initialize()) {
@@ -286,7 +278,8 @@ internal class CpSatisfactionTraversal(
 
     fun rootFixedVariableCount(): Int = cp.session.rootFixedVariableCount()
 
-    fun lpWork(): Long = lpResources.sumOf { it.totalSolveWork() } + (activeSink?.lpOrNull?.standaloneWork ?: 0L)
+    fun lpWork(): Long = relaxationResources.sumOf { it.totalSolveWork() } +
+        (relaxation?.standaloneWork(activeSink) ?: 0L)
 
     val initializationCancelled: Boolean get() = cp.session.fixpointCancelled || rootInitializationInterrupted
 
@@ -321,7 +314,7 @@ internal class CpSatisfactionTraversal(
     fun prepareIncrementalExtension(newNumBoolVars: Int): Boolean {
         check(canAddIncrementalClauses)
         if (!completePendingRootPreparation()) return false
-        finite.binder.prepare(Assumptions.None, rootLp?.engine, withholdsExports = false)
+        finite.binder.prepare(Assumptions.None, withholdsExports = false) { rootRelaxation?.discardNogoods() }
         if (cp.session.fixpointCancelled) return false
         cp.session.growBoolVars(newNumBoolVars)
         traversal.brancher.onBoolVarsGrown(newNumBoolVars)
@@ -413,28 +406,27 @@ internal class CpSatisfactionTraversal(
         if (querySink !== activeSink) {
             activeSink = querySink
             finite.reportTo(querySink, firstQuery = false)
-            rootLp?.updateSink(querySink)
+            rootRelaxation?.updateSink(querySink)
             completion.updateSink(querySink)
         }
         executionControls.clearQueryStop()
         completion.resetQuery()
-        rootLp?.engine?.resetRootBoundSearch()
-        rootLp?.engine?.resetComponentFragmentEvidence()
+        rootRelaxation?.resetQuery()
         traversal.restartImports.abandon()
         traversal.resetScope(querySink, queryParams)
     }
 
-    private fun prepareRootLp() {
+    private fun prepareRootRelaxation() {
         if (rootPrepared) return
         rootPrepared = true
-        if (rootLp?.prepareRoot() == true) finite.rootOutcome = SearchOutcome.Exhausted()
+        if (rootRelaxation?.prepareRoot() == true) finite.rootOutcome = SearchOutcome.Exhausted()
         cp.rebase()
     }
 
     private fun completePendingRootPreparation(): Boolean {
         val pending = sharedSession ?: return true
         check(!deferredRoot) { "conditioned search requires completed root preparation" }
-        prepareRootLp()
+        prepareRootRelaxation()
         if (finite.rootOutcome == null) {
             if (isInterruptedStop(executionControls.stopCause)) {
                 rootInitializationInterrupted = true
@@ -493,7 +485,7 @@ internal class CpSatisfactionTraversal(
 
     private fun prepareRootForBind(session: SearchSession, allTouched: IntArray): SearchOutcome? {
         if (cp.session.fixpointCancelled) return SearchOutcome.BudgetCapped(executionControls.stopCause)
-        if (traversal.drainLpNogoods()) {
+        if (traversal.drainNogoods()) {
             return if (session.decisionLevel == 0) {
                 SearchOutcome.Exhausted().also { finite.baseRootOutcome = it }
             } else {
@@ -516,7 +508,7 @@ internal class CpSatisfactionTraversal(
         assumptions: Assumptions,
         runClauseExchange: Boolean,
     ): SearchOutcome? {
-        val binding = finite.binder.prepare(assumptions, rootLp?.engine, withholdsExports = false)
+        val binding = finite.binder.prepare(assumptions, withholdsExports = false) { rootRelaxation?.discardNogoods() }
         val allTouched = IntArray(assumptions.numBools + assumptions.numInts) { it + 1 }
         prepareRootForBind(session, allTouched)?.let { return it }
 
@@ -568,7 +560,7 @@ internal class CpSatisfactionTraversal(
     fun next(): SearchOutcome? {
         check(!closed) { "traversal is closed" }
         sharedSession?.let { session ->
-            prepareRootLp()
+            prepareRootRelaxation()
             if (finite.rootOutcome == null) {
                 if (params.cancellation() && slice?.pauses() == true) return null
                 val result = if (deferredRoot) {
@@ -618,7 +610,7 @@ internal class CpSatisfactionTraversal(
                 val sample = completion.sample(event.model, cp)
                 traversal.brancher.onSolution(sample)
                 onCompletedQuery?.invoke(cp.session, false)
-                if (!rebindable) lpResources.runAll { it.releasePersistentSolvers() }
+                if (!rebindable) relaxationResources.runAll { it.releasePersistentSolvers() }
                 SearchOutcome.Found(sample)
             }
 
@@ -707,12 +699,12 @@ private class CpSatisfactionTraversalPolicy(
     private val slice: TraversalSlice?,
     leafColumns: LeafColumns?,
     private val rebindable: Boolean,
-    private val lp: () -> LpFeasibilityComponent?,
+    private val relaxation: () -> BacktrackFeasibilityRelaxation?,
     private val scored: ScoredModelRules?,
     private val sampleOf: (AssembledSearchModel) -> Sample,
     tuning: BacktrackTuning,
 ) : FiniteTraversalPolicy(cp, params, sink?.search, tuning, rebindable) {
-    override val lpNogoods get() = lp()?.engine?.lpNogoods
+    override fun drainRelaxationNogoods(): List<RelaxationNogood> = relaxation()?.drainNogoods().orEmpty()
     override val scopeNogoodsToBinding = false
     override val sliced get() = slice != null
     override fun pauses(): Boolean = slice?.pauses?.invoke() == true
@@ -780,11 +772,11 @@ private class CpSatisfactionTraversalPolicy(
             if (slice?.beforeBranch?.invoke() == true) return SearchNodeDisposition.Pause
             nodeStop(simplify(context, false))?.let { return it }
             if (scored?.prunes(session) == true) return SearchNodeDisposition.Prune
-            val feasibility = lp() ?: return SearchNodeDisposition.Expand
-            if (!feasibility.engine.pruneNode(session, Double.POSITIVE_INFINITY, -1, true)) {
-                return SearchNodeDisposition.Expand
+            val feasibility = relaxation() ?: return SearchNodeDisposition.Expand
+            return when (val pruned = feasibility.pruneNode(session)) {
+                BacktrackPruneResult.Expanded -> SearchNodeDisposition.Expand
+                is BacktrackPruneResult.Pruned -> refutedByRelaxation(pruned)
             }
-            return refutedByLp(feasibility.engine.lastBackjump(), sink?.lp)
         }
     }
 

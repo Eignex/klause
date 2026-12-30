@@ -1,20 +1,19 @@
-package com.eignex.klause.backtrack
+package com.eignex.klause.lp.backtrack
 
-import com.eignex.klause.lp.LpStatsSink
+import com.eignex.klause.backtrack.BacktrackLeafOutcome
+import com.eignex.klause.backtrack.BacktrackLeafRequest
+import com.eignex.klause.backtrack.BacktrackRealLeaf
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.lp
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.provesUnbounded
 import com.eignex.klause.projection.selectedFactorProjections
-import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Verification
-import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.resources.SliceBudget
-import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.validation.RealCompletionOptimization
 import com.eignex.klause.solver.validation.RealOptimizationResult
 import com.eignex.klause.solver.validation.RealOptimizationStep
@@ -35,25 +34,27 @@ import com.eignex.util.numbers.BigFraction
 // leaves undecided. In a pausable run both stop at a slice boundary, and the traversal returns to the same leaf until
 // finishLeaf or abandon. Solvers and paused work belong to the run's resources.
 internal class RealLeafCompletion(
-    private val problem: BakedProblem,
-    private val objective: LinearObjective,
-    private val pricing: LpPricingOptions,
+    request: BacktrackLeafRequest,
     private val context: LpSolveContext,
-    private val sink: LpStatsSink,
-    private val resources: SearchInvocationResources,
-    private val slice: SliceBudget,
-    private val pausable: Boolean,
-    private val sliceExpired: () -> Boolean,
-    private val runEndToken: () -> ExecutionControl,
+) : BacktrackRealLeaf {
+    private val problem = request.problem
+    private val objective = request.objective
+    private val pricing = LpPricingOptions(request.params.randomSeed ?: 0L)
+    private val sink = request.sink.lp
+    private val resources = request.resources
+    private val slice = request.slice
+    private val pausable = request.pausable
+    private val sliceExpired = request.sliceExpired
+    private val runEndToken = request.runEndToken
     // Read at each use: it is absent while an exact objective bound is supplied.
-    private val toleranceCheck: () -> ((Sample) -> Boolean)?,
-) {
+    private val toleranceCheck = request.toleranceCheck
+
     // Work of the exact searches, which the run charges as LP work. The leaf LP reports its own through the sink.
-    var work = 0L
+    override var work = 0L
         private set
 
     // The last lack of resources that ended an optimization short of a decision.
-    var resourceStop: TerminationReason? = null
+    override var resourceStop: TerminationReason? = null
         private set
 
     private var solver: LeafRealSolver? = null
@@ -81,6 +82,7 @@ internal class RealLeafCompletion(
         if (realCosts != null && problem.statesRealChoices()) AbsRealCompletion(problem) else null
     private var pendingOptimization: RealCompletionOptimization? = null
     private var stoppedLeaf: LeafRealResult? = null
+    private var stoppedOutcome: BacktrackLeafOutcome? = null
 
     // Under a tolerance a leaf keeps what its float LP decides: the exact searches run only where acceptance reads the
     // source exactly.
@@ -92,48 +94,78 @@ internal class RealLeafCompletion(
     }
 
     // Whether a leaf's completion is under way and the traversal must return to it before anything else.
-    val pending: Boolean
+    override val pending: Boolean
         get() = pendingSolve != null || pendingResult != null || pendingOptimization != null
 
     // Whether a leaf's real optimization paused at a slice boundary and resumes with its leaf.
-    val optimizationPending: Boolean get() = pendingOptimization != null
+    override val optimizationPending: Boolean get() = pendingOptimization != null
 
     // The leaf LP alone, run to its end.
-    fun complete(sample: Sample, cancellation: ExecutionControl, workLimit: Long = 0L): LeafRealResult =
+    override fun complete(sample: Sample, cancellation: ExecutionControl, workLimit: Long): BacktrackLeafOutcome =
+        toOutcome(completeRaw(sample, cancellation, workLimit))
+
+    private fun completeRaw(sample: Sample, cancellation: ExecutionControl, workLimit: Long = 0L): LeafRealResult =
         checked(sample, leafSolver().solve(sample, cancellation, toleranceCheck(), workLimit))
 
     // The leaf after its searches, or null when it paused at a slice boundary.
-    fun search(sample: Sample): LeafRealResult? {
-        val real = if (pausable) advance(sample) ?: return null else complete(sample, runEndToken())
-        return searched(sample, real)
+    override fun search(sample: Sample): BacktrackLeafOutcome? {
+        val real = if (pausable) advance(sample) ?: return null else completeRaw(sample, runEndToken())
+        val result = searched(sample, real) ?: return null
+        val outcome = toOutcome(result)
+        if (result === stoppedLeaf) stoppedOutcome = outcome
+        return outcome
     }
 
-    // Whether result is the leaf an optimization gave up on for lack of resources.
-    fun stoppedAt(result: LeafRealResult): Boolean = result === stoppedLeaf
+    // Whether outcome is the leaf an optimization gave up on for lack of resources.
+    override fun stoppedAt(outcome: BacktrackLeafOutcome): Boolean = outcome === stoppedOutcome
 
     // The traversal is done with the leaf. Its last solve has completed.
-    fun finishLeaf() {
+    override fun finishLeaf() {
         pendingResult = null
         stoppedLeaf = null
+        stoppedOutcome = null
         clearOptimization()
     }
 
     // Drops a leaf the traversal does not return to.
-    fun abandon() {
+    override fun abandon() {
         val pending = pendingSolve
         pendingSolve = null
         pendingResult = null
+        stoppedOutcome = null
         clearOptimization()
         pending?.close()
     }
 
-    fun forgetStops() {
+    override fun forgetStops() {
         resourceStop = null
         stoppedLeaf = null
+        stoppedOutcome = null
     }
 
-    fun releaseSolvers() {
+    override fun releaseSolvers() {
         solver?.releaseSolvers()
+    }
+
+    private fun toOutcome(result: LeafRealResult): BacktrackLeafOutcome = when (result.verdict) {
+        LpVerdict.INFEASIBLE -> BacktrackLeafOutcome.Infeasible
+        LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> BacktrackLeafOutcome.Indeterminate(
+            uncertifiedReals = result.uncertifiedReals,
+            unattainedInfimum = result.unattainedInfimum,
+            label = result.verdict.name,
+        )
+        LpVerdict.UNBOUNDED -> BacktrackLeafOutcome.Unbounded(
+            reals = result.reals,
+            exactReals = result.exactReals,
+            direction = checkNotNull(result.direction),
+        )
+        LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> BacktrackLeafOutcome.Completed(
+            reals = result.reals,
+            exactReals = result.exactReals,
+            optimal = result.verdict == LpVerdict.ATTAINED_OPTIMUM || result.verdict == LpVerdict.TOLERANCE_OPTIMUM,
+            uncertifiedReals = result.uncertifiedReals,
+            unattainedInfimum = result.unattainedInfimum,
+        )
     }
 
     private fun leafSolver(): LeafRealSolver = solver ?: LeafRealSolver(

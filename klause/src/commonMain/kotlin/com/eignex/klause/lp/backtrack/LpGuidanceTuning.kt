@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack.lp
+package com.eignex.klause.lp.backtrack
 
 // Fixed work-accounting constants for checked directional history; heuristic LP-guidance tuning constants live in
 // `BacktrackTuning`.

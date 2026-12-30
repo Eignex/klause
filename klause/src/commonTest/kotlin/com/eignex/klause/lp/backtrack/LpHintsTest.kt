@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack.lp
+package com.eignex.klause.lp.backtrack
 
 import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain

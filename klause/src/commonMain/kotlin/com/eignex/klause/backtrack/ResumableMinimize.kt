@@ -1,11 +1,8 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.backtrack.lp.LpHints
-import com.eignex.klause.backtrack.lp.lpBranchPick
-import com.eignex.klause.backtrack.lp.lpFeasibilityPump
-import com.eignex.klause.backtrack.lp.lpRoundingProbe
 import com.eignex.klause.backtrack.selector.IndomainBest
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.bound.StripEnergyMakespanBound
 import com.eignex.klause.bound.linearBoundDominates
 import com.eignex.klause.bound.linearLowerBound
 import com.eignex.klause.engine.GapBoundedSearch
@@ -16,17 +13,6 @@ import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
-import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.bounding.harvestRootRelaxation
-import com.eignex.klause.lp.bounding.rootLpRelaxationBound
-import com.eignex.klause.lp.bounding.shaveObjectiveLb
-import com.eignex.klause.lp.bounding.shaveVariableBounds
-import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpPricingOptions
-import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.lp
-import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationResult
@@ -50,7 +36,6 @@ import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchModelDisposition
@@ -62,15 +47,14 @@ import com.eignex.klause.solver.search.SearchRunDisposition
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
-import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.checkPointRestrictions
-import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.floorDouble
@@ -92,7 +76,7 @@ import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
-import kotlin.math.ceil
+import kotlin.math.abs
 import kotlin.time.ComparableTimeMark
 import kotlin.time.TimeSource
 
@@ -154,10 +138,8 @@ internal class ResumableMinimize(
     // leaves; one above it is not.
     private var unattainedFloor: BigFraction? = null
 
-    // The root LP relaxation's proved objective bound; it raises the bound an optimality-gap terminal reports.
+    // The root relaxation's proved objective bound; it raises the bound an optimality-gap terminal reports.
     private var provedRootBound = Double.NEGATIVE_INFINITY
-    private var rootBoundHandoffBaseline: Double? = null
-    private var rootBoundHandoffFloorCaptured = false
 
     // Whether a prune relied on an optimality-gap cutoff below the incumbent's own, and the least such cutoff: every
     // point the search left unseen, and every fact it derived from such a prune, holds only below that cutoff.
@@ -195,12 +177,13 @@ internal class ResumableMinimize(
     private val scopedSearch = rebindable && deferredInstallation
     private var installationWorkAllowance: (() -> Long)? = null
     private var scopedLpWorkEnd = Long.MAX_VALUE
+    private val relaxationProvider = solver.relaxation
     private val lpWork: Long
-        get() = (if (::lpEngine.isInitialized) lpEngine.totalSolveWork() else 0L) +
-            sink.lp.standaloneWork + realLeaf.work
+        get() = (relaxation?.totalSolveWork() ?: 0L) +
+            (relaxationProvider?.standaloneWork(sink) ?: 0L) + realLeaf.work
     private val propagationWork: () -> Long = {
         (if (::finite.isInitialized) session.work else preparedSession?.work ?: installationPropagationWork) +
-            (if (::lpEngine.isInitialized) lpEngine.primalPropagationWork else 0L) + stripEnergyWork
+            (relaxation?.primalPropagationWork ?: 0L) + stripEnergyWork
     }
     internal fun componentWork(): Long = if (::finite.isInitialized) finite.componentWork() else 0L
     private val slice = SliceBudget(
@@ -292,37 +275,40 @@ internal class ResumableMinimize(
         owner.own(AutoCloseable { sink.stop() })
     }
 
-    private val realLeaf = RealLeafCompletion(
-        problem, objective,
-        LpPricingOptions(params.randomSeed ?: 0L),
-        solver.lpSolveContext, sink.lp, resources, slice, pausable,
-        sliceExpired = ::sliceExpired,
-        runEndToken = ::runEndToken,
-        toleranceCheck = { if (exactObjectiveBoundSupplier?.invoke() != null) null else params.toleranceCheck },
-    )
+    private val realLeaf: BacktrackRealLeaf = if (problem.numRealVars == 0) {
+        NoOpBacktrackRealLeaf
+    } else {
+        relaxationProvider?.openRealLeaf(
+            BacktrackLeafRequest(
+                problem = problem,
+                objective = objective,
+                params = params,
+                sink = sink,
+                resources = resources,
+                slice = slice,
+                pausable = pausable,
+                sliceExpired = ::sliceExpired,
+                runEndToken = ::runEndToken,
+                toleranceCheck = { if (exactObjectiveBoundSupplier?.invoke() != null) null else params.toleranceCheck },
+            ),
+        ) ?: NoOpBacktrackRealLeaf
+    }
 
     // Whether a leaf's real optimization paused at a slice boundary and resumes with its leaf.
     internal val leafOptimizationPending: Boolean get() = realLeaf.optimizationPending
 
-    // Built once and kept across slices, so warm starts roll forward. Always constructed so the linear lower bound
-    // runs even with every LP feature off.
+    // Built once and kept across slices, so warm starts roll forward. When no relaxation provider is installed, the
+    // domain linear bound and strip-energy floor still run natively.
     private val pureContinuousLeaf = problem.numBoolVars == 0 && problem.numIntVars == 0 &&
         problem.numRealVars > 0 && params.componentFactory == null
-    private lateinit var lpEngine: LpEngine
-    private val rootLpDutyCycle = RootLpDutyCycle()
+    private var relaxation: BacktrackOptimizationRelaxation? = null
+    private var standaloneStripEnergy: StripEnergyMakespanBound? = null
+    private var heldObjectiveCutoff = Double.NaN
 
-    // The engine records each node's LP solution here; the descent reads it for variable and value order.
-    private val lpHints: LpHints? =
-        if (params.lpPlan.branching) {
-            LpHints(problem.numIntVars, problem.numBoolVars,
-                observe = sink.lp::observeDirectionalBranch, charge = { lpEngine.noteNodeOverhead(it) },
-                committed = sink.lp::observeCheckedVariableCommit,
-                numericalCheckedHistory = solver.lpSolveContext.numericalDeductions &&
-                    problem.numRealVars > 0 && (problem.numIntVars > 0 || problem.numBoolVars > 0),
-                feasibilityTolerance = solver.lpSolveContext.feasibilityTolerance,
-                tuning = solver.tuning)
-        } else
-            null
+    private fun updateHeldObjectiveCutoff(value: Double) {
+        heldObjectiveCutoff = value
+        relaxation?.heldObjectiveCutoff = value
+    }
 
     private lateinit var finite: FiniteTraversal
     private val cp: CpSearchComponent get() = finite.cp
@@ -438,40 +424,55 @@ internal class ResumableMinimize(
         resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(session) })
         finite.reportTo(sink, firstQuery = true)
         yield(Unit)
-        val lpParams = (if (pureContinuousLeaf) {
-            params.copy(lpConfig = null, lpPlan = LpPlan()).lpParams()
-        } else {
-            params.lpParams()
-        }).withTuning(solver.lpTuning)
-        lpEngine = resources.own(
-            LpEngine(
-                problem, objective, lpParams, sink, solver.lpSolveContext, deferred = true,
-                scopedSearch = scopedSearch,
-                sharedRootLpPoint = solver.sharedRootLpPoint,
-                nodeWorkAllowance = {
-                    if (scopedSearch) {
-                        scopedLpWorkRemaining()
-                    } else if (pausable && !preparationPending && externalCutoff().isFinite()) {
-                        slice.remainingLpWork()
-                    } else
-                        null
-                },
-                rootWorkAllowance = {
-                    if (scopedSearch) {
-                        scopedLpWorkRemaining()
-                    } else if (pausable && !preparationPending) {
-                        slice.remainingLpWork()
-                    } else
-                        null
-                },
-            ),
-        )
-        lpEngine.preparation().forEach { yield(Unit) }
-        lpEngine.lpHints = lpHints
-        lpEngine.hasComponentHintIncumbent = { incumbents.current() != null }
+        relaxation = relaxationProvider?.let { provider ->
+            val opened = resources.own(
+                provider.openOptimization(
+                    BacktrackOptimizationRequest(
+                        problem = problem,
+                        objective = objective,
+                        params = params,
+                        pureContinuousLeaf = pureContinuousLeaf,
+                        pausable = pausable,
+                        scopedSearch = scopedSearch,
+                        sink = sink,
+                        tuning = solver.tuning,
+                        sharedRootLpPoint = solver.sharedRootLpPoint,
+                        nodeWorkAllowance = {
+                            if (scopedSearch) {
+                                scopedLpWorkRemaining()
+                            } else if (pausable && !preparationPending && externalCutoff().isFinite()) {
+                                slice.remainingLpWork()
+                            } else {
+                                null
+                            }
+                        },
+                        rootWorkAllowance = {
+                            if (scopedSearch) {
+                                scopedLpWorkRemaining()
+                            } else if (pausable && !preparationPending) {
+                                slice.remainingLpWork()
+                            } else {
+                                null
+                            }
+                        },
+                    ),
+                ),
+            )
+            opened.preparation().forEach { yield(Unit) }
+            opened.hasIncumbentSupplier = { incumbents.current() != null }
+            opened
+        }
+        if (relaxation == null) {
+            singleObj?.takeIf { it.ascending }?.let { single ->
+                val owner = StripEnergyMakespanBound(problem, single.varId, deferred = true)
+                owner.preparation().forEach { yield(Unit) }
+                standaloneStripEnergy = owner.takeIf { it.applicable }
+            }
+        }
         yield(Unit)
         brancher = BacktrackBrancher(
-            session, params, sink, LpGuidedBranching(), nativeConflict = { cp.lastConflict },
+            session, params, sink, relaxation?.branching ?: BacktrackBranching.Selectors,
+            nativeConflict = { cp.lastConflict },
             leafColumns = params.leafColumns(session, objective),
             preferCompactDiffnEnds = true,
             tuning = solver.tuning,
@@ -483,10 +484,7 @@ internal class ResumableMinimize(
             buildList {
                 add(cp)
                 addAll(params.componentFactory?.invoke().orEmpty().onEach(resources::ownComponent))
-                if (lpEngine.lpRelaxer != null) {
-                    lpEngine.cpAdapter.attach(session, feasibility = false)
-                    add(lpEngine.propagator)
-                }
+                relaxation?.attachPropagator(session)?.let(::add)
             },
             brancher,
             rebindable,
@@ -522,7 +520,7 @@ internal class ResumableMinimize(
         if (!deferredInstallation) checkInitialization()
         run = searchSession.openRun(problem.numBoolVars, traversal).also {
             it.recordComponentStops = params.onEvent != null
-            it.onChargedDecision = lpHints?.chargedDecisionReceipt(params.cancellation)
+            it.onChargedDecision = relaxation?.chargedDecisionReceipt(params.cancellation)
             it.excludeModelAtRoot = ::excludeModelByObjectiveBound
         }
         val learning = sink.search.learning
@@ -658,14 +656,13 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         repairBinding = null
-        lpHints?.resetScope()
         resources.close()
     }
 
     // A lazy sequence can be abandoned while suspended, so it must not carry native factors across a yield.
     internal fun releaseForSequenceYield() {
         check(!closed) { "search is closed" }
-        runAll({ lpEngine.releasePersistentSolvers() }, { realLeaf.releaseSolvers() })
+        runAll({ relaxation?.releasePersistentSolvers() }, { realLeaf.releaseSolvers() })
     }
 
     private fun closeAfter(failure: Throwable) {
@@ -673,7 +670,6 @@ internal class ResumableMinimize(
         closed = true
         installation = null
         repairBinding = null
-        lpHints?.resetScope()
         resources.closeAfter(failure)
     }
 
@@ -684,7 +680,9 @@ internal class ResumableMinimize(
         globalToken = baseCancellation.lifetimeCancellation()
         startRebind(assumptions)
         if (finite.rootOutcome == null) {
-            val binding = finite.binder.prepare(assumptions, lpEngine, withholdsExports = cutoffRow)
+            val binding = finite.binder.prepare(assumptions, withholdsExports = cutoffRow) {
+                relaxation?.discardNogoods()
+            }
             var status: ComponentResult = ComponentResult.Consistent
             while (status is ComponentResult.Consistent && binding.pending) status = finite.binder.pushNext(binding)
             if (status is ComponentResult.Consistent) status = searchSession.propagate()
@@ -706,7 +704,9 @@ internal class ResumableMinimize(
                 finishRebind(decisionBudget)
                 return true
             }
-            finite.binder.prepare(assumptions, lpEngine, withholdsExports = cutoffRow).also { repairBinding = it }
+            finite.binder.prepare(assumptions, withholdsExports = cutoffRow) {
+                relaxation?.discardNogoods()
+            }.also { repairBinding = it }
         }
         fun spent() = allowance >= 0L && work - before >= allowance
         while (true) {
@@ -732,15 +732,14 @@ internal class ResumableMinimize(
         slice.begin(Long.MAX_VALUE, -1L)
         realLeaf.abandon()
         traversal.restartImports.abandon()
-        lpHints?.resetScope()
-        lpEngine.resetComponentFragmentEvidence()
+        relaxation?.beginRebind()
         currentAssumptions = assumptions
         finite.rootOutcome = finite.baseRootOutcome
         // The binder may pop the level the row last ran at, so the row re-runs at the new conditioned root before
         // anything relies on its fixpoint there.
         if (cutoffRow) {
             cutoffRowPending = true
-            lpEngine.heldObjectiveCutoff = Double.NaN
+            updateHeldObjectiveCutoff(Double.NaN)
         }
     }
 
@@ -750,12 +749,7 @@ internal class ResumableMinimize(
         if (finite.rootOutcome == null) finite.binder.conditionLearning()
         traversal.resetMaintenance(sink.search)
         rootStage = RootStage.Unopened
-        rootBoundHandoffBaseline = null
-        rootBoundHandoffFloorCaptured = false
-        lpEngine.discardRootLayoutPreparation()
-        lpEngine.resetRootBoundSearch()
-        lpEngine.rootRoundingWarmStart = null
-        lpEngine.rootRoundingInterrupted = false
+        relaxation?.finishRebind()
         incumbents = minimizingSampleExchange(problem, params.toleranceCheck)
         objVarBest = null
         lastObjBoundAsserted = null
@@ -869,7 +863,7 @@ internal class ResumableMinimize(
                 if (rootStage == RootStage.LayoutPending) return StepEvent.Paused
             }
             RootStage.RoundingPending -> if (!rootRoundingAttempted) {
-                slice.untilWorkExpires { rootPrimalWork(rootLpBudget()) }?.let {
+                slice.untilWorkExpires { rootPrimalWork() }?.let {
                     return StepEvent.Incumbent(it.withSourceSemantics(problem.semantics))
                 }
             }
@@ -877,7 +871,7 @@ internal class ResumableMinimize(
         }
         if (rootStage == RootStage.RoundingPending) {
             slice.charge()
-            if (lpEngine.rootRoundingQueryPaused || sliceExpired()) return StepEvent.Paused
+            if (relaxation?.root?.roundingQueryPaused == true || sliceExpired()) return StepEvent.Paused
         }
         return null
     }
@@ -922,7 +916,7 @@ internal class ResumableMinimize(
         done = qualified
         if (!rebindable) {
             close()
-            done = qualified.withStats(qualified.stats.copy(lp = sink.lp.snapshot()))
+            sink.lpCollector?.snapshot()?.let { done = qualified.withStats(qualified.stats.copy(lp = it)) }
         }
         return StepEvent.Terminal(checkNotNull(done))
     }
@@ -1042,14 +1036,14 @@ internal class ResumableMinimize(
         if (threshold == lastObjBoundAsserted) return SearchRunDisposition.Continue
         val result = session.assertObjectiveBound(objectiveVar, threshold, atMost = ascending)
         if (session.fixpointCancelled) {
-            lpEngine.heldObjectiveCutoff = Double.NaN
+            updateHeldObjectiveCutoff(Double.NaN)
             return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
         }
         lastObjBoundAsserted = threshold
         if (result is PropagationResult.Unsat) return SearchRunDisposition.Exhausted
         val coeff = objective.intCoefficientValues[objectiveVar]
         val refuted = bigIntOf(coeff) * bigIntOf(b) + bigIntOf(objective.constant)
-        lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
+        updateHeldObjectiveCutoff(if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN)
         return SearchRunDisposition.Continue
     }
 
@@ -1067,7 +1061,7 @@ internal class ResumableMinimize(
         if (result == null) {
             // The session reverted the cut fixpoint, so the root lacks the row's fixpoint: the domain-sum prune runs
             // at every cutoff until a later root re-runs the row.
-            lpEngine.heldObjectiveCutoff = Double.NaN
+            updateHeldObjectiveCutoff(Double.NaN)
             cutoffRowPending = true
             return if (pausable) SearchRunDisposition.Pause else SearchRunDisposition.Indeterminate
         }
@@ -1076,7 +1070,7 @@ internal class ResumableMinimize(
         // From the incumbent's objective value on, every node already fails the row, so the domain-sum prune would
         // repeat it.
         val refuted = target + BIG_ONE + bigIntOf(objective.constant)
-        lpEngine.heldObjectiveCutoff = if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN
+        updateHeldObjectiveCutoff(if (refuted.abs() <= EXACT_DOUBLE_INTEGER) refuted.toDouble() else Double.NaN)
         return SearchRunDisposition.Continue
     }
 
@@ -1243,7 +1237,7 @@ internal class ResumableMinimize(
     private fun revalidateInitialCandidate(): MinimizeResult.WithSample? {
         val sample = initialCandidate ?: return null
         initialCandidate = null
-        val budget = lpEngine.effectiveRootWorkLimit().takeIf { it > 0L }?.let {
+        val budget = relaxation?.root?.effectiveWorkLimit?.takeIf { it > 0L }?.let {
             (it / solver.tuning.lpVerifyWorkDivisor).coerceAtLeast(1L)
         }
         var spent = 0L
@@ -1299,28 +1293,60 @@ internal class ResumableMinimize(
             sample else {
             val realWorkLimit = remainingWork()?.also { if (it <= 0L) return decline("CANCELLED") } ?: 0L
             val real = realLeaf.complete(sample, token, realWorkLimit)
-            val completed = sample.copy(reals = real.reals, exactReals = real.exactReals)
-            when (real.verdict) {
-                LpVerdict.FEASIBLE, LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> completed
+            when (real) {
+                is BacktrackLeafOutcome.Completed -> sample.copy(reals = real.reals, exactReals = real.exactReals)
 
-                LpVerdict.UNBOUNDED -> {
-                    if (!token()) unboundedLeaf = completed to checkNotNull(real.direction)
+                is BacktrackLeafOutcome.Unbounded -> {
+                    val completed = sample.copy(reals = real.reals, exactReals = real.exactReals)
+                    if (!token()) unboundedLeaf = completed to real.direction
                     return decline("REAL_UNBOUNDED")
                 }
 
-                else -> return decline("REAL_${real.verdict.name}")
+                BacktrackLeafOutcome.Infeasible -> return decline("REAL_INFEASIBLE")
+
+                is BacktrackLeafOutcome.Indeterminate -> return decline("REAL_${real.label}")
             }
         }
         return if (token()) decline("CANCELLED") else leaf
     }
 
     private fun prepareRootLayout(pause: ExecutionControl) {
-        if (!lpEngine.prepareRootLayout(runEndToken(), pause)) rootStage = RootStage.LayoutPending
+        if (relaxation?.root?.prepareLayout(runEndToken(), pause) == false) rootStage = RootStage.LayoutPending
+    }
+
+    private val rootHost = object : BacktrackRootHost {
+        override val session: PropagationSession get() = this@ResumableMinimize.session
+        override val singleObjective: SingleIntObjective? get() = singleObj
+        override val decisionLimit: Long get() = this@ResumableMinimize.decisionLimit
+        override val provedRootBound: Double get() = this@ResumableMinimize.provedRootBound
+
+        override fun noteProvedRootBound(bound: Double) {
+            if (bound > provedRootBound) provedRootBound = bound
+        }
+
+        override fun acceptPrimalProposal(
+            proposal: Sample,
+            token: ExecutionControl,
+            onDecline: (String) -> Unit,
+        ): MinimizeResult.WithSample? {
+            val leaf = engineLeaf(proposal, token, onDecline = onDecline) ?: return null
+            val installed = recordIfImproving(leaf, objective.evaluate(leaf))
+            if (installed == null) onDecline(if (token()) "CANCELLED" else "NON_IMPROVING")
+            return installed
+        }
+
+        override fun pooledInitial(): Sample? =
+            if (problem.numRealVars > 0) params.pooledIncumbents?.current()?.assignment else null
+
+        override fun solveCancelled(): Boolean = this@ResumableMinimize.solveCancelled()
+
+        override fun linearDomainLowerBound(): Double? =
+            linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.floorDouble()
     }
 
     private fun firstRunWorkBody(): MinimizeResult.WithSample? {
-        // Reads Unopened while the work runs: the LP allowances test preparationPending, which holds only for a layout
-        // that waits for a later slice.
+        // Reads Unopened while the work runs: the relaxation allowances test preparationPending, which holds only for
+        // a layout that waits for a later slice.
         rootStage = RootStage.Unopened
         if (scopedSearch) {
             // The traversal's node LP reads the rebound trail. The source-root primal owners have
@@ -1337,41 +1363,14 @@ internal class ResumableMinimize(
             }
         }
         revalidateInitialCandidate()?.let {
-            lpEngine.discardRootLayoutPreparation()
+            relaxation?.root?.discardLayout()
             if (applyObjectiveBound() == SearchRunDisposition.Exhausted) finite.rootOutcome = SearchOutcome.Exhausted()
             return it
         }
         if (unboundedLeaf != null || pureContinuousLeaf) return null
         prepareRootLayout(if (pausable) params.cancellation else ExecutionControl.Never)
         if (rootStage == RootStage.LayoutPending) return null
-        val rootToken = rootLpBudget()
-        val admissionStarted = if (lpEngine.lpRelaxer != null) {
-            TimeSource.Monotonic.markNow()
-        } else null
-        var admissionOutcome = "DUTY_SKIPPED"
-        if (rootLpDutyCycle.allows(lpEngine.totalSolveWork())) {
-            val before = lpEngine.totalSolveWork()
-            admissionOutcome = if (initRootLp(rootToken)) "QUERIED" else "RELAXER_DECLINED"
-            rootLpDutyCycle.record(before, lpEngine.totalSolveWork())
-        }
-        admissionStarted?.let {
-            sink.lp.observePrimalPhase("ROOT_ADMISSION", admissionOutcome, it.elapsedNow().inWholeNanoseconds)
-        }
-        // Objective shaving: each raise is proved by the LP and propagation.
-        if (lpEngine.params.lpPlan.objectiveShaving) {
-            singleObj?.let { obj ->
-                lpEngine.shaveObjectiveLb(obj.varId, obj.ascending, rootToken)?.let { lb ->
-                    session.implyIntAtLeast(obj.varId, lb)
-                }
-            }
-        }
-        // Variable shaving: each tightening is proved by the LP and propagation.
-        if (lpEngine.params.lpPlan.variableShaving) {
-            for (sb in lpEngine.shaveVariableBounds(rootToken)) {
-                session.implyIntAtLeast(sb.varId, sb.lo)
-                session.implyIntAtMost(sb.varId, sb.hi)
-            }
-        }
+        relaxation?.root?.runPreparation(rootHost)
         if (singleObj?.let { applyStripEnergyFloor(it.varId) } is PropagationResult.Unsat) {
             finite.rootOutcome = SearchOutcome.Exhausted()
             return null
@@ -1383,16 +1382,16 @@ internal class ResumableMinimize(
         // arm's (root propagation + shaving), before any incumbent-relative fixing runs.
         boundExchange.importGlobalVarBounds()
         boundExchange.publishGlobalVarBounds()
-        rootPrimalWork(rootToken)?.let { return it }
+        rootPrimalWork()?.let { return it }
         if (rootStage == RootStage.RoundingPending) return null
         return null
     }
 
     private fun applyStripEnergyFloor(objectiveVar: Int): PropagationResult? {
         val workBefore = stripEnergyWork
-        val floor = lpEngine.stripEnergyFloor(session, params.cancellation) { visits ->
-            stripEnergyWork = saturatedAdd(stripEnergyWork, visits)
-        }
+        val charge: (Long) -> Unit = { visits -> stripEnergyWork = saturatedAdd(stripEnergyWork, visits) }
+        val floor = relaxation?.stripEnergyFloor(session, params.cancellation, charge)
+            ?: standaloneStripEnergy?.floor(session, params.cancellation, charge)
         if (stripEnergyWork > workBefore) sink.search.noteNativeCount("stripWholeJobWork", stripEnergyWork - workBefore)
         if (floor == null) return null
         if (floor.value <= session.intDomain(objectiveVar).min) return null
@@ -1407,149 +1406,33 @@ internal class ResumableMinimize(
         return result
     }
 
-    private fun rootPrimalWork(rootToken: ExecutionControl): MinimizeResult.WithSample? {
+    private fun rootPrimalWork(): MinimizeResult.WithSample? {
         rootRoundingAttempted = true
-        if (!lpEngine.params.lpPlan.probe || lpEngine.lpRelaxer == null) {
+        val rootRelaxation = relaxation?.root ?: run {
             rootStage = RootStage.Complete
-            lpEngine.rootRoundingWarmStart = null
             return null
         }
-        if (handoffRootBound()) return null
-        var installed: MinimizeResult.WithSample? = null
+        val outcome = rootRelaxation.runPrimal(rootHost)
+        rootStage = if (outcome.roundingPending) RootStage.RoundingPending else RootStage.Complete
+        return if (outcome.roundingPending) null else outcome.incumbent
+    }
 
-        // A rounding is a leaf of this arm's propagation; the first one to improve the incumbent stops the heuristic.
-        fun accept(proposal: Sample): Sample? {
-            val started = TimeSource.Monotonic.markNow()
-            var outcome = "IMPROVING"
-            try {
-                val leaf = engineLeaf(proposal, rootToken) { outcome = it } ?: return null
-                installed = recordIfImproving(leaf, objective.evaluate(leaf))
-                if (installed == null) outcome = if (rootToken()) "CANCELLED" else "NON_IMPROVING"
-                return leaf.takeIf { installed != null }
-            } finally {
-                sink.lp.observePrimalPhase("PRIMAL_PROPOSAL", outcome, started.elapsedNow().inWholeNanoseconds)
+    private fun pruneLinearDomainBound(effectiveBound: Double): BacktrackPruneResult {
+        if (!discreteObjective || effectiveBound >= heldObjectiveCutoff) return BacktrackPruneResult.Expanded
+        if (!effectiveBound.isFinite() || abs(effectiveBound) >= MAX_EXACT_INTEGER_DOUBLE) {
+            return if (linearBoundDominates(objective, session, effectiveBound)) {
+                BacktrackPruneResult.Pruned(bound = effectiveBound)
+            } else {
+                BacktrackPruneResult.Expanded
             }
         }
-        val initial = if (problem.numRealVars > 0) params.pooledIncumbents?.current()?.assignment else null
-        val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
-        lpEngine.continuedRootLowerBound?.let(::publishRootLpBound)
-        if (handoffRootBound(afterQuery = true)) return installed
-        rootStage = if (rounded == null && canResumeRootRounding()) RootStage.RoundingPending else RootStage.Complete
-        if (rootStage == RootStage.RoundingPending) return null
-        lpEngine.rootRoundingWarmStart = null
-        if (rounded == null && !lpEngine.rootRoundingAbandoned) {
-            lpEngine.lpFeasibilityPump(objective, rootToken, initial = initial, accept = ::accept,
-                tuning = solver.tuning)
-        }
-        return installed
+        val lower = linearLowerBound(objective, session)
+        if (lower == Long.MIN_VALUE || lower < effectiveBound) return BacktrackPruneResult.Expanded
+        val bound = if (abs(lower.toDouble()) < MAX_EXACT_INTEGER_DOUBLE) lower.toDouble() else effectiveBound
+        return BacktrackPruneResult.Pruned(bound = bound)
     }
 
-    private fun handoffRootBound(afterQuery: Boolean = false): Boolean {
-        if (!pausable || decisionLimit <= 0L || problem.numRealVars != 0 ||
-            !lpEngine.ordinaryRootHandoffActive ||
-            !lpEngine.rootRoundingQueryPaused || lpEngine.measuredRootLowerBound == null
-        ) return false
-        val defer = lpEngine.deferRootHandoff(afterQuery)
-        if (!rootBoundHandoffFloorCaptured) return false
-        val baseline = rootBoundHandoffBaseline ?: return false
-        val lower = lpEngine.measuredRootLowerBound ?: return false
-        if (!baseline.isFinite() || ceil(lower) <= ceil(baseline)) return false
-        if (defer) {
-            sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "PROGRESS_DEFERRED", 0L)
-            return false
-        }
-        // A checked global bound survives retirement of its unfinished numerical cursor.
-        rootStage = RootStage.Complete
-        lpEngine.handoffRootBoundSearch()
-        sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", "BOUND_SEARCH_HANDOFF", 0L)
-        return true
-    }
-
-    private fun canResumeRootRounding(): Boolean {
-        val outcome = when {
-            !pausable -> "NOT_PAUSABLE"
-            !lpEngine.rootRoundingInterrupted -> "NOT_INTERRUPTED"
-            solveCancelled() -> "RUN_CANCELLED"
-            lpEngine.rootWorkSpent() -> "ROOT_WORK_SPENT"
-            lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) -> "LP_WORK_SPENT"
-            else -> "PENDING"
-        }
-        sink.lp.observePrimalPhase("PRIMAL_CONTINUATION", outcome, 0L)
-        return outcome == "PENDING"
-    }
-
-    // Harvest the global cut pool and capture the root relaxation bound; search bounds only from level 1 down, so
-    // this is the sole root capture.
-    private fun initRootLp(token: ExecutionControl): Boolean {
-        if (lpEngine.rootBoundHandoffTracked && rootBoundHandoffBaseline == null) {
-            val domain = linearLowerBound(objective, session)
-                .takeUnless { it == Long.MIN_VALUE }?.floorDouble()
-            val shared = params.objectiveLowerBoundSupplier?.invoke()?.takeIf { it.isFinite() }
-            val baseline = listOfNotNull(domain, shared).maxOrNull() ?: Double.NaN
-            rootBoundHandoffBaseline = baseline
-            lpEngine.rootRoundingBaseline = baseline
-        }
-        val relaxer = lpEngine.harvestRootRelaxation(token) ?: return false
-        val rootBound = lpEngine.rootLpRelaxationBound(relaxer, lpEngine.lpGlobalCuts, token)
-        captureRootHandoffFloor(rootBound)
-        sink.lp.observeRootBound(0, rootBound)
-        // A sound global lower bound a peer can pair with its own incumbent; NaN means no LP structure.
-        if (!rootBound.isNaN()) params.objectiveLowerBoundSink?.invoke(rootBound)
-        if (rootBound > provedRootBound) provedRootBound = rootBound
-        return true
-    }
-
-    private fun captureRootHandoffFloor(rootBound: Double) {
-        if (!lpEngine.rootBoundHandoffTracked || rootBoundHandoffFloorCaptured || !rootBound.isFinite()) return
-        val captured = maxOf(rootBound, rootBoundHandoffBaseline?.takeIf { it.isFinite() } ?: rootBound)
-        rootBoundHandoffBaseline = captured
-        lpEngine.rootRoundingBaseline = captured
-        rootBoundHandoffFloorCaptured = true
-    }
-
-    private fun publishRootLpBound(rootBound: Double) {
-        captureRootHandoffFloor(rootBound)
-        if (!rootBound.isFinite() || rootBound <= provedRootBound) return
-        sink.lp.observeRootBound(0, rootBound)
-        params.objectiveLowerBoundSink?.invoke(rootBound)
-        provedRootBound = rootBound
-        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.ROOT))
-    }
-
-    // The run's cancellation, the root's own work limit and the shared LP work allowance. A clock here would keep a
-    // different set of cuts on every run; a work limit makes the harvest a property of the model.
-    private fun rootLpBudget(): ExecutionControl = params.cancellation or ExecutionControl {
-        lpEngine.rootWorkSpent() || lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
-    }
-
-    // LP guidance affects only branch order; the shared runner still owns every frame and retraction.
-    private inner class LpGuidedBranching : BacktrackBranching {
-        override fun onBranch(variable: VarRef) {
-            lpHints?.branch(variable)
-        }
-
-        override fun onCommit(decision: SearchDecision, depth: Int) {
-            lpHints?.commit(decision, depth)
-        }
-
-        override fun onRestart() {
-            lpHints?.resetHistory()
-        }
-
-        override fun pick(session: PropagationSession): VarRef? =
-            lpEngine.lpBranchPick(session, lpHints, solver.tuning)
-
-        override fun refineVariable(session: PropagationSession, baseline: VarRef): VarRef =
-            lpHints?.pickCheckedHistory(lpEngine, session, baseline) ?: baseline
-
-        override fun orderValues(variable: VarRef, values: Sequence<Long>): Sequence<Long> =
-            lpHints?.order(variable, values) ?: values
-
-        override fun orderAlternatives(variable: VarRef, alternatives: List<SearchDecision>): List<SearchDecision> =
-            lpHints?.orderCheckedHistory(lpEngine, variable, alternatives) ?: alternatives
-    }
-
-    private inner class LpNodePolicy : SearchNodePolicy {
+    private inner class OptimizationNodePolicy : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
@@ -1578,31 +1461,35 @@ internal class ResumableMinimize(
             val lpBound = if (rebindable) externalBound
             else params.optimalityGap?.cutoff(effectiveBound) ?: effectiveBound
             val gapCutoff = lpBound < effectiveBound
-            lpEngine.fixingCutoff = if (gapCutoff) effectiveBound else Double.NaN
-            lpHints?.beginNode(context.decisionLevel, lpBound)
-            val pruned = lpEngine.pruneNode(session, lpBound, singleObj?.varId ?: -1, singleObj?.ascending ?: true)
-            lpEngine.fixingCutoff = Double.NaN
-            lpHints?.finishNode()
+            val result = relaxation?.pruneNode(
+                BacktrackNodePruneRequest(
+                    session = session,
+                    decisionLevel = context.decisionLevel,
+                    lpBound = lpBound,
+                    effectiveBound = effectiveBound,
+                    gapCutoff = gapCutoff,
+                    singleObjVarId = singleObj?.varId ?: -1,
+                    singleObjAscending = singleObj?.ascending ?: true,
+                ),
+            ) ?: pruneLinearDomainBound(lpBound)
+            if (result !is BacktrackPruneResult.Pruned) return SearchNodeDisposition.Expand
             // Fixings read the incumbent's own cutoff, so only a prune whose bound stays below that cutoff relies on
             // the gap; it and everything learned from it hold only for points below the recorded bound.
             val gap = params.optimalityGap
-            if (gapCutoff && pruned && gap != null) {
-                val proved = gap.proved(lpEngine.lastPruneBound)
+            if (gapCutoff && gap != null) {
+                val proved = gap.proved(result.bound)
                 if (proved < effectiveBound) {
                     appliedOptimalityGap = true
                     if (proved < gapFloor) gapFloor = proved
                 }
             }
-            if (!pruned) {
-                return SearchNodeDisposition.Expand
-            }
-            return traversal.refutedByLp(lpEngine.lastBackjump(), sink.lp)
+            return traversal.refutedByRelaxation(result)
         }
     }
 
     private inner class IncumbentPolicy : SearchModelPolicy {
         override fun onModel(
-            model: com.eignex.klause.solver.search.AssembledSearchModel,
+            model: AssembledSearchModel,
             context: SearchContext,
         ): SearchModelDisposition {
             val sample = model.valueOf(completedSearchSample) ?: checkNotNull(model.valueOf(cp.assignmentKey))
@@ -1614,39 +1501,39 @@ internal class ResumableMinimize(
             } else {
                 val real = realLeaf.search(sample) ?: return SearchModelDisposition.Pause
                 resourceStopped = realLeaf.stoppedAt(real)
-                real.unattainedInfimum?.let { return infimumLeaf(sample, real, it) }
-                when (real.verdict) {
-                    LpVerdict.INFEASIBLE -> null
+                when (real) {
+                    BacktrackLeafOutcome.Infeasible -> null
 
-                    LpVerdict.INDETERMINATE, LpVerdict.CERTIFIED_BOUND -> {
+                    is BacktrackLeafOutcome.Indeterminate -> {
+                        real.unattainedInfimum?.let {
+                            return infimumLeaf(sample, null, null, real.uncertifiedReals, it)
+                        }
                         val witness = real.uncertifiedReals?.let { sample.copy(reals = it, exactReals = null) }
                         val accepted = witness != null && !params.cancellation() &&
                             params.toleranceCheck?.invoke(witness) == true && !params.cancellation()
                         if (pausable && params.cancellation()) return SearchModelDisposition.Pause
-                        val published = if (accepted)
-                            recordIfImproving(checkNotNull(witness),
-                                objective.evaluate(witness)) else
+                        val published = if (accepted) {
+                            recordIfImproving(checkNotNull(witness), objective.evaluate(witness))
+                        } else {
                             null
+                        }
                         incomplete = published != null
                         unresolved = published == null
                         published
                     }
 
                     // A checked ray ends the run whatever the incumbent: no objective value bounds the model.
-                    LpVerdict.UNBOUNDED -> {
-                        unboundedLeaf = sample.copy(reals = real.reals, exactReals = real.exactReals) to
-                            checkNotNull(real.direction)
+                    is BacktrackLeafOutcome.Unbounded -> {
+                        unboundedLeaf = sample.copy(reals = real.reals, exactReals = real.exactReals) to real.direction
                         null
                     }
 
-                    LpVerdict.FEASIBLE,
-                    LpVerdict.ATTAINED_OPTIMUM,
-                    LpVerdict.TOLERANCE_OPTIMUM,
-                    -> {
-                        // A tolerance optimum completes the leaf on purpose: the source's own semantics accept it.
-                        if (real.verdict !in setOf(LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM)) {
-                            incomplete = true
+                    is BacktrackLeafOutcome.Completed -> {
+                        real.unattainedInfimum?.let {
+                            return infimumLeaf(sample, real.reals, real.exactReals, real.uncertifiedReals, it)
                         }
+                        // A tolerance optimum completes the leaf on purpose: the source's own semantics accept it.
+                        if (!real.optimal) incomplete = true
                         val full = sample.copy(reals = real.reals, exactReals = real.exactReals)
                         recordIfImproving(full, objective.evaluate(full))
                     }
@@ -1674,14 +1561,23 @@ internal class ResumableMinimize(
         // A leaf whose objective approaches infimum without attaining it. Its point stands as an incumbent, and the
         // leaf is passed over without a nogood: values between the infimum and its point stay open, so the leaf's
         // floor bounds what the terminal may claim instead of the run-wide indeterminate flag.
-        private fun infimumLeaf(sample: Sample, real: LeafRealResult, infimum: BigFraction): SearchModelDisposition {
+        private fun infimumLeaf(
+            sample: Sample,
+            reals: DoubleArray?,
+            exactReals: List<BigFraction>?,
+            uncertifiedReals: DoubleArray?,
+            infimum: BigFraction,
+        ): SearchModelDisposition {
             val discrete = sample.copy(reals = DoubleArray(problem.numRealVars),
                 exactReals = List(problem.numRealVars) { BigFraction.ZERO })
             val floor = objective.evaluateExact(discrete) + infimum
             unattainedFloor = unattainedFloor?.let { if (floor < it) floor else it } ?: floor
-            val point = real.exactReals?.let { sample.copy(reals = real.reals, exactReals = it) }
-                ?: real.uncertifiedReals?.let { sample.copy(reals = it, exactReals = null) }
+            val point = if (exactReals != null && reals != null) {
+                sample.copy(reals = reals, exactReals = exactReals)
+            } else {
+                uncertifiedReals?.let { sample.copy(reals = it, exactReals = null) }
                     ?.takeIf { params.toleranceCheck?.invoke(it) == true }
+            }
             if (pausable && params.cancellation()) return SearchModelDisposition.Pause
             realLeaf.finishLeaf()
             pendingIncumbent = point?.let { recordIfImproving(it, objective.evaluate(it)) }
@@ -1691,7 +1587,7 @@ internal class ResumableMinimize(
 
     private inner class OptimizationTraversalPolicy :
         FiniteTraversalPolicy(cp, params, sink.search, solver.tuning, rebindable) {
-        override val lpNogoods get() = lpEngine.lpNogoods
+        override fun drainRelaxationNogoods(): List<RelaxationNogood> = relaxation?.drainNogoods().orEmpty()
         override val scopeNogoodsToBinding = true
         override val sliced get() = pausable
         override fun pauses(): Boolean = pausable
@@ -1720,13 +1616,13 @@ internal class ResumableMinimize(
         override val restartBeforeBranch: () -> Boolean = {
             (!pausable || !slice.workExpired()) && hasPendingSharedCutoff()
         }
-        override val nodePolicy: SearchNodePolicy = LpNodePolicy()
+        override val nodePolicy: SearchNodePolicy = OptimizationNodePolicy()
 
         override fun afterResume(): SearchRunDisposition {
             if (realLeaf.pending) return SearchRunDisposition.Continue
             boundExchange.applySharedFloor()
             val local = incumbents.current()
-            if (params.valueSelector is SolutionGuided && (local != null || lpEngine.params.lpPlan.bounding)) {
+            if (params.valueSelector is SolutionGuided && (local != null || relaxation?.isBoundingEnabled == true)) {
                 pooledIncumbents?.poll()?.takeIf { local == null || it.objective < local.objective.display }?.let {
                     brancher.importPooledSolution(it.assignment, guideValues = true, replay = local == null)
                 }
@@ -1737,7 +1633,7 @@ internal class ResumableMinimize(
         override fun onModelBlocked(context: SearchContext): SearchRunDisposition = applyObjectiveBound()
 
         override fun beforeRestartMaintenance(): SearchRunDisposition {
-            params.cutExchange?.let { lpEngine.exchangeCuts(it) }
+            relaxation?.exchangeCuts()
             val bound = applyObjectiveBound()
             if (bound != SearchRunDisposition.Continue) return bound
             boundExchange.applySharedFloor()

@@ -1,4 +1,4 @@
-package com.eignex.klause.backtrack.lp
+package com.eignex.klause.lp.backtrack
 
 // Every float margin owned by backtracking's LP guidance, in one place so that each can be read against the
 // others and against the LP engine's tolerances. Integrality checks use `lpIntegralityTolerance` from

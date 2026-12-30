@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.bounding
 
-import com.eignex.klause.backtrack.lp.LpHints
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intPlusRealProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.backtrack.LpHints
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpModel

@@ -66,7 +66,7 @@ internal class ResumableScoredMinimize(
         problem,
         params,
         sink,
-        solver.lpSolveContext,
+        solver.relaxation,
         propagationCancellation = followStopControl { globalToken },
         projection = solver.propagationProjection(params.nativeSat ?: true),
         deferredInitialization = pausable,
@@ -76,7 +76,6 @@ internal class ResumableScoredMinimize(
         }, remainingLpWork = slice::remainingLpWork),
         scored = rules,
         tuning = solver.tuning,
-        lpTuning = solver.lpTuning,
     )
 
     private val externalShared = params.objectiveBoundSupplier != null || params.sharedIncumbents != null
