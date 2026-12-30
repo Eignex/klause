@@ -282,17 +282,20 @@ internal class SearchLearning(
         return result
     }
 
+    @Suppress("LongParameterList")
     private fun assertClause(
         id: Int,
         host: ClauseWatchHost,
         cancelled: () -> Boolean = { false },
         trailSize: Int = -1,
+        meter: WorkMeter? = activeMeter(),
+        trail: SearchTrail? = null,
     ): ComponentResult {
         if (store.markAsserted(id)) {
-            chargeOrdinary(4L)
+            meter?.charge(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        return store.recheck(id, host, preserveReason, cancelled, trailSize)
+        return store.recheck(id, host, preserveReason, cancelled, trailSize, meter, trail)
     }
 
     private fun deferRecheck(id: Int, host: ClauseWatchHost) {
@@ -329,20 +332,20 @@ internal class SearchLearning(
         val attached = pendingAttach.drain(
             host, meter, cancelled,
             pending = { store.isPendingAttach(it) },
-            admit = { assertClause(it, host, cancelled, boolTrail.size) },
+            admit = { assertClause(it, host, cancelled, boolTrail.size, meter, trail) },
             settle = { store.clearPendingAttach(it) },
         )
         if (attached !is ComponentResult.Consistent) return attached
         val rechecked = pendingRecheck.drain(
             host, meter, cancelled,
             pending = { store.isPendingRecheck(it) },
-            admit = { store.recheck(it, host, preserveReason, cancelled, boolTrail.size) },
+            admit = { store.recheck(it, host, preserveReason, cancelled, boolTrail.size, meter, trail) },
             settle = { store.clearPendingRecheck(it) },
         )
         if (rechecked !is ComponentResult.Consistent) return rechecked
         if (unitsPending) {
             unitsPending = false
-            val result = store.propagateUnits(host, cancelled)
+            val result = store.propagateUnits(host, cancelled, meter, trail)
             if (result !is ComponentResult.Consistent) {
                 unitsPending = true
                 return result
@@ -354,17 +357,11 @@ internal class SearchLearning(
             meter?.charge((boolTrail.size - propagatedTrail).toLong())
             propagatedTrail = boolTrail.size
         }
-        val first = propagatedTrail
+        if (propagatedTrail >= boolTrail.size) return ComponentResult.Consistent
         val bounded = boundedPolling && meter == null
-        while (propagatedTrail < boolTrail.size) {
-            if (store.trailPollDue(bounded, propagatedTrail == first) && cancelled()) {
-                return ComponentResult.Indeterminate
-            }
-            val result = store.propagate(boolTrail[propagatedTrail] xor 1, host, trail, cancelled)
-            if (result !is ComponentResult.Consistent) return result
-            propagatedTrail++
-        }
-        return ComponentResult.Consistent
+        val result = store.propagateTrail(host, trail, propagatedTrail, bounded, cancelled, meter)
+        propagatedTrail = store.lastPropagatedTrail
+        return result
     }
 
     private inline fun PendingClauses.drain(
