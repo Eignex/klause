@@ -257,36 +257,42 @@ internal class TablePropagator(
                 }
                 if (supported) continue
             }
-            var covered = false
-            var best = -1
-            var bestCost = Int.MAX_VALUE
-            for (c in 0 until arity) {
-                state.checkFiniteWork()
-                if (c == col) continue
-                pick.clear()
-                if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
-                val alreadyCited = allIndices(pick.size) {
-                    state.checkFiniteWork()
-                    out.has(pick[it])
-                }
-                if (alreadyCited) {
-                    covered = true
-                    break
-                }
-                if (pick.size < bestCost) {
-                    best = c
-                    bestCost = pick.size
-                }
-            }
-            if (covered) continue
-            pick.clear()
-            cellAt(state, row, best, snapshot, pick)
-            for (i in 0 until pick.size) {
-                state.checkFiniteWork()
-                out.add(pick[i])
-            }
+            citeRuledOutRow(state, row, col, snapshot, pick, out)
         }
         return out.toArray()
+    }
+
+    private fun citeRuledOutRow(
+        state: PropagationState,
+        row: Int,
+        col: Int,
+        snapshot: ExplanationSnapshot,
+        pick: IntArrayList,
+        out: LitSet,
+    ) {
+        var best = -1
+        var bestCost = Int.MAX_VALUE
+        for (c in 0 until arity) {
+            state.checkFiniteWork()
+            if (c == col) continue
+            pick.clear()
+            if (cellAt(state, row, c, snapshot, pick) == Cell.LIVE) continue
+            val alreadyCited = allIndices(pick.size) {
+                state.checkFiniteWork()
+                out.has(pick[it])
+            }
+            if (alreadyCited) return
+            if (pick.size < bestCost) {
+                best = c
+                bestCost = pick.size
+            }
+        }
+        pick.clear()
+        cellAt(state, row, best, snapshot, pick)
+        for (i in 0 until pick.size) {
+            state.checkFiniteWork()
+            out.add(pick[i])
+        }
     }
 
     private enum class Cell { LIVE, KILLED }
