@@ -34,7 +34,10 @@ data class PortfolioProgress(
     val initializationWork: Long = 0,
     /** Factory cost before the first segment; zero on subsequent segments. */
     val constructionNanos: Long = 0,
-    /** Private preparation was pending at query selection. Its cost is included in [nanos] and [work]. */
+    /**
+     * Private preparation remained pending through the segment or consumed it without searching. Its cost is included
+     * in [nanos] and [work].
+     */
     val preparing: Boolean = false,
     /** Delayed downstream-use settlement; it spends no new segment work or time. */
     val idleCredit: Boolean = false,

@@ -280,6 +280,7 @@ class Portfolio(
                 } else {
                     handle.runSlice(run.token, millis, nodesFor(claim, run.activeTurn))
                 }
+                if (!handle.preparationPending) claim.preparing = false
             }
 
             override fun runToEnd(token: ExecutionControl) {
@@ -653,6 +654,7 @@ class Portfolio(
                         handle.runSlice(countedAllowance(claim, run.token, millis)) { accept(claim, it) }
                     else -> handle.runSlice(run.token, millis, nonPausableNodes) { accept(claim, it) }
                 }
+                if (!handle.preparationPending) claim.preparing = false
             }
 
             // Local-search segments restart from the shared incumbent, bounded by their own counted work.
