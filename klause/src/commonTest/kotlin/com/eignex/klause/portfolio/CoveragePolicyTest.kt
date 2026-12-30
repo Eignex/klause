@@ -620,7 +620,7 @@ class CoveragePolicyTest {
                         SolveStats.EMPTY
                     }
             }
-            val lsBase = ScriptedSearch({ it % 2 == 0 }, start = 1_000.0) {
+            val lsBase = ScriptedSearch({ true }, start = 1_000.0) {
                 elapsed[1] += 200L
                 clock += 200.milliseconds
             }
