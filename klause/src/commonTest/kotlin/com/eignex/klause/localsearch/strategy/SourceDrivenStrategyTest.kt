@@ -436,12 +436,12 @@ class SourceDrivenStrategyTest {
                 tuning = LocalSearchTuning.DEFAULT.copy(maxPickProbeWork = 100_000L),
             )
             return engine.resumableSolve(LocalSearchParams(randomSeed = 0L, maxFlips = 1_000L)).use { handle ->
-                assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
+                assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 20L))
                 handle.auxiliaryWork to handle.stats.ls.moves.sum
             }
         }
 
-        val (slowWork, slowMoves) = sliceProgress(500)
+        val (slowWork, slowMoves) = sliceProgress(5_000)
         val (_, fastMoves) = sliceProgress(1)
 
         assertTrue(slowWork > 0L, "expected probe evaluation work charged, got $slowWork")

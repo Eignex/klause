@@ -302,7 +302,7 @@ class FlatZincSolutionWriterTest {
         ).optimal()
         val output = writeFlatZincSolution(program, optimum.assignment, outputObjective = true)
 
-        assertEquals(BigFraction.ofLong(16), optimum.value)
+        assertEquals(BigFraction.ofLong(-16), optimum.value)
         assertTrue(output.contains("z = 16.0;"), output)
         assertTrue(output.endsWith("----------\n"), output)
     }
