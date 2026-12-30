@@ -283,7 +283,8 @@ private class PolynomialRealGuide(columns: SourceColumns) {
         private set
     private val forms = PolynomialGuideTerms(
         columns, factors, realSteps,
-        columns.realLowers.indices.associateWithTo(HashMap<Int, GuideForm>()) { column(Term.ofRealVar(it)) }, step = {},
+        columns.realLowers.indices.associateWithTo(HashMap<Int, GuideForm>()) { column(Term.ofRealVar(it)) },
+        step = {}, relaxed = true,
     )
 
     private data class VisitKey(val formula: PolynomialRealFormula, val negated: Boolean, val guard: Int)
@@ -435,7 +436,7 @@ private class PolynomialRealGuide(columns: SourceColumns) {
         }
         // Strict inequalities stay closed in the binary64 guide so solutions within float rounding of a boundary
         // still reach violation zero; exact completion enforces strictness inside the isolating box.
-        factors += difference.row(
+        factors += difference.floatRow(
             op,
             reification = if (guard == Lit.NONE) Linear.Reification.NONE else Linear.Reification.IMPLIED,
             activatorLit = guard,
