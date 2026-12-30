@@ -68,14 +68,29 @@ class ErrorFreeArithmeticTest {
         assertTrue(isExactProduct(0.0, 1e300, 0.0))
     }
 
+    private class ProductCase(val a: Double, val b: Double, val c: Double, val d: Double, val expected: Boolean)
+
     @Test
-    fun `exactProductEquals should verify cross products across extreme magnitudes without overflow or underflow`() {
-        assertTrue(exactProductEquals(-0.875, 6.0, -1.75, 3.0))
-        assertFalse(exactProductEquals(-0.875, 6.0, -1.7500000000000002, 3.0))
-        assertTrue(exactProductEquals(Double.MAX_VALUE, 0.5, Double.MAX_VALUE / 2.0, 1.0))
-        assertTrue(exactProductEquals(Double.MIN_VALUE, 2.0, Double.MIN_VALUE * 2.0, 1.0))
-        assertFalse(exactProductEquals(-1.0, 2.0, 1.0, 2.0))
-        assertTrue(exactProductEquals(0.0, Double.MAX_VALUE, 1.0, 0.0))
+    fun `exactProductEquals should compare finite cross products without overflow or underflow`() {
+        val cases = listOf(
+            ProductCase(-0.875, 6.0, -1.75, 3.0, true),
+            ProductCase(-0.875, 6.0, -1.7500000000000002, 3.0, false),
+            ProductCase(Double.MAX_VALUE, 0.5, Double.MAX_VALUE / 2.0, 1.0, true),
+            ProductCase(Double.MIN_VALUE, 2.0, Double.MIN_VALUE * 2.0, 1.0, true),
+            ProductCase(-1.0, 2.0, 1.0, 2.0, false),
+            ProductCase(0.0, Double.MAX_VALUE, 1.0, 0.0, true),
+        )
+        for (case in cases) {
+            assertEquals(
+                case.expected,
+                exactProductEquals(case.a, case.b, case.c, case.d),
+                "${case.a} * ${case.b} == ${case.c} * ${case.d}",
+            )
+        }
+    }
+
+    @Test
+    fun `exactProductEquals should reject non-finite operands`() {
         assertFalse(exactProductEquals(Double.POSITIVE_INFINITY, 1.0, Double.POSITIVE_INFINITY, 1.0))
     }
 
