@@ -15,6 +15,7 @@ import com.eignex.klause.lp.engine.LpLayoutWeight
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 
 internal data class CutColumnSource(
@@ -68,8 +69,9 @@ private class CutSourceDefinition(
     val fixed: Map<CutSource, BigFraction>,
     val assumptions: Set<String>,
     val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>,
+    val snapshotWork: WorkMeter? = null,
 ) {
-    val columnIndexes: Map<CutSource, Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    private val lazyColumnIndexes = lazy(LazyThreadSafetyMode.PUBLICATION) {
         val columns = this@CutSourceDefinition.columns
         if (columns.isEmpty()) return@lazy emptyMap()
         val index = HashMap<CutSource, Int>(columns.size)
@@ -79,6 +81,8 @@ private class CutSourceDefinition(
         }
         index
     }
+    val columnIndexes: Map<CutSource, Int> get() = lazyColumnIndexes.value
+    val hasColumnIndex: Boolean get() = lazyColumnIndexes.isInitialized()
 }
 
 private class CutLpBounds(
@@ -108,10 +112,17 @@ internal class CutSourceMap private constructor(
         assumptions: Set<String> = emptySet(),
         parentRows: Map<Int, CutProvenance> = emptyMap(),
         auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition> = emptyMap(),
+        snapshotWork: WorkMeter? = null,
     ) : this(
         model, epoch,
-        CutSourceDefinition(columns.toList(), globalPremises.toSet(), fixed.toMap(),
-            assumptions.toSet(), auxiliaryDefinitions.toMap()),
+        CutSourceDefinition(
+            columns.toList(),
+            globalPremises.toSet(),
+            fixed.toMap(),
+            assumptions.toSet(),
+            auxiliaryDefinitions.toMap(),
+            snapshotWork,
+        ),
         activePremises.toSet(), parentRows.toMap(), null, null,
     )
 
@@ -127,10 +138,23 @@ internal class CutSourceMap private constructor(
     }
     val auxiliaryDefinitions: Map<CutSource, CutAuxiliaryDefinition>
         get() = sourceDefinition.auxiliaryDefinitions.toMap()
-    val columns: List<CutColumnSource?> get() = sourceDefinition.columns.toList()
+    val columns: List<CutColumnSource?>
+        get() {
+            sourceDefinition.snapshotWork?.charge(sourceDefinition.columns.size.toLong() + 1L)
+            return sourceDefinition.columns.toList()
+        }
     val columnCount: Int get() = sourceDefinition.columns.size
-    val fixed: Map<CutSource, BigFraction> get() = sourceDefinition.fixed.toMap()
-    val assumptions: Set<String> get() = sourceDefinition.assumptions.toSet()
+    val hasColumnIndex: Boolean get() = sourceDefinition.hasColumnIndex
+    val fixed: Map<CutSource, BigFraction>
+        get() {
+            sourceDefinition.snapshotWork?.charge(sourceDefinition.fixed.size.toLong() + 1L)
+            return sourceDefinition.fixed.toMap()
+        }
+    val assumptions: Set<String>
+        get() {
+            sourceDefinition.snapshotWork?.charge(sourceDefinition.assumptions.size.toLong() + 1L)
+            return sourceDefinition.assumptions.toSet()
+        }
     fun column(index: Int): CutColumnSource? = sourceDefinition.columns.getOrNull(index)
     fun columnIndex(source: CutSource): Int = sourceDefinition.columnIndexes[source] ?: -1
     fun fixedValue(source: CutSource): BigFraction? = sourceDefinition.fixed[source]

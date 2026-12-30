@@ -29,6 +29,7 @@ import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.lp.rowDivisor
 import com.eignex.klause.lp.scaledRowCoefficient
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.sortedNonzeroRowColumns
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -89,11 +90,18 @@ internal fun CutProvenance.retainReferencedDefinitions(additional: CutExpression
     )
 }
 
-internal class CutMappingLimits(val terms: Int = 4096, val bits: Int = 4096) {
+internal class CutMappingLimits(
+    val terms: Int = 4096,
+    val bits: Int = 4096,
+    private val work: WorkMeter? = null,
+) {
     init {
         require(terms > 0 && bits > 0)
     }
-    fun accepts(value: BigFraction): Boolean = value.maxBitLength() <= bits
+    fun accepts(value: BigFraction): Boolean {
+        work?.charge(1L)
+        return value.maxBitLength() <= bits
+    }
 
     fun accepts(proof: CutProvenance): Boolean {
         var remaining = terms
