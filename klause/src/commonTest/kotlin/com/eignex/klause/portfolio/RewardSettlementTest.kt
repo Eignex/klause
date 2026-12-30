@@ -524,4 +524,50 @@ class RewardSettlementTest {
             }
         }
     }
+
+    @Test
+    fun `timed backtrack resumption slice should honor explicit max work caps at or above the default`() {
+        for (cappedLimits in listOf(
+            SliceLimits(2_000, 60_000, 5_000, 200_000L, 1.5, probeMillis = 300, probeWork = 5_000),
+            SliceLimits(
+                2_000,
+                60_000,
+                5_000,
+                DEFAULT_MAX_SLICE_WORK,
+                1.5,
+                probeMillis = 300,
+                probeWork = 5_000,
+                explicitMaxWork = true,
+            ),
+        )) {
+            val mixed = SchedulingRoster(
+                listOf(
+                    SchedulingArm(ArmFamily.Backtrack, SEARCH_SIGNALS),
+                    SchedulingArm(ArmFamily.LocalSearch, COUNTED_SIGNALS),
+                ),
+                Array(2) { ArmSnapshot(preparationPending = false, hasResumableSearch = true) },
+                BooleanArray(2),
+                BooleanArray(2),
+            )
+            val localClock = TestTimeSource()
+            val settings = SchedulerSettings(cappedLimits, localClock, lanes = 1, workScheduled = false)
+            val scheduler = PortfolioScheduler(mixed, settings, fixedBandit(2, 0))
+            repeat(FAST_START_COMPLETE_PROBES) { turn ->
+                val bt = checkNotNull(scheduler.claim(0) { it == 0 })
+                localClock += 5.milliseconds
+                scheduler.settle(bt, null, newSearch = turn == 0, work = 5_000L, failed = false,
+                    initializationCancelled = false)
+                scheduler.finish(bt, bt.started.elapsedNow().inWholeNanoseconds)
+            }
+            val ls = checkNotNull(scheduler.claim(0) { it == 1 })
+            localClock += 50.milliseconds
+            scheduler.settle(ls, null, newSearch = true, work = 5_000L, failed = false,
+                initializationCancelled = false)
+            scheduler.finish(ls, ls.started.elapsedNow().inWholeNanoseconds)
+
+            val resumed = checkNotNull(scheduler.claim(0) { it == 0 })
+
+            assertEquals(cappedLimits.maxWork, resumed.sliceWork, "maxWork=${cappedLimits.maxWork}")
+        }
+    }
 }

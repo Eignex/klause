@@ -321,7 +321,9 @@ internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSche
     engine = "portfolio",
     fields = listOf(
         longTuningField("slice-work", min = 1L) { t, v -> t.copy(sliceWork = v) },
-        longTuningField("slice-max-work", min = 1L) { t, v -> t.copy(maxSliceWork = v) },
+        longTuningField("slice-max-work", min = 1L) { t, v ->
+            t.copy(maxSliceWork = v, explicitMaxSliceWork = true)
+        },
         doubleTuningField("slice-growth", min = 1.0) { t, v -> t.copy(sliceGrowth = v) },
         doubleTuningField("phase-retention", min = 0.0, max = 1.0) { t, v -> t.copy(phaseRetention = v) },
         intTuningField("reseed-stale-threshold", min = 0) { t, v -> t.copy(reseedStaleThreshold = v) },

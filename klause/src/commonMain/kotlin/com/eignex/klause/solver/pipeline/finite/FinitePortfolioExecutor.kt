@@ -149,6 +149,7 @@ internal fun FinitePipeline.portfolioExecutor(
             cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
+            explicitMaxSliceWork = scenario.explicitMaxSliceWork,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
             reseedStaleThreshold = scenario.reseedStaleThreshold,
             booleanProofTasks = booleanProofTasks,

@@ -449,6 +449,7 @@ internal fun buildPortfolioScenario(
         reportLsPhaseTimes = reportLsPhaseTimes,
         sliceWork = portfolioTuning.sliceWork,
         maxSliceWork = portfolioTuning.maxSliceWork,
+        explicitMaxSliceWork = portfolioTuning.explicitMaxSliceWork,
         sliceGrowth = portfolioTuning.sliceGrowth,
         phaseRetention = portfolioTuning.phaseRetention,
         reseedStaleThreshold = portfolioTuning.reseedStaleThreshold,

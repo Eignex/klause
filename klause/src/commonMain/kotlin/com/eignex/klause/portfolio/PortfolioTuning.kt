@@ -168,6 +168,7 @@ internal data class PortfolioTuning(
     val phaseRetention: Double = Portfolio.DEFAULT_PHASE_RETENTION,
     val reseedStaleThreshold: Int = DEFAULT_RESEED_STALE_THRESHOLD,
     val companionActiveMillis: Long = DEFAULT_COMPANION_ACTIVE_MILLIS,
+    val explicitMaxSliceWork: Boolean = maxSliceWork != DEFAULT_MAX_SLICE_WORK,
 ) {
     init {
         require(sliceWork > 0L) { "sliceWork must be > 0" }

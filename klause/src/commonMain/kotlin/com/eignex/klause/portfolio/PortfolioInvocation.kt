@@ -31,7 +31,8 @@ internal data class PortfolioInvocationControls(
     val cancellation: ExecutionControl = ExecutionControl.Never,
     val nodeBudget: NodeBudget? = null,
     val baseSliceWork: Long = 5_000,
-    val maxSliceWork: Long = 150_000,
+    val maxSliceWork: Long = DEFAULT_MAX_SLICE_WORK,
+    val explicitMaxSliceWork: Boolean = maxSliceWork != DEFAULT_MAX_SLICE_WORK,
     val sliceGrowth: Double = 1.5,
     val baseSliceMillis: Long = 2_000,
     val maxSliceMillis: Long = 60_000,
@@ -181,6 +182,8 @@ internal class PortfolioInvocation(
             } ?: controls.onProgress,
         ).also {
             it.probeSliceWork = controls.probeSliceWork
+            it.explicitMaxSliceWork = controls.explicitMaxSliceWork ||
+                controls.maxSliceWork != DEFAULT_MAX_SLICE_WORK
             it.reproducible = controls.reproducible || controls.cancellation.workScheduled()
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
