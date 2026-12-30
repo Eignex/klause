@@ -6,9 +6,11 @@ import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.codec.FactorCodecs
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -35,7 +37,9 @@ import com.eignex.klause.solver.pipeline.source
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.times
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -496,6 +500,145 @@ class LinearTest {
                 assertEquals(LpVerdict.ATTAINED_OPTIMUM, disabled.verdict)
                 assertTrue(enabled.refutingFactors.contains(0))
             }
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should enumerate exact integer points`() {
+        val x = intArrayOf(Term.ofIntVar(0))
+        val one = listOf(BigFraction.ONE)
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
+        val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
+        val threeHalves = BigFraction.of(bigIntOf(3), bigIntOf(2))
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
+        val cases = listOf(
+            "lower strict" to (Linear.exactInterval(x, one, BigFraction.ZERO, fiveHalves, lowerStrict = true) to
+                setOf(1L, 2L)),
+            "upper strict" to (Linear.exactInterval(x, one, fiveHalves, BigFraction.ofLong(4), upperStrict = true) to
+                setOf(3L)),
+            "both strict" to (Linear.exactInterval(x, one, third, fiveHalves, lowerStrict = true, upperStrict = true) to
+                setOf(1L, 2L)),
+            "fractional coeff" to (Linear.exactInterval(x, listOf(half), BigFraction.ZERO, fiveSixths, true) to
+                setOf(1L)),
+            "collapse lower" to (Linear.exactInterval(x, one, half, BigFraction.ONE, lowerStrict = true) to setOf(1L)),
+            "collapse upper" to (Linear.exactInterval(x, one, BigFraction.ONE, threeHalves, upperStrict = true) to
+                setOf(1L)),
+            "collapse both" to (Linear.exactInterval(x, one, half, fourThirds, true, true) to setOf(1L)),
+            "infeasible" to (Linear.exactInterval(x, one, BigFraction.ZERO, half, lowerStrict = true) to emptySet()),
+        )
+        for ((label, entry) in cases) {
+            val (row, expected) = entry
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+
+            val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.intValue(0) }.toSet()
+
+            assertEquals(expected, solutions, label)
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should preserve key and hash under remapping`() {
+        val x = intArrayOf(Term.ofIntVar(0))
+        val one = listOf(BigFraction.ONE)
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
+        val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
+        val threeHalves = BigFraction.of(bigIntOf(3), bigIntOf(2))
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
+        val rows = listOf(
+            "lower strict" to Linear.exactInterval(x, one, BigFraction.ZERO, fiveHalves, lowerStrict = true),
+            "upper strict" to Linear.exactInterval(x, one, fiveHalves, BigFraction.ofLong(4), upperStrict = true),
+            "both strict" to Linear.exactInterval(x, one, third, fiveHalves, lowerStrict = true, upperStrict = true),
+            "fractional coeff" to Linear.exactInterval(x, listOf(half), BigFraction.ZERO, fiveSixths, true),
+            "collapse lower" to Linear.exactInterval(x, one, half, BigFraction.ONE, lowerStrict = true),
+            "collapse upper" to Linear.exactInterval(x, one, BigFraction.ONE, threeHalves, upperStrict = true),
+            "collapse both" to Linear.exactInterval(x, one, half, fourThirds, lowerStrict = true, upperStrict = true),
+            "infeasible" to Linear.exactInterval(x, one, BigFraction.ZERO, half, lowerStrict = true),
+        )
+        val forward = VarRemap(intArrayOf(), intArrayOf(1))
+        val back = VarRemap(intArrayOf(), intArrayOf(0, 0))
+        for ((label, row) in rows) {
+            val remapped = row.remap(forward)
+
+            assertEquals(row.structuralKey(), remapped.remap(back).structuralKey(), "$label key")
+            assertEquals(remapped.structuralKey().hashCode(), row.remapStructuralHash(forward), "$label hash")
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should round-trip through ProblemJson`() {
+        val json = ProblemJson()
+        val x = intArrayOf(Term.ofIntVar(0))
+        val one = listOf(BigFraction.ONE)
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
+        val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
+        val threeHalves = BigFraction.of(bigIntOf(3), bigIntOf(2))
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
+        val rows = listOf(
+            "lower strict" to Linear.exactInterval(x, one, BigFraction.ZERO, fiveHalves, lowerStrict = true),
+            "upper strict" to Linear.exactInterval(x, one, fiveHalves, BigFraction.ofLong(4), upperStrict = true),
+            "both strict" to Linear.exactInterval(x, one, third, fiveHalves, lowerStrict = true, upperStrict = true),
+            "fractional coeff" to Linear.exactInterval(x, listOf(half), BigFraction.ZERO, fiveSixths, true),
+            "collapse lower" to Linear.exactInterval(x, one, half, BigFraction.ONE, lowerStrict = true),
+            "collapse upper" to Linear.exactInterval(x, one, BigFraction.ONE, threeHalves, upperStrict = true),
+            "collapse both" to Linear.exactInterval(x, one, half, fourThirds, lowerStrict = true, upperStrict = true),
+            "infeasible" to Linear.exactInterval(x, one, BigFraction.ZERO, half, lowerStrict = true),
+        )
+        for ((label, row) in rows) {
+            val problem = Problem(0, 1, arrayOf(IntDomain(0, 5)), arrayOf(row))
+
+            val reloaded = json.decodeFromString(json.encodeToString(problem))
+
+            val decoded = assertIs<Linear>(reloaded.factors.single(), label)
+            assertEquals(row.structuralKey(), decoded.structuralKey(), label)
+        }
+    }
+
+    @Test
+    fun `strict integer intervals with mixed denominators should retain exact authored tolerance rows`() {
+        val x = intArrayOf(Term.ofIntVar(0))
+        val one = listOf(BigFraction.ONE)
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val third = BigFraction.of(BIG_ONE, bigIntOf(3))
+        val fourThirds = BigFraction.of(bigIntOf(4), bigIntOf(3))
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val fiveSixths = BigFraction.of(bigIntOf(5), bigIntOf(6))
+        val cases = listOf(
+            "lower strict" to (Linear.exactInterval(x, one, BigFraction.ZERO, fiveHalves, lowerStrict = true) to
+                setOf(1L, 2L)),
+            "upper strict" to (Linear.exactInterval(x, one, fiveHalves, BigFraction.ofLong(4), upperStrict = true) to
+                setOf(3L)),
+            "both strict" to (Linear.exactInterval(x, one, third, fiveHalves, lowerStrict = true, upperStrict = true) to
+                setOf(1L, 2L)),
+            "fractional coeff" to (Linear.exactInterval(x, listOf(half), BigFraction.ZERO, fiveSixths, true) to
+                setOf(1L)),
+            "collapse both" to (Linear.exactInterval(x, one, half, fourThirds, true, true) to setOf(1L)),
+            "infeasible" to (Linear.exactInterval(x, one, BigFraction.ZERO, half, lowerStrict = true) to emptySet()),
+        )
+        for ((label, entry) in cases) {
+            val (row, expected) = entry
+            val authored = row.toleranceRows()
+
+            val authoredPoints = (0L..5L).filter { value ->
+                authored.all { side ->
+                    val c = side.constants as IntegralConstants
+                    val lhs = c.exactCoeff(0) * bigIntOf(value)
+                    when (side.relation) {
+                        LinearOp.LE -> lhs <= c.exactBound
+                        LinearOp.GE -> lhs >= c.exactBound
+                        LinearOp.EQ -> lhs == c.exactBound
+                        LinearOp.NE -> lhs != c.exactBound
+                    }
+                }
+            }.toSet()
+
+            assertEquals(expected, authoredPoints, label)
         }
     }
 }
