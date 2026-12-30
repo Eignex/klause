@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.solver.search.ReclamationPreparation
 
-// Each literal borrows its original source range. Mutations use private replacement pages and overflow.
+// Each literal borrows its original source range. Mutations use private replacement pages and flat overflow arrays.
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     constructor(factors: Array<out Factor>, literalCount: Int) : this(NativeWatchSeed(factors, literalCount))
 
@@ -16,6 +16,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun replacementPageSize(page: Int): Int =
         minOf(REPLACEMENT_SIZE.toLong(), seed.postingCount - (page.toLong() shl REPLACEMENT_SHIFT)).toInt()
+
     private class ContiguousPage(size: Int) {
         val entries = arrayOfNulls<LongArray>(size)
         val states = ByteArray(size)
@@ -36,40 +37,44 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     var trimmedLists = 0L
         private set
 
+    // Direct per-literal overflow arrays eliminate multi-level page indirections during split scans.
+    private var overflow: Array<LongArray?> = emptyArray()
+    private var tailRetired = LongArray(holderCount)
+    private var learnedPrefixPages: Array<IntArray?>? = null
+    private var learnedPrefixUsed: ByteArray? = null
+
     fun growLiterals(newLiteralCount: Int) {
         if (newLiteralCount <= literalCount) return
         sizes.grow(newLiteralCount)
         val oldLiteralCount = literalCount
         val newHolderCount = ((newLiteralCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
-        growTails(oldLiteralCount, newLiteralCount, newHolderCount)
+        if (overflow.isNotEmpty() && newLiteralCount > overflow.size) {
+            overflow = overflow.copyOf(maxOf(newLiteralCount, overflow.size * 2))
+        }
+        if (newHolderCount > tailRetired.size) {
+            tailRetired = tailRetired.copyOf(maxOf(newHolderCount, tailRetired.size * 2))
+        }
+        growLearnedPrefix(oldLiteralCount, newLiteralCount, newHolderCount)
         growContiguous(oldLiteralCount, newLiteralCount, newHolderCount)
         holderCount = newHolderCount
         literalCount = newLiteralCount
     }
 
-    private fun growTails(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
-        val small = smallTails
-        if (small != null) {
-            small.entries = small.entries.copyOf(minOf(newLiteralCount, TAIL_SIZE))
-            if (newLiteralCount > TAIL_SIZE) {
-                tailPages = arrayOfNulls(maxOf(newHolderCount, 4))
-                if (small.used > 0) tailPages[0] = small
-                smallTails = null
+    private fun growLearnedPrefix(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
+        val pages = learnedPrefixPages ?: return
+        if (oldLiteralCount > 0) {
+            val oldLastPage = (oldLiteralCount - 1) ushr TAIL_SHIFT
+            val lastPage = pages[oldLastPage]
+            if (lastPage != null) {
+                val targetLen = minOf(TAIL_SIZE, newLiteralCount - (oldLastPage shl TAIL_SHIFT))
+                if (targetLen > lastPage.size) pages[oldLastPage] = lastPage.copyOf(targetLen)
             }
-            return
         }
-        if (oldLiteralCount > 0) expandTailLastPage(oldLiteralCount, newLiteralCount)
-        if (newHolderCount > tailPages.size) {
-            tailPages = tailPages.copyOf(maxOf(newHolderCount, tailPages.size * 2))
+        if (newHolderCount > pages.size) {
+            val nextSize = maxOf(newHolderCount, pages.size * 2)
+            learnedPrefixPages = pages.copyOf(nextSize)
+            learnedPrefixUsed = checkNotNull(learnedPrefixUsed).copyOf(nextSize)
         }
-    }
-
-    private fun expandTailLastPage(oldLiteralCount: Int, newLiteralCount: Int) {
-        val oldLastPage = (oldLiteralCount - 1) ushr TAIL_SHIFT
-        val lastPage = tailPages[oldLastPage] ?: return
-        val targetLen = minOf(TAIL_SIZE, newLiteralCount - (oldLastPage shl TAIL_SHIFT))
-        if (targetLen <= lastPage.entries.size) return
-        lastPage.entries = lastPage.entries.copyOf(targetLen)
     }
 
     private fun growContiguous(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
@@ -96,8 +101,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
     }
 
-    fun borrowContiguous(lit: Int): LongArray? =
+    private fun promotedFlat(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
+
+    fun borrowContiguous(lit: Int): LongArray? =
+        promotedFlat(lit) ?: if (capacity(lit) == 0 && overflow.isNotEmpty()) overflow[lit] else null
 
     private fun credit(words: Int, tailBytes: Long): Long = minOf(words.toLong() * Long.SIZE_BYTES, tailBytes)
 
@@ -106,17 +114,6 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     private fun fitsAdmission(newBytes: Long, released: Long): Boolean =
         fitsCopy(newBytes) && contiguousBytes - replacedTailBytes + newBytes - released <= NATIVE_CONTIGUOUS_BYTE_BUDGET
-
-    private class TailPage(size: Int) {
-        var entries = arrayOfNulls<NativeWatchEntries>(size)
-        var used = 0
-        var retired = 0L
-    }
-
-    private var smallTails = if (literalCount <= TAIL_SIZE) TailPage(literalCount) else null
-    private var tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
-        holderCount,
-    )
 
     private fun initialAt(lit: Int, offset: Int): Long {
         val page = replacements[offset ushr REPLACEMENT_SHIFT] ?: return seed.posting(lit, offset)
@@ -163,21 +160,21 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
     }
 
-    // A learned posting has a sidecar even when it occupies a reserved source slot.
+    // A literal can hold a learned posting either in overflow or in a reserved source prefix slot.
     fun markLearnedRetired(lit: Int) {
-        val page = tailPage(lit) ?: return
-        val slot = lit and TAIL_MASK
-        if (page.entries[slot] != null) page.retired = page.retired or (1L shl slot)
+        val cap = capacity(lit)
+        if (size(lit) > cap || learnedPrefixSize(lit) > 0) {
+            val page = lit ushr TAIL_SHIFT
+            tailRetired[page] = tailRetired[page] or (1L shl (lit and TAIL_MASK))
+        }
     }
 
-    fun holdsLearnedRetired(lit: Int): Boolean {
-        val page = tailPage(lit) ?: return false
-        return page.retired and (1L shl (lit and TAIL_MASK)) != 0L
-    }
+    fun holdsLearnedRetired(lit: Int): Boolean =
+        tailRetired[lit ushr TAIL_SHIFT] and (1L shl (lit and TAIL_MASK)) != 0L
 
     fun clearLearnedRetired(lit: Int) {
-        val page = tailPage(lit) ?: return
-        page.retired = page.retired and (1L shl (lit and TAIL_MASK)).inv()
+        val page = lit ushr TAIL_SHIFT
+        tailRetired[page] = tailRetired[page] and (1L shl (lit and TAIL_MASK)).inv()
     }
 
     fun clearRetired(lit: Int) {
@@ -195,52 +192,60 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sizes[lit] = (size or flags) xor capacity
     }
 
-    private fun tailPage(lit: Int): TailPage? = smallTails ?: tailPages[lit ushr TAIL_SHIFT]
+    private fun learnedPrefixSize(lit: Int): Int =
+        learnedPrefixPages?.get(lit ushr TAIL_SHIFT)?.get(lit and TAIL_MASK) ?: 0
 
-    private fun tail(lit: Int): NativeWatchEntries? = tailPage(lit)?.entries?.get(lit and TAIL_MASK)
-
-    private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
-        val small = smallTails
-        if (small != null) {
-            small.entries[lit] = tail
-            small.used++
-            return 1L
-        }
-        val index = lit ushr TAIL_SHIFT
-        val present = tailPages[index]
-        val page = present ?: TailPage(minOf(TAIL_SIZE, literalCount - (index shl TAIL_SHIFT)))
-        page.entries[lit and TAIL_MASK] = tail
-        page.used++
-        if (present != null) return 3L
-        tailPages[index] = page
-        return page.entries.size + 7L
-    }
-
-    private fun clearTail(lit: Int) {
-        val page = checkNotNull(tailPage(lit))
+    private fun adjustLearnedPrefix(lit: Int, delta: Int) {
+        if (delta == 0) return
+        val pageIndex = lit ushr TAIL_SHIFT
         val slot = lit and TAIL_MASK
-        page.entries[slot] = null
-        page.retired = page.retired and (1L shl slot).inv()
-        if (--page.used == 0 && smallTails == null) tailPages[lit ushr TAIL_SHIFT] = null
+        var pages = learnedPrefixPages
+        var used = learnedPrefixUsed
+        if (pages == null) {
+            if (delta < 0) return
+            pages = arrayOfNulls(holderCount)
+            used = ByteArray(holderCount)
+            learnedPrefixPages = pages
+            learnedPrefixUsed = used
+        }
+        var page = pages[pageIndex]
+        if (page == null) {
+            if (delta < 0) return
+            page = IntArray(minOf(TAIL_SIZE, literalCount - (pageIndex shl TAIL_SHIFT)))
+            pages[pageIndex] = page
+        }
+        val old = page[slot]
+        val next = old + delta
+        page[slot] = next
+        val counts = checkNotNull(used)
+        if (old == 0 && next > 0) {
+            counts[pageIndex] = (counts[pageIndex].toInt() + 1).toByte()
+        } else if (old > 0 && next == 0) {
+            val remaining = counts[pageIndex].toInt() - 1
+            counts[pageIndex] = remaining.toByte()
+            if (remaining == 0) pages[pageIndex] = null
+        }
     }
 
     operator fun get(lit: Int, index: Int): Long {
-        val flat = borrowContiguous(lit)
+        val flat = promotedFlat(lit)
         if (flat != null) return flat[index]
         val capacity = capacity(lit)
         return if (index < capacity) initialAt(lit, seed.start(lit) + index)
-        else checkNotNull(tail(lit))[index - capacity]
+        else overflowAt(lit, index - capacity)
     }
 
     // Keep the scan reader small enough to inline without holding an overflow reference.
     fun scanSplitPosting(lit: Int, index: Int, sourceStart: Int, capacity: Int): Long =
         if (index < capacity) initialAt(lit, sourceStart + index) else overflowAt(lit, index - capacity)
 
-    private fun overflowAt(lit: Int, index: Int): Long = checkNotNull(tail(lit))[index]
+    private fun overflowAt(lit: Int, index: Int): Long = overflow[lit]!![index]
 
     fun prefixWriteWork(lit: Int, index: Int): Long {
-        if (index >= capacity(lit)) return 0L
-        return (if (tail(lit) == null) 0L else 4L) +
+        val cap = capacity(lit)
+        if (index >= cap) return 0L
+        val tracksLearned = size(lit) > cap || learnedPrefixSize(lit) > 0
+        return (if (tracksLearned) 4L else 0L) +
             if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
     }
 
@@ -252,33 +257,29 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     operator fun set(lit: Int, index: Int, entry: Long) {
         val cap = capacity(lit)
+        val flat = promotedFlat(lit)
         if (index < cap) {
-            val offset = seed.start(lit) + index
-            val tail = tail(lit)
-            if (tail != null) {
-                if (isLearned(borrowContiguous(lit)?.get(index) ?: initialAt(lit, offset))) tail.learnedPrefixSize--
-                if (isLearned(entry)) tail.learnedPrefixSize++
-            }
+            val old = if (flat != null) flat[index] else initialAt(lit, seed.start(lit) + index)
+            val delta = (if (isLearned(entry)) 1 else 0) - (if (isLearned(old)) 1 else 0)
+            if (delta != 0) adjustLearnedPrefix(lit, delta)
         }
-        writePosting(lit, index, entry)
+        writePosting(lit, index, entry, cap, flat)
     }
 
     // Replacing a blocker keeps the handle and its prefix count.
     fun refreshBlocker(lit: Int, index: Int, entry: Long): Long {
         val work = if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
-        writePosting(lit, index, entry)
+        writePosting(lit, index, entry, capacity(lit), promotedFlat(lit))
         return work
     }
 
-    private fun writePosting(lit: Int, index: Int, entry: Long) {
-        val flat = borrowContiguous(lit)
+    private fun writePosting(lit: Int, index: Int, entry: Long, capacity: Int, flat: LongArray?) {
         if (flat != null) {
             flat[index] = entry
             return
         }
-        val capacity = capacity(lit)
         if (index < capacity) setInitial(lit, seed.start(lit) + index, entry)
-        else checkNotNull(tail(lit))[index - capacity] = entry
+        else overflow[lit]!![index - capacity] = entry
     }
 
     private fun isLearned(entry: Long): Boolean = (entry.toInt() and Int.MAX_VALUE) >= baseCount
@@ -288,54 +289,50 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         val previousSizeAndFlags = sizeAndFlags(lit, capacity)
         val index = previousSizeAndFlags and Int.MAX_VALUE
         var work = 0L
-        var flat = borrowContiguous(lit)
-        var tail = tail(lit)
-        val needsTail = tail == null && (index >= capacity || isLearned(entry))
-        if (flat != null) {
-            val newGeometry = when {
-                needsTail -> Int.SIZE_BYTES.toLong()
-                index >= capacity -> tail?.appendGeometryAllocationBytes() ?: 0L
-                else -> 0L
-            }
-            if (index == flat.size || newGeometry != 0L) {
-                work = prepareFlatAppend(lit, flat, index, capacity, tail, newGeometry)
-                materializationWork += work
-                flat = borrowContiguous(lit)
-            }
+        var flat = promotedFlat(lit)
+        if (flat != null && index == flat.size) {
+            work = prepareFlatAppend(lit, flat, index, capacity)
+            materializationWork += work
+            flat = promotedFlat(lit)
         }
-        if (needsTail) {
-            tail = NativeWatchEntries(capacity, geometryOnly = flat != null)
-            if (flat != null) contiguousBytes += tail.allocatedGeometryBytes
-            work += installTail(lit, tail)
-        }
+        var overflowEntries: LongArray? = null
         if (index < capacity) {
-            if (prefixWriteScratchBytes(lit, index) != 0L) work++
-            if (flat == null) setInitial(lit, seed.start(lit) + index, entry)
+            if (flat == null) {
+                if (prefixWriteScratchBytes(lit, index) != 0L) work++
+                setInitial(lit, seed.start(lit) + index, entry)
+            } else {
+                flat[index] = entry
+            }
             if (isLearned(entry)) {
-                checkNotNull(tail).learnedPrefixSize++
+                adjustLearnedPrefix(lit, 1)
                 work += 2L
             }
             work++
+        } else if (flat != null) {
+            val overflowIndex = index - capacity
+            updatePromotedTailCredit(flat.size, overflowIndex, overflowIndex + 1)
+            flat[index] = entry
+            work++
         } else {
-            val entries = checkNotNull(tail)
-            val priorTail = if (flat != null) entries.postingPayloadBytes else 0L
-            val priorGeometry = if (flat != null) entries.allocatedGeometryBytes else 0L
-            work += entries.append(entry)
-            if (flat != null) {
-                contiguousBytes += entries.allocatedGeometryBytes - priorGeometry
-                if (priorTail != entries.postingPayloadBytes) {
-                    replacedTailBytes += credit(flat.size, entries.postingPayloadBytes) - credit(flat.size, priorTail)
-                }
+            val overflowIndex = index - capacity
+            val priorSize = if (overflow.isNotEmpty()) overflow[lit]?.size ?: 0 else 0
+            val entries = ensureOverflowSlot(lit, overflowIndex)
+            work += when {
+                priorSize == 0 -> entries.size * 2L + 5L
+                entries.size != priorSize -> entries.size * 2L + overflowIndex + 4L
+                else -> 1L
             }
+            entries[overflowIndex] = entry
+            overflowEntries = entries
         }
         resize(lit, index + 1, capacity, previousSizeAndFlags)
         // Charge the bounded copy on append, outside funded reclamation.
         if (sizes.hasTwoAllocatedPages) work += sizes.materialize().size * 3L + 4L
-        if (flat == null) {
-            val promoted = promoteIfMutated(lit, index + 1, capacity, tail, availableWork - work)
+        if (flat == null && capacity > 0 && overflowEntries != null) {
+            val promoted = promoteIfMutated(lit, index + 1, capacity, overflowEntries, availableWork - work)
             materializationWork += promoted
             work += promoted
-        } else flat[index] = entry
+        }
         return work
     }
 
@@ -352,24 +349,21 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         lit: Int,
         size: Int,
         capacity: Int,
-        tail: NativeWatchEntries?,
+        overflowEntries: LongArray,
         availableWork: Long,
     ): Long {
-        if (availableWork < 0L || size > NATIVE_POSTING_SIZE || tail == null ||
-            tail.size < NATIVE_MIN_TAIL_POSTINGS
+        val overflowSize = size - capacity
+        if (availableWork < 0L || size > NATIVE_POSTING_SIZE ||
+            overflowSize < NATIVE_MIN_TAIL_POSTINGS
         ) return 0L
         val pageIndex = lit ushr TAIL_SHIFT
         val slot = lit and TAIL_MASK
         var page = contiguous?.get(pageIndex)
-        if (page?.states?.get(slot) == RESTORED_LIST ||
-            !paidPrefix(lit, capacity) || tail.referenceSlots > MAX_TAIL_GEOMETRY
-        ) return 0L
+        if (page?.states?.get(slot) == RESTORED_LIST || !paidPrefix(lit, capacity)) return 0L
         val newCapacity = promoteFlatCapacity(size)
         val entryBytes = newCapacity.toLong() * Long.SIZE_BYTES
-        val tailCredit = credit(newCapacity, tail.postingPayloadBytes)
-        val geometryBytes = tail.splitDirectoryGeometryBytes
-        val storageBytes = entryBytes + geometryBytes
-        val entriesWork = newCapacity * 2L + size + 4L + tail.pageGeometryWork
+        val tailCredit = credit(newCapacity, overflowCapacity(overflowSize).toLong() * Long.SIZE_BYTES)
+        val entriesWork = newCapacity * 2L + size + 4L
         var work = 0L
         if (page == null) {
             val count = minOf(TAIL_SIZE, literalCount - (pageIndex shl TAIL_SHIFT))
@@ -378,7 +372,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val pageBytes = contiguousPageBytes(count)
             work = (if (newDirectory) holderCount * 2L + 4L else 0L) + count * 4L + 8L
             val trackerBytes = directoryBytes + pageBytes
-            if (!fitsAdmission(trackerBytes + storageBytes, tailCredit) ||
+            if (!fitsAdmission(trackerBytes + entryBytes, tailCredit) ||
                 work + entriesWork > availableWork
             ) return 0L
             val directory = contiguous ?: arrayOfNulls<ContiguousPage>(holderCount)
@@ -387,41 +381,32 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             contiguous = directory
             contiguousPageCount++
             contiguousBytes += trackerBytes
-        } else if (!fitsAdmission(storageBytes, tailCredit) || entriesWork > availableWork) return 0L
+        } else if (!fitsAdmission(entryBytes, tailCredit) || entriesWork > availableWork) return 0L
         val entries = LongArray(newCapacity)
-        for (index in 0 until size) entries[index] = this[lit, index]
-        tail.retainPageGeometry()
+        val start = seed.start(lit)
+        for (i in 0 until capacity) entries[i] = initialAt(lit, start + i)
+        overflowEntries.copyInto(entries, destinationOffset = capacity, startIndex = 0, endIndex = overflowSize)
+        overflow[lit] = null
         page.states[slot] = PROMOTED_LIST
         page.active++
         page.entries[slot] = entries
-        contiguousBytes += storageBytes
+        contiguousBytes += entryBytes
         replacedTailBytes += tailCredit
         promotedLists++
         return work + entriesWork
     }
 
-    private fun prepareFlatAppend(
-        lit: Int,
-        flat: LongArray,
-        size: Int,
-        capacity: Int,
-        tail: NativeWatchEntries?,
-        newGeometry: Long,
-    ): Long {
+    private fun prepareFlatAppend(lit: Int, flat: LongArray, size: Int, capacity: Int): Long {
         val page = checkNotNull(contiguous?.get(lit ushr TAIL_SHIFT))
         val slot = lit and TAIL_MASK
-        val growFlat = size == flat.size
-        val grown = if (growFlat) minOf(NATIVE_POSTING_SIZE, flat.size * 2) else flat.size
-        val newBytes = if (growFlat) grown.toLong() * Long.SIZE_BYTES else 0L
-        val oldBytes = if (growFlat) flat.size.toLong() * Long.SIZE_BYTES else 0L
-        val oldGeometry = if (newGeometry != 0L) tail?.allocatedGeometryBytes ?: 0L else 0L
-        val tailBytes = tail?.postingPayloadBytes ?: 0L
+        val grown = minOf(NATIVE_POSTING_SIZE, flat.size * 2)
+        val newBytes = grown.toLong() * Long.SIZE_BYTES
+        val oldBytes = flat.size.toLong() * Long.SIZE_BYTES
+        val tailBytes = overflowCapacity(maxOf(0, size - capacity)).toLong() * Long.SIZE_BYTES
         val creditIncrease = credit(grown, tailBytes) - credit(flat.size, tailBytes)
-        // Fund both copies against the same physical capacity even when one append needs them together.
-        if (grown <= size || !fitsAdmission(newBytes + newGeometry, oldBytes + oldGeometry + creditIncrease)) {
+        if (grown <= size || !fitsAdmission(newBytes, oldBytes + creditIncrease)) {
             return restoreSplit(lit, flat, size, capacity, page, slot)
         }
-        if (!growFlat) return 0L
         page.entries[slot] = flat.copyOf(grown)
         contiguousBytes += newBytes - oldBytes
         replacedTailBytes += creditIncrease
@@ -429,9 +414,56 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     fun trimAfterFalseSweep(lit: Int, availableWork: Long): Long {
-        val page = contiguous?.get(lit ushr TAIL_SHIFT) ?: return 0L
+        val page = contiguous?.get(lit ushr TAIL_SHIFT)
         val slot = lit and TAIL_MASK
-        val flat = page.entries[slot] ?: return 0L
+        val flat = page?.entries?.get(slot)
+        if (flat != null) return trimPromoted(lit, flat, page, slot, availableWork)
+        if (capacity(lit) != 0 || overflow.isEmpty()) return 0L
+        val entries = overflow[lit] ?: return 0L
+        val size = size(lit)
+        // Zero-capacity overflow arrays sit outside the contiguous byte budget, so trim only after large spikes.
+        if (entries.size <= NATIVE_POSTING_SIZE ||
+            size * NATIVE_CONTIGUOUS_TRIM_DIVISOR > entries.size
+        ) return 0L
+        val trimmed = maxOf(NATIVE_CONTIGUOUS_MIN_CAPACITY, overflowCapacity(size * 2))
+        if (trimmed >= entries.size) return 0L
+        val work = trimmed * 2L + size + 4L
+        if (work > availableWork) return 0L
+        val trimmedEntries = LongArray(trimmed)
+        entries.copyInto(trimmedEntries, endIndex = size)
+        overflow[lit] = trimmedEntries
+        trimmedLists++
+        materializationWork += work
+        return work
+    }
+
+    private fun ensureOverflowSlot(lit: Int, overflowIndex: Int): LongArray {
+        val table = if (overflow.isNotEmpty()) overflow else arrayOfNulls<LongArray>(literalCount).also {
+            overflow = it
+        }
+        val current = table[lit]
+        if (current == null) {
+            return LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE).also { table[lit] = it }
+        }
+        if (overflowIndex < current.size) return current
+        return current.copyOf(current.size * 2).also { table[lit] = it }
+    }
+
+    private fun updatePromotedTailCredit(flatWords: Int, oldOverflow: Int, newOverflow: Int) {
+        val oldTail = overflowCapacity(oldOverflow).toLong() * Long.SIZE_BYTES
+        val newTail = overflowCapacity(newOverflow).toLong() * Long.SIZE_BYTES
+        if (oldTail != newTail) {
+            replacedTailBytes += credit(flatWords, newTail) - credit(flatWords, oldTail)
+        }
+    }
+
+    private fun trimPromoted(
+        lit: Int,
+        flat: LongArray,
+        page: ContiguousPage,
+        slot: Int,
+        availableWork: Long,
+    ): Long {
         val size = size(lit)
         // Quarter-capacity shrink by one halving step keeps O(1) amortized copy work across transient false sweeps.
         if (flat.size <= NATIVE_CONTIGUOUS_MIN_CAPACITY ||
@@ -444,7 +476,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         if (work > availableWork || !fitsCopy(trimmed.toLong() * Long.SIZE_BYTES)) return 0L
         val entries = LongArray(trimmed)
         flat.copyInto(entries, endIndex = size)
-        val tailBytes = tail(lit)?.postingPayloadBytes ?: 0L
+        val tailBytes = overflowCapacity(maxOf(0, size - capacity(lit))).toLong() * Long.SIZE_BYTES
         page.entries[slot] = entries
         contiguousBytes -= released.toLong() * Long.SIZE_BYTES
         replacedTailBytes += credit(trimmed, tailBytes) - credit(flat.size, tailBytes)
@@ -466,15 +498,23 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
             val start = seed.start(lit)
             for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
         }
-        val overflow = tail(lit)
-        val credit = credit(flat.size, overflow?.postingPayloadBytes ?: 0L)
-        val geometryBytes = overflow?.allocatedGeometryBytes ?: 0L
-        val restoreWork = (overflow?.restorePagePayload(flat, capacity) ?: 0L) + prefix * 2L + 4L
+        val overflowSize = maxOf(0, size - capacity)
+        val credit = credit(flat.size, overflowCapacity(overflowSize).toLong() * Long.SIZE_BYTES)
+        var restoreWork = prefix * 2L + 4L
+        if (overflowSize > 0) {
+            val table = if (overflow.isNotEmpty()) overflow else arrayOfNulls<LongArray>(literalCount).also {
+                overflow = it
+            }
+            val restoredCap = overflowCapacity(overflowSize)
+            val restored = LongArray(restoredCap)
+            flat.copyInto(restored, destinationOffset = 0, startIndex = capacity, endIndex = size)
+            table[lit] = restored
+            restoreWork += restoredCap * 2L + overflowSize + 4L
+        }
         // A live list that outgrew its allocation stays split until it empties.
         page.states[slot] = RESTORED_LIST
         restoredLists++
         releaseContiguous(page, slot)
-        contiguousBytes -= geometryBytes
         replacedTailBytes -= credit
         return restoreWork
     }
@@ -503,13 +543,12 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page.entries[slot] = null
     }
 
-    fun removalWork(lit: Int): Long = removalWork(tail(lit), capacity(lit))
+    fun removalWork(lit: Int): Long = removalWork(size(lit), capacity(lit))
 
-    private fun removalWork(tail: NativeWatchEntries?, capacity: Int): Long {
-        if (tail == null) return 1L
-        val directoryWork = if (smallTails == null && tail.size <= 1) 3L else 0L
-        if (capacity == 0) return tail.removalWork + directoryWork
-        return directoryWork + if (tail.size > 0) tail.removalWork + 2L else 4L
+    private fun removalWork(size: Int, capacity: Int): Long = when {
+        size <= capacity -> 1L
+        size == capacity + 1 -> 4L
+        else -> 2L
     }
 
     fun removalScratchBytes(lit: Int): Long =
@@ -518,96 +557,123 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     fun removeLast(lit: Int) {
         val capacity = capacity(lit)
         val previousSizeAndFlags = sizeAndFlags(lit, capacity)
-        removeLast(lit, capacity, previousSizeAndFlags, tail(lit))
+        val size = previousSizeAndFlags and Int.MAX_VALUE
+        val nextSize = size - 1
+        val flat = promotedFlat(lit)
+        if (size > capacity) {
+            if (flat != null) updatePromotedTailCredit(flat.size, size - capacity, nextSize - capacity)
+            else if (nextSize == capacity) overflow[lit] = null
+        } else {
+            val removed = if (flat != null) flat[nextSize] else initialAt(lit, seed.start(lit) + nextSize)
+            if (isLearned(removed)) adjustLearnedPrefix(lit, -1)
+        }
+        if (nextSize <= capacity && learnedPrefixSize(lit) == 0) clearLearnedRetired(lit)
+        resize(lit, nextSize, capacity, previousSizeAndFlags)
+        if (nextSize == 0) clearContiguous(lit)
     }
 
     // The scan starts after retirement compaction and can only shrink this literal's list.
     fun swapRemoveScanned(lit: Int, index: Int, size: Int, capacity: Int, flat: LongArray?): Long {
-        val tail = tail(lit)
-        var work = removalWork(tail, capacity) + 4L
         val last = size - 1
+        var work = removalWork(size, capacity) + 4L
         if (index < capacity) {
-            work += prefixWriteWork(lit, index)
-            this[lit, index] = flat?.get(last) ?: this[lit, last]
+            val start = seed.start(lit)
+            work += (if (size > capacity || learnedPrefixSize(lit) > 0) 4L else 0L) +
+                if (prefixWriteScratchBytes(lit, index) == 0L) 0L else 1L
+            val old = if (flat != null) flat[index] else initialAt(lit, start + index)
+            val moved = when {
+                flat != null -> flat[last]
+                last >= capacity -> overflow[lit]!![last - capacity]
+                else -> initialAt(lit, start + last)
+            }
+            if (flat != null) flat[index] = moved else setInitial(lit, start + index, moved)
+            val delta = (if (last >= capacity && isLearned(moved)) 1 else 0) - (if (isLearned(old)) 1 else 0)
+            if (delta != 0) adjustLearnedPrefix(lit, delta)
         } else if (flat != null) {
             flat[index] = flat[last]
         } else {
-            val entries = checkNotNull(tail)
+            val entries = overflow[lit]!!
             entries[index - capacity] = entries[last - capacity]
         }
-        removeLast(lit, capacity, size, tail)
+        if (size > capacity) {
+            if (flat != null && capacity > 0) updatePromotedTailCredit(flat.size, size - capacity, last - capacity)
+            else if (last == capacity) overflow[lit] = null
+        }
+        if (last <= capacity && learnedPrefixSize(lit) == 0) clearLearnedRetired(lit)
+        resize(lit, last, capacity, size)
+        if (last == 0) clearContiguous(lit)
         return work
     }
 
-    private fun removeLast(lit: Int, capacity: Int, previousSizeAndFlags: Int, tail: NativeWatchEntries?) {
-        val size = previousSizeAndFlags and Int.MAX_VALUE
-        if (tail != null) {
-            if (size > capacity) {
-                val credited = tail.replacesPostingPayload
-                val priorTail = if (credited) tail.postingPayloadBytes else 0L
-                tail.removeLast()
-                if (credited && priorTail != tail.postingPayloadBytes) {
-                    val words = checkNotNull(borrowContiguous(lit)).size
-                    replacedTailBytes += credit(words, tail.postingPayloadBytes) - credit(words, priorTail)
-                }
-            } else releasePrefix(lit, tail, size - 1, size)
-            if (size == 1 || capacity != 0) releaseEmptyTail(lit, tail)
-        }
-        resize(lit, size - 1, capacity, previousSizeAndFlags)
-        if (size == 1) clearContiguous(lit)
-    }
-
     fun truncationWork(lit: Int, count: Int): Long {
-        val tail = tail(lit) ?: return 1L
         val capacity = capacity(lit)
-        val prefixRemoved = (minOf(size(lit), capacity) - count).coerceAtLeast(0)
-        val directoryWork = if (smallTails == null && count <= capacity) 3L else 0L
-        return tail.truncationWork(maxOf(0, count - capacity)) + prefixRemoved * 2L + 2L + directoryWork
+        val currentSize = size(lit)
+        val prefixRemoved = (minOf(currentSize, capacity) - count).coerceAtLeast(0)
+        val overflowAfter = maxOf(0, count - capacity)
+        val shrinkWork = if (promotedFlat(lit) == null && overflow.isNotEmpty()) {
+            val arr = overflow[lit]
+            if (arr != null && overflowAfter > 0 && arr.size > NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE &&
+                overflowAfter * NATIVE_CONTIGUOUS_TRIM_DIVISOR <= arr.size
+            ) overflowCapacity(overflowAfter) * 2L + overflowAfter + 4L else 0L
+        } else 0L
+        return 2L + prefixRemoved * 2L + shrinkWork
     }
 
     fun truncateTo(lit: Int, count: Int) {
-        val tail = tail(lit)
-        if (tail != null) {
-            val capacity = capacity(lit)
-            val credited = tail.replacesPostingPayload
-            val priorTail = if (credited) tail.postingPayloadBytes else 0L
-            tail.truncateTo(maxOf(0, count - capacity))
-            if (credited && priorTail != tail.postingPayloadBytes) {
-                val words = checkNotNull(borrowContiguous(lit)).size
-                replacedTailBytes += credit(words, tail.postingPayloadBytes) - credit(words, priorTail)
+        val capacity = capacity(lit)
+        val oldSize = size(lit)
+        val flat = promotedFlat(lit)
+        val oldOverflow = maxOf(0, oldSize - capacity)
+        val newOverflow = maxOf(0, count - capacity)
+        if (flat != null) {
+            updatePromotedTailCredit(flat.size, oldOverflow, newOverflow)
+        } else if (overflow.isNotEmpty()) {
+            val arr = overflow[lit]
+            if (arr != null) {
+                if (newOverflow == 0) {
+                    overflow[lit] = null
+                } else if (arr.size > NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE &&
+                    newOverflow * NATIVE_CONTIGUOUS_TRIM_DIVISOR <= arr.size
+                ) {
+                    val shrunk = LongArray(overflowCapacity(newOverflow))
+                    arr.copyInto(shrunk, endIndex = newOverflow)
+                    overflow[lit] = shrunk
+                }
             }
-            releasePrefix(lit, tail, count, minOf(size(lit), capacity))
-            releaseEmptyTail(lit, tail)
         }
-        resize(lit, count)
+        releasePrefix(lit, flat, count, minOf(oldSize, capacity))
+        if (newOverflow == 0 && learnedPrefixSize(lit) == 0) clearLearnedRetired(lit)
+        resize(lit, count, capacity)
         if (count == 0) clearContiguous(lit)
     }
 
-    private fun releasePrefix(lit: Int, tail: NativeWatchEntries, start: Int, end: Int) {
-        if (start >= end) return
+    private fun releasePrefix(lit: Int, flat: LongArray?, start: Int, end: Int) {
+        if (start >= end || learnedPrefixSize(lit) == 0) return
         val base = seed.start(lit)
-        val flat = borrowContiguous(lit)
+        var removed = 0
         for (index in start until end) {
-            if (isLearned(flat?.get(index) ?: initialAt(lit, base + index))) tail.learnedPrefixSize--
+            if (isLearned(flat?.get(index) ?: initialAt(lit, base + index))) removed++
         }
-    }
-
-    private fun releaseEmptyTail(lit: Int, tail: NativeWatchEntries) {
-        if (tail.size != 0 || tail.learnedPrefixSize != 0) return
-        contiguousBytes -= tail.allocatedGeometryBytes
-        clearTail(lit)
+        if (removed != 0) adjustLearnedPrefix(lit, -removed)
     }
 
     fun prepareReclamationStorage(budget: ReclamationPreparation) {
         val pagedSizes = !sizes.isDense
         var sizePageBytes = 0L
+        val hasOverflow = overflow.isNotEmpty()
         for (lit in 0 until literalCount) {
             budget.visit()
-            val tail = tail(lit)
-            val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + (tail?.primitiveBytes ?: 0L)
-            val refs = tail?.referenceSlots ?: 0L
+            val ov = if (hasOverflow) overflow[lit] else null
+            val flat = promotedFlat(lit)
+            val tailBytes = when {
+                ov != null -> ov.size.toLong() * Long.SIZE_BYTES
+                flat != null -> overflowCapacity(maxOf(0, size(lit) - capacity(lit))).toLong() * Long.SIZE_BYTES
+                else -> 0L
+            }
+            val bytes = capacity(lit).toLong() * Long.SIZE_BYTES + tailBytes
+            val refs = if (ov != null || flat != null) 1L else 0L
             if (bytes != 0L) budget.atomic(bytes + refs, bytes + refs * Long.SIZE_BYTES)
-            if (pagedSizes && sizePageBytes == 0L && (tail?.learnedPrefixSize ?: 0) > 0 && size(lit) == capacity(lit)) {
+            if (pagedSizes && sizePageBytes == 0L && learnedPrefixSize(lit) > 0 && size(lit) == capacity(lit)) {
                 // Earlier truncations can return this page to defaults before the refilled slot shrinks.
                 sizePageBytes = sizes.pageCapacityBytes(lit)
             }
@@ -629,11 +695,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         const val TAIL_MASK = TAIL_SIZE - 1
         const val PROMOTED_LIST: Byte = 1
         const val RESTORED_LIST: Byte = -1
-        const val MAX_TAIL_GEOMETRY = NATIVE_POSTING_SIZE / 8 + 1L
 
-        // Reserve one restored payload, final page slack and its reference directory.
-        const val MAX_RESTORE_OVERLAP =
-            (NATIVE_POSTING_SIZE + NATIVE_MIN_TAIL_POSTINGS + MAX_TAIL_GEOMETRY) * Long.SIZE_BYTES
+        // Reserve one restored overflow array alongside the promoted copy during restoreSplit.
+        const val MAX_RESTORE_OVERLAP = NATIVE_POSTING_SIZE.toLong() * Long.SIZE_BYTES
+
+        fun overflowCapacity(overflowSize: Int): Int {
+            if (overflowSize <= 0) return 0
+            var cap = NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE
+            while (cap < overflowSize) cap = cap shl 1
+            return cap
+        }
 
         fun promoteFlatCapacity(size: Int): Int = powerOfTwoCapacity(size + NATIVE_MIN_TAIL_POSTINGS)
 
