@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.ConflictReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
@@ -10,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
@@ -588,6 +591,62 @@ class DisjunctivePropagatorTest {
             Outcome.DEDUCTION,
             PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-unfixed-dur") { s ->
                 s.tightenIntMax(0, 2)
+            },
+        )
+    }
+
+    @Test
+    fun `edge finding should record a sound conflict when start and duration alias the same variable`() {
+        val factor = Cumulative.unary(
+            starts = intArrayOf(0, 0, 0),
+            durations = longArrayOf(3, 3, 3),
+            durationVars = intArrayOf(0, 0, 1),
+        )
+        val problem = intProblem(factor, IntDomain(0, 3), IntDomain(3, 3))
+
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-same-start-duration") { s ->
+                s.tightenIntMin(0, 1)
+            },
+        )
+    }
+
+    @Test
+    fun `enumeration should keep the zero duration solution when start and duration alias`() {
+        val factor = Cumulative.unary(
+            starts = intArrayOf(0, 0, 0),
+            durations = longArrayOf(3, 3, 3),
+            durationVars = intArrayOf(0, 0, 1),
+        )
+        val problem = intProblem(factor, IntDomain(0, 3), IntDomain(3, 3))
+
+        val solutions = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { it.ints[0] }
+            .toList()
+
+        assertEquals(listOf(0L), solutions)
+    }
+
+    @Test
+    fun `edge finding should record a sound conflict when another task start aliases a duration`() {
+        val factor = Cumulative.unary(
+            starts = intArrayOf(2, 0, 1),
+            durations = longArrayOf(1, 3, 3),
+            durationVars = intArrayOf(3, 0, 2),
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(1, 3),
+            IntDomain(1, 4),
+            IntDomain(2, 3),
+            IntDomain(1, 1),
+        )
+
+        assertEquals(
+            Outcome.CONFLICT,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-cross-start-duration") { s ->
+                s.tightenIntMin(0, 2)
             },
         )
     }
