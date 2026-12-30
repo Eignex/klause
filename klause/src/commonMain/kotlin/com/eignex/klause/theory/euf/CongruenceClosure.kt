@@ -156,12 +156,28 @@ internal class CongruenceClosure {
         var steps = 0
         var pendingCharge = 0L
         try {
-            val index = pendingNotification
-            if (index >= 0) {
-                val absorbed = undoRepA[index]
-                if (!finishMerge(absorbed, undoRepB[index], useList[absorbed], charge, cancelled, onMerge)) return false
-            }
-            while (pendingHead < pendingA.size) {
+            while (hasPendingMerges()) {
+                if (pendingNotification >= 0) {
+                    val index = pendingNotification
+                    val absorbed = undoRepA[index]
+                    val survivor = undoRepB[index]
+                    val uses = useList[absorbed]
+                    while (nextUse < uses.size) {
+                        val count = minOf(uses.size - nextUse, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
+                        transferUses(uses, survivor, nextUse + count)
+                        charge(count.toLong())
+                        if (cancelled()) return false
+                    }
+                    when (onMerge(absorbed, survivor)) {
+                        MergeResult.Complete -> pendingNotification = -1
+                        MergeResult.Paused -> return false
+                        MergeResult.Conflict -> {
+                            clearPending()
+                            return false
+                        }
+                    }
+                    continue
+                }
                 if ((steps and EUF_CANCELLATION_POLL_MASK) == 0 && cancelled()) return false
                 steps++
                 val a = pendingA[pendingHead]
@@ -213,38 +229,12 @@ internal class CongruenceClosure {
                 pendingNotification = undoLevel.size - 1
                 nextUse = 0
                 if (firstUses > 0) transferUses(usesA, repB, firstUses)
-                if (!finishMerge(repA, repB, usesA, charge, cancelled, onMerge)) return false
             }
             clearPending()
             return true
         } finally {
             if (pendingCharge > 0L) charge(pendingCharge)
         }
-    }
-
-    private fun finishMerge(
-        absorbed: Int,
-        survivor: Int,
-        uses: IntArrayList,
-        charge: (Long) -> Unit,
-        cancelled: () -> Boolean,
-        onMerge: MergeHandler,
-    ): Boolean {
-        while (nextUse < uses.size) {
-            val count = minOf(uses.size - nextUse, EUF_CHARGE_FLUSH_THRESHOLD.toInt())
-            transferUses(uses, survivor, nextUse + count)
-            charge(count.toLong())
-            if (cancelled()) return false
-        }
-        when (onMerge(absorbed, survivor)) {
-            MergeResult.Complete -> pendingNotification = -1
-            MergeResult.Paused -> return false
-            MergeResult.Conflict -> {
-                clearPending()
-                return false
-            }
-        }
-        return true
     }
 
     private fun trailMerge(absorbed: Int, survivor: Int, proofStart: Int) {
