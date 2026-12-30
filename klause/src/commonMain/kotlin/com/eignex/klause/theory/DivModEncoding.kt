@@ -75,6 +75,53 @@ internal fun wideDivModLinearFormula(relation: DivMod): LinearEncodingFormula {
     return LinearEncodingFormula.And(rows)
 }
 
+internal fun wideDivModPolynomialFormula(
+    relation: DivMod,
+    integer: (Int) -> PolynomialExpression,
+): PolynomialRealFormula {
+    fun constant(value: BigInt) = PolynomialExpression.Constant.of(value)
+    fun atom(left: PolynomialExpression, op: PolynomialRelation, right: PolynomialExpression = constant(BIG_ZERO)) =
+        PolynomialRealFormula.Atom(left, op, right)
+    fun WideAffineInt.toPolynomial(): PolynomialExpression {
+        val terms = ArrayList<PolynomialExpression>(coefficients.size + 1)
+        for ((variable, coefficient) in coefficients) {
+            terms += PolynomialExpression.Product(listOf(constant(coefficient), integer(variable)))
+        }
+        if (!constant.isZero() || terms.isEmpty()) terms += constant(constant)
+        return if (terms.size == 1) terms[0] else PolynomialExpression.Sum(terms)
+    }
+    val divisor = checkNotNull(relation.constantDivisor)
+    if (divisor.isZero()) return atom(constant(BIG_ZERO), PolynomialRelation.EQ, constant(BIG_ONE))
+    val a = checkNotNull(relation.wideDividend).toPolynomial()
+    val b = constant(divisor)
+    val q = checkNotNull(relation.wideQuotient).toPolynomial()
+    val r = checkNotNull(relation.wideRemainder).toPolynomial()
+    val limit = divisor.abs() - BIG_ONE
+    val lower = if (relation.convention == DivisionConvention.EUCLIDEAN) BIG_ZERO else limit.negate()
+    val conjuncts = arrayListOf<PolynomialRealFormula>(
+        atom(
+            a,
+            PolynomialRelation.EQ,
+            PolynomialExpression.Sum(listOf(PolynomialExpression.Product(listOf(b, q)), r)),
+        ),
+        atom(r, PolynomialRelation.GE, constant(lower)),
+        atom(r, PolynomialRelation.LE, constant(limit)),
+    )
+    if (relation.convention == DivisionConvention.TRUNCATING) {
+        conjuncts += PolynomialRealFormula.Or(
+            listOf(
+                PolynomialRealFormula.And(
+                    listOf(atom(a, PolynomialRelation.GE), atom(r, PolynomialRelation.GE)),
+                ),
+                PolynomialRealFormula.And(
+                    listOf(atom(a, PolynomialRelation.LE), atom(r, PolynomialRelation.LE)),
+                ),
+            ),
+        )
+    }
+    return PolynomialRealFormula.And(conjuncts)
+}
+
 internal fun divModLinearFormula(relation: DivMod, divisor: BigInt): LinearEncodingFormula {
     fun row(terms: List<Pair<Int, BigInt>>, op: LinearOp, bound: BigInt = bigIntOf(0)): LinearEncodingFormula =
         LinearEncodingFormula.Comparison(EncodingAffineExpression(terms.map { (v, coefficient) ->

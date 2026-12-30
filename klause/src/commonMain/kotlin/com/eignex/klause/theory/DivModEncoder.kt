@@ -2,12 +2,8 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.factor.arithmetic.DivisionConvention
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.lowering.wideAffineRow
 import com.eignex.klause.lowering.wideDivModRows
-import com.eignex.util.numbers.BIG_ZERO
 
 internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = when {
     factor.isWide -> when (target) {
@@ -21,29 +17,7 @@ internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = wh
             null
         }
         EncodingTarget.POLYNOMIAL -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-            view as DivMod
-            val conjuncts = wideDivModRows(view).map(encoding::polynomialRow).toMutableList()
-            if (view.convention == DivisionConvention.TRUNCATING) {
-                val dividend = checkNotNull(view.wideDividend)
-                val remainder = checkNotNull(view.wideRemainder)
-                conjuncts += PolynomialRealFormula.Or(
-                    listOf(
-                        PolynomialRealFormula.And(
-                            listOf(
-                                encoding.polynomialRow(wideAffineRow(dividend, LinearOp.GE, BIG_ZERO)),
-                                encoding.polynomialRow(wideAffineRow(remainder, LinearOp.GE, BIG_ZERO)),
-                            ),
-                        ),
-                        PolynomialRealFormula.And(
-                            listOf(
-                                encoding.polynomialRow(wideAffineRow(dividend, LinearOp.LE, BIG_ZERO)),
-                                encoding.polynomialRow(wideAffineRow(remainder, LinearOp.LE, BIG_ZERO)),
-                            ),
-                        ),
-                    ),
-                )
-            }
-            encoding.polynomial(PolynomialRealFormula.And(conjuncts))
+            encoding.polynomial(wideDivModPolynomialFormula(view as DivMod) { encoding.integer(SourceIntId(it)) })
             null
         }
         else -> Encoder(EncoderSupport.UNSUPPORTED)

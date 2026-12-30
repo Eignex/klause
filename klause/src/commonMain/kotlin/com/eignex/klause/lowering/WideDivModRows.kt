@@ -14,7 +14,7 @@ import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 
-internal fun wideAffineRow(expression: WideAffineInt, op: LinearOp, bound: BigInt): Linear =
+private fun wideAffineRow(expression: WideAffineInt, op: LinearOp, bound: BigInt): Linear =
     wideLinearRow(listOf(expression to BIG_ONE), op, bound)
 
 private fun wideLinearRow(operands: List<Pair<WideAffineInt, BigInt>>, op: LinearOp, bound: BigInt): Linear {
