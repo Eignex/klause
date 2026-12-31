@@ -817,7 +817,8 @@ private fun checkAssignedConstraint(
     arithmetic: PolynomialArithmetic,
 ): Boolean {
     var sum = 0
-    for (term in constraint.terms) {
+    for (i in constraint.terms.indices) {
+        val term = constraint.terms[i]
         arithmetic.step()
         var prod = term.coeff
         for (k in term.vars.indices) {
