@@ -2,7 +2,12 @@ package com.eignex.klause.solver.resources
 
 import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.bindStopControl
+import com.eignex.klause.util.earlierDeadline
+import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.util.numbers.saturatedAdd
+import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -163,3 +168,137 @@ internal class SliceBudget(
 // Decision work; inprocessing scans and probes enter the propagation-work ledger.
 internal val SearchStatsSink.searchWork: Long
     get() = nodeCount
+
+// Dual-token stop control for a slice-pausable search: separates the run-ending global token from the per-slice
+// budget and pause boundary, keeping deadlines, work-scheduling, stop-polling and optional accounting coherent.
+@Suppress("LongParameterList")
+internal class SliceControl(
+    private val base: ExecutionControl,
+    val budget: SliceBudget,
+    val lifetime: ExecutionControl = base.lifetimeCancellation(),
+    private val pausable: Boolean = true,
+    private val forwardAccounting: Boolean = false,
+    private val includeSliceDeadline: Boolean = true,
+    private val containingSlice: ExecutionControl = ExecutionControl.Never,
+    private val bindGlobal: Boolean = true,
+) {
+    private var global: ExecutionControl = base
+    private var slicePause: ExecutionControl = ExecutionControl.Never
+    private var decided = false
+
+    var repaidWork: Long = 0L
+        private set
+
+    // Stops the whole run rather than a slice boundary; used by root propagation, cuts and completion handoffs.
+    val runEnd: ExecutionControl = control(includeSlice = false)
+
+    // Stops at either run end or slice expiry/pause; handed to the search traversal.
+    val sliceEnd: ExecutionControl = control(includeSlice = true)
+
+    fun solveCancelled(): Boolean = if (pausable) global() else base()
+
+    fun pauseReached(): Boolean = slicePause() || containingSlice()
+
+    fun sliceExpired(): Boolean = budget.expired() || pauseReached()
+
+    fun workOrPauseExpired(): Boolean {
+        budget.charge()
+        return budget.workExpired() || pauseReached()
+    }
+
+    fun sliceCancelled(): Boolean = solveCancelled() || (pausable && sliceExpired())
+
+    fun resetRepaidWork() {
+        repaidWork = 0L
+    }
+
+    fun setGlobal(token: ExecutionControl) {
+        global = token
+    }
+
+    // Begins an unbounded operation outside slice pacing (rebind, incremental clause addition).
+    fun beginUnbounded(token: ExecutionControl) {
+        bindGlobal(token)
+        budget.begin(Long.MAX_VALUE, -1L)
+    }
+
+    // Arms global, pause and budget for one slice. Returns false when pre-paused or debt consumes the grant.
+    fun beginSlice(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pause: Cancellation = Cancellation.Never,
+        skipBudget: Boolean = false,
+    ): Boolean {
+        repaidWork = 0L
+        decided = false
+        if (pause.isCancelled()) return false
+        val pauseControl = if (pause === Cancellation.Never) ExecutionControl.Never else ExecutionControl(pause)
+        return arm(global, sliceMillis, sliceNodes, pauseControl, skipBudget)
+    }
+
+    // Arms global, turn stop and budget for one turn whose turn stop may carry a deadline.
+    fun beginTurn(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        turn: ExecutionControl = ExecutionControl.Never,
+        skipBudget: Boolean = false,
+    ): Boolean {
+        repaidWork = 0L
+        decided = false
+        return arm(global, sliceMillis, sliceNodes, turn, skipBudget)
+    }
+
+    fun clearPause() {
+        slicePause = ExecutionControl.Never
+    }
+
+    // Decision-boundary pacing: never cuts propagation or theory checks, and always takes at least one decision.
+    fun pausesBeforeDecision(): Boolean {
+        if (decided && !solveCancelled() && budget.expired()) return true
+        decided = true
+        return false
+    }
+
+    private fun arm(
+        global: ExecutionControl,
+        sliceMillis: Long,
+        sliceNodes: Long,
+        pauseControl: ExecutionControl,
+        skipBudget: Boolean,
+    ): Boolean {
+        bindGlobal(global)
+        if (!skipBudget) {
+            val admitted = budget.begin(sliceMillis, sliceNodes)
+            repaidWork = budget.repaidWork
+            if (!admitted) return false
+        }
+        slicePause = pauseControl
+        return true
+    }
+
+    private fun bindGlobal(token: ExecutionControl) {
+        val joined = lifetime or token
+        global = if (bindGlobal) joined.bindStopControl() else joined
+    }
+
+    private fun control(includeSlice: Boolean): ExecutionControl = object : ExecutionControl() {
+        override fun isCancelled(): Boolean = if (includeSlice) sliceCancelled() else solveCancelled()
+        override fun deadline(): ComparableTimeMark? {
+            val baseEnd = (if (pausable) global else base).deadline()
+            if (!includeSlice || !includeSliceDeadline) return baseEnd
+            return earlierDeadline(
+                earlierDeadline(baseEnd, budget.deadline),
+                earlierDeadline(slicePause.deadline(), containingSlice.deadline()),
+            )
+        }
+        override val accounting get() = if (forwardAccounting) global.accounting else null
+        override val admission get() = if (forwardAccounting) admissionFrom(global) else null
+        override val workScheduled get() =
+            (if (pausable) global.workScheduled || base.workScheduled else base.workScheduled) ||
+                (includeSlice && containingSlice.workScheduled)
+        override val stopPolling get() =
+            (if (pausable) global else base).stopPolling ?: if (includeSlice) containingSlice.stopPolling else null
+    }
+}

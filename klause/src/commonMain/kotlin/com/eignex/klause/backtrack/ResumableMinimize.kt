@@ -31,6 +31,7 @@ import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.solver.resources.LP_WORK_PER_NODE
 import com.eignex.klause.solver.resources.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.resources.THEORY_WORK_PER_NODE
 import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.search.AssembledSearchModel
@@ -51,14 +52,11 @@ import com.eignex.klause.solver.search.completedSearchSample
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.floorDouble
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.workScheduled
@@ -77,7 +75,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
-import kotlin.time.ComparableTimeMark
 import kotlin.time.TimeSource
 
 // Paused occurs only in pausable mode.
@@ -117,8 +114,7 @@ internal class ResumableMinimize(
     private val deferredInstallation: Boolean = false,
 ) : SlicePausableSearch, ReseedGuard, SliceWorkAccounting, GapBoundedSearch {
     private val problem: BakedProblem = solver.problem
-    override var repaidWork: Long = 0L
-        private set
+    override val repaidWork: Long get() = control.repaidWork
 
     init {
         params0.requireClosableGap(problem)
@@ -152,20 +148,6 @@ internal class ResumableMinimize(
     override var exhaustionBound = Double.NEGATIVE_INFINITY
         private set
 
-    // LpEngine resolves lpConfig, so this carries the caller's params except the slice cancellation and the
-    // enumeration filter. One-shot calls retain their invocation token; resumed calls replace it while keeping a
-    // bound lifetime scope.
-    private val baseCancellation: ExecutionControl = params0.cancellation
-    private var params: BacktrackParams = params0.copy(
-        cancellation = runToken(includeSlice = true),
-        minHammingDistance = 0,
-        recentWindow = 0,
-    )
-
-    // Slice control without a coroutine: a re-armable deadline plus the current global token.
-    private var globalToken: ExecutionControl = params0.cancellation
-    private var slicePause: Cancellation? = null
-
     private var clausePrimal: MonotoneClausePrimal? = null
     private var clausePrimalStarted = false
     private var clausePrimalPaused = false
@@ -177,7 +159,7 @@ internal class ResumableMinimize(
     private val scopedSearch = rebindable && deferredInstallation
     private var installationWorkAllowance: (() -> Long)? = null
     private var scopedLpWorkEnd = Long.MAX_VALUE
-    private val relaxationProvider = solver.relaxation ?: params.relaxation?.runtimeHandle()?.provider
+    private val relaxationProvider = solver.relaxation ?: params0.relaxation?.runtimeHandle()?.provider
     private val lpWork: Long
         get() = (relaxation?.totalSolveWork() ?: 0L) +
             (relaxationProvider?.standaloneWork(sink) ?: 0L) + realLeaf.work
@@ -194,32 +176,22 @@ internal class ResumableMinimize(
         ownsWorkDebt = ownsWorkDebt,
         theoryWork = if (params0.componentFactory == null) null else ::componentWork,
     )
+    private val control = SliceControl(
+        params0.cancellation,
+        slice,
+        pausable = pausable,
+        forwardAccounting = scopedSearch,
+        includeSliceDeadline = false,
+    )
 
-    private fun sliceCancelled(): Boolean = solveCancelled() || (pausable && sliceExpired())
-
-    // Ends the whole run, as opposed to the slice boundary. Root propagation and deductions at retained levels use
-    // this token; shared decision assertions add the search context's allowance, and a cut assertion retracts its
-    // fresh level before a later slice retries it.
-    private fun solveCancelled(): Boolean = if (pausable) globalToken() else baseCancellation()
-
-    // solveCancelled as a token that also states the run's deadline, so a phase it is handed can budget a share of
-    // the time left (ExecutionControl.shorten) rather than read a bare predicate as having no time limit at all.
-    private fun runEndToken(): ExecutionControl = runToken(includeSlice = false)
-
-    private fun runToken(includeSlice: Boolean): ExecutionControl = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = if (includeSlice) sliceCancelled() else solveCancelled()
-        override fun deadline() = runDeadline()
-        override val accounting get() = if (rebindable && deferredInstallation) globalToken.accounting else null
-        override val admission get() = if (rebindable && deferredInstallation) admissionFrom(globalToken) else null
-        override val workScheduled get() = baseCancellation.workScheduled()
-        override val stopPolling get() = (if (pausable) globalToken else baseCancellation).stopPolling
-    }
-
-    private fun runDeadline(): ComparableTimeMark? = (if (pausable) globalToken else baseCancellation).deadline()
-
-    private fun slicePauseReached(): Boolean = slicePause?.isCancelled() == true
-
-    private fun sliceExpired(): Boolean = slice.expired() || slicePauseReached()
+    // LpEngine resolves lpConfig, so this carries the caller's params except the slice cancellation and the
+    // enumeration filter. One-shot calls retain their invocation token; resumed calls replace it while keeping a
+    // bound lifetime scope.
+    private var params: BacktrackParams = params0.copy(
+        cancellation = control.sliceEnd,
+        minHammingDistance = 0,
+        recentWindow = 0,
+    )
 
     // The run's single verified incumbent. Producers only offer into it, so one admission rule and one
     // strict-improvement test decide what stands; the stamped version tells a producer whether it installed the
@@ -287,8 +259,8 @@ internal class ResumableMinimize(
                 resources = resources,
                 slice = slice,
                 pausable = pausable,
-                sliceExpired = ::sliceExpired,
-                runEndToken = ::runEndToken,
+                sliceExpired = control::sliceExpired,
+                runEndToken = { control.runEnd },
                 toleranceCheck = { if (exactObjectiveBoundSupplier?.invoke() != null) null else params.toleranceCheck },
             ),
         ) ?: NoOpBacktrackRealLeaf
@@ -391,7 +363,7 @@ internal class ResumableMinimize(
             params = params.copy(valueSelector = SolutionGuided(IndomainBest(objective)))
         }
         val preparedRoot = if (rebindable && deferredInstallation && preparedSession == null) {
-            val preparation = params.propagationPreparation(problem, runEndToken())
+            val preparation = params.propagationPreparation(problem, control.runEnd)
             var root: PropagationSession? = null
             while (root == null) {
                 root = preparation.advance()
@@ -404,7 +376,7 @@ internal class ResumableMinimize(
             problem,
             params,
             preparedRoot ?: params.propagationSession(
-                problem, solver.propagationProjection(params.nativeSat ?: true, problem), runEndToken(),
+                problem, solver.propagationProjection(params.nativeSat ?: true, problem), control.runEnd,
                 rebindable = rebindable,
             ),
         )
@@ -541,7 +513,7 @@ internal class ResumableMinimize(
 
     internal fun prepareRepair(stop: ExecutionControl, allowance: Long): Long {
         check(rebindable && deferredInstallation && !closed)
-        globalToken = stop
+        control.setGlobal(stop)
         val before = work
         var steps = 0L
         installationWorkAllowance = {
@@ -583,7 +555,7 @@ internal class ResumableMinimize(
     }
 
     private fun checkInitialization() {
-        if (pausable && ((::finite.isInitialized && session.fixpointCancelled) || solveCancelled())) {
+        if (pausable && ((::finite.isInitialized && session.fixpointCancelled) || control.solveCancelled())) {
             throw SearchInitializationCancelled(stats, work)
         }
     }
@@ -592,22 +564,18 @@ internal class ResumableMinimize(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        repaidWork = 0L
+        control.resetRepaidWork()
         done?.let { return it }
         check(!closed) { "search is closed" }
-        val pause = allowance.pause
-        if (pause.isCancelled()) return null
-        globalToken = (baseCancellation.lifetimeCancellation() or allowance.global).bindStopControl()
-        if (finite.rootOutcome?.refutes != true) {
-            val sliceNodes = allowance.nodes
-            val admitted = slice.begin(allowance.millis, sliceNodes)
-            repaidWork = slice.repaidWork
-            if (!admitted) return null
-            if (scopedSearch && sliceNodes >= 0L) {
-                // Repeated optional LP passes must leave traversal work in the private grant.
-                val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
-                scopedLpWorkEnd = saturatedAdd(lpWork, lpNodes * LP_WORK_PER_NODE)
-            }
+        val sliceNodes = allowance.nodes
+        val skipBudget = finite.rootOutcome?.refutes == true
+        if (!control.beginSlice(allowance.global, allowance.millis, sliceNodes, allowance.pause, skipBudget)) {
+            return null
+        }
+        if (!skipBudget && scopedSearch && sliceNodes >= 0L) {
+            // Repeated optional LP passes must leave traversal work in the private grant.
+            val lpNodes = (sliceNodes / 2L).coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE)
+            scopedLpWorkEnd = saturatedAdd(lpWork, lpNodes * LP_WORK_PER_NODE)
         }
         rootRoundingAttempted = false
         traversal.clauseExchangeEnded = false
@@ -615,7 +583,6 @@ internal class ResumableMinimize(
         // where it polls, and the default cadence is tuned by elapsed time, so the pause would land on a
         // different node on a faster machine and every counter downstream would follow.
         run.fixedCancellationCadence = slice.workBounded
-        slicePause = pause.takeUnless { it === Cancellation.Never }
         try {
             if (rebindable) externalCutoff()
             while (true) {
@@ -626,7 +593,7 @@ internal class ResumableMinimize(
 
                     StepEvent.Paused -> {
                         if (!traversal.clauseExchangeEnded) {
-                            if (sliceCancelled())
+                            if (control.sliceCancelled())
                                 params.clauseExchange?.onSearchEnd(session)
                             else
                                 params.clauseExchange?.onSearchPause(session)
@@ -642,7 +609,7 @@ internal class ResumableMinimize(
             closeAfter(failure)
             throw failure
         } finally {
-            slicePause = null
+            control.clearPause()
         }
     }
 
@@ -678,7 +645,7 @@ internal class ResumableMinimize(
     // atom names, LP warm starts and the cutoff row's bound survive. The caller keeps the cutoff non-increasing, so
     // the row stays valid in every later binding; what was learned under the previous binding retires with it.
     fun rebind(assumptions: Assumptions, decisionBudget: Long) {
-        globalToken = baseCancellation.lifetimeCancellation()
+        control.setGlobal(control.lifetime)
         startRebind(assumptions)
         if (finite.rootOutcome == null) {
             val binding = finite.binder.prepare(assumptions, withholdsExports = cutoffRow) {
@@ -694,8 +661,8 @@ internal class ResumableMinimize(
 
     internal fun advanceRepairBinding(assumptions: Assumptions, decisionBudget: Long, allowance: Long): Boolean {
         check(rebindable && deferredInstallation && repairInstalled && !closed)
-        val live = baseCancellation.lifetimeCancellation()
-        globalToken = live
+        val live = control.lifetime
+        control.setGlobal(live)
         if (live()) return false
         val before = work
         val binding = repairBinding?.takeIf { it.assumptions === assumptions } ?: run {
@@ -805,7 +772,7 @@ internal class ResumableMinimize(
             clausePrimalStarted = true
             if (!rebindable && initialCandidate == null && externalCutoff() == Double.POSITIVE_INFINITY) {
                 clausePrimal = MonotoneClausePrimal.create(
-                    solver, objective, params, runEndToken(),
+                    solver, objective, params, control.runEnd,
                 )?.also { resources.own(it) }
                 if (clausePrimal != null) sink.search.clausalPrimalStarts++
             }
@@ -840,7 +807,7 @@ internal class ResumableMinimize(
             primal.close()
             return false
         }
-        if (pausable && sliceCancelled()) {
+        if (pausable && control.sliceCancelled()) {
             clausePrimalPaused = clausePrimalAllowance() > 0L
             return true
         }
@@ -872,7 +839,7 @@ internal class ResumableMinimize(
         }
         if (rootStage == RootStage.RoundingPending) {
             slice.charge()
-            if (relaxation?.root?.roundingQueryPaused == true || sliceExpired()) return StepEvent.Paused
+            if (relaxation?.root?.roundingQueryPaused == true || control.sliceExpired()) return StepEvent.Paused
         }
         return null
     }
@@ -902,7 +869,7 @@ internal class ResumableMinimize(
                         terminal(terminalExhausted(null))
                 }
 
-                pausable && sliceCancelled() -> StepEvent.Paused
+                pausable && control.sliceCancelled() -> StepEvent.Paused
 
                 // A component that could not decide its part ends the run incomplete, not out of budget.
                 e == SearchRunEvent.Indeterminate.Component -> terminal(terminalUndecided())
@@ -1312,7 +1279,7 @@ internal class ResumableMinimize(
     }
 
     private fun prepareRootLayout(pause: ExecutionControl) {
-        if (relaxation?.root?.prepareLayout(runEndToken(), pause) == false) rootStage = RootStage.LayoutPending
+        if (relaxation?.root?.prepareLayout(control.runEnd, pause) == false) rootStage = RootStage.LayoutPending
     }
 
     private val rootHost = object : BacktrackRootHost {
@@ -1339,7 +1306,7 @@ internal class ResumableMinimize(
         override fun pooledInitial(): Sample? =
             if (problem.numRealVars > 0) params.pooledIncumbents?.current()?.assignment else null
 
-        override fun solveCancelled(): Boolean = this@ResumableMinimize.solveCancelled()
+        override fun solveCancelled(): Boolean = control.solveCancelled()
 
         override fun linearDomainLowerBound(): Double? =
             linearLowerBound(objective, session).takeUnless { it == Long.MIN_VALUE }?.floorDouble()
@@ -1352,7 +1319,7 @@ internal class ResumableMinimize(
         if (scopedSearch) {
             // The traversal's node LP reads the rebound trail. The source-root primal owners have
             // their own assumptions and allowance, so a private scope has no use for those owners.
-            prepareRootLayout(runToken(includeSlice = true))
+            prepareRootLayout(control.sliceEnd)
             return null
         }
         if (initialCandidate == null && pausable && !rebindable && externalShared &&
@@ -1611,8 +1578,8 @@ internal class ResumableMinimize(
         override val observer = brancher
         override val modelPolicy: SearchModelPolicy = IncumbentPolicy()
         override val pauseBeforeDecision: () -> Boolean = {
-            slice.charge()
-            pausable && (slice.workExpired() || slicePauseReached())
+            val expired = control.workOrPauseExpired()
+            pausable && expired
         }
         override val restartBeforeBranch: () -> Boolean = {
             (!pausable || !slice.workExpired()) && hasPendingSharedCutoff()
@@ -1649,7 +1616,7 @@ internal class ResumableMinimize(
                 brancher.importPooledSolution(it.assignment, replay = incumbents.current() == null)
             }
             if (stepClausePrimal()) return SearchRunDisposition.Pause
-            return if (solveCancelled()) interruption() else SearchRunDisposition.Continue
+            return if (control.solveCancelled()) interruption() else SearchRunDisposition.Continue
         }
     }
 
