@@ -58,8 +58,8 @@ internal fun Polynomial.integerForm(arithmetic: PolynomialArithmetic, maxBits: I
     val nonConst = ArrayList<Pair<Monomial, BigInt>>(terms.size)
     for (term in terms) {
         arithmetic.step()
-        val scale = if (lcm == term.coefficient.den) BIG_ONE else lcm / term.coefficient.den
-        val coeff = term.coefficient.num * scale
+        val value = term.coefficient
+        val coeff = if (lcm == value.den) value.num else value.num * (lcm / value.den)
         if (coeff.magnitudeBitLength() > maxBits) return null
         if (term.monomial == Monomial.ONE) {
             constant = coeff
