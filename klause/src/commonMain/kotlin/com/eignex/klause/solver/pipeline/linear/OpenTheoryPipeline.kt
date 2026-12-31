@@ -110,7 +110,7 @@ internal object OpenTheoryPipeline {
         // must submit to the same lanes even when every other arm is already running.
         fun solve(scope: ExecutionScope?): OpenTheoryExecution {
             val source = if (scope == null) request else request.withPresolve(
-                request.presolveConfig.withMatrixLanes(cores, scope), request.solutionSetSensitive,
+                request.presolveConfig.withPassLanes(cores, scope), request.solutionSetSensitive,
                 request.presolveCancellation, request.presolveBudget,
             )
             val portfolio = OpenPortfolio(source.model, source, params, seed = params.randomSeed, lanes = cores,
@@ -121,7 +121,7 @@ internal object OpenTheoryPipeline {
             val evidence = portfolio.provedLimit?.let { OpenEvidence(limitBound = it) } ?: OpenEvidence()
             return OpenTheoryExecution.Optimize(optimum, evidence)
         }
-        return if (cores > 1 && request.presolveConfig.analysis != null && !stop.workScheduled) {
+        return if (cores > 1 && request.presolveConfig.passLanes > 1 && !stop.workScheduled) {
             executionScope(cores, ::solve)
         } else {
             solve(null)

@@ -1198,6 +1198,7 @@ private fun FiniteExecutionRequest.child(
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
         sourceArms = state.sourceArms,
+        scope = scope,
     )
 }
 

@@ -46,6 +46,12 @@ internal class MatrixOccurrenceIndex(
     private val varMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
     private val slotMarks = GenerationMarks(16)
 
+    fun copyInto(dest: MatrixOccurrenceIndex, token: ExecutionControl): Boolean {
+        dest.boolDropReadPos = boolDropReadPos
+        dest.boolDroppedToTwo.addAll(boolDroppedToTwo)
+        return bools.copyInto(dest.bools, token) && ints.copyInto(dest.ints, token) && reals.copyInto(dest.reals, token)
+    }
+
     fun boolDegree(v: Int): Int = bools.degree(v)
 
     fun intDegree(v: Int): Int = ints.degree(v)
@@ -332,6 +338,19 @@ internal class ColumnOccurrences(
 
     // Marks columns whose occurrence list may contain stale, tombstoned, or duplicate entries.
     private val dirty = DynamicBits(count).apply { resize(count) }
+
+    fun copyInto(dest: ColumnOccurrences, token: ExecutionControl): Boolean {
+        degrees.copyInto(dest.degrees)
+        dirty.forEachSet { dest.dirty.set(it) }
+        for (i in slots.indices) {
+            if (i % 256 == 0 && token()) return false
+            val list = slots[i] ?: continue
+            if (!token.fitsPresolveEntry(list.size.toLong())) return false
+            token.charge(list.size.toLong())
+            dest.slots[i] = IntArrayList(list.size).also { it.addAll(list) }
+        }
+        return true
+    }
 
     fun degree(v: Int): Int = degrees[v]
 

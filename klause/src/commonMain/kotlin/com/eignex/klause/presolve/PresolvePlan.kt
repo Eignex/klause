@@ -2,7 +2,9 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.util.emphasisOf
 import com.eignex.klause.util.parseEmphasisSpec
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 
 // Public preset defaults for bake-time SAC `propagate` call caps on PresolveEmphasis; pipeline execution
 // additionally bounds integer SAC work through a PresolveBudget slice.
@@ -122,13 +124,23 @@ class PresolveConfig(
     fun probeTotalBudget(): Int =
         probeTotalBudgetOverride ?: tuningValue.probeTotalBudget ?: emphasis.probeTotalBudget
 
-    internal var analysis: MatrixExecution? = null
+    internal var passLanes = 1
+        private set
+    internal var passScope: ExecutionScope? = null
         private set
 
-    internal fun withMatrixLanes(cores: Int, scope: ExecutionScope? = null): PresolveConfig =
-        if (cores <= 1 && analysis == null) this else copyWith().also {
-            it.analysis = if (cores > 1) MatrixExecution(cores, scope) else null
+    internal fun withPassLanes(cores: Int, scope: ExecutionScope? = passScope): PresolveConfig =
+        if (cores <= 1 && passLanes == 1) this else copyWith().also {
+            it.passLanes = minOf(cores, scope?.parallelism ?: cores)
+            it.passScope = scope.takeIf { it != null && cores > 1 }
         }
+
+    internal fun <T> withPassScope(stop: ExecutionControl, budget: PresolveBudget?, body: (PresolveConfig) -> T): T {
+        if (passScope != null || passLanes < 2 || budget == null || stop.workScheduled || maxRounds == 0) {
+            return body(this)
+        }
+        return executionScope(passLanes) { body(withPassLanes(passLanes, it)) }
+    }
 
     internal fun withTuning(tuning: PresolveTuning): PresolveConfig {
         if (tuning == tuningValue) return this
@@ -175,7 +187,8 @@ class PresolveConfig(
         abortFraction,
         maxRounds,
     ).also {
-        it.analysis = analysis
+        it.passLanes = passLanes
+        it.passScope = passScope
         it.tuningValue = tuning
         it.maxRoundsExplicit = maxRoundsExplicit
         it.abortFractionExplicit = abortFractionExplicit

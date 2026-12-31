@@ -172,6 +172,38 @@ internal class PresolveMatrix internal constructor(
 
     val inTransaction: Boolean get() = activeTransaction != null
 
+    // Rows, factors, domains and rebuild instructions are immutable. Posting lists, even those
+    // used only for a lookup, may compact in place and must belong to exactly one pass.
+    fun fork(token: ExecutionControl): PresolveMatrix? {
+        check(!inTransaction)
+        val work = slotCount * 4L + numBoolVars * 2L + numIntVars * 4L + numRealVars * 3L +
+            changeLog.entries() + rebuildStack.size + occurrences.boolDropLogSize
+        if (token() || !token.fitsPresolveEntry(work)) return null
+        token.charge(work)
+        val dest = PresolveMatrix(source, columns.fork(), objective, tuning)
+        if (!occurrences.copyInto(dest.occurrences, token)) return null
+        dest.rows.addAll(rows)
+        dest.factors.addAll(factors)
+        dest.origins.addAll(origins)
+        dest.sourceFactorIds.addAll(sourceFactorIds)
+        dest.tombstones.resize(tombstones.size)
+        dest.impliedFlags.resize(impliedFlags.size)
+        tombstones.forEachSet { dest.tombstones.set(it) }
+        impliedFlags.forEachSet { dest.impliedFlags.set(it) }
+        dest.rebuildStack.addAll(rebuildStack)
+        dest.liveSlotCount = liveSlotCount
+        dest.liveRowCount = liveRowCount
+        dest.liveNonLinearCount = liveNonLinearCount
+        dest.liveClauseCount = liveClauseCount
+        dest.liveTermCount = liveTermCount
+        dest.liveClauseTermCount = liveClauseTermCount
+        dest.modified = modified
+        dest.objectiveOffset = objectiveOffset
+        dest.matrixInfeasible = matrixInfeasible
+        changeLog.copyInto(dest.changeLog)
+        return dest.takeUnless { token() }
+    }
+
     internal fun markModified() {
         modified = true
     }

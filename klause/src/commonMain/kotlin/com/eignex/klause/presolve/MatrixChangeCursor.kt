@@ -92,6 +92,16 @@ internal class MatrixChangeLog(
 
     private var revision = 0L
 
+    fun copyInto(dest: MatrixChangeLog) {
+        dest.slotLog.addAll(slotLog)
+        dest.boolColLog.addAll(boolColLog)
+        dest.intColLog.addAll(intColLog)
+        dest.realColLog.addAll(realColLog)
+        dest.revision = revision
+    }
+
+    fun entries(): Long = slotLog.size.toLong() + boolColLog.size + intColLog.size + realColLog.size
+
     val slotLogSize: Int get() = slotLog.size
 
     fun recordSlot(slot: Int) {

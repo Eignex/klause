@@ -122,6 +122,7 @@ internal class FiniteExecutionRequest(
     val scorer: ObjectiveScorer? = null,
     // Searches the source brings itself, present only for a plain satisfaction request.
     val sourceArms: FiniteSourceArms? = null,
+    val scope: com.eignex.util.concurrent.ExecutionScope? = null,
 ) {
     // Source acceptance scores the reconstructed source point; map it into this request's reduced objective
     // coordinates so every engine compares incumbents, cutoffs and LP bounds on one scale.
@@ -570,6 +571,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         objective = request.objective,
         onEvent = request.onPortfolioEvent,
         onFault = request.onPortfolioFault,
+        scope = request.scope,
         preparedPlan = request.preparedPlan,
         cancellation = request.cancellation,
         numericalCompanions = request.numericalCompanionParams?.let {

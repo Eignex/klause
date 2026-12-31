@@ -22,6 +22,7 @@ internal class MatrixPassResult(
     val changed: Boolean,
     val infeasible: Boolean = false,
     val interrupted: Boolean = false,
+    val substitution: MatrixBinarySubResult? = null,
 ) {
     companion object {
         val UNCHANGED = MatrixPassResult(changed = false)

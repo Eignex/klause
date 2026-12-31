@@ -82,6 +82,22 @@ internal class MatrixColumns private constructor(
     private val eliminatedBools = DynamicBits(numBoolVars).apply { resize(numBoolVars) }
     private var eliminatedReals: Bits = Bits(numRealVars)
 
+    fun fork(): MatrixColumns = MatrixColumns(
+        numBoolVars, numIntVars, numRealVars, semantics, storageSettings,
+        boolState.copyOf(), initialBoolPins.copy(), intLower.copyOf(), intUpper.copyOf(),
+        openIntLower.copy(), openIntUpper.copy(), intDomains.copyOf(), realLower.copyOf(),
+        realUpper.copyOf(), baseBoolPinCount, infeasible,
+    ).also { dest ->
+        dest.newBoolPinCount = newBoolPinCount
+        dest.boolColumnsModified = boolColumnsModified
+        dest.intColumnsModified = intColumnsModified
+        dest.intColumnsWidened = intColumnsWidened
+        dest.realColumnsModified = realColumnsModified
+        consumedInitialBoolPins.forEachSet { dest.consumedInitialBoolPins.set(it) }
+        eliminatedBools.forEachSet { dest.eliminatedBools.set(it) }
+        dest.eliminatedReals = eliminatedReals.copy()
+    }
+
     internal fun boundSlack(bound: Double): Double {
         if (!relaxesRows || !bound.isFinite()) return 0.0
         return maxOf(absTolerance, relTolerance * abs(bound))

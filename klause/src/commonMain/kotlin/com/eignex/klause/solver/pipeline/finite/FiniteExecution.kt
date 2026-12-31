@@ -47,6 +47,7 @@ import com.eignex.klause.stats.withPresolve
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.includingStop
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource
@@ -66,6 +67,18 @@ internal fun FinitePipeline.solve(
     numericalCompanions: TheoryParams? = null,
     // Limits of the arms the source brings itself, or null to leave them out.
     sourceArmParams: TheoryParams? = null,
+): FiniteSolveResult = request.presolveConfig.withPassLanes(request.cores)
+    .withPassScope(request.presolveCancellation, request.presolveBudget) { scoped ->
+        solveScoped(request, callbacks, lpSolveContext, numericalCompanions, sourceArmParams, scoped.passScope)
+    }
+
+private fun FinitePipeline.solveScoped(
+    request: FiniteSolveRequest,
+    callbacks: FiniteSolveCallbacks,
+    lpSolveContext: LpSolveContext,
+    numericalCompanions: TheoryParams?,
+    sourceArmParams: TheoryParams?,
+    scope: ExecutionScope?,
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -111,7 +124,7 @@ internal fun FinitePipeline.solve(
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
-    var preparation = prepare(request.preparationRequest(stop))
+    var preparation = prepare(request.preparationRequest(stop, scope))
     var preparationElapsed = preparationStart.elapsedNow()
     if (request.prepareOnly) return result(preparation, preparationElapsed, FiniteSolveOutcome.PreparedOnly)
     if (preparation.presolve?.infeasible == true) {
@@ -226,6 +239,7 @@ internal fun FinitePipeline.solve(
             scorer = scorer,
             searchHints = searchHints,
             cores = request.cores,
+            scope = scope,
             executionOptions = request.executionOptions,
             randomSeed = request.randomSeed,
             defaultArms = request.defaultArms,
@@ -341,6 +355,7 @@ private fun sourceOptimalityGap(
 
 private fun FiniteSolveRequest.preparationRequest(
     stop: ExecutionControl,
+    scope: ExecutionScope?,
 ): FinitePipelineRequest {
     val preparationStop =
         if (shape.sourceInvocation == null) presolveCancellation else presolveCancellation.includingStop(stop)
@@ -351,7 +366,8 @@ private fun FiniteSolveRequest.preparationRequest(
     return FinitePipelineRequest(
         problem = shape.finiteProblem, componentPlan = shape.componentPlan, preparedPlan = shape.preparedPlan,
         engine = engine, objective = shape.linearObjective,
-        presolveConfig = (if (weighted) presolveConfig.forWeightedClauses() else presolveConfig).withMatrixLanes(cores),
+        presolveConfig = (if (weighted) presolveConfig.forWeightedClauses() else presolveConfig)
+            .withPassLanes(cores, scope),
         explicitPresolveConfig = explicitPresolveConfig,
         solutionSetSensitive = solutionSetSensitive ||
             (shape.sourceInvocation != null && operation == ExecutionOperation.ENUMERATE),

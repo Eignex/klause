@@ -26,6 +26,7 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.collections.LongHashSet
 import kotlin.random.Random
 
@@ -52,9 +53,10 @@ object RootBaker {
         config: BakeConfig,
         cancellation: ExecutionControl,
         tuning: PresolveTuning? = PresolveTuning.DEFAULT,
+        scope: ExecutionScope? = null,
     ): BakedProblem {
         if (!config.anyEnabled || problem.alreadyFolded) return problem
-        val extra = bakeInternal(problem, config, cancellation, tuning)
+        val extra = bakeInternal(problem, config, cancellation, tuning, scope)
         return fold(problem, extra, cancellation)
     }
 
@@ -150,30 +152,68 @@ object RootBaker {
         config: BakeConfig,
         cancellation: ExecutionControl,
         tuning: PresolveTuning?,
+        scope: ExecutionScope? = null,
     ): PropagationResult {
         val base = problem.baked
         if (base !is PropagationResult.Implied) return base
         if (!config.anyEnabled) return base
-        var result: PropagationResult = base
-        if (config.probeFailedLiterals) {
-            result = observeTier(problem, PresolvePass.PROBE_FAILED_LITERALS, result, cancellation) { initial, token ->
-                probeFreeBools(problem, initial, token)
-            }
-            if (result is PropagationResult.Unsat) return result
+        val passes = buildList {
+            if (config.probeFailedLiterals) add(PresolvePass.PROBE_FAILED_LITERALS)
+            if (config.probeIntBounds || config.probeIntHoles) add(PresolvePass.PROBE_INT_BOUNDS)
+            if (config.probeIntHoles) add(PresolvePass.PROBE_INT_HOLES)
         }
-        if (config.probeIntBounds || config.probeIntHoles) {
-            // Both tiers share weights so a failed probe steers subsequent integer candidates.
-            val factorWeights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
+        // A fresh run keeps the serial ordering and weights for any suffix invalidated by a deduction.
+        class Order {
+            val weights by lazy { DoubleArray(problem.numFactors) { 1.0 } }
             val rng by lazy { Random(config.probeSeed) }
-            result = observeTier(problem, PresolvePass.PROBE_INT_BOUNDS, result, cancellation) { initial, token ->
-                probeBoundSac(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
-            }
-            if (result is PropagationResult.Unsat) return result
-            if (config.probeIntHoles) {
-                result = observeTier(problem, PresolvePass.PROBE_INT_HOLES, result, cancellation) { initial, token ->
-                    probeIntHoles(problem, initial, config, factorWeights, rng, sacBudgetSlice(token, tuning))
+        }
+
+        fun run(pass: PresolvePass, input: PropagationResult, control: ExecutionControl, order: Order) =
+            observeTier(problem, pass, input, control) { initial, token ->
+                when (pass) {
+                    PresolvePass.PROBE_FAILED_LITERALS -> probeFreeBools(problem, initial, token)
+                    PresolvePass.PROBE_INT_BOUNDS ->
+                        probeBoundSac(problem, initial, config, order.weights, order.rng, sacBudgetSlice(token, tuning))
+                    PresolvePass.PROBE_INT_HOLES ->
+                        probeIntHoles(problem, initial, config, order.weights, order.rng, sacBudgetSlice(token, tuning))
+                    else -> error("Unexpected construction pass")
                 }
             }
+
+        val budget = cancellation.presolveBudget()
+        val share = (cancellation.admission?.quotaAvailable ?: 0L) / passes.size
+        val parallel = scope != null && budget != null && !cancellation.workScheduled && share > 0 &&
+            passes.count { it.namespaceEligible(problem) } > 1
+        val trials = if (parallel) {
+            val children = passes.map { PresolveBudget(share).also { it.tuning = checkNotNull(budget).tuning } }
+            val results = arrayOfNulls<PropagationResult>(passes.size)
+            val deadline = cancellation.deadline()
+            var retained = 0
+            try {
+                checkNotNull(scope).forkJoin(passes.size) { i ->
+                    val stop = ExecutionControl { scope.isCancelled || deadline?.hasPassedNow() == true }
+                    results[i] = run(passes[i], base, children[i].orSpent(stop), Order())
+                }
+                if (!cancellation()) {
+                    for (result in results) {
+                        retained++
+                        if (result !== base) break
+                    }
+                }
+            } finally {
+                children.forEachIndexed { i, child ->
+                    child.lastInvocation?.matrixAnalysis = mapOf("ConcurrentPass" to 1L)
+                    checkNotNull(budget).settlePass(child, retainObservations = i < retained)
+                }
+            }
+            results.take(retained)
+        } else emptyList()
+
+        val order = Order()
+        var result: PropagationResult = base
+        for ((i, pass) in passes.withIndex()) {
+            if (result is PropagationResult.Unsat) break
+            result = trials.getOrNull(i) ?: run(pass, result, cancellation, order)
         }
         return result
     }

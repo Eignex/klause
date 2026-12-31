@@ -209,6 +209,27 @@ class PresolveBudget(
         calls[pass.id] = (calls[pass.id] ?: 0) + 1
     }
 
+    // The coordinator owns all accounting. A discarded pass still consumed its grant, but its
+    // deductions and invocation history must not suppress a future visit on the published model.
+    internal fun settlePass(child: PresolveBudget, retainObservations: Boolean = false) {
+        val active = activeInvocation
+        if (retainObservations) activeInvocation = null
+        try {
+            val before = spent
+            recordConstruction(child.rootConstructionEntries)
+            recordPropagation(child.rootPropagationWork)
+            charge(child.spent() - (spent - before))
+            probeCalls = saturatedSum(probeCalls, child.probeCalls)
+            entrySizeVisits = saturatedSum(entrySizeVisits, child.entrySizeVisits)
+            if (retainObservations) {
+                observations.addAll(child.observations)
+                preparation.addAll(child.preparation)
+            }
+        } finally {
+            activeInvocation = active
+        }
+    }
+
     internal fun recordProbe() {
         probeCalls++
     }

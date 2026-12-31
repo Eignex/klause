@@ -93,7 +93,6 @@ object PresolvePipeline {
                 realCoeffs = linearObjective?.realCoefficientValues?.takeIf { it.isNotEmpty() },
             )
             .withPresolveBudget(presolveBudget)
-            .also { it.analysis = config.analysis }
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane))
         val phaseControl = phaseCancellation(cancellation, presolveBudget)
         val hasDiscrete = problem.numBoolVars > 0 || problem.numIntVars > 0
@@ -106,7 +105,10 @@ object PresolvePipeline {
         } else {
             phaseControl
         }
-        val presolved = Presolver.runSource(problem, config, context, sourceControl)
+        val presolved = config.withPassScope(sourceControl, presolveBudget) { scoped ->
+            context.passScope = scoped.passScope
+            Presolver.runSource(problem, scoped, context, sourceControl)
+        }
         return PreparedSource(
             source = problem,
             problem = presolved.problem,
@@ -185,8 +187,8 @@ object PresolvePipeline {
             solutionCoverage = prepared.solutionCoverage,
         )
             .withBakeConfig(bakeConfig)
+            .also { it.passScope = config.passScope }
             .withPresolveBudget(presolveBudget)
-            .also { it.analysis = config.analysis }
             .withKeepBinaryComparisons(config.keepsBinaryComparisons(finiteLane = true))
         val harvestPlan = if (config.resolved(PresolvePass.LP_HARVEST, context)) {
             LpPlan(bounding = true, variableShaving = true, objectiveShaving = true)
@@ -318,7 +320,7 @@ object PresolvePipeline {
                 }
             }
             val explicit = if (componentRefuted) RootBaker.provenInfeasible(root, bakeConfig)
-            else RootBaker.reseed(root, bakeConfig, token, tuning)
+            else RootBaker.reseed(root, bakeConfig, token, tuning, config.passScope)
             val boundedProbing = config.emphasis == PresolveEmphasis.DEFAULT && currentObjective == null &&
                 config.overrides[PresolvePass.PROBE_INT_HOLES] == null &&
                 config.overrides[PresolvePass.PROBE_INT_BOUNDS] == null
@@ -373,30 +375,22 @@ object PresolvePipeline {
         while (!infeasible && !skipFiniteClausalOptimization && round++ < tuning.maxPresolveHarvestRounds &&
             !cancellation()
         ) {
-            val pre = Presolver.runInternal(
-                current,
-                config,
-                context,
-                cancellation,
-                runBinarySubstitution = round == 1 && runBinarySub,
-                materializationCancellation = if (optionalMaterialization) cancellation else solveCancellation,
-                admitMaterialization = optionalMaterialization,
-            )
-            currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
-            context = context.withObjective(currentObjective)
-            infeasible = infeasible || pre.infeasible
-            val harvestResult = if (infeasible) null else harvestPlan?.let {
-                presolveBudget.observeTransform(
-                    PresolvePass.LP_HARVEST, pre.problem, cancellation,
+            fun harvestPass(
+                input: BakedProblem,
+                cost: LinearObjective?,
+                token: ExecutionControl,
+            ): LpHarvestResult? = harvestPlan?.let {
+                token.presolveBudget().observeTransform(
+                    PresolvePass.LP_HARVEST, input, token,
                     // Cardinality rewrites strengthen clause relaxations; propagator-only symmetry adds no LP rows.
                     eligible = {
                         val skipContinuous = config.overrides[PresolvePass.LP_HARVEST] != true &&
-                            pre.problem.numBoolVars == 0 && pre.problem.numIntVars == 0 && pre.problem.numRealVars > 0
+                            input.numBoolVars == 0 && input.numIntVars == 0 && input.numRealVars > 0
                         val allowClausal = !automaticClausalSatisfaction ||
-                            pre.problem.factors.any { factor -> factor is Cardinality }
+                            input.factors.any { factor -> factor is Cardinality }
                         !skipContinuous && allowClausal
                     },
-                    unchanged = { LpHarvestResult(pre.problem, LpHarvestReport(), LpStats()) },
+                    unchanged = { LpHarvestResult(input, LpHarvestReport(), LpStats()) },
                     output = { result -> result.problem },
                     refuted = { result ->
                         result.report.rootInfeasible ||
@@ -404,22 +398,71 @@ object PresolvePipeline {
                     },
                 ) {
                     lpHarvestReporting(
-                        pre.problem,
-                        currentObjective ?: LinearObjective(),
+                        input,
+                        cost ?: LinearObjective(),
                         it.copy(sourcePreparation = sourcePreparation),
                         bakeConfig,
-                        cancellation,
+                        token,
                         randomSeed,
                         numericalLp = numericalLp,
                         lpTuning = lpTuning,
                     ).also { result ->
-                        presolveBudget?.activeInvocation?.let { invocation ->
+                        token.presolveBudget()?.activeInvocation?.let { invocation ->
                             invocation.narrowedColumns = result.report.boundsShaved
                             if (result.report.skipped) invocation.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
                         }
                     }
                 }
             }
+
+            fun finitePasses(token: ExecutionControl) = Presolver.runInternal(
+                current,
+                config,
+                context,
+                token,
+                runBinarySubstitution = round == 1 && runBinarySub,
+                materializationCancellation = if (optionalMaterialization) token else solveCancellation,
+                admitMaterialization = optionalMaterialization,
+            )
+
+            // The LP pass may overlap binary substitution and the finite matrix schedule. Only the
+            // original columns, objective and factors justify using that result after the join.
+            val scope = config.passScope
+            val available = cancellation.admission?.quotaAvailable ?: 0L
+            val share = available / tuning.maxPassSliceDivisor.coerceAtLeast(2)
+            var speculative: LpHarvestResult? = null
+            val pre = if (scope != null && !cancellation.workScheduled && presolveBudget != null &&
+                harvestPlan != null && share > 0L && (!automaticClausalSatisfaction ||
+                    current.factors.any { it is Cardinality })
+            ) {
+                val child = PresolveBudget(share).also { it.tuning = tuning }
+                val deadline = cancellation.deadline()
+                val primary = presolveBudget.sliceWithoutStopObservation(available - share) or cancellation
+                var finite: Presolved? = null
+                var retain = false
+                try {
+                    scope.forkJoin(2) { lane ->
+                        if (lane == 0) finite = finitePasses(primary)
+                        else {
+                            val stop = ExecutionControl { scope.isCancelled || deadline?.hasPassedNow() == true }
+                            speculative = harvestPass(current, currentObjective, child.orSpent(stop))
+                        }
+                    }
+                    val result = checkNotNull(finite)
+                    retain = !result.infeasible && result.problem === current &&
+                        (result.objective == null || result.objective === currentObjective) && !cancellation()
+                    result
+                } finally {
+                    if (!retain) speculative = null
+                    child.lastInvocation?.matrixAnalysis = mapOf("ConcurrentPass" to 1L)
+                    presolveBudget.settlePass(child, retain)
+                }
+            } else finitePasses(cancellation)
+            currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
+            context = context.withObjective(currentObjective)
+            infeasible = infeasible || pre.infeasible
+            val harvestResult = if (infeasible) null else speculative ?:
+                harvestPass(pre.problem, currentObjective, cancellation)
             harvestResult?.let {
                 harvestStats = harvestStats.mergedWith(it.stats)
             }

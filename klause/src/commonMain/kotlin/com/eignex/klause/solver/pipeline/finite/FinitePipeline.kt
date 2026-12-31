@@ -113,12 +113,20 @@ internal object FinitePipeline {
     fun prepare(
         request: FinitePipelineRequest,
         optionalEngineBake: Boolean,
+    ): FinitePipelinePreparation = request.presolveConfig.withPassScope(request.cancellation, request.presolveBudget) {
+        prepareScoped(request, optionalEngineBake, it)
+    }
+
+    private fun prepareScoped(
+        request: FinitePipelineRequest,
+        optionalEngineBake: Boolean,
+        scoped: PresolveConfig,
     ): FinitePipelinePreparation {
         val start = TimeSource.Monotonic.markNow()
         val requestedConfig = if (request.engine.pureLocalSearch && !request.explicitPresolveConfig) {
-            request.presolveConfig.forLocalSearch()
+            scoped.forLocalSearch()
         } else {
-            request.presolveConfig
+            scoped
         }
         val config = when (request.engine) {
             FiniteEngine.FIXED, FiniteEngine.BACKTRACK -> requestedConfig

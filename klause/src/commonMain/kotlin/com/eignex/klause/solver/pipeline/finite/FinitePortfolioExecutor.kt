@@ -78,6 +78,7 @@ internal fun FinitePipeline.portfolioExecutor(
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
     tuning: EngineTuning = EngineTuning.DEFAULT,
+    scope: com.eignex.util.concurrent.ExecutionScope? = null,
     sourceArms: ((first: Int, binding: EngineInvocation) -> List<PortfolioArmFactory>)? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
@@ -139,6 +140,7 @@ internal fun FinitePipeline.portfolioExecutor(
         preparedPlan,
         engines + sourceFactories,
         PortfolioInvocationControls(
+            executionScope = scope.takeUnless { singleLane },
             parallelism = if (singleLane) 1 else scenario.cores, workerSeed = scenario.seed,
             cancellation = cancellation,
             nodeBudget = scenario.nodeBudget,
