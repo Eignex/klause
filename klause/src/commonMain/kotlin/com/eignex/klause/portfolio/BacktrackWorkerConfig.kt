@@ -4,11 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbBranchingMode
-import com.eignex.klause.bnb.BnbConfig
-import com.eignex.klause.bnb.BnbSolve
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.FiniteBnbSearch
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -16,9 +11,9 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpEffort
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.lp.bounding.lpConfig
@@ -47,7 +42,6 @@ internal data class BacktrackWorkerConfig(
     private val coreRefinement: CoreRefinementMode = CoreRefinementMode.AUTO,
     private val numericalLp: Boolean = false,
     private val optimalityGap: OptimalityGap? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
@@ -61,8 +55,6 @@ internal data class BacktrackWorkerConfig(
     override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(recipe = recipe.spending(budget))
 
     override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig = copy(coreRefinement = mode)
-
-    fun withBnbTuning(tuning: BnbTuning): BacktrackWorkerConfig = copy(bnbTuning = tuning)
 
     fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
 
@@ -164,96 +156,32 @@ internal data class BacktrackWorkerConfig(
                 p.copy(objectiveBoundSupplier = supplier)
             } else null
         val context = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
-        val bnbLpConfig = params.lpConfig
-        val useBnbEngine = bnbLpConfig != null &&
-            bnbLpConfig.resolved(LpTechnique.BOUNDING) &&
+        // The arm searches as an LP-guided tree where the node LPs represent the whole model: every node solves its LP
+        // without an allowance, and no restart discards the open nodes that carry the floor.
+        val treeLpConfig = params.lpConfig
+        val lpTree = treeLpConfig != null &&
+            treeLpConfig.resolved(LpTechnique.BOUNDING) &&
             params.componentFactory == null &&
             !problem.requiresRealCompletionSearch() &&
             !problem.statesRealChoices() &&
             isLinearBnbModel(problem) &&
-            (recipe.arm == BacktrackArm.LpDefault ||
-                recipe.arm == BacktrackArm.LpAggressive) &&
-            LpAutoConfig.resolve(problem, bnbLpConfig, params.lpPlan, objective, lpTuning).bounding
-        if (useBnbEngine) {
-            val bnbParams = params
-            val cfg = requireNotNull(bnbLpConfig)
-            fun bnbSearch(searchParams: BacktrackParams, readBound: () -> Double) = FiniteBnbSearch(
-                problem = problem,
-                objective = objective,
-                params = searchParams,
-                lpConfig = cfg,
-                solveContext = context,
-                readExternalBound = readBound,
-                bnbConfig = BnbConfig(
-                    branchingMode = if (searchParams.lpPlan.branching) {
-                        BnbBranchingMode.RELIABILITY_PSEUDOCOST
-                    } else {
-                        BnbBranchingMode.FIRST_FRACTIONAL
-                    },
-                    rootCutRounds = cfg.resolved(LpTechnique.CUTS),
-                    integralityTolerance = com.eignex.klause.lp.engine.lpIntegralityTolerance(
-                        context.feasibilityTolerance,
-                    ),
-                    boundPruningTolerance = if (context.numericalDeductions) {
-                        bnbBoundPruningTolerance(context.feasibilityTolerance)
-                    } else {
-                        0.0
-                    },
-                    dfsTieBreak = objective == null,
-                    tuning = bnbTuning,
-                ),
-                lpTuning = lpTuning,
-                backtrackTuning = backtrackTuning,
-                sharedBnbTrees = matchedPools?.bnbTrees?.takeIf {
-                    searchParams.assumptions.isEmpty && searchParams.assumptions.deductions.isEmpty
-                },
-            )
-            worker = if (objective != null) {
-                PortfolioWorker.ofMinimize(
-                    label = workerLabel,
-                    armId = site.armId,
-                    resumable = { readBound -> bnbSearch(bnbParams, readBound) },
-                    assumptions = bnbParams.assumptions,
-                ) { readBound, _, cancel, _ ->
-                    sequence {
-                        bnbSearch(bnbParams.withCancellation(cancel), readBound).use { search ->
-                            val emitted = ArrayList<com.eignex.klause.result.MinimizeResult>()
-                            val terminal = search.runSlice(cancel, Long.MAX_VALUE, -1L) { inc -> emitted.add(inc) }
-                            for (inc in emitted) yield(inc)
-                            terminal?.let { yield(it) }
-                        }
-                    }
-                }
-            } else {
-                PortfolioWorker.ofSolve(
-                    label = workerLabel,
-                    armId = site.armId,
-                    resumable = { BnbSolve(bnbSearch(bnbParams) { Double.POSITIVE_INFINITY }) },
-                    assumptions = bnbParams.assumptions,
-                ) { cancel, _ ->
-                    BnbSolve(bnbSearch(bnbParams.withCancellation(cancel)) { Double.POSITIVE_INFINITY })
-                        .use { search ->
-                            search.runSlice(cancel, Long.MAX_VALUE, -1L)
-                                ?: com.eignex.klause.result.SolveResult.Unknown(
-                                    com.eignex.klause.result.TerminationReason.Cancelled,
-                                    search.stats,
-                                )
-                        }
-                }
-            }.bindEvidence(evidenceModel).also {
-                it.controlsObjectiveCutoff = objective != null
-                it.atomicOptimizationOpening = objective != null
-                it.sharedPools = matchedPools
-                it.nativeProjection = matchedPools?.nativeProjection
-                it.sharedPropagationIndexes = matchedPools?.propagationIndexes
-                it.sharing = sharingOf(matchedPools, objective, params)
-                it.sharingMeter = meter
-                it.optimalityGap = bnbParams.optimalityGap
-            }
-            return worker.also { it.backtrackArm = recipe.arm }
+            (recipe.arm == BacktrackArm.LpDefault || recipe.arm == BacktrackArm.LpAggressive) &&
+            LpAutoConfig.resolve(problem, treeLpConfig, params.lpPlan, objective, lpTuning).bounding
+        if (lpTree) {
+            params = params.withLp(lpPlan = params.lpPlan.copy(boundMaxOpsPerNode = 0L, lpWorkBudgetFraction = 0.0))
+                .copy(emaRestart = false, adaptiveRestart = false, lubyRestartBase = null)
+        }
+        val searchTuning = if (lpTree) {
+            lpTuning.copy(bounding = lpTuning.bounding.copy(
+                ladderFloor = LpEffort.BOUND,
+                // An LP stopped early leaves its node without a bound or a branching point.
+                minNodeWorkOps = lpTuning.bounding.maxNodeWorkOps,
+            ))
+        } else {
+            lpTuning
         }
         val solver = BacktrackSolver.withLp(
-            problem, context, matchedPools?.nativeProjection, backtrackTuning, lpTuning,
+            problem, context, matchedPools?.nativeProjection, backtrackTuning, searchTuning,
         )
         val session = StatelessSession(solver)
         worker = PortfolioWorker.of(
@@ -267,6 +195,7 @@ internal data class BacktrackWorkerConfig(
         ).bindEvidence(evidenceModel).also {
             it.controlsObjectiveCutoff = objective != null
             it.atomicOptimizationOpening = objective != null && solver.hasAtomicOptimizationOpening(params)
+            it.lpTree = lpTree
             it.restartingSearch = params.emaRestart || params.adaptiveRestart ||
                 params.lubyRestartBase != null
             it.sharedPools = matchedPools

@@ -1,0 +1,118 @@
+package com.eignex.klause.lp.backtrack
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpEngine
+import com.eignex.klause.lp.bounding.LpParams
+import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.stats.SolveStatsSink
+import com.eignex.klause.util.ExecutionControl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class LpRootStepTest {
+    @Test
+    fun `the root step should raise the bound of a mixed model to its integer optimum`() = withEngine { engine ->
+        assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+            it.advance(ExecutionControl.Never, null) { point -> point }
+        }
+
+        val bound = assertNotNull(engine.continuedRootLowerBound)
+        assertTrue(bound > 2.9 && bound < 3.1, "bound $bound")
+    }
+
+    @Test
+    fun `the root step should propose a point with the continuous values of its LP`() = withEngine { engine ->
+        val found = assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+            it.advance(ExecutionControl.Never, null) { point -> point }
+        }
+
+        val point = assertNotNull(found)
+        assertEquals(1, point.numRealVars)
+        assertTrue(point.intValue(0) + point.approximateRealValue(0) >= 2.5 - 1e-6)
+    }
+
+    @Test
+    fun `the root step should reach the same bound over slices that end inside it`() = withEngine { engine ->
+        var slices = 0
+        assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+            while (it.pending && slices < 1_000) {
+                slices++
+                var polls = 0
+                val limit = slices
+                it.advance(ExecutionControl { ++polls > limit }, null) { point: Sample -> point }
+            }
+        }
+
+        assertTrue(slices > 1, "one slice finished the step")
+        val bound = assertNotNull(engine.continuedRootLowerBound)
+        assertTrue(bound > 2.9 && bound < 3.1, "bound $bound")
+    }
+
+    @Test
+    fun `the root step should refute a model whose relaxation admits no point`() {
+        val pair = { a: Int, b: Int ->
+            Linear(intArrayOf(a, b), doubleArrayOf(1.0, 1.0), intArrayOf(), doubleArrayOf(), LinearOp.GE, 1.0)
+        }
+        val problem = realProblem(
+            pair(0, 1), pair(1, 2), pair(0, 2),
+            Linear(
+                intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, 1.0,
+            ),
+            intDomains = Array(3) { IntDomain(0, 1) },
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(0.25),
+        )
+
+        engine(problem, LinearObjective(intCoefficients = longArrayOf(1, 1, 1), realCoefficients = doubleArrayOf(0.0)))
+            .use { engine ->
+                assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+                    it.advance(ExecutionControl.Never, null) { point -> point }
+
+                    assertTrue(it.refuted)
+                }
+            }
+    }
+
+    @Test
+    fun `a finished root step should complete a proposal with the values of its LP`() = withEngine { engine ->
+        assertNotNull(LpRootStep.open(engine, ExecutionControl.Never)).use {
+            it.advance(ExecutionControl.Never, null) { null }
+
+            val proposal = Sample(BooleanArray(0), longArrayOf(1))
+            val completed = assertNotNull(it.completeReals(proposal, ExecutionControl.Never))
+
+            assertEquals(1.5, completed.approximateRealValue(0), 1e-6)
+        }
+    }
+
+    // Minimizes x + 3y over x + y >= 2.5 with x integer: the relaxation allows 2.5, the best point is x = 3.
+    private fun withEngine(check: (LpEngine) -> Unit) {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.5),
+            intDomains = arrayOf(IntDomain(0, 5)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        engine(
+            problem,
+            LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(3.0)),
+        ).use(check)
+    }
+
+    private fun engine(problem: Problem, objective: LinearObjective) = LpEngine(
+        problem,
+        objective,
+        LpParams(lpPlan = LpPlan(bounding = true, cuts = true)),
+        SolveStatsSink(backend = "root-step"),
+        LpSolveContext(numericalDeductions = true),
+    )
+}

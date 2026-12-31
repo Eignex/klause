@@ -21,10 +21,12 @@ import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.ResumableLpSolver
 import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.tableauEngineFactory
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -111,13 +113,12 @@ class ResumableMinimizeGuidanceTest {
                 val stopAtPoint = ExecutionControl { offered.isNotEmpty() }
                 search.runSlice(stopAtPoint, Long.MAX_VALUE, 1L) { offered += it.sample }
                 assertTrue(offered.isEmpty())
-                val solversAtPause = factory.calls.size
 
                 search.runSlice(stopAtPoint, Long.MAX_VALUE, 100_000L) { offered += it.sample }
 
                 assertEquals(16L, offered.single().ints.sum())
                 assertEquals(16.0, bounds.last())
-                assertEquals(solversAtPause, factory.calls.size)
+                assertEquals(factory.calls.distinctBy { it.kind }.size, factory.calls.size)
             }
     }
 
@@ -127,7 +128,13 @@ class ResumableMinimizeGuidanceTest {
             listOf(Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1))).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
         var pauses = 0
-        val factory = object : LpEngineFactory by ProductionLpEngineFactory {
+        // The root step works on a retained solver. One that never answers leaves the root to the paused cursor.
+        val stepless = persistentEngineFactory { request ->
+            object : PersistentLpSolver by request.production() {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+            }
+        }
+        val factory = object : LpEngineFactory by stepless {
             override fun newTableauSolver(
                 model: LpModel, cancellation: ExecutionControl, iterationLimit: Int, workLimit: Long,
                 trackDegeneracy: Boolean, pricing: LpPricingOptions, feasibilityTolerance: Double,

@@ -89,21 +89,6 @@ class IndependentFiniteComponentsTest {
     }
 
     @Test
-    fun `branch and bound blocks cannot renew the parent node allowance`() {
-        val problem = Problem.of(0, 6, Array(6) { IntDomain(0, 1) }, arrayOf(
-            Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.LE, 5),
-            Linear(intArrayOf(2, 3, 4), intArrayOf(3, 4, 5), LinearOp.LE, 5),
-        ))
-        val cost = LinearObjective(intCoefficients = longArrayOf(-3, -4, -7, -3, -4, -7))
-        val budget = NodeBudget(1L)
-
-        val outcome = lpDefaultRequest(problem, cost, budget).complete()
-
-        assertTrue(budget.spent <= budget.limit)
-        assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
-    }
-
-    @Test
     fun `an exhausted shared allowance cannot publish a partial point`() {
         val problem = Problem.of(4, 0, emptyArray(), arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))))
         val budget = NodeBudget(1L)

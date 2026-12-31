@@ -170,12 +170,6 @@ internal fun LpRelaxation.withModel(
     preparationTemplates: LpPreparationTemplates? = null,
 ): LpRelaxation = rebound(reboundModel, sources, listOfNotNull(remap), objectiveConstant, preparationTemplates)
 
-internal fun LpRelaxation.withCompactedModel(
-    reboundModel: LpModel,
-    remaps: List<LpLayoutRemap>,
-    sources: CutSourceMap? = sourceMap?.withBounds(reboundModel),
-): LpRelaxation = rebound(reboundModel, sources, remaps, objectiveConstant, preparationTemplates = null)
-
 private fun LpRelaxation.rebound(
     reboundModel: LpModel,
     sources: CutSourceMap?,

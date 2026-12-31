@@ -1006,10 +1006,12 @@ internal class LpEngine(
         scopedNodeAllowance()?.let { minOf(it.coerceAtLeast(1L), grant) } ?: grant
     } else ordinaryNodePreparationWorkBudget()
 
-    private fun ordinaryNodePreparationWorkBudget(): Long = if (scopedSearch) {
-        val containing = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: nodeWorkBudget()
-        nodeWorkAllowance()?.let { minOf(containing, it.coerceAtLeast(1L)) } ?: containing
-    } else nodeWorkBudget()
+    // The node owner is built once, and a budget its construction exceeds would refuse every later node too. Only the
+    // remaining allowance bounds it, never the budget of one query.
+    private fun ordinaryNodePreparationWorkBudget(): Long {
+        val remaining = lpEffortGovernor.remainingWork()?.coerceAtLeast(1L) ?: Long.MAX_VALUE
+        return scopedNodeAllowance()?.let { minOf(remaining, it.coerceAtLeast(1L)) } ?: remaining
+    }
 
     internal fun rootPrimalWorkBudget(additionalWork: Long = 0L): Long =
         rootPrimalRemainingWork(additionalWork)?.coerceAtLeast(1L) ?: 0L
@@ -1229,12 +1231,13 @@ internal class LpEngine(
         effort = {
             LpEffortProfile(
                 iterations = 0,
-                work = nodePreparationWorkBudget(),
+                work = if (separateNodePreparation) nodePreparationWorkBudget() else nodeWorkBudget(),
                 trackDegeneracy = true,
                 pricing = pricingOptions,
                 componentSplit = componentReuseFunded,
                 componentAdmission = if (componentReuseFunded) numericalComponentAdmission else null,
-                monolithicPreparationWork = if (componentReuseFunded) ordinaryNodePreparationWorkBudget() else null,
+                monolithicPreparationWork = ordinaryNodePreparationWorkBudget(),
+                solveWork = if (scopedSearch) null else nodeWorkBudget(),
             )
         },
         solveContext = solveContext,
@@ -1775,6 +1778,7 @@ internal class LpEngine(
             cutCostWeight = boundingTuning.ladderCutCostWeight,
             reprobeBase = boundingTuning.ladderReprobeBase,
             reprobeMax = boundingTuning.ladderReprobeMax,
+            floor = boundingTuning.ladderFloor,
         )
         lpSeparatorGate = LpSeparatorGate(
             count = lpSeparators.size,

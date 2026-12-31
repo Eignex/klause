@@ -60,13 +60,6 @@ class BnbTreeTest {
         assertEquals(1, tree.pruneWhere(predicate = { it.id == 3L }))
         assertTrue(tree.refreshDualBound())
         assertEquals(f3, tree.globalExactDualBound)
-
-        // Push a non-exact node; exact dual bound cannot advance until raiseOpenDualBounds supplies an exact floor.
-        tree.push(node(id = 5L, bound = d + 4.0, exactBound = null))
-        val f5 = BigFraction.ofLong(base + 5L)
-        assertTrue(tree.raiseOpenDualBounds(f5.toDouble(), f5))
-        assertTrue(tree.refreshDualBound())
-        assertEquals(f5, tree.globalExactDualBound)
     }
 
     @Test

@@ -176,6 +176,8 @@ internal interface BacktrackRootHost {
 internal class BacktrackRootPrimalResult(
     val incumbent: MinimizeResult.WithSample? = null,
     val roundingPending: Boolean = false,
+    // The root relaxation admits no point, so the run is exhausted.
+    val refuted: Boolean = false,
 )
 
 internal class BacktrackNodePruneRequest(

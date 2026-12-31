@@ -39,17 +39,18 @@ internal data class LpPrimalTuning(
     val localBranchingMinBinaryCount: Int = 12,
     val localBranchingMaxSubLpIterations: Int = 100,
     val localBranchingMaxDiveSteps: Int = 16,
-    // Root and periodic feasibility pump in B&B: pumpSliceFraction is half BnbTuning.rootCutSliceFraction (0.4),
-    // leaving at least 40% of a root portfolio slice for branching after cuts and pump; pumpRounds and
-    // pumpMaxRestarts are half BacktrackTuning.pumpRounds (20) and BacktrackTuning.pumpMaxRestarts (8) to fit
-    // alongside root cuts inside a slice, while pumpMinFlip matches BacktrackTuning.pumpMinFlip (3). When no
-    // incumbent has been found yet, pumpPeriodicCadence re-tries a bounded pump periodically at tree nodes to break
-    // feasibility droughts; skipped once an incumbent exists. Exceeding any cap ends the pump and continues search.
-    val pumpSliceFraction: Double = 0.2,
+    // Root and periodic feasibility pump in B&B: pumpRounds and pumpMaxRestarts are half
+    // BacktrackTuning.pumpRounds (20) and BacktrackTuning.pumpMaxRestarts (8), while pumpMinFlip matches
+    // BacktrackTuning.pumpMinFlip (3). When no incumbent has been found yet, pumpPeriodicCadence re-tries a bounded
+    // pump periodically at tree nodes to break feasibility droughts; skipped once an incumbent exists. Exceeding any
+    // cap ends the pump and continues search.
     val pumpRounds: Int = 10,
     val pumpMaxRestarts: Int = 4,
     val pumpMinFlip: Int = 3,
     val pumpPeriodicCadence: Long = 32L,
+    // Slices a root dive may end in before it is given up. An interrupted dive restarts from the root optimum, so one
+    // longer than every slice would otherwise hold the search at its root. Exceeding it loses a candidate point only.
+    val rootDiveMaxInterruptions: Int = 3,
 ) {
     init {
         require(divingMaxSteps >= 0) { "divingMaxSteps must be >= 0" }
@@ -70,13 +71,11 @@ internal data class LpPrimalTuning(
         require(localBranchingMinBinaryCount >= 1) { "localBranchingMinBinaryCount must be >= 1" }
         require(localBranchingMaxSubLpIterations >= 1) { "localBranchingMaxSubLpIterations must be >= 1" }
         require(localBranchingMaxDiveSteps >= 0) { "localBranchingMaxDiveSteps must be >= 0" }
-        require(pumpSliceFraction.isFinite() && pumpSliceFraction > 0.0 && pumpSliceFraction <= 1.0) {
-            "pumpSliceFraction must be in (0, 1]"
-        }
         require(pumpRounds >= 0) { "pumpRounds must be >= 0" }
         require(pumpMaxRestarts >= 0) { "pumpMaxRestarts must be >= 0" }
         require(pumpMinFlip >= 1) { "pumpMinFlip must be >= 1" }
         require(pumpPeriodicCadence >= 1L) { "pumpPeriodicCadence must be >= 1" }
+        require(rootDiveMaxInterruptions >= 1) { "rootDiveMaxInterruptions must be >= 1" }
     }
 
     companion object {

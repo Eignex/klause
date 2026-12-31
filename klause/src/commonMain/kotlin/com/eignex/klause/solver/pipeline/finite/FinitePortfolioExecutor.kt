@@ -105,7 +105,6 @@ internal fun FinitePipeline.portfolioExecutor(
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,
-        bnbTuning = tuning.bnb,
         localSearchTuning = tuning.localSearch,
         backtrackTuning = tuning.backtrack,
         lpTuning = tuning.lp,

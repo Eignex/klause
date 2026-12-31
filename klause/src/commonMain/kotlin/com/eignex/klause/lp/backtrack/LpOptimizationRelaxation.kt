@@ -168,7 +168,8 @@ internal class LpOptimizationRelaxation(
             lpHints?.orderCheckedHistory(lpEngine, variable, alternatives) ?: alternatives
     }
 
-    override val root: BacktrackRootRelaxation = RootPhase()
+    private val rootPhase = RootPhase()
+    override val root: BacktrackRootRelaxation get() = rootPhase
 
     override fun preparation(): Iterator<Unit> = lpEngine.preparation()
 
@@ -226,6 +227,7 @@ internal class LpOptimizationRelaxation(
     }
 
     override fun finishRebind() {
+        rootPhase.closeStep()
         rootBoundHandoffBaseline = null
         rootBoundHandoffFloorCaptured = false
         lpEngine.discardRootLayoutPreparation()
@@ -240,6 +242,7 @@ internal class LpOptimizationRelaxation(
 
     override fun close() {
         lpHints?.resetScope()
+        rootPhase.closeStep()
         lpEngine.close()
     }
 
@@ -291,13 +294,24 @@ internal class LpOptimizationRelaxation(
             }
         }
 
-        override fun runPrimal(host: BacktrackRootHost): BacktrackRootPrimalResult {
+        private var step: LpRootStep? = null
+        private var stepOpened = false
+
+        fun closeStep() {
+            step?.close()
+            step = null
+        }
+
+        // The step stays open while the roundings run: its LP completes their continuous columns.
+        override fun runPrimal(host: BacktrackRootHost): BacktrackRootPrimalResult =
+            rootPrimal(host).also { if (!it.roundingPending) closeStep() }
+
+        private fun rootPrimal(host: BacktrackRootHost): BacktrackRootPrimalResult {
             val rootToken = rootLpBudget()
             if (!lpEngine.params.lpPlan.probe || lpEngine.lpRelaxer == null) {
                 lpEngine.rootRoundingWarmStart = null
                 return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
             }
-            if (handoffRootBound(host)) return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
             var installed: MinimizeResult.WithSample? = null
 
             // A rounding is a leaf of this arm's propagation; the first one to improve the incumbent stops the
@@ -306,7 +320,11 @@ internal class LpOptimizationRelaxation(
                 val started = TimeSource.Monotonic.markNow()
                 var outcome = "IMPROVING"
                 try {
-                    val accepted = host.acceptPrimalProposal(proposal, rootToken) { outcome = it }
+                    val completed = step?.completeReals(proposal, rootToken) ?: if (step == null) proposal else {
+                        outcome = "ROOT_LP_INFEASIBLE"
+                        return null
+                    }
+                    val accepted = host.acceptPrimalProposal(completed, rootToken) { outcome = it }
                     if (accepted != null) installed = accepted
                     return accepted?.sample
                 } finally {
@@ -314,12 +332,17 @@ internal class LpOptimizationRelaxation(
                 }
             }
             val initial = host.pooledInitial()
+            val stepPending = advanceStep(host, rootToken, initial, ::accept)
+            if (stepPending) return BacktrackRootPrimalResult(roundingPending = true)
+            if (step?.refuted == true) return BacktrackRootPrimalResult(refuted = true)
+            if (installed != null) return BacktrackRootPrimalResult(incumbent = installed)
+            if (handoffRootBound(host)) return BacktrackRootPrimalResult(incumbent = null, roundingPending = false)
             val rounded = lpEngine.lpRoundingProbe(objective, rootToken, initial = initial, accept = ::accept)
             lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
             if (handoffRootBound(host, afterQuery = true)) {
                 return BacktrackRootPrimalResult(incumbent = installed, roundingPending = false)
             }
-            if (rounded == null && canResumeRootRounding(host)) {
+            if (rounded == null && canResumeRootWork(host, lpEngine.rootRoundingInterrupted)) {
                 return BacktrackRootPrimalResult(incumbent = null, roundingPending = true)
             }
             lpEngine.rootRoundingWarmStart = null
@@ -349,10 +372,33 @@ internal class LpOptimizationRelaxation(
             return true
         }
 
-        private fun canResumeRootRounding(host: BacktrackRootHost): Boolean {
+        // True when a later slice is to go on with the step. A slice that ends while the step opens leaves it closed.
+        private fun advanceStep(
+            host: BacktrackRootHost,
+            token: ExecutionControl,
+            initial: Sample?,
+            accept: (Sample) -> Sample?,
+        ): Boolean {
+            if (!stepOpened) {
+                step = LpRootStep.open(lpEngine, ExecutionControl {
+                    host.solveCancelled() || lpEngine.rootWorkSpent() ||
+                        lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork)
+                })
+                stepOpened = step != null || !token()
+            }
+            val current = step ?: return !stepOpened && canResumeRootWork(host, interrupted = true)
+            if (!current.pending) return false
+            current.advance(token, initial, accept)
+            if (current.pending && canResumeRootWork(host, interrupted = true)) return true
+            current.abandon()
+            lpEngine.continuedRootLowerBound?.let { publishRootLpBound(host, it) }
+            return false
+        }
+
+        private fun canResumeRootWork(host: BacktrackRootHost, interrupted: Boolean): Boolean {
             val outcome = when {
                 !pausable -> "NOT_PAUSABLE"
-                !lpEngine.rootRoundingInterrupted -> "NOT_INTERRUPTED"
+                !interrupted -> "NOT_INTERRUPTED"
                 host.solveCancelled() -> "RUN_CANCELLED"
                 lpEngine.rootWorkSpent() -> "ROOT_WORK_SPENT"
                 lpEngine.lpWorkAllowanceSpent(sink.lp.standaloneWork) -> "LP_WORK_SPENT"

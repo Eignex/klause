@@ -3,123 +3,17 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.relaxedDualBound
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
-
-internal data class RootProbeOutcome(
-    val fixings: Int = 0,
-    val infeasible: Boolean = false,
-)
-
-// Probes a bounded number of fractional discrete columns at level 0 to discover global fixings or root
-// infeasibility. Exact mode relies strictly on CP propagation; numerical mode may also run bounded float LP probes.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
-internal fun probeDiscreteColumnsAtRoot(
-    driver: BnbNodeLpDriver,
-    session: PropagationSession,
-    primal: DoubleArray,
-    basis: Basis?,
-    colVarId: IntArray,
-    colIsBool: BooleanArray,
-    colRealId: IntArray,
-    numericalMode: Boolean,
-    integralityTolerance: Double,
-    maxCandidates: Int,
-    lpIterCap: Int,
-    workLimit: Long,
-    stop: ExecutionControl,
-): RootProbeOutcome {
-    if (maxCandidates <= 0 || stop()) return RootProbeOutcome()
-    val limit = minOf(primal.size, colVarId.size)
-    val candidates = ArrayList<Pair<Int, Double>>()
-    for (col in 0 until limit) {
-        val v = colVarId[col]
-        if (v < 0 || colRealId[col] >= 0) continue
-        val value = primal[col]
-        if (!value.isFinite()) continue
-        val fl = floor(value)
-        val frac = value - fl
-        if (frac <= integralityTolerance || frac >= 1.0 - integralityTolerance) continue
-        if (fl < Long.MIN_VALUE.toDouble() || fl >= Long.MAX_VALUE.toDouble()) continue
-        candidates.add(col to abs(frac - 0.5))
-    }
-    if (candidates.isEmpty()) return RootProbeOutcome()
-    candidates.sortBy { it.second }
-    val toProbe = minOf(candidates.size, maxCandidates)
-    var fixings = 0
-    val effectiveLpIterCap = if (numericalMode) lpIterCap else 0
-    for (idx in 0 until toProbe) {
-        if (stop() || session.fixpointCancelled) break
-        val col = candidates[idx].first
-        val v = colVarId[col]
-        val isBool = colIsBool[col]
-        if (isBool && session.boolValue(v) != null) continue
-        val fl = floor(primal[col]).toLong()
-        if (!isBool) {
-            val dom = session.intDomain(v)
-            if (dom.isFixed || fl < dom.min || fl + 1L > dom.max) continue
-        }
-
-        var downInf = false
-        var upInf = false
-        val savedLevel = session.decisionLevel
-        val downCp = if (isBool) session.pinBool(v, false) else session.pinIntAtMost(v, fl)
-        if (!session.fixpointCancelled && downCp is PropagationResult.Unsat) downInf = true
-        session.popToLevel(savedLevel)
-        if (session.fixpointCancelled || stop()) break
-
-        val upCp = if (isBool) session.pinBool(v, true) else session.pinIntAtLeast(v, fl + 1L)
-        if (!session.fixpointCancelled && upCp is PropagationResult.Unsat) upInf = true
-        session.popToLevel(savedLevel)
-        if (session.fixpointCancelled || stop()) break
-
-        if (!downInf && !upInf && effectiveLpIterCap > 0) {
-            val lpProbe = driver.probeColumnFloat(
-                col,
-                fl,
-                basis,
-                effectiveLpIterCap,
-                stop,
-                workLimit = workLimit,
-                refutes = { driver.floatRayRefutes(it) },
-            )
-            if (lpProbe != null) {
-                if (lpProbe.down.infeasible) downInf = true
-                if (lpProbe.up.infeasible) upInf = true
-            }
-        }
-
-        if (downInf && upInf) {
-            return RootProbeOutcome(fixings = fixings, infeasible = true)
-        }
-        if (downInf || upInf) {
-            val res = when {
-                isBool -> session.implyBool(v, downInf)
-                downInf -> session.implyIntAtLeast(v, fl + 1L)
-                else -> session.implyIntAtMost(v, fl)
-            }
-            if (res is PropagationResult.Unsat) {
-                return RootProbeOutcome(fixings = fixings, infeasible = true)
-            }
-            if (session.fixpointCancelled) break
-            fixings++
-        }
-    }
-    return RootProbeOutcome(fixings = fixings, infeasible = false)
-}
 
 // Float optimization-based bound tightening (OBBT) column probes over `BnbNodeLpDriver`,
 // restoring the driver's original objective in `finally`.

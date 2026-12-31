@@ -30,6 +30,8 @@ internal class LpScopedSolver(
     private val componentSplit: Boolean = false,
     private val componentAdmission: LpComponentAdmission? = null,
     private val monolithicPreparationWork: Long? = null,
+    // Bounds each solve of the ordinary owner; null leaves it what its construction did not spend.
+    private val solveWorkLimit: Long? = null,
     private var preparationAllocationLimit: Long = Long.MAX_VALUE,
     private val structuralPreparationAllowance: (() -> Long?)? = null,
 ) : AutoCloseable {
@@ -294,6 +296,7 @@ internal class LpScopedSolver(
     init {
         require(maxRetainedRows >= 0 && refactorUpdateLimit > 0 && iterationLimit >= 0 && workLimit >= 0L)
         require(monolithicPreparationWork == null || monolithicPreparationWork >= 0L)
+        require(solveWorkLimit == null || solveWorkLimit > 0L)
     }
 
     fun prepare(token: ExecutionControl = cancellation): Boolean = prepare(token, null)
@@ -847,15 +850,6 @@ internal class LpScopedSolver(
         return floatRayRefutes(model, ray, token, rowSlack, context.feasibilityTolerance)
     }
 
-    // Pure binary64 Farkas certificate from the last infeasible float solve, without exact elimination
-    // or re-checking. Null when the binary64 ray cannot establish its premises against the live box.
-    fun floatFarkasCertificate(token: ExecutionControl = cancellation): FloatFarkasCertificate? {
-        requireAvailable()
-        val ray = solver?.infeasibleRay ?: return null
-        val model = state.ownerWorkingModel() ?: return null
-        return FloatFarkasCertificate.of(model, ray, token, context.feasibilityTolerance)
-    }
-
     fun discardRetainedBasis() {
         if (!closed && pendingFloat == null) solver?.discardRetainedBasis()
     }
@@ -1158,7 +1152,7 @@ internal class LpScopedSolver(
         val child = LpScopedSolver(
             working.state, scopeToken, context, refactorUpdateLimit, childIterations, childWork,
             trackDegeneracy, maxRetainedRows, pricing, childSplit, componentAdmission.takeIf { childSplit },
-            childMonolithicPreparationWork,
+            childMonolithicPreparationWork, solveWorkLimit,
         )
         val scope = LpWorkingScope(working, child, scopeToken)
         workingActive = true
@@ -1504,7 +1498,11 @@ internal class LpScopedSolver(
                     token,
                     refactorUpdateLimit,
                     iterationLimit,
-                    remainingWork,
+                    when {
+                        solveWorkLimit == null -> remainingWork
+                        remainingWork == 0L -> solveWorkLimit
+                        else -> minOf(remainingWork, solveWorkLimit)
+                    },
                     trackDegeneracy,
                     context.tunedEngineFactory,
                     pricing,

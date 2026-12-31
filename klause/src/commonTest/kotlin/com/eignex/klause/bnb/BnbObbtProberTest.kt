@@ -2,8 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.lp.bnb.BnbDualBoundCertifier
 import com.eignex.klause.lp.bnb.BnbNodeLpDriver
 import com.eignex.klause.lp.bnb.ReducedCostFixing
@@ -14,8 +12,6 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.lp.lp
-import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -28,7 +24,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class BnbColumnProbingTest {
+class BnbObbtProberTest {
     private fun boxModel() = exactModel(
         columns = listOf(
             exactColumn(lower = null, upper = null, integral = false),
@@ -60,51 +56,6 @@ class BnbColumnProbingTest {
         assertEquals(6.0, shifted.down.objective)
         assertNull(shifted.up.objective)
         assertTrue(shifted.up.infeasible)
-    }
-
-    @Test
-    fun `probeDiscreteColumnsAtRoot implies forced side when opposite branch is infeasible`() {
-        val lpModel = exactModel(
-            columns = listOf(
-                exactColumn(0L, 1L),
-                exactColumn(0L, 1L),
-                exactColumn(0L, integral = false),
-            ),
-            matrix = listOf(
-                listOf(ExactLpEntry(0, ExactLpNumber.of(2L))),
-                listOf(ExactLpEntry(0, ExactLpNumber.of(0L))),
-            ),
-            rhs = longArrayOf(1L),
-            objective = ExactLpObjective(
-                listOf(ExactLpNumber.of(-1L), ExactLpNumber.of(0L), ExactLpNumber.of(0L)),
-            ),
-        )
-        val probeProblem = intProblem(arrayOf(IntDomain(0, 1), IntDomain(0, 1))).bake()
-        val probeSession = PropagationSession(probeProblem, ExecutionControl.Never)
-        try {
-            BnbNodeLpDriver.open(lpModel, LpSolveContext.finite(true), ExecutionControl.Never).use { driver ->
-                val outcome = probeDiscreteColumnsAtRoot(
-                    driver = driver,
-                    session = probeSession,
-                    primal = doubleArrayOf(0.5, 0.0),
-                    basis = null,
-                    colVarId = intArrayOf(0, 1),
-                    colIsBool = booleanArrayOf(false, false),
-                    colRealId = intArrayOf(-1, -1),
-                    numericalMode = true,
-                    integralityTolerance = 1e-6,
-                    maxCandidates = 4,
-                    lpIterCap = 20,
-                    workLimit = 0L,
-                    stop = ExecutionControl.Never,
-                )
-                assertFalse(outcome.infeasible)
-                assertEquals(1, outcome.fixings)
-                assertEquals(0L, probeSession.intDomain(0).max)
-            }
-        } finally {
-            probeSession.releaseRetainedState()
-        }
     }
 
     @Test

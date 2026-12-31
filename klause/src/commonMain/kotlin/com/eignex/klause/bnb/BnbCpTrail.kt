@@ -22,7 +22,6 @@ internal class BnbCpTrail(
     private var cutoffPinDepth = Int.MAX_VALUE
 
     val path: List<BnbNode> get() = active.held
-    val hasCutoffPins: Boolean get() = cutoffPinDepth <= path.size
 
     // How many nodes of the path before the last `syncTo` are also on the path to its target.
     val sharedNodes: Int get() = active.sharedNodes
@@ -52,12 +51,6 @@ internal class BnbCpTrail(
                 cutoffPinDepth = path.size
             }
         }
-    }
-
-    // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
-    fun popToRoot() {
-        clear()
-        session.popToLevel(rootLevel)
     }
 
     fun clear() {
@@ -105,17 +98,6 @@ private inline fun <T> BnbBoundChange.restrictInt(domain: IntDomain, empty: T, f
     return if (limit > domain.max) empty else if (limit <= domain.min) free else take(limit)
 }
 
-// Whether `change` already contradicts what `this` session holds for `variable`.
-internal fun PropagationSession.contradictsColumnBound(
-    variable: Int,
-    boolean: Boolean,
-    change: BnbBoundChange,
-): Boolean = if (boolean) {
-    change.restrictBool(empty = true, free = false) { value -> boolValue(variable).let { it != null && it != value } }
-} else {
-    change.restrictInt(intDomain(variable), empty = true, free = false) { false }
-}
-
 // An interrupted pin leaves an unfinished domain mutation. Stop before taking another decision.
 internal fun PropagationSession.pinColumnBound(
     variable: Int,
@@ -142,18 +124,6 @@ internal fun PropagationSession.pinIntBound(
 ): Boolean = change.restrictInt(intDomain(variable), empty = false, free = true) { limit ->
     (if (change.upper) pinIntAtMost(variable, limit) else pinIntAtLeast(variable, limit)).stands(onUnsat)
 }
-
-// Imply what `change` leaves to a variable at the root. Returns false on a conflict.
-internal fun PropagationSession.implyColumnBound(variable: Int, boolean: Boolean, change: BnbBoundChange): Boolean =
-    if (boolean) {
-        change.restrictBool(empty = false, free = true) { value ->
-            boolValue(variable)?.let { it == value } ?: implyBool(variable, value).stands()
-        }
-    } else {
-        change.restrictInt(intDomain(variable), empty = false, free = true) { limit ->
-            (if (change.upper) implyIntAtMost(variable, limit) else implyIntAtLeast(variable, limit)).stands()
-        }
-    }
 
 private fun PropagationResult.stands(onUnsat: ((PropagationResult.Unsat) -> Unit)? = null): Boolean {
     if (this !is PropagationResult.Unsat) return true

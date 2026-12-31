@@ -124,10 +124,6 @@ internal fun <T> booleanTuningField(
 internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
     engine = "bnb",
     fields = listOf(
-        intTuningField("aggressive-root-cut-rounds", min = 0) { t, v -> t.copy(aggressiveRootCutRounds = v) },
-        doubleTuningField("root-cut-slice-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(rootCutSliceFraction = v)
-        },
         intTuningField("rounding-heuristic-full-depth", min = 0) { t, v -> t.copy(roundingHeuristicFullDepth = v) },
         longTuningField("rounding-heuristic-cadence", min = 1L) { t, v -> t.copy(roundingHeuristicCadence = v) },
         intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },

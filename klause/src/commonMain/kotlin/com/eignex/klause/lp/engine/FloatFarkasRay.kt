@@ -2,69 +2,16 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.round
 import kotlin.math.sign
-
-// Numerical counterpart of `certifyLpFarkas` using binary64 arithmetic alone (no exact rational
-// elimination or re-checking). Oriented multipliers are folded in binary64 and verified directly
-// against the live box with rounding error charged; columns whose sign binary64 cannot decide cite
-// both finite sides, and any needed open side withholds the certificate.
-internal class FloatFarkasCertificate private constructor(
-    private val model: LpModel,
-    val citedRows: IntArray,
-    // Bit 0: lower bound cited; bit 1: upper bound cited.
-    val citedSides: ByteArray,
-) {
-    fun belongsTo(model: LpModel): Boolean = model === this.model
-
-    companion object {
-        @Suppress("ReturnCount")
-        fun of(
-            model: LpModel,
-            ray: DoubleArray,
-            cancellation: ExecutionControl = ExecutionControl.Never,
-            feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
-        ): FloatFarkasCertificate? {
-            if (ray.size != model.m || !model.finiteExactInput(cancellation)) return null
-            val evidenceTolerance = floatEvidenceTolerance(feasibilityTolerance)
-            val normalized = normalizedRay(ray) ?: return null
-            if (cancellation()) return null
-            val view = FloatEvidenceModel(model)
-            val rows = lazy { RowView(view) }
-            val sign = farkasSign(view, normalized, rows, evidenceTolerance = evidenceTolerance) ?: return null
-            if (cancellation()) return null
-            val oriented = DoubleArray(ray.size) { sign * normalized[it] }
-            foldOpenColumns(view, oriented, rows, openColumns(view))
-            if (cancellation()) return null
-
-            val box = FarkasBox(view)
-            val citedRowList = IntArrayList()
-            for (i in 0 until view.m) {
-                if (oriented[i] == 0.0) continue
-                citedRowList.add(i)
-                if (!box.addRow(i, oriented[i])) return null
-            }
-            if (citedRowList.isEmpty()) return null
-
-            val citedSides = ByteArray(view.numVars)
-            val arithmetic = ExactDoubleArithmetic()
-            for (j in 0 until view.numVars) {
-                val error = if (j >= view.n) 0.0 else view.combinationError(j, oriented, arithmetic)
-                val sides = box.addColumn(j, view.combination(j, oriented), error)
-                if (sides == UNPRICED) return null
-                citedSides[j] = sides.toByte()
-            }
-            if (!box.refuted(evidenceTolerance) || cancellation()) return null
-            return FloatFarkasCertificate(model, citedRowList.toIntArray(), citedSides)
-        }
-    }
-}
 
 // Numerical counterpart of `certifyLpFarkas`: in binary64, ρ·rhs > Σⱼ max(ρ·Aⱼ·zⱼ) by `floatEvidenceTolerance`
 // times the terms' size. An open side the ray meets is priced at the bound another row implies, and that row is
@@ -93,7 +40,7 @@ internal fun floatFarkasRay(
         RowView(view)
     }
     model.reportFarkasScan(onScanWork)
-    val sign = farkasSign(view, normalized, rows, evidenceTolerance = evidenceTolerance)
+    val sign = farkasSign(view, normalized, rows, evidenceTolerance = evidenceTolerance, forgiveNoise = true)
     if (sign == null || cancellation()) return null
     onScanWork?.invoke(rowWork)
     val oriented = DoubleArray(ray.size) { sign * normalized[it] }
@@ -104,6 +51,7 @@ internal fun floatFarkasRay(
     if (cancellation()) return null
     onScanWork?.invoke(2L * rowWork)
     val folded = roundDuals(model, oriented, tuning.defaultDualScaleBits)?.mult
+        ?.let { settleOpenColumns(view, it, rows, open, tuning.maxExactFarkasFolds, cancellation, onScanWork) }
     if (cancellation()) return null
     val citable = folded != null && refutesInBox(model, view, folded, evidenceTolerance, onScanWork)
     if (cancellation()) return null
@@ -177,10 +125,11 @@ private fun LpModel.farkasScanWork(): Long =
 // `refutesUnderRounding` prices up to two rays, and each reads every column for its sum and again for its error.
 private const val CHARGED_CHECK_SCANS: Int = 4
 
-// Row initialization, pricing, open-column collection, floating fold passes, the final box check and the charged check.
+// Row initialization, pricing, open-column collection, the fold passes before and after rounding, the final box check
+// and the charged check.
 internal fun LpModel.farkasWorkBound(
     maxFarkasFolds: Int = LpEngineTuning.DEFAULT.maxExactFarkasFolds,
-): Long = (5L + CHARGED_CHECK_SCANS + maxFarkasFolds) * (farkasScanWork() + m)
+): Long = (5L + CHARGED_CHECK_SCANS + 2L * maxFarkasFolds) * (farkasScanWork() + m)
 
 private fun LpModel.reportFarkasScan(onScanWork: ((Long) -> Unit)?) {
     onScanWork?.invoke(farkasScanWork())
@@ -222,6 +171,48 @@ private fun foldOpenColumns(
         }
         if (!changed) return
     }
+}
+
+// Rounding the multipliers leaves a residue on an open column that cancelled before. A column with one open side need
+// not cancel: whole units of the row implying that side move its combination across zero, where the column's other
+// side prices it. A column open on both sides is moved only when the units cancel it exactly. The caller's box check
+// decides whether the result still refutes. Null when a multiplier leaves the range of whole doubles.
+@Suppress("LongParameterList")
+private fun settleOpenColumns(
+    view: FloatEvidenceModel,
+    ray: LongArray,
+    rows: Lazy<RowView>,
+    open: IntArray,
+    maxPasses: Int,
+    cancellation: ExecutionControl,
+    onScanWork: ((Long) -> Unit)?,
+): LongArray? {
+    val weights = DoubleArray(ray.size) { ray[it].toDouble() }
+    val arithmetic = ExactDoubleArithmetic()
+    for (pass in 0 until maxPasses.coerceAtLeast(1)) {
+        if (cancellation()) return null
+        view.model.reportFarkasScan(onScanWork)
+        var changed = false
+        for (j in open) {
+            val r = view.combination(j, weights)
+            val error = if (j >= view.n) 0.0 else view.combinationError(j, weights, arithmetic)
+            val sides = maximizingSides(r, error)
+            val needsLower = sides and 1 != 0 && !view.lower(j).isFinite()
+            val needsUpper = sides and 2 != 0 && !view.upper(j).isFinite()
+            if (needsLower == needsUpper) continue
+            val implied = rows.value.impliedBy(j, lowSide = needsLower) ?: continue
+            val excess = abs(r) + error
+            val units = ceil(excess / abs(implied.coefficient))
+            val crosses = if (needsLower) view.upper(j).isFinite() else view.lower(j).isFinite()
+            if (!crosses && (error > 0.0 || units * abs(implied.coefficient) != excess)) continue
+            val moved = weights[implied.row] - (if (needsLower) -units else units) * sign(implied.coefficient)
+            if (abs(moved) >= MAX_EXACT_INTEGER_DOUBLE || !moved.isFinite()) return null
+            weights[implied.row] = moved
+            changed = true
+        }
+        if (!changed) break
+    }
+    return LongArray(weights.size) { weights[it].toLong() }
 }
 
 private const val UNPRICED: Int = -1
@@ -363,7 +354,8 @@ internal class FloatRayColumnLookup(
 
 // +1 when ρ·rhs exceeds every ρ·A·z in the box by the margin, -1 when it falls below every one, else null; open sides
 // take their implied bounds from `rows`. With `rounding`, the error a combination can carry is charged at the sides it
-// reaches, and a column whose sign it hides needs both.
+// reaches, and a column whose sign it hides needs both. `forgiveNoise` skips an open column whose combination is basis
+// solve noise next to its terms, for a caller that checks the ray again.
 @Suppress("ReturnCount", "CyclomaticComplexMethod")
 private fun farkasSign(
     view: FloatEvidenceModel,
@@ -372,6 +364,7 @@ private fun farkasSign(
     rounding: ExactDoubleArithmetic? = null,
     rowSlack: DoubleArray? = null,
     evidenceTolerance: Double = floatEvidenceTolerance(),
+    forgiveNoise: Boolean = false,
 ): Int? {
     var activity = 0.0
     var magnitude = 0.0
@@ -402,6 +395,8 @@ private fun farkasSign(
             val (low, high) = rows.value.impliedBounds(j)
             lower = low
             upper = high
+            val stillOpen = !lower.isFinite() || !upper.isFinite()
+            if (forgiveNoise && stillOpen && abs(r) <= DUAL_NOISE * view.combinationSize(j, ray)) continue
         }
         if (rounding != null) {
             // A side below the smallest double reads as zero.

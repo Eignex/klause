@@ -5,7 +5,6 @@ import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.FloatFarkasCertificate
 import com.eignex.klause.lp.engine.FloatRayColumnLookup
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
@@ -225,35 +224,6 @@ internal object LpExplanation {
             }
         }
         return if (supported) lits.toIntArray() else null
-    }
-
-    // Nogood for a pure binary64 [FloatFarkasCertificate]: cites each row premise and every column
-    // bound side the certificate relied on, withholding when any side lacks an expressible CP atom.
-    fun infeasibilityClause(
-        relaxation: LpRelaxation,
-        cert: FloatFarkasCertificate,
-        session: DomainPremiseView,
-    ): IntArray? {
-        val model = relaxation.model
-        if (!cert.belongsTo(model)) return null
-        val lits = IntArrayList()
-        val seen = IntHashSet()
-        val rows = cert.citedRows
-        model.exactState?.let { state ->
-            for (row in rows) {
-                val slack = model.slackCol(row)
-                for (lowerSide in CITED_SIDES[cert.citedSides[slack].toInt()]) {
-                    if (!state.sideIsSource(slack, !lowerSide)) return null
-                }
-            }
-        }
-        if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
-        for (col in relaxation.colVarId.indices) {
-            for (lowerSide in CITED_SIDES[cert.citedSides[col].toInt()]) {
-                if (!citeBound(lits, seen, relaxation, session, col, lowerSide)) return null
-            }
-        }
-        return lits.toIntArray()
     }
 
     /**

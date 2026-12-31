@@ -409,7 +409,6 @@ private class LpRetirementPolicy(
     private val prevLpSolves = DoubleArray(workers.size)
     private val cspFirstSolveGranted = BooleanArray(workers.size)
     private val idleSharedUse = BooleanArray(workers.size)
-    private val observedBnb = BooleanArray(workers.size)
     private val lpEvidence = BooleanArray(workers.size)
 
     fun hasLpEvidence(arm: Int): Boolean = lpEvidence[arm]
@@ -445,7 +444,6 @@ private class LpRetirementPolicy(
     ): ArmRetirement? {
         if (stats == null) return null
         val arm = claim.arm
-        if (stats.run.backend == "bnb") observedBnb[arm] = true
         if (!isLpBoundingArm(arm)) return null
         if (newSearch) resetBaseline(arm)
         val declined = checkDeclined(
@@ -471,7 +469,7 @@ private class LpRetirementPolicy(
     }
 
     private fun isLpBoundingArm(arm: Int): Boolean =
-        workers[arm].backtrackArm?.role == ArmRole.LpBounding || observedBnb[arm]
+        workers[arm].backtrackArm?.role == ArmRole.LpBounding || workers[arm].lpTree
 
     @Suppress("LongParameterList")
     private fun checkDeclined(
@@ -535,10 +533,10 @@ private class LpRetirementPolicy(
         val lpProgressed = recordLpProgress(arm, claim, stats, progress)
         val bnbNodes = stats.search.nodes.sum
         val lpSolves = stats.lp.solves.sum
-        // Before a first witness, native B&B has no incumbent cutoff to prune by bound; keep its
+        // Before a first witness, an LP tree has no incumbent cutoff to prune by bound; keep its
         // pre-incumbent preference active while it continues completing nodes and node LP solves after
         // establishing LP evidence, and expire if either stops advancing.
-        val activeBnbDive = observedBnb[arm] && lpEvidence[arm] &&
+        val activeBnbDive = workers[arm].lpTree && lpEvidence[arm] &&
             bnbNodes > prevBnbNodes[arm] && lpSolves > prevLpSolves[arm]
         prevBnbNodes[arm] = maxOf(prevBnbNodes[arm], bnbNodes)
         prevLpSolves[arm] = maxOf(prevLpSolves[arm], lpSolves)
@@ -550,7 +548,7 @@ private class LpRetirementPolicy(
             if (lpStaleSegments[arm] < Int.MAX_VALUE) lpStaleSegments[arm]++
         }
         val productive = lpProgressed ||
-            (reserved && (lpEvidence[arm] || observedBnb[arm]) && progress.ordinaryReward > 0.0)
+            (reserved && (lpEvidence[arm] || workers[arm].lpTree) && progress.ordinaryReward > 0.0)
         if (productive) {
             unproductiveSegments[arm] = 0
             return null
@@ -561,7 +559,7 @@ private class LpRetirementPolicy(
         if (!hasNonLpCompletePeer(arm)) return null
         unproductiveSegments[arm]++
         val threshold = when {
-            reserved && (observedBnb[arm] || stats.lp.solves.sum == 0.0) -> LP_RESERVED_UNPRODUCTIVE_SEGMENTS
+            reserved && (workers[arm].lpTree || stats.lp.solves.sum == 0.0) -> LP_RESERVED_UNPRODUCTIVE_SEGMENTS
             !reserved && isVacuousPostRootLp(arm, stats.lp) -> LP_VACUOUS_UNPRODUCTIVE_SEGMENTS
             else -> LP_UNPRODUCTIVE_SEGMENTS
         }
@@ -580,8 +578,8 @@ private class LpRetirementPolicy(
     ): Boolean {
         val lp = stats.lp
         val scheduling = stats.scheduling
-        // Native B&B records infeasibility and propagation refutations in `search.fails` without `lp.pruned`.
-        val bnbPruned = if (observedBnb[arm]) stats.search.fails.sum else 0.0
+        // An LP tree records infeasibility and propagation refutations in `search.fails` without `lp.pruned`.
+        val bnbPruned = if (workers[arm].lpTree) stats.search.fails.sum else 0.0
         val pruned = lp.pruned.sum + scheduling.lagrangianPruned.sum + scheduling.energeticPruned.sum + bnbPruned
         val fixed = lp.fixed.sum + lp.rootReducedCostFixes.sum
         val backjumps = lp.backjumps.sum
@@ -589,24 +587,24 @@ private class LpRetirementPolicy(
         val prevBound = prevRootBound[arm]
         val rootBoundSet = rootBound.isFinite() && (!prevBound.isFinite() || rootBound > prevBound)
         val rootBoundImproved = prevBound.isFinite() && rootBound.isFinite() && rootBound > prevBound
-        // Native B&B increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
+        // An LP tree increments `lp.solves` before a pausable float LP starts, whereas `search.nodes` reflects
         // completed node evaluations after rollback on slice pauses.
-        val firstSolveCompleted = if (observedBnb[arm]) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
+        val firstSolveCompleted = if (workers[arm].lpTree) stats.search.nodes.sum > 0.0 else lp.solves.sum > 0.0
         val firstPivotingSolve = !cspFirstSolveGranted[arm] && !prevBound.isFinite() && !rootBound.isFinite() &&
             firstSolveCompleted && lp.pivots.sum > 0.0
         if (firstPivotingSolve) cspFirstSolveGranted[arm] = true
         val sharedUse = idleSharedUse[arm] ||
             Signal.CutUses.name in progress.credit || Signal.BoundUses.name in progress.credit
         idleSharedUse[arm] = false
-        // In non-B&B CP-LP arms, CP propagation can raise Signal.Floor and CP search can find incumbents without
+        // In other CP-LP arms, CP propagation can raise Signal.Floor and CP search can find incumbents without
         // any LP deduction; require actual LP evidence (pruning, fixing, backjumps, bound improvement, or shared
-        // cut/bound uses) before treating CP incumbent improvements as LP productivity. Native B&B is LP-driven.
-        val floorProgress = Signal.Floor.name in progress.credit && observedBnb[arm]
+        // cut/bound uses) before treating CP incumbent improvements as LP productivity. An LP tree is LP-driven.
+        val floorProgress = Signal.Floor.name in progress.credit && workers[arm].lpTree
         val lpProgress = pruned > prevPruned[arm] || fixed > prevFixed[arm] || backjumps > prevBackjumps[arm] ||
             rootBoundImproved || floorProgress || sharedUse
         if (lpProgress) lpEvidence[arm] = true
         val incumbentProgress = (claim.improved || claim.acceptedIncumbents > 0L) &&
-            (lpEvidence[arm] || observedBnb[arm])
+            (lpEvidence[arm] || workers[arm].lpTree)
         val productive = lpProgress || firstPivotingSolve || incumbentProgress || claim.closedProof
         prevPruned[arm] = maxOf(prevPruned[arm], pruned)
         prevFixed[arm] = maxOf(prevFixed[arm], fixed)

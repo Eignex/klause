@@ -5,7 +5,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.stats.LocalSearchStats
 import com.eignex.klause.stats.LpRouteSolveStats
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -36,7 +35,6 @@ class CoveragePolicyTest {
         val lpSearch = statsSearch(onSlice = { tick(0) }) {
             when (mode) {
                 null -> SolveStats(
-                    run = RunStats(backend = "bnb"),
                     search = SearchStats(nodes = SumResult(slices[0].toDouble())),
                     lp = LpStats(
                         nodePasses = SumResult(slices[0].toDouble()),
@@ -48,12 +46,11 @@ class CoveragePolicyTest {
                 )
 
                 else -> SolveStats(
-                    run = RunStats(backend = if (mode == "cp-stalled") "backtrack" else "bnb"),
                     search = SearchStats(nodes = SumResult(if (mode ==
-                        "bnb-active-dive") slices[0].toDouble() else 1.0)),
+                        "tree-active-dive") slices[0].toDouble() else 1.0)),
                     lp = LpStats(
                         nodePasses = SumResult(slices[0].toDouble()),
-                        solves = SumResult(if (mode == "bnb-stalled") 1.0 else (slices[0] * 2).toDouble()),
+                        solves = SumResult(if (mode == "tree-stalled") 1.0 else (slices[0] * 2).toDouble()),
                         pruned = SumResult(1.0),
                         rootBound = 10.0,
                         nodeRoute = LpRouteSolveStats(pivots = SumResult(slices[0] * 50.0)),
@@ -70,7 +67,10 @@ class CoveragePolicyTest {
             )
         }
         val workers = listOf(
-            trackingWorker("bt/lp-default", 0, lpSearch).also { it.backtrackArm = BacktrackArm.LpDefault },
+            trackingWorker("bt/lp-default", 0, lpSearch).also {
+                it.backtrackArm = BacktrackArm.LpDefault
+                it.lpTree = mode != "cp-stalled"
+            },
             trackingWorker("bt/satOptimized", 1, statsSearch(onSlice = { tick(1) }))
                 .also { it.backtrackArm = BacktrackArm.SatOptimized },
             if (mode == null) lsWorker("ls/cbls", 2, lsSearch)
@@ -549,10 +549,10 @@ class CoveragePolicyTest {
     @Test
     fun `reserved lp that stalls after an early prune should expire preference on real column profiles`() {
         val reserved = doubleArrayOf(LINEAR_MIP_LP_SHARE, 0.0, 0.0)
-        for (mode in listOf("cp-stalled", "bnb-stalled", "bnb-active-dive")) {
+        for (mode in listOf("cp-stalled", "tree-stalled", "tree-active-dive")) {
             val elapsed = runPreIncumbentMip(lpProductive = false, activeLs = false, minShares = reserved, mode = mode)
             val total = elapsed.sum()
-            if (mode == "bnb-active-dive") {
+            if (mode == "tree-active-dive") {
                 assertTrue(elapsed[0] > total * 0.65, "mode=$mode lp=${elapsed[0]}/$total")
             } else {
                 assertTrue(elapsed[0] <= total * 0.58 && elapsed[1] >= total * 0.22, "mode=$mode")

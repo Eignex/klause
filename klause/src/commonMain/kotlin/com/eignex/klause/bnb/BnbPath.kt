@@ -39,11 +39,6 @@ internal class BnbPath {
         }
     }
 
-    fun retainRoot() {
-        while (nodes.isNotEmpty() && nodes.last().depth > 0) nodes.removeAt(nodes.lastIndex)
-        sharedNodes = nodes.size
-    }
-
     fun clear() {
         nodes.clear()
         pending.clear()

@@ -78,6 +78,16 @@ class LpEffortLadderTest {
     }
 
     @Test
+    fun `a ladder with a floor should keep running the bound without prunes`() {
+        val ladder = LpEffortLadder(top = LpEffort.CUTS, warmup = 4, window = 4, floor = LpEffort.BOUND)
+
+        val runs = ladder.drive(40) { false }
+
+        assertEquals(40, runs)
+        assertEquals(LpEffort.BOUND, ladder.rung)
+    }
+
+    @Test
     fun `the cut rung should be demoted when its prunes do not justify its cost`() {
         // One prune per window keeps the BOUND rung (cost 1) but not the cut rung (cost 3).
         val cuts = LpEffortLadder(top = LpEffort.CUTS, warmup = 4, window = 4, cutCostWeight = 3)

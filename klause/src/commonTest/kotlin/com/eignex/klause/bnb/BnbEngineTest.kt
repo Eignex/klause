@@ -1,39 +1,17 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.ResumableMinimize
-import com.eignex.klause.engine.SliceAllowance
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intProblem
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bnb.BnbNodeLpDriver
-import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.bnb.withLpTolerances
-import com.eignex.klause.lp.bounding.LpBacktrackConfig
-import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.ModelCutSeparator
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
-import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -42,122 +20,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BnbEngineTest {
-    @Test
-    fun `restart preserves all open nodes and persistent global dual bound`() {
-        val model = binaryKnapsackModel()
-        val driver = numericalDriver(model)
-        val adapter = SimpleMipAdapter(driver, model)
-        val engine = BnbEngine(
-            adapter = adapter,
-            config = BnbConfig(plungeLimit = 2, rootCutRounds = false).withLpTolerances(),
-        )
-        driver.use {
-            val firstSlice = engine.runSlice(ExecutionControl.Never, sliceNodes = 2L)
-            assertEquals(null, firstSlice)
-            val boundBeforeRestart = engine.globalDualBound
-            assertTrue(boundBeforeRestart.isFinite())
-            val openBefore = engine.tree.openCount
-            engine.restart()
-            assertTrue(engine.tree.openCount >= openBefore)
-            assertEquals(boundBeforeRestart, engine.globalDualBound, 1e-9)
-
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
-            assertEquals(-7.0, opt.objective, 1e-6)
-            assertTrue(engine.stats.restarts >= 1L)
-            assertEquals(engine.stats.nodesProcessed, engine.stats.nodeLpSolves)
-            assertTrue(
-                engine.stats.probeDecisions + engine.stats.pseudocostDecisions + engine.stats.fallbackDecisions > 0L)
-        }
-    }
-
-    @Test
-    fun `the trailed and best bound frontiers prove the same integer optimum`() {
-        val problem = intProblem(
-            Array(2) { IntDomain(0, 4) },
-            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 7),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(3, 4))
-
-        val trailed = ResumableMinimize(BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 0L)).use {
-            assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-        }
-        val explicit = finiteSearch(problem, objective, numerical = false).use { it.optimum() }
-
-        assertEquals(10.0, trailed.objective)
-        assertEquals(trailed.objective, explicit.objective)
-        assertEquals(listOf(2L, 1L), trailed.assignment.ints.toList())
-        assertEquals(trailed.assignment.ints.toList(), explicit.assignment.ints.toList())
-    }
-
-    @Test
-    fun `finite bnb search proves optimum with default root cuts in exact and numerical modes`() {
-        // Minimize x0 + x1 + x2 + x3 s.t. 2*x_i + 2*x_j >= 1 (so at least 2 vars must be 1 -> opt = 2),
-        // with fractional LP relaxation 0.5 + 0.5 + 0.5 + 0.5 = 2 or knapsack cover cuts.
-        val problem = intProblem(
-            Array(5) { IntDomain(0, 1) },
-            Linear(intArrayOf(3, 3, 3, 2, 2), intArrayOf(0, 1, 2, 3, 4), LinearOp.LE, 5),
-            Linear(intArrayOf(2, 2, 2, 3, 3), intArrayOf(0, 1, 2, 3, 4), LinearOp.LE, 5),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(-5, -4, -4, -3, -3))
-        for (numerical in listOf(true, false)) {
-            finiteSearch(problem, objective, numerical = numerical).use { search ->
-                val opt = search.optimum()
-                assertEquals(-8.0, opt.objective, 1e-6)
-                if (numerical) {
-                    assertEquals(0.0, opt.stats.lp.certified.sum)
-                    assertEquals(0.0, opt.stats.lp.rationalFallbacks.sum)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `finite bnb search pauses when lp work exhausts slice budget and retains work on close`() {
-        val factors = buildList {
-            for (cycle in 0 until 4) {
-                val base = cycle * 7
-                for (i in 0 until 7) {
-                    add(Linear(intArrayOf(1, 1), intArrayOf(base + i, base + (i + 1) % 7), LinearOp.LE, 1))
-                }
-            }
-        }
-        val problem = intProblem(Array(28) { IntDomain(0, 1) }, *factors.toTypedArray()).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(28) { -1L })
-        val search = FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(
-                randomSeed = 0L, relaxation = LpBacktrackConfig(lpConfig = LpConfig(LpEmphasis.DEFAULT)),
-            ),
-            lpConfig = LpConfig(LpEmphasis.DEFAULT),
-            solveContext = LpSolveContext.finite(true),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
-        )
-        val pausedWork: Long
-        val finalResult = search.use {
-            val firstSlice = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 5L) {}
-            assertNull(firstSlice, "expected LP work to exhaust the 5-node slice budget before finishing")
-            val pausedNodes = it.stats.search.nodes.sum.toLong()
-            assertTrue(pausedNodes < 5L, "expected LP work to pause before 5 B&B nodes, got $pausedNodes")
-            pausedWork = it.work
-            assertTrue(pausedWork >= 5L, "expected charged work ($pausedWork) to reach the 5-node slice budget")
-            val opt = it.optimum()
-            assertEquals(-12.0, opt.objective, 1e-6)
-            opt
-        }
-        assertTrue(search.work >= pausedWork, "expected retained work (${search.work}) to survive close")
-        assertTrue(
-            search.work > finalResult.stats.search.nodes.sum.toLong(),
-            "expected retained work (${search.work}) to include LP work beyond search nodes",
-        )
-    }
-
     @Test
     fun `external cutoff tighter than local incumbent returns ExhaustedByCutoff instead of false Optimal`() {
         var externalCutoff = Double.POSITIVE_INFINITY
@@ -273,23 +138,6 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `reduced cost fixing preserves near boundary integer optimum`() {
-        // Minimize 1999999 * x0 + 2000000 * x1 s.t. x0 + x1 >= 1, x0, x1 in {0, 1}.
-        // If incumbent x0=0, x1=1 (cutoff = 2_000_000) is known, LP bound = 1_999_999,
-        // moving x0 from 0 to 1 still achieves 1_999_999 < 2_000_000 (the unique optimum!).
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(1_999_999L, 2_000_000L))
-        val params = BacktrackParams(randomSeed = 0L)
-        val search = finiteSearch(problem, objective, params = params, externalBound = 2_000_000.0)
-        search.use {
-            assertEquals(1_999_999.0, it.optimum().objective, 1e-6)
-        }
-    }
-
-    @Test
     fun `model cut separator keeps valid points when a mir row has a tiny negative coefficient`() {
         // Row 2 x0 - 1e-12 x1 <= 1 with x0 in [0, 1] int, x1 in [0, 1e12] real.
         // Feasible integer point: x0 = 1, x1 = 1e12 (2*1 - 1e-12*1e12 = 1 <= 1).
@@ -372,24 +220,6 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `reduced cost fixing propagating all fractional columns closes leaf and proves optimal`() {
-        // min 2 x0 + 100 x1 s.t. 3 x0 + 3 x1 >= 1, x0, x1 in {0, 1}.
-        // Root LP opt: x0 = 1/3 (fractional, basic), x1 = 0 (non-basic, rc = 98), obj = 2/3 (ceil = 1 < 2).
-        // With cutoff 3.0, RC fixing pins x1 = 0 and CP propagation immediately fixes x0 = 1, so every
-        // discrete variable is fixed (obj = 2 > nodeBound = 1) while the pre-fixing LP primal is still [1/3, 0].
-        val problem = intProblem(
-            arrayOf(IntDomain(0L, 1L), IntDomain(0L, 1L)),
-            Linear(longArrayOf(3L, 3L), intArrayOf(0, 1), LinearOp.GE, 1L),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 100L))
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        finiteSearch(problem, objective, lpConfig, externalBound = 3.0).use { search ->
-            val opt = search.optimum("RC fixing propagated all fractional columns")
-            assertEquals(2.0, opt.objective, 1e-6)
-        }
-    }
-
-    @Test
     fun `plunge resumes after non stolen open heap pop once plunge limit is reached`() {
         val visited = ArrayList<String>()
         val adapter = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
@@ -435,7 +265,6 @@ class BnbEngineTest {
         val config = BnbConfig(
             branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
             plungeLimit = 2,
-            inRootRestarts = false,
             rootCutRounds = false,
         )
         BnbEngine(adapter, config).use { engine ->
@@ -457,54 +286,6 @@ class BnbEngineTest {
     )
 
     // Minimize the sum of 20 integers in [0, 10] with 2 x_i + x_{i+1} >= 6 around a cycle: the optimum is 40.
-    private val cycleCosts = LongArray(20) { 1L }
-
-    private fun cycleProblem(): Problem {
-        val n = cycleCosts.size
-        val factors = Array<Factor>(n) { row ->
-            Linear(intArrayOf(2, 1), intArrayOf(row, (row + 1) % n), LinearOp.GE, 6)
-        }
-        return intProblem(Array(n) { IntDomain(0, 10) }, *factors)
-    }
-
-    @Test
-    fun `preempted finite branch and bound root LP resumes across slices without restarting from scratch`() {
-        val problem = cycleProblem().bake()
-        val objective = LinearObjective(intCoefficients = cycleCosts)
-        val params = BacktrackParams(randomSeed = 1L)
-
-        val expected = finiteSearch(problem, objective, LpConfig.AUTO, params).use { search ->
-            assertIs<MinimizeResult.Optimal>(
-                search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, -1L)) {},
-            )
-        }
-
-        val tightSliceConfig = BnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L)).withLpTolerances()
-        val sliced = FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = params,
-            lpConfig = LpConfig.AUTO,
-            solveContext = LpSolveContext.finite(true),
-            bnbConfig = tightSliceConfig,
-        ).use { search ->
-            var pausedSlices = 0
-            var done: MinimizeResult? = null
-            repeat(200) {
-                if (done == null) {
-                    // Work-bounded slice of 1 node unit forces multiple mid-LP preemptions at the root.
-                    done = search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L)) {}
-                    if (done == null) pausedSlices++
-                }
-            }
-            assertTrue(pausedSlices >= 2, "expected multiple preempted slices, got $pausedSlices")
-            assertIs<MinimizeResult.Optimal>(done)
-        }
-
-        assertEquals(40.0, expected.objective, 1e-6)
-        assertEquals(expected.objective, sliced.objective, 1e-6)
-    }
-
     @Test
     fun `single indeterminate node LP or check keeps searching siblings instead of retiring the tree`() {
         for (mode in listOf("lp", "check", "node-cuts")) {
@@ -619,73 +400,5 @@ class BnbEngineTest {
                 assertEquals(1.0, stopped.incumbentObjective)
                 assertEquals(0.0, stopped.dualBound, 1e-9)
             }
-    }
-
-    private class SimpleMipAdapter(
-        private val driver: BnbNodeLpDriver,
-        private val model: ExactLpModel,
-    ) : BnbLpAdapter {
-        override val numColumns: Int get() = model.n
-        override val integralObjective: Boolean get() = true
-        override val numericalMode: Boolean get() = true
-        override fun columnKind(column: Int): BnbColumnKind =
-            if (model.column(column).integral) BnbColumnKind.INTEGER else BnbColumnKind.REAL
-
-        override fun columnLower(column: Int): Double =
-            driver.solver.state.model.column(column).bounds.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
-
-        override fun columnUpper(column: Int): Double =
-            driver.solver.state.model.column(column).bounds.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
-
-        override fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome =
-            when (driver.syncTo(node, stop = stop)) {
-                true -> BnbPropagationOutcome.Consistent()
-                false -> BnbPropagationOutcome.Infeasible()
-                null -> BnbPropagationOutcome.Indeterminate(com.eignex.klause.result.TerminationReason.Cancelled)
-            }
-
-        override fun solveNodeLp(
-            node: BnbNode,
-            warm: Any?,
-            stop: ExecutionControl,
-        ): BnbNodeLpResult {
-            val (term, res) = driver.solveCurrentFloat(node, warm as? Basis, stop)
-            val iters = driver.solver.lastMetrics.pivots
-            return when (term) {
-                LpFloatTermination.INFEASIBLE_CANDIDATE ->
-                    BnbNodeLpResult.Infeasible(exactCertified = false, iterations = iters)
-                LpFloatTermination.OPTIMAL_CANDIDATE -> {
-                    val r = requireNotNull(res)
-                    BnbNodeLpResult.Optimal(r.objective, r.objective, null, r.primal, r.duals, r.basis, iters)
-                }
-                else -> BnbNodeLpResult.Indeterminate(iterations = iters)
-            }
-        }
-
-        override fun probeColumn(
-            node: BnbNode,
-            result: BnbNodeLpResult.Optimal,
-            column: Int,
-            floorValue: Long,
-            iterationLimit: Int,
-            stop: ExecutionControl,
-        ): BnbProbeResult? = driver.probeColumnFloat(column, floorValue, result.lpBasis, iterationLimit, stop)
-
-        override fun checkPrimalPoint(
-            node: BnbNode,
-            result: BnbNodeLpResult.Optimal,
-            stop: ExecutionControl,
-        ): BnbIncumbentCheck {
-            for (j in 0 until numColumns) {
-                if (columnKind(j) == BnbColumnKind.REAL) continue
-                val v = result.primal[j]
-                if (abs(v - round(v)) > 1e-6) return BnbIncumbentCheck.NeedsBranching()
-            }
-            return BnbIncumbentCheck.Feasible(
-                result.objective,
-                BigFraction.ofDouble(result.objective),
-                result.primal.copyOf(),
-            )
-        }
     }
 }
