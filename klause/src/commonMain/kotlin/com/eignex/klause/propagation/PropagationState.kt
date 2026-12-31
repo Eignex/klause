@@ -642,30 +642,25 @@ class PropagationState private constructor(
     fun boolValueAt(v: Int): Boolean = assignments.valueAt(v)
 
     /** Truth of a bool or atom literal, `null` when undetermined. */
-    fun litTruth(lit: Int): Boolean? {
-        val v = Lit.variable(lit)
-        val boolCount = numBoolVars
-        work++
-        val raw = (if (v < boolCount) boolValues[v] else atomCurrentTruth(v - boolCount)) ?: return null
-        return Lit.evaluate(lit, raw)
-    }
+    fun litTruth(lit: Int): Boolean? = readTruth(lit, atomWork = 1L)
 
-    /** True iff [lit] is currently `true`; false when undetermined. Bool literals read the packed bits unboxed. */
-    fun litTrue(lit: Int): Boolean = hasLiteralTruth(lit, expected = true)
+    /** True iff [lit] is currently `true`; false when undetermined. */
+    fun litTrue(lit: Int): Boolean = readTruth(lit, atomWork = 2L) == true
 
     /** True iff [lit] is currently `false`; false when undetermined. */
-    fun litFalse(lit: Int): Boolean = hasLiteralTruth(lit, expected = false)
+    fun litFalse(lit: Int): Boolean = readTruth(lit, atomWork = 2L) == false
 
-    private fun hasLiteralTruth(lit: Int, expected: Boolean): Boolean {
+    private fun readTruth(lit: Int, atomWork: Long): Boolean? {
         val v = Lit.variable(lit)
         val boolCount = numBoolVars
-        val raw = Lit.isPositive(lit) == expected
-        if (v < boolCount) {
+        val raw = if (v < boolCount) {
             work++
-            return assignments.assignedAt(v) && assignments.valueAt(v) == raw
+            assignments[v]
+        } else {
+            work += atomWork
+            atomCurrentTruth(v - boolCount)
         }
-        work += 2L
-        return atomCurrentTruth(v - boolCount) == raw
+        return Lit.evaluate(lit, raw ?: return null)
     }
 
     /** Assign [lit] true, recording [antecedents] (the forcing clause's other literals); false on conflict. */
