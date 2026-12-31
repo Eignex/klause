@@ -1,5 +1,6 @@
 package com.eignex.klause.bench.lab
 
+import com.eignex.klause.bench.catalog.ArchiveSuite
 import com.eignex.klause.bench.catalog.Catalog
 import com.eignex.klause.bench.catalog.Category
 import com.eignex.klause.bench.catalog.Expected
@@ -29,6 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
@@ -47,9 +49,9 @@ class IndexedPlanningTest {
         withCache { cache ->
             val workspace = File(cache, "workspace").apply { mkdir() }
             val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
-            val archive = requireNotNull(suite.sourceLayout)
-            val relative = "${archive.layout.subDir}/fixture/$name.smt2"
-            val packed = File(cache, "${archive.collection.id}/$relative.zst").apply { parentFile.mkdirs() }
+            assertIs<ArchiveSuite>(suite)
+            val relative = "${suite.layout.subDir}/fixture/$name.smt2"
+            val packed = File(cache, "${suite.collection.id}/$relative.zst").apply { parentFile.mkdirs() }
             val request = BenchRequest(parameters = mapOf("suite" to suite.id, "name" to "fixture/$name"))
             val original = "(set-logic QF_LRA)\n(assert true)\n(check-sat)\n"
             val changed = original.replace("true", "false")
@@ -70,7 +72,7 @@ class IndexedPlanningTest {
                 val different = plan(changed, checksum = true)
 
                 val digest = sha256(original)
-                val expectedPath = if (':' !in name) "${archive.collection.id}/$relative" else
+                val expectedPath = if (':' !in name) "${suite.collection.id}/$relative" else
                     ".portable/$digest/input-model_part.smt2"
                 assertEquals(BenchInput(expectedPath, BenchInputRoot.CORPUS, "model", digest), first)
                 assertEquals(first, second)
@@ -133,14 +135,14 @@ class IndexedPlanningTest {
     fun `named archive selection preserves indexed provenance without fetching bytes`() = withCache { cache ->
         withSystemProperties("klause.workspace.root" to cache.path) {
             val suite = Catalog.dynamicSuites.first { it.id == "smtlib-qflra" }
-            val archive = requireNotNull(suite.sourceLayout)
+            assertIs<ArchiveSuite>(suite)
             val materialized = File(cache, "materialized")
-            val tree = File(materialized, archive.collection.id)
+            val tree = File(materialized, suite.collection.id)
             for (path in listOf("a/one.smt2", "b/two.smt2.zst", "unrelated/other.smt2")) {
-                File(tree, "${archive.layout.subDir}/$path").apply { parentFile.mkdirs() }.writeText("fixture")
+                File(tree, "${suite.layout.subDir}/$path").apply { parentFile.mkdirs() }.writeText("fixture")
             }
             val indexed = File(cache, "indexed")
-            CorpusIndexes(indexed).save(CorpusIndex.of(archive.collection.id, tree))
+            CorpusIndexes(indexed).save(CorpusIndex.of(suite.collection.id, tree))
             val names = listOf("b/two", "a/one", "missing/three")
             val expected = withProperties(materialized, declared = false) {
                 Catalog.uncapped(suite.id).problems.associateBy { it.name }.let { all -> names.mapNotNull(all::get) }
@@ -148,7 +150,7 @@ class IndexedPlanningTest {
             val actual = withProperties(indexed, declared = true) { Catalog.named(suite.id, names) }
             assertEquals(expected, actual)
             assertFalse(
-                File(indexed, archive.collection.id).exists(),
+                File(indexed, suite.collection.id).exists(),
                 "exact lookup must use the index without fetching corpus bytes",
             )
         }
