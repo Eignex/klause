@@ -46,6 +46,8 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.isZero
+import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
@@ -643,18 +645,29 @@ class SmtTermSession internal constructor(
 
     internal val relaxesReals: Boolean get() = realTolerance?.isExact == false
 
-    // The sign of what is left of a relation whose terms cancel. Under a tolerance a relation between reals and its
-    // negation can both hold this close to zero, or neither, so no truth value stands for the relation.
+    // The sign of what is left of a relation whose terms cancel.
     private fun constantSign(sort: SmtTermSort, constant: BigFraction): Int {
-        if (sort == SmtTermSort.Real && relaxesReals && constant != BigFraction.ZERO) {
-            val tolerance = checkNotNull(realTolerance)
-            val size = constant.abs()
-            val slack = maxOf(tolerance.absolute.fraction(), tolerance.relative.fraction() * size)
-            if (size <= slack + tolerance.strictMargin()) {
-                throw PolynomialSourceRepresentationDeclined("a constant between reals is within the tolerance")
-            }
-        }
+        if (sort == SmtTermSort.Real && constant != BigFraction.ZERO) requireBeyondTolerance(constant.abs())
         return constant.signum()
+    }
+
+    // A relation between reals over integer columns alone is read exactly, so its values must not lie close together.
+    private fun requireExactReading(form: AffineForm) {
+        if (!form.isReal || !relaxesReals || form.terms.keys.any { it.isReal }) return
+        val denominator = form.terms.values.fold(form.constant.den) { multiple, value -> multiple.lcm(value.den) }
+        requireBeyondTolerance(BigFraction.of(BIG_ONE, denominator))
+    }
+
+    // Under a tolerance a relation and its negation can both hold for a [difference] close to zero, or neither can, so
+    // an exact reading would settle what the tolerance leaves open.
+    private fun requireBeyondTolerance(difference: BigFraction) {
+        if (!relaxesReals) return
+        val tolerance = checkNotNull(realTolerance)
+        if (!tolerance.relative.numerator.isZero() ||
+            difference <= tolerance.absolute.fraction() + tolerance.strictMargin()
+        ) {
+            throw PolynomialSourceRepresentationDeclined("a relation between reals depends on the tolerance")
+        }
     }
 
     // Whether both terms are numbers, or in a recording session values of a free sort, which are columns there.
@@ -1794,6 +1807,7 @@ class SmtTermSession internal constructor(
     private fun stateRow(form: AffineForm, op: LinearOp, strict: Boolean = false) {
         val bound = form.constant.negated()
         if (recorder != null) {
+            requireExactReading(form)
             recorder.row(Lit.NONE, form.columns(), form.coefficients(), op, bound, strict)
         } else {
             check(lira.addRow(form.toBoundTerms(), op, bound, strict = strict)) { "failed to register a linear row" }
@@ -1807,7 +1821,10 @@ class SmtTermSession internal constructor(
         form: AffineForm,
         op: LinearOp,
         strict: Boolean = false,
-    ): Int = recorder.atom(form.columns(), form.coefficients(), op, form.constant.negated(), strict)
+    ): Int {
+        requireExactReading(form)
+        return recorder.atom(form.columns(), form.coefficients(), op, form.constant.negated(), strict)
+    }
 
     private fun syncAllocatedBools(literal: Int) {
         val variable = literal ushr 1
