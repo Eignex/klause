@@ -180,13 +180,7 @@ private fun Compiler.Builder.postTermBound(term: IntComb, op: LinearOp, bound: L
 }
 
 private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String, negated: Boolean) {
-    val intervals = when {
-        operand.startsWith("{") && operand.endsWith("}") ->
-            normalizeSetIntervals(parseSetIntervals(operand.substring(1, operand.lastIndex)))
-
-        ".." in operand -> listOf(parseSetInterval(operand))
-        else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
-    }
+    val intervals = parseSetCondition(operand)
     if (intervals.isEmpty()) {
         if (!negated) postFalse()
         return
@@ -213,16 +207,21 @@ private fun Compiler.Builder.setMemberLiterals(term: IntComb, intervals: List<In
     if (intervals.isEmpty()) return emptyList()
     val domain = linearDomain(term, domains)
     val subject = if (domain == null) term else intVariableTerm(materializeVar(term, domain))
-    return intervals.map { interval ->
-        val lo = interval.first.toLong()
-        val hi = interval.last.toLong()
-        if (lo == hi) {
-            reifyRelationFactor(termBound(subject, LinearOp.EQ, lo))
-        } else {
-            val lower = reifyRelationFactor(termBound(subject, LinearOp.GE, lo))
-            val upper = reifyRelationFactor(termBound(subject, LinearOp.LE, hi))
-            tseitinAnd(listOf(lower, upper))
-        }
+    return intervalLiterals(intervals) { op, bound -> reifyRelationFactor(termBound(subject, op, bound)) }
+}
+
+internal inline fun Compiler.Builder.intervalLiterals(
+    intervals: List<IntRange>,
+    boundLiteral: (LinearOp, Long) -> Int,
+): List<Int> = intervals.map { interval ->
+    val lo = interval.first.toLong()
+    val hi = interval.last.toLong()
+    if (lo == hi) {
+        boundLiteral(LinearOp.EQ, lo)
+    } else {
+        val lower = boundLiteral(LinearOp.GE, lo)
+        val upper = boundLiteral(LinearOp.LE, hi)
+        tseitinAnd(listOf(lower, upper))
     }
 }
 
