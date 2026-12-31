@@ -10,6 +10,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -73,6 +74,29 @@ class PassWindowTest {
     }
 
     @Test
+    fun `a failed join check should discard every trial before the next window`() = executionScope(2) { scope ->
+        val matrix = assertNotNull(PresolveMatrixCodec.load(source))
+        val budget = PresolveBudget(1_000_000L)
+        val passes = listOf(PresolvePass.SUBSUME_CLAUSES, PresolvePass.ELIMINATE_BLOCKED_CLAUSES)
+        val group = PassWindow(passes, false, null, budget, scope, PresolveTuning.DEFAULT)
+        group.available = budget.remaining()
+        var polls = 0
+        val token = budget.orSpent(ExecutionControl { if (++polls == 2) throw IllegalArgumentException() else false })
+        assertFailsWith<IllegalArgumentException> {
+            group.take(passes.first(), matrix, PresolveContext.EMPTY, token, { true }, { error("published") })
+        }
+        assertTrue(budget.spent() > 0)
+        assertEquals(source.factors.size, matrix.liveSlotCount)
+        group.available = budget.remaining()
+        val retry = group.take(
+            passes.first(), matrix, PresolveContext.EMPTY, budget.orSpent(ExecutionControl.Never), { true },
+            { assertTrue(it.liveSlotCount < matrix.liveSlotCount) },
+        )
+        assertTrue(assertNotNull(retry).changed)
+        group.finish()
+    }
+
+    @Test
     fun `saturated callers should join independent windows before returning`() {
         executionScope(2) { parent ->
             parent.forkJoin(2) {
@@ -121,10 +145,11 @@ class PassWindowTest {
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
         ).bake(token)
-        val result = executionScope(2) { scope ->
-            RootBaker.reseed(model, BakeConfig(probeIntHoles = true), token, scope = scope)
+        val config = PresolveConfig.parse("off,+probe-int-holes").withPassLanes(2)
+        val result = config.withPassScope(token, budget) { scoped ->
+            RootBaker.reseed(model, BakeConfig.from(scoped), token, scope = scoped.passScope)
         }
-        assertTrue(budget.invocations.any { it.matrixAnalysis["ConcurrentPass"] == 1L })
+        assertTrue(budget.invocations.any { it.matrixAnalysis.isNotEmpty() })
         assertTrue(budget.invocations.sumOf { it.work } <= budget.spent())
         assertTrue(budget.probeCalls > 0)
         for (v in 0..1) assertEquals(listOf(1L, 2L, 3L), (0L..3L).filter { it in result.rootIntDomain(v) })

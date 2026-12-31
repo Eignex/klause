@@ -23,6 +23,7 @@ internal class PassWindow(
 
     private fun key(pass: PresolvePass) = when (pass) {
         PresolvePass.REDUCE_DIOPHANTINE -> PresolvePass.STRENGTHEN_COEFFICIENTS
+        PresolvePass.BREAK_OBJECTIVE_SYMMETRIES -> PresolvePass.BREAK_SYMMETRIES
         else -> pass
     }
 

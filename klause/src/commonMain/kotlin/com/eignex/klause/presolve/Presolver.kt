@@ -807,7 +807,7 @@ object Presolver {
         return if (!refuted && ctx.bakeConfig.anyEnabled && materializedBaked.rootBakeComplete &&
             materializedBaked.baked !is PropagationResult.Unsat && !stop()
         ) {
-            RootBaker.reseed(materializedBaked, ctx.bakeConfig, stop, tuning)
+            RootBaker.reseed(materializedBaked, ctx.bakeConfig, stop, tuning, ctx.passScope)
         } else {
             materializedBaked
         }

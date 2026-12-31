@@ -1,8 +1,8 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.emphasisOf
 import com.eignex.klause.util.parseEmphasisSpec
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.executionScope
 
@@ -136,7 +136,9 @@ class PresolveConfig(
         }
 
     internal fun <T> withPassScope(stop: ExecutionControl, budget: PresolveBudget?, body: (PresolveConfig) -> T): T {
-        if (passScope != null || passLanes < 2 || budget == null || stop.workScheduled || maxRounds == 0) {
+        if (passScope != null || passLanes < 2 || budget == null || stop.workScheduled ||
+            (maxRounds == 0 && !BakeConfig.from(this).anyEnabled)
+        ) {
             return body(this)
         }
         return executionScope(passLanes) { body(withPassLanes(passLanes, it)) }

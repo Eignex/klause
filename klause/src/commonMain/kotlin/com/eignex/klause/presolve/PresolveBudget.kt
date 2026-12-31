@@ -30,7 +30,8 @@ import com.eignex.util.numbers.saturatedMul
  * [ExecutionControl.accounting], so work charged through them lands here without the budget being threaded
  * beside the token.
  *
- * Presolve runs on one thread, and so does every charge.
+ * Each budget has one writer. Concurrent passes charge private grants that the coordinator
+ * settles against the containing allowance after joining the passes.
  */
 class PresolveBudget(
     /** Work units the phase may spend in all. */

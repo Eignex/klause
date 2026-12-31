@@ -458,6 +458,21 @@ object PresolvePipeline {
                     presolveBudget.settlePass(child, retain)
                 }
             } else finitePasses(cancellation)
+            // A rebuilt root must not retain the worker's spent grant or its execution scope.
+            speculative?.let { harvest ->
+                val root = harvest.problem
+                if (root !== current) {
+                    val published = BakedProblem.overSameColumns(
+                        root, root.rootIntDomainsInPlace, root.factors,
+                        trustedRootDeductions = root.rootDeductions,
+                        trustedRootBakeComplete = root.rootBakeComplete,
+                        alreadyFolded = root.alreadyFolded,
+                        impliedFactorMask = root.impliedFactorMask,
+                        cancellation = cancellation,
+                    )
+                    speculative = LpHarvestResult(published, harvest.report, harvest.stats)
+                }
+            }
             currentObjective = refit(pre.objective ?: currentObjective, pre.problem)
             context = context.withObjective(currentObjective)
             infeasible = infeasible || pre.infeasible
