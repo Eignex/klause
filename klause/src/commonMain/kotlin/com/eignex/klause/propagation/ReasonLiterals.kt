@@ -7,20 +7,35 @@ import com.eignex.util.collections.IntHashSet
 
 // The distinct literals of one reason in citation order. [Lit.NONE] stands for an unconditional fact and adds nothing.
 internal open class ReasonLiterals {
-    private val seen = IntHashSet()
-    private val cited = IntArrayList()
+    private var first = Lit.NONE
+    private var rest: IntHashSet? = null
+    private var cited: IntArrayList? = null
+
+    operator fun contains(literal: Int): Boolean =
+        literal != Lit.NONE && (literal == first || rest?.contains(literal) == true)
 
     fun add(literal: Int) {
-        if (literal != Lit.NONE && seen.add(literal)) cited.add(literal)
+        if (literal == Lit.NONE || literal == first) return
+        if (first == Lit.NONE) {
+            first = literal
+            return
+        }
+        val seen = rest ?: IntHashSet().also { rest = it }
+        if (!seen.add(literal)) return
+        val out = cited ?: IntArrayList().also {
+            it.add(first)
+            cited = it
+        }
+        out.add(literal)
     }
 
     fun addAll(literals: IntArray?) {
         literals?.forEach { add(it) }
     }
 
-    fun literals(): IntArray = cited.toIntArray()
+    fun literals(): IntArray = literalsOrNull() ?: intArrayOf()
 
-    fun literalsOrNull(): IntArray? = if (cited.size == 0) null else cited.toIntArray()
+    fun literalsOrNull(): IntArray? = cited?.toIntArray() ?: if (first == Lit.NONE) null else intArrayOf(first)
 }
 
 // Null when neither reason cites anything.

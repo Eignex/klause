@@ -19,6 +19,7 @@ import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.carvedAt
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
@@ -161,7 +162,7 @@ internal class TablePropagator(
     // cannot justify this deduction, so they need no historical support reconstruction.
     private fun groundSupportLoss(state: PropagationState, col: Int, kind: Int, value: Long, atTrail: Int): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
-        val out = LitSet()
+        val out = ReasonLiterals()
         val order = ColumnOrder(xs, snapshot, skipCol = col, hasAliases = hasAliases)
         if (kind != VALUE) citeColumn(state, col, snapshot, order, out)
         val pick = IntArrayList()
@@ -172,7 +173,7 @@ internal class TablePropagator(
             val killed = explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)
             check(killed) { "a removed ground value must have no historical support" }
         }
-        return out.toArray()
+        return out.literals()
     }
 
     private fun visitRemovedRows(state: PropagationState, col: Int, kind: Int, value: Long, visit: (Int) -> Unit) {
@@ -201,7 +202,7 @@ internal class TablePropagator(
     // covered or 1-literal kill without buffering rows or rescanning the table.
     private fun conflictSupportLoss(state: PropagationState, atTrail: Int): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
-        val out = LitSet()
+        val out = ReasonLiterals()
         val order = ColumnOrder(xs, snapshot, skipCol = -1, hasAliases = hasAliases)
         val pick = IntArrayList()
         val bestLits = IntArrayList()
@@ -210,10 +211,10 @@ internal class TablePropagator(
             if (!explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = -1)) {
                 // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
                 for (c in 0 until arity) citeColumn(state, c, snapshot, null, out)
-                return out.toArray()
+                return out.literals()
             }
         }
-        return out.toArray()
+        return out.literals()
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
@@ -224,7 +225,7 @@ internal class TablePropagator(
         ruledOut: IntArrayList,
     ): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
-        val out = LitSet()
+        val out = ReasonLiterals()
         val order = ColumnOrder(xs, snapshot, skipCol = col, hasAliases = hasAliases)
         citeColumn(state, col, snapshot, order, out)
         val colMin = snapshot.minima[col]
@@ -272,7 +273,7 @@ internal class TablePropagator(
                 ruledOut.add(killer)
             } else if (useMask) {
                 covMask = covMask or cellMask
-                if (covMask == fullMask) return out.toArray()
+                if (covMask == fullMask) return out.literals()
             } else if (groundSupport != null) {
                 groundSupport.add(a)
             } else {
@@ -288,10 +289,10 @@ internal class TablePropagator(
                     if (a < covLo) covLo = a
                     if (b > covHi) covHi = b
                 }
-                if (covLo == colMin && covHi == colMax) return out.toArray()
+                if (covLo == colMin && covHi == colMax) return out.literals()
             }
         }
-        if (ruledOut.isEmpty()) return out.toArray()
+        if (ruledOut.isEmpty()) return out.literals()
         val support = if (keptLo != null && keptHi != null) {
             mergeIntervals(keptLo, keptHi) { state.checkFiniteWork() }
         } else {
@@ -315,7 +316,7 @@ internal class TablePropagator(
             if (supported) continue
             explainDeadRow(state, row, snapshot, order, out, pick, bestLits, knownKiller = killer)
         }
-        return out.toArray()
+        return out.literals()
     }
 
     private fun bitRangeMask(loBit: Int, hiBit: Int): Long {
@@ -331,7 +332,7 @@ internal class TablePropagator(
         row: Int,
         snapshot: ExplanationSnapshot,
         order: ColumnOrder,
-        out: LitSet,
+        out: ReasonLiterals,
         pick: IntArrayList,
         bestLits: IntArrayList,
         knownKiller: Int,
@@ -347,7 +348,7 @@ internal class TablePropagator(
             val res = evalCell(state, row, c, snapshot, order, pick)
             if (res == CELL_LIVE) continue
             if (res == CELL_COVERED) return true
-            if (res == CELL_KILLED_INTERIOR && allIndices(pick.size) { out.has(pick[it]) }) return true
+            if (res == CELL_KILLED_INTERIOR && allIndices(pick.size) { pick[it] in out }) return true
             val cost = pick.size
             if (cost < bestCost) {
                 bestCost = cost
@@ -391,7 +392,7 @@ internal class TablePropagator(
         for (i in 0 until src.size) dst.add(src[i])
     }
 
-    private fun commitSingleLiteral(lit: Int, kind: Int, col: Int, order: ColumnOrder, out: LitSet) {
+    private fun commitSingleLiteral(lit: Int, kind: Int, col: Int, order: ColumnOrder, out: ReasonLiterals) {
         out.add(lit)
         if (kind == CELL_KILLED_LOWER) {
             order.markLowerCited(col)
@@ -436,7 +437,7 @@ internal class TablePropagator(
         col: Int,
         snapshot: ExplanationSnapshot,
         order: ColumnOrder?,
-        out: LitSet,
+        out: ReasonLiterals,
     ) {
         val v = xs[col]
         val root = state.rootDomains[v]
@@ -637,32 +638,6 @@ internal class TablePropagator(
             }
             return entry
         }
-    }
-
-    private class LitSet {
-        private var first = Lit.NONE
-        private var seen: IntHashSet? = null
-        private var lits: IntArrayList? = null
-
-        fun has(lit: Int) = first == lit || seen?.contains(lit) == true
-
-        fun add(lit: Int) {
-            if (first == lit) return
-            if (first == Lit.NONE) {
-                first = lit
-                return
-            }
-            val rest = seen ?: IntHashSet().also { seen = it }
-            if (rest.add(lit)) {
-                val out = lits ?: IntArrayList().also {
-                    it.add(first)
-                    lits = it
-                }
-                out.add(lit)
-            }
-        }
-
-        fun toArray(): IntArray = lits?.toIntArray() ?: if (first == Lit.NONE) intArrayOf() else intArrayOf(first)
     }
 
     // STR2 (Lecoutre, "STR2: optimized simple tabular reduction for table constraints", Constraints 16(4), 2011,
