@@ -119,8 +119,8 @@ internal class ValuePrecedeChainPropagator(
             state.refPayload[factorId] = fresh
             fresh
         }
-        val dirty = state.drainIntEventDirtyVars(factorId)
-        if (!st.needsFullPass && dirty.isEmpty()) return true
+        if (!st.needsFullPass && !state.hasIntEventDirtyVars(factorId)) return true
+        state.clearIntEventDirtyVars(factorId)
         st.needsFullPass = true
 
         if (!pruneForbidden(state, st)) return false
