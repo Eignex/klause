@@ -99,10 +99,7 @@ internal class RunContext(
     fun budgetSpent(backendTimedOut: Boolean): Boolean = backendTimedOut || timeLimitPassed
 
     val invocationStop: ExecutionControl = run {
-        val raw = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = invocationDeadline.isCancelled()
-            override fun deadline() = invocationDeadline.deadline()
-        }
+        val raw = ExecutionControl(invocationDeadline)
         if (params.reproducible) ExecutionControl.workScheduled(raw) else raw
     }
 
