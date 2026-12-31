@@ -5,7 +5,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
 internal class OznEvaluator(items: List<OznItem>) {
@@ -36,7 +35,7 @@ internal class OznEvaluator(items: List<OznItem>) {
     }
 
     private fun renderValues(resolveBinding: (String) -> OznValue?, cancellation: ExecutionControl): String {
-        val ctx = Context(resolveBinding, HashMap(), work = WorkCounter(cancellation))
+        val ctx = Context(resolveBinding, HashMap(), cancellation = cancellation)
         val sb = StringBuilder()
         if (output == null) {
             for ((name, decl) in decls) {
@@ -53,23 +52,13 @@ internal class OznEvaluator(items: List<OznItem>) {
         return sb.toString()
     }
 
-    private class WorkCounter(val cancellation: ExecutionControl) {
-        fun charge(count: Long = 1L) {
-            checkOznWork(count, cancellation)
-        }
-
-        fun poll() {
-            if (cancellation()) throw CancellationException(".ozn evaluation interrupted")
-        }
-    }
-
     private class Context(
         val bindings: (String) -> OznValue?,
         val locals: HashMap<String, OznValue>,
         val localTypes: HashMap<String, OznType> = HashMap(),
         val globals: HashMap<String, OznValue> = HashMap(),
         val evaluatingGlobals: HashSet<String> = HashSet(),
-        val work: WorkCounter = WorkCounter(ExecutionControl.Never),
+        val cancellation: ExecutionControl = ExecutionControl.Never,
     )
 
     // Evaluate top-level initializers in the lexical top-level scope, never under a caller's locals.
@@ -77,14 +66,14 @@ internal class OznEvaluator(items: List<OznItem>) {
         ctx.globals[decl.name]?.let { return it }
         val resolvedType = typeInferrer.resolveType(decl.type, emptyMap(), emptyMap(), ctx.bindings)
         val initializer = decl.initializer ?: return ctx.bindings(decl.name)
-            ?.let { coerceValue(it, resolvedType, ctx.work.cancellation) }
+            ?.let { coerceValue(it, resolvedType, ctx.cancellation) }
             ?.also { ctx.globals[decl.name] = it }
         if (!ctx.evaluatingGlobals.add(decl.name)) {
             throw OznParseException("cyclic declaration `${decl.name}`")
         }
-        val topLevel = Context(ctx.bindings, HashMap(), HashMap(), ctx.globals, ctx.evaluatingGlobals, ctx.work)
+        val topLevel = Context(ctx.bindings, HashMap(), HashMap(), ctx.globals, ctx.evaluatingGlobals, ctx.cancellation)
         val value = try {
-            coerceValue(eval(initializer, topLevel), resolvedType, ctx.work.cancellation)
+            coerceValue(eval(initializer, topLevel), resolvedType, ctx.cancellation)
         } finally {
             ctx.evaluatingGlobals.remove(decl.name)
         }
@@ -103,7 +92,7 @@ internal class OznEvaluator(items: List<OznItem>) {
     }
 
     private fun eval(e: OznExpr, ctx: Context): OznValue {
-        ctx.work.poll()
+        ctx.cancellation.pollOzn()
         return when (e) {
             is OznExpr.IntLit -> OznValue.IntV(e.value)
 
@@ -124,9 +113,9 @@ internal class OznEvaluator(items: List<OznItem>) {
             }
 
             is OznExpr.ArrayLit -> {
-                checkMaterializationSize(e.elements.size.toLong(), ctx.work.cancellation)
+                checkMaterializationSize(e.elements.size.toLong(), ctx.cancellation)
                 val evaluated = e.elements.map { eval(it, ctx) }
-                OznValue.ArrayV(coerceHomogeneousElements(evaluated, ctx.work.cancellation))
+                OznValue.ArrayV(coerceHomogeneousElements(evaluated, ctx.cancellation))
             }
 
             is OznExpr.IndexedArrayLit -> evalIndexedArrayLit(e, ctx)
@@ -136,13 +125,13 @@ internal class OznEvaluator(items: List<OznItem>) {
                 for (elem in e.elements) {
                     val values = when (val v = unwrapOpt(eval(elem, ctx))) {
                         is OznValue.IntV -> listOf(v.value)
-                        is OznValue.RangeV -> materializeRange(v, ctx.work.cancellation)
+                        is OznValue.RangeV -> materializeRange(v, ctx.cancellation)
                         is OznValue.SetV -> v.values.toList()
                         else -> throw OznParseException("non-int element in set literal: $v")
                     }
                     checkMaterializationSize(
                         addExact(vals.size.toLong(), values.size.toLong()),
-                        ctx.work.cancellation,
+                        ctx.cancellation,
                         charge = values.size.toLong(),
                     )
                     vals.addAll(values)
@@ -169,7 +158,7 @@ internal class OznEvaluator(items: List<OznItem>) {
                         break
                     }
                 }
-                coerceValue(taken ?: eval(e.elseExpr, ctx), commonType, ctx.work.cancellation)
+                coerceValue(taken ?: eval(e.elseExpr, ctx), commonType, ctx.cancellation)
             }
 
             is OznExpr.Let -> {
@@ -186,7 +175,7 @@ internal class OznEvaluator(items: List<OznItem>) {
                             d.initializer?.let { typeInferrer.infer(it, ctx.localTypes, ctx.locals, ctx.bindings) }
                                 ?: runtimeOznType(v)
                         }
-                        ctx.locals[d.name] = coerceValue(v, declaredType, ctx.work.cancellation)
+                        ctx.locals[d.name] = coerceValue(v, declaredType, ctx.cancellation)
                         ctx.localTypes[d.name] = declaredType
                     }
                     eval(e.body, ctx)
@@ -201,13 +190,13 @@ internal class OznEvaluator(items: List<OznItem>) {
     }
 
     private fun evalIndexedArrayLit(lit: OznExpr.IndexedArrayLit, ctx: Context): OznValue.ArrayV {
-        checkMaterializationSize(lit.entries.size.toLong(), ctx.work.cancellation)
+        checkMaterializationSize(lit.entries.size.toLong(), ctx.cancellation)
         val dims = lit.entries.firstOrNull()?.first?.size ?: 1
         val evaluated = lit.entries.map { (idxExprs, valueExpr) ->
             LongArray(idxExprs.size) { integer(eval(idxExprs[it], ctx)) } to eval(valueExpr, ctx)
         }
         val built = buildIndexedArray(evaluated, dims, ::arrayCardinality)
-        return OznValue.ArrayV(coerceHomogeneousElements(built.elements, ctx.work.cancellation), built.axes)
+        return OznValue.ArrayV(coerceHomogeneousElements(built.elements, ctx.cancellation), built.axes)
     }
 
     private fun evalComprehension(c: OznExpr.Comprehension, ctx: Context): OznValue {
@@ -222,9 +211,9 @@ internal class OznEvaluator(items: List<OznItem>) {
         fun consumeStep() {
             if (credit > 0L) {
                 credit--
-                ctx.work.poll()
+                ctx.cancellation.pollOzn()
             } else {
-                ctx.work.charge(1L)
+                checkOznWork(1L, ctx.cancellation)
             }
         }
         fun recurse(genIdx: Int, unfilteredPrefix: Long) {
@@ -244,7 +233,7 @@ internal class OznEvaluator(items: List<OznItem>) {
             }
             val gen = c.generators[genIdx]
             val values = when (val src = unwrapOpt(eval(gen.source, ctx))) {
-                is OznValue.RangeV -> materializeRange(src, ctx.work.cancellation).map { OznValue.IntV(it) }
+                is OznValue.RangeV -> materializeRange(src, ctx.cancellation).map { OznValue.IntV(it) }
                 is OznValue.SetV -> src.values.map { OznValue.IntV(it) }
                 is OznValue.ArrayV -> src.elements
                 else -> throw OznParseException("comprehension source is not iterable: $src")
@@ -258,11 +247,11 @@ internal class OznEvaluator(items: List<OznItem>) {
             val guaranteed = maxOf(combinations, cumulative)
             if (independent && guaranteed > precharged) {
                 val delta = guaranteed - precharged
-                ctx.work.charge(delta)
+                checkOznWork(delta, ctx.cancellation)
                 precharged = guaranteed
                 credit = addExact(credit, delta)
             } else if (!independent && combinations > 0L) {
-                ctx.work.charge(combinations)
+                checkOznWork(combinations, ctx.cancellation)
                 credit = addExact(credit, combinations)
             }
             if (values.isEmpty()) {
@@ -306,20 +295,16 @@ internal class OznEvaluator(items: List<OznItem>) {
         }
         if (indexedOut != null) {
             val built = buildIndexedArray(indexedOut, c.indices.size, ::arrayCardinality)
-            return OznValue.ArrayV(coerceHomogeneousElements(built.elements, ctx.work.cancellation), built.axes)
+            return OznValue.ArrayV(coerceHomogeneousElements(built.elements, ctx.cancellation), built.axes)
         }
-        return OznValue.ArrayV(coerceHomogeneousElements(out, ctx.work.cancellation))
+        return OznValue.ArrayV(coerceHomogeneousElements(out, ctx.cancellation))
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "ThrowsCount")
     private fun evalCall(c: OznExpr.Call, ctx: Context): OznValue {
         val args = c.args.map { eval(it, ctx) }
         return when (c.name) {
-            "show", "showInt", "showFloat", "show_int", "show_float",
-            "format", "format_justify_string", "showDzn", "show_dzn", "showDznId", "show2dDzn",
-            "show_indexed", "show2d_indexed", "showJSON", "show_json",
-            ->
-                OznValue.StringV(formatShowCall(c.name, args, ctx.work.cancellation))
+            in STRING_BUILTINS -> OznValue.StringV(formatShowCall(c.name, args, ctx.cancellation))
 
             "fix" -> args[0]
 
@@ -346,10 +331,6 @@ internal class OznEvaluator(items: List<OznItem>) {
             "card" -> evalCard(args)
 
             "index_set" -> evalIndexSet(c.name, args)
-
-            "show2d" -> OznValue.StringV(stringify2d(args[0], ctx.work.cancellation))
-
-            "show3d" -> OznValue.StringV(stringify3d(args[0], ctx.work.cancellation))
 
             "array1d", "array2d", "array3d", "array4d", "array5d", "array6d" ->
                 reshapeArray(c.name, args)
@@ -411,19 +392,6 @@ internal class OznEvaluator(items: List<OznItem>) {
                 }
             }
 
-            "concat" -> {
-                val list = (unwrapOpt(args[0]) as OznValue.ArrayV).elements
-                ctx.work.charge(list.size.toLong())
-                OznValue.StringV(list.joinToString("") { (unwrapOpt(it) as OznValue.StringV).value })
-            }
-
-            "join" -> {
-                val sep = (unwrapOpt(args[0]) as OznValue.StringV).value
-                val list = (unwrapOpt(args[1]) as OznValue.ArrayV).elements
-                ctx.work.charge(list.size.toLong())
-                OznValue.StringV(list.joinToString(sep) { stringifyForShow(it, ctx.work.cancellation) })
-            }
-
             else -> when {
                 c.name.startsWith("index_set_") -> evalIndexSet(c.name, args)
                 c.name in functions -> evalUserFunction(c.name, c.args, args, ctx)
@@ -442,36 +410,24 @@ internal class OznEvaluator(items: List<OznItem>) {
         val argTypes = List(args.size) {
             refineOznType(typeInferrer.infer(argExprs[it], ctx.localTypes, ctx.locals, ctx.bindings), args[it])
         }
-        var chosen: OznItem.FunDecl? = null
-        var chosenResolved: ResolvedOverload? = null
-        var ambiguous = false
-        for (decl in overloads) {
-            val resolved = resolveOverload(decl, argTypes) {
-                typeInferrer.resolveType(it, emptyMap(), emptyMap(), ctx.bindings)
-            } ?: continue
-            val current = chosenResolved
-            if (current == null || resolved.score > current.score) {
-                chosen = decl
-                chosenResolved = resolved
-                ambiguous = false
-            } else if (resolved.score == current.score) {
-                ambiguous = true
-            }
-        }
-        if (ambiguous) failOzn("ambiguous overload for `$name` with ${args.size} argument(s)")
-        val target = chosen ?: failOzn("no matching overload for `$name` with ${args.size} argument(s)")
-        val resolved = checkNotNull(chosenResolved)
-        ctx.work.charge(1L)
+        val resolved = bestOverload(
+            overloads,
+            argTypes,
+            onAmbiguous = { failOzn("ambiguous overload for `$name` with ${args.size} argument(s)") },
+        ) { typeInferrer.resolveType(it, emptyMap(), emptyMap(), ctx.bindings) }
+            ?: failOzn("no matching overload for `$name` with ${args.size} argument(s)")
+        val target = resolved.declaration
+        checkOznWork(1L, ctx.cancellation)
         val locals = HashMap<String, OznValue>(target.params.size)
         val localTypes = HashMap<String, OznType>(target.params.size)
         for (i in target.params.indices) {
             val param = target.params[i]
             val paramType = resolved.paramTypes[i]
-            locals[param.name] = coerceValue(args[i], paramType, ctx.work.cancellation)
+            locals[param.name] = coerceValue(args[i], paramType, ctx.cancellation)
             localTypes[param.name] = paramType
         }
-        val callCtx = Context(ctx.bindings, locals, localTypes, ctx.globals, ctx.evaluatingGlobals, ctx.work)
-        return coerceValue(eval(checkNotNull(target.body), callCtx), resolved.returnType, ctx.work.cancellation)
+        val callCtx = Context(ctx.bindings, locals, localTypes, ctx.globals, ctx.evaluatingGlobals, ctx.cancellation)
+        return coerceValue(eval(checkNotNull(target.body), callCtx), resolved.returnType, ctx.cancellation)
     }
 
     private fun reshapeArray(name: String, args: List<OznValue>): OznValue.ArrayV {
@@ -617,7 +573,7 @@ internal class OznEvaluator(items: List<OznItem>) {
             l is OznValue.StringV && r is OznValue.StringV -> OznValue.StringV(l.value + r.value)
             l is OznValue.ArrayV && r is OznValue.ArrayV -> concatenateArrays(l, r, ctx)
             else -> OznValue.StringV(
-                stringifyForShow(l, ctx.work.cancellation) + stringifyForShow(r, ctx.work.cancellation),
+                stringifyForShow(l, ctx.cancellation) + stringifyForShow(r, ctx.cancellation),
             )
         }
     }
@@ -676,9 +632,9 @@ internal class OznEvaluator(items: List<OznItem>) {
         }
         checkMaterializationSize(
             addExact(left.elements.size.toLong(), right.elements.size.toLong()),
-            ctx.work.cancellation,
+            ctx.cancellation,
         )
-        return OznValue.ArrayV(coerceHomogeneousElements(left.elements + right.elements, ctx.work.cancellation))
+        return OznValue.ArrayV(coerceHomogeneousElements(left.elements + right.elements, ctx.cancellation))
     }
 
     private fun isSetValue(value: OznValue): Boolean =
@@ -686,7 +642,7 @@ internal class OznEvaluator(items: List<OznItem>) {
 
     private fun setElements(value: OznValue, op: String, ctx: Context): LongArray = when (val raw = unwrapOpt(value)) {
         is OznValue.SetV -> raw.values.distinct().sorted().toLongArray()
-        is OznValue.RangeV -> materializeRange(raw, ctx.work.cancellation).toLongArray()
+        is OznValue.RangeV -> materializeRange(raw, ctx.cancellation).toLongArray()
         else -> throw OznParseException("$op: expected set or range, got $value")
     }
 
@@ -696,7 +652,7 @@ internal class OznEvaluator(items: List<OznItem>) {
         val bSet = b.toHashSet()
         return when (op) {
             "union" -> {
-                checkMaterializationSize(addExact(a.size.toLong(), b.size.toLong()), ctx.work.cancellation)
+                checkMaterializationSize(addExact(a.size.toLong(), b.size.toLong()), ctx.cancellation)
                 val out = HashSet<Long>(a.size + b.size)
                 for (v in a) out.add(v)
                 for (v in b) out.add(v)
@@ -709,7 +665,7 @@ internal class OznEvaluator(items: List<OznItem>) {
                 val out = ArrayList<Long>()
                 for (v in a) if (v !in bSet) out.add(v)
                 for (v in b) if (v !in aSet) out.add(v)
-                checkMaterializationSize(out.size.toLong(), ctx.work.cancellation)
+                checkMaterializationSize(out.size.toLong(), ctx.cancellation)
                 OznValue.SetV(out.sorted().toLongArray())
             }
             "subset" -> OznValue.BoolV(a.all { it in bSet })
