@@ -151,8 +151,8 @@ internal class DiffnInvariant(
             val otherSize = if (horizontal) rw(state, j, -1, 0L) else rh(state, j, -1, 0L)
             if (nonStrict && (otherSize == 0L || otherSpan == 0L)) continue
             val other = state.assignment.intValue(along[j])
-            if (beforeDiffnEnd(from, other, otherSize) && beforeDiffnEnd(other, from, size)) delta--
-            if (beforeDiffnEnd(to, other, otherSize) && beforeDiffnEnd(other, to, size)) delta++
+            if (beforeDiffnEnd(other, from, size) && beforeDiffnEnd(from, other, otherSize)) delta--
+            if (beforeDiffnEnd(other, to, size) && beforeDiffnEnd(to, other, otherSize)) delta++
         }
         return delta
     }
