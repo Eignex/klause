@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceInequality
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.mixedIntegerRounding
+import com.eignex.klause.ir.integerUpperBound
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.commonRowDenominator
@@ -145,7 +146,7 @@ internal class SourceModelCuts private constructor(
                         continue
                     }
                     val scaled = row.rhs * multiplier
-                    val rhs = if (row.strict) scaled.ceil() - BigFraction.ONE else scaled.floor()
+                    val rhs = scaled.integerUpperBound(row.strict)
                     if (rhs == scaled && !row.strict) continue
                     val conclusion = SourceInequality(coefficients.mapValues { (_, value) -> value * multiplier }, rhs)
                     val proof = SourceDerivation.IntegerRounding(combination)

@@ -83,9 +83,8 @@ fun columnOrder(columns: IntArray): IntArray? {
     return null
 }
 
-// Writes each distinct column with a nonzero total to `out`, ascending, and returns how many there are. Entries are
-// read in `order`, or as they stand when it is null: `place` starts slot `to` from entry `from` and `add` sums a
-// repeat of the same column into it.
+// Writes distinct columns in ascending order, skipping sums selected by isZero. The optional order maps sorted
+// positions to source indices. The first entry in a group initializes its slot, then add folds in repeats.
 @InternalKlauseApi
 inline fun mergeColumns(
     columns: IntArray,
@@ -93,7 +92,7 @@ inline fun mergeColumns(
     out: IntArray,
     place: (to: Int, from: Int) -> Unit,
     add: (to: Int, from: Int) -> Unit,
-    isZero: (slot: Int) -> Boolean,
+    isZero: (slot: Int) -> Boolean = { false },
 ): Int {
     var size = 0
     var position = 0

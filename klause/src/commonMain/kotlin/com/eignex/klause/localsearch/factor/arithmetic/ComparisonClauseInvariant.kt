@@ -2,8 +2,6 @@ package com.eignex.klause.localsearch.factor.arithmetic
 
 import com.eignex.klause.factor.arithmetic.COMPARISON_CLAUSE_MAX_PRODUCT_REPAIRS
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.ConditionalProductRepair
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState

@@ -642,8 +642,7 @@ internal class SmtLibIncrementalBackend(
         queue.addLast(rootSort)
 
         while (queue.isNotEmpty()) {
-            cancellation.charge(1L)
-            if (cancellation()) bail()
+            if (cancellation.stoppedAfter()) bail()
             val current = queue.removeFirst()
             val instance = datatypes.instance(current) ?: bail()
             for (ctor in instance.constructors) {
@@ -716,11 +715,9 @@ internal class SmtLibIncrementalBackend(
     }
 
     fun pollLowering(queryStop: ExecutionControl) {
-        cancellation.charge(1L)
-        if (cancellation()) throw CancellationException("SMT session interrupted")
+        if (cancellation.stoppedAfter()) throw CancellationException("SMT session interrupted")
         if (queryStop !== ExecutionControl.Never) {
-            queryStop.charge(1L)
-            if (queryStop()) throw QueryInterrupted()
+            if (queryStop.stoppedAfter()) throw QueryInterrupted()
         }
     }
 

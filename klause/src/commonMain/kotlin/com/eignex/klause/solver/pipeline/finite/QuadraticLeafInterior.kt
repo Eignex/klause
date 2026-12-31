@@ -14,7 +14,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 

@@ -272,8 +272,7 @@ private fun PreparedLinearSource.attains(
     ) return false
     var terms = BigFraction.ZERO
     for (term in objective.termValues) {
-        stop.charge(1L)
-        if (stop()) return false
+        if (stop.stoppedAfter()) return false
         val coordinate = point.evaluatedCoordinate(term.column) ?: return false
         terms += (term.coefficient.fraction() * coordinate).abs()
     }

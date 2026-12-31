@@ -4,8 +4,6 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
-import com.eignex.klause.ir.children
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.PolynomialRealLowering
 import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction

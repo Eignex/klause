@@ -52,8 +52,7 @@ internal fun Problem.admitsPresolveComponentProof(
     if (upperEstimate <= maximumRows && largeEnough(minimumRows)) return true
     var emitted = 0L
     for (factor in factors) {
-        token.charge(1L)
-        if (token()) return false
+        if (token.stoppedAfter()) return false
         emitted += factor.proofRowCount()
         if (emitted > maximumRows) return false
     }

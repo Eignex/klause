@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.SourceLpFunding
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 

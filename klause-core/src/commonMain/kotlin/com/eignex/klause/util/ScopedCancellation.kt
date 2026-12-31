@@ -29,7 +29,7 @@ private class ScopedCancellation(
     val owner: ExecutionControl,
 ) : ExecutionControl(owner) {
     override val stopPolling get() = invocation.stopPolling ?: lifetime.stopPolling
-    override val workScheduled: Boolean get() = invocation.workScheduled() || lifetime.workScheduled()
+    override val workScheduled: Boolean get() = invocation.workScheduled || lifetime.workScheduled
     override fun isCancelled(): Boolean = lifetime() || invocation()
     override fun deadline(): ComparableTimeMark? = earlierDeadline(lifetime.deadline(), invocation.deadline())
 }

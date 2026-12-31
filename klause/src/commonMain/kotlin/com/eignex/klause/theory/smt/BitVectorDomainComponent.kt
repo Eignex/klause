@@ -14,7 +14,6 @@ import com.eignex.klause.theory.euf.CongruenceClosure
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.cancelledAfterStep
 import com.eignex.klause.theory.euf.implyProven
-import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap

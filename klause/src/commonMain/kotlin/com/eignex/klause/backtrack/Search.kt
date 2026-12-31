@@ -42,7 +42,6 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.runAll
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.arrays.emptyIntArray
 
 // Null when there is no assumption layer or no level was touched.
@@ -242,7 +241,7 @@ internal class CpSatisfactionTraversal(
                 (preparedSession != null || components.any { it is PreparingSearchComponent })
             val sharedCancellation = if (deferredRoot) cancelledWhen({
                 if (run == null) propagationCancellation.deadline() else params.cancellation.deadline()
-            }, { params.cancellation.workScheduled() }, {
+            }, { params.cancellation.workScheduled }, {
                 if (run == null) propagationCancellation.stopPolling else params.cancellation.stopPolling
             }) {
                 if (run == null) propagationCancellation() else params.cancellation()

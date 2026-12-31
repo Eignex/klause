@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs

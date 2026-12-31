@@ -48,8 +48,8 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.floorDouble
-import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
@@ -497,11 +497,8 @@ internal class RationalTheoryDescent(
 
     @Suppress("TooGenericExceptionCaught") // Publication failure closes the retained search before propagating.
     private fun publish(candidate: MinimizeResult.WithSample, callback: (MinimizeResult.WithSample) -> Unit) {
-        try {
+        cleanupOnFailure({ close() }) {
             callback(candidate)
-        } catch (failure: Throwable) {
-            failure.suppressing { close() }
-            throw failure
         }
     }
 

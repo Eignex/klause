@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 
 internal class LpRowEditStop : RuntimeException()
 

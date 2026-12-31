@@ -4,7 +4,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction

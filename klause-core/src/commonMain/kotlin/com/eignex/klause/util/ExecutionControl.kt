@@ -72,11 +72,62 @@ open class ExecutionControl(
         accounting?.charge(units)
     }
 
+    // The charge lands first, so a stop that reads the meter sees the work it is asked about.
+    @InternalKlauseApi
+    fun stoppedAfter(units: Long = 1L): Boolean {
+        charge(units)
+        return this()
+    }
+
+    // Hot loops share one worker countdown across nested operations.
+    @InternalKlauseApi
+    @Suppress("NOTHING_TO_INLINE")
+    inline fun pollStop(work: Int = 1): Boolean {
+        if (this === Never) return false
+        val polling = stopPolling
+        return (polling == null || polling.due(work)) && isCancelled()
+    }
+
     /** Add a stop condition while retaining this execution's accounting owner. */
     infix fun or(other: ExecutionControl): ExecutionControl {
         if (other === Never) return this
         if (this === Never && (other is PredicateExecutionControl || other is DeadlineExecutionControl)) return other
         return OrExecutionControl(this, other)
+    }
+
+    // Scope plumbing can retain a containing stop without attaching its complete predicate sequence again.
+    // Explicit repetition within either sequence is preserved, as are independent quota and polling owners.
+    @InternalKlauseApi
+    fun includingStop(other: ExecutionControl): ExecutionControl {
+        if (this === other || other === ExecutionControl.Never) return this
+        if (other.admission != null || (other.workScheduled && !workScheduled) ||
+            (other.stopPolling != null && other.stopPolling !== stopPolling)
+        ) {
+            return this or other
+        }
+        val end = deadline()
+        val otherEnd = other.deadline()
+        val deadlineCovered = otherEnd == null || (end != null && sameSourceNoLaterThan(end, otherEnd))
+        val own = stopRoot(this)
+        val containing = stopRoot(other)
+        if (deadlineCovered && containsStop(own, containing)) return this
+        if ((end == null || (otherEnd != null && sameSourceNoLaterThan(otherEnd, end))) &&
+            workScheduled == other.workScheduled && stopPolling === other.stopPolling && containsStop(containing, own)
+        ) {
+            return other.withAccounting(this)
+        }
+        val predicates = (own as? OrExecutionControl)?.predicates ?: arrayOf(own)
+        val required = (containing as? OrExecutionControl)?.predicates ?: arrayOf(containing)
+        val count = required.size
+        for (overlap in minOf(predicates.size, count) downTo 1) {
+            val start = predicates.size - overlap
+            if (!(0 until overlap).all { containsStop(predicates[start + it], required[it]) }) continue
+            var joined = this
+            for (index in overlap until count) joined = joined or required[index]
+            val joinedEnd = joined.deadline()
+            if (otherEnd == null || (joinedEnd != null && sameSourceNoLaterThan(joinedEnd, otherEnd))) return joined
+        }
+        return this or other
     }
 
     /** Require both stop conditions, retaining this execution's accounting owner. */
@@ -213,47 +264,6 @@ private fun stopRoot(control: ExecutionControl): ExecutionControl {
     return root
 }
 
-// The charge lands first, so a stop that reads the meter sees the work it is asked about.
-@InternalKlauseApi
-fun ExecutionControl.stoppedAfter(units: Long = 1L): Boolean {
-    charge(units)
-    return this()
-}
-
-// Scope plumbing can retain a containing stop without attaching its complete predicate sequence again.
-// Explicit repetition within either sequence is preserved, as are independent quota and polling owners.
-@InternalKlauseApi
-fun ExecutionControl.includingStop(other: ExecutionControl): ExecutionControl {
-    if (this === other || other === ExecutionControl.Never) return this
-    if (other.admission != null || (other.workScheduled && !workScheduled) ||
-        (other.stopPolling != null && other.stopPolling !== stopPolling)
-    ) {
-        return this or other
-    }
-    val end = deadline()
-    val otherEnd = other.deadline()
-    val deadlineCovered = otherEnd == null || (end != null && sameSourceNoLaterThan(end, otherEnd))
-    val own = stopRoot(this)
-    val containing = stopRoot(other)
-    if (deadlineCovered && containsStop(own, containing)) return this
-    if ((end == null || (otherEnd != null && sameSourceNoLaterThan(otherEnd, end))) &&
-        workScheduled == other.workScheduled && stopPolling === other.stopPolling && containsStop(containing, own)
-    ) {
-        return other.withAccounting(this)
-    }
-    val predicates = (own as? OrExecutionControl)?.predicates ?: arrayOf(own)
-    val required = (containing as? OrExecutionControl)?.predicates ?: arrayOf(containing)
-    val count = required.size
-    for (overlap in minOf(predicates.size, count) downTo 1) {
-        if (!(0 until overlap).all { containsStop(predicates[predicates.size - overlap + it], required[it]) }) continue
-        var joined = this
-        for (index in overlap until count) joined = joined or required[index]
-        val joinedEnd = joined.deadline()
-        if (otherEnd == null || (joinedEnd != null && sameSourceNoLaterThan(joinedEnd, otherEnd))) return joined
-    }
-    return this or other
-}
-
 private fun containsStop(control: ExecutionControl, required: ExecutionControl): Boolean {
     var current = stopRoot(control)
     while (current !== required) {
@@ -284,7 +294,7 @@ private fun combineStops(owner: ExecutionControl, other: ExecutionControl): Arra
         last is MonotonicDeadlineExecutionControl && next is MonotonicDeadlineExecutionControl
     return Array(firstSize + secondSize - if (merge) 1 else 0) { index ->
         if (merge && index == firstSize - 1) {
-            if ((last as MonotonicDeadlineExecutionControl).end <= (next as MonotonicDeadlineExecutionControl).end) {
+            if (last.end <= next.end) {
                 last
             } else {
                 next
@@ -300,8 +310,7 @@ private fun combineStops(owner: ExecutionControl, other: ExecutionControl): Arra
 /** Construct execution controls from a stop predicate without an accounting owner. */
 fun ExecutionControl(cancelled: () -> Boolean): ExecutionControl = PredicateExecutionControl(cancelled)
 
-@InternalKlauseApi
-class PredicateExecutionControl(
+internal class PredicateExecutionControl(
     private val cancelled: () -> Boolean,
     private val deadlineOf: () -> ComparableTimeMark? = { null },
     private val scheduledOf: () -> Boolean = { false },

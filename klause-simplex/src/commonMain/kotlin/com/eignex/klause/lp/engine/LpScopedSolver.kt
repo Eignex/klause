@@ -6,11 +6,9 @@ import com.eignex.klause.simplex.basis.BasisOperationWork
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkCursor
 import com.eignex.klause.util.WorkStep
-import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.saturatedAdd
 
 @InternalKlauseApi
@@ -53,7 +51,7 @@ class LpScopedSolver(
         override fun deadline() = floatInvocation.deadline()
         override val accounting get() = floatInvocation.accounting
         override val admission get() = admissionFrom(floatInvocation)
-        override val workScheduled: Boolean get() = floatInvocation.workScheduled()
+        override val workScheduled: Boolean get() = floatInvocation.workScheduled
     }
     val floatPaused: Boolean get() = pendingFloat != null
     val hasRetainedFactors: Boolean get() = !closed && pendingFloat == null && solver?.hasRetainedFactors == true
@@ -190,11 +188,8 @@ class LpScopedSolver(
         editAttempts += result.count
         if (result is LpBoundBatchResult.Declined || next.state === state) return result
         discardFloatProgress()
-        try {
+        cleanupOnFailure({ close() }) {
             if (!adoptNumerical(next.state, token)) return LpBoundBatchResult.Declined(result.count)
-        } catch (primary: Throwable) {
-            primary.suppressing { close() }
-            throw primary
         }
         publish(next)
         editSuccesses += result.count - 1L
@@ -431,7 +426,7 @@ class LpScopedSolver(
             pending = PendingFloat(current.openSolve(allowance, retainFundingStop, warm), allowance)
             pendingFloat = pending
         }
-        try {
+        cleanupOnFailure({ discardFloatProgress() }) {
             val step = pending.cursor.advance(quantum, shouldPause)
             val actual = current.lastMetrics
             lastMetrics = actual - pending.reported
@@ -450,9 +445,6 @@ class LpScopedSolver(
                 return null
             }
             return current to (step as WorkStep.Completed<FloatLpResult?>).value
-        } catch (primary: Throwable) {
-            primary.suppressing { discardFloatProgress() }
-            throw primary
         }
     }
 

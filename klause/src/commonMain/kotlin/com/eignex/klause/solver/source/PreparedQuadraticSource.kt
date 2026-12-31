@@ -39,8 +39,7 @@ internal fun prepareNumericalQuadraticSource(
         SourceFunctionResult(function.result, function.expected)
     }
     val functionReals = functionResults.mapNotNull { function ->
-        stop.charge(1L)
-        if (stop()) return interrupted()
+        if (stop.stoppedAfter()) return interrupted()
         val result = lowered.columns[function.result]
         val expected = lowered.columns[function.expected]
         if (Term.isReal(result) && Term.isReal(expected)) Term.realVar(result) to Term.realVar(expected) else null

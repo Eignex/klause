@@ -3,7 +3,6 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.lowering.ProblemRecorder
@@ -1609,8 +1608,7 @@ class SmtTermSession internal constructor(
     internal fun prepareCheck(probingNonlinear: Boolean): Boolean {
         lazyBv.beginQuery()
         // The model of a query reads every Boolean of the session, the bits of an unused word included.
-        checks.charge(allocatedBoolCount.toLong())
-        if (checks()) return false
+        if (checks.stoppedAfter(allocatedBoolCount.toLong())) return false
         if (!flushPendingPermanentClauses()) return false
         when (flushComponentClauses()) {
             ComponentResult.Consistent -> Unit

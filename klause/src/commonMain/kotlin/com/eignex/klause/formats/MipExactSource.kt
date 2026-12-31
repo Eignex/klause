@@ -23,7 +23,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 
 // An LP or MPS source captured at zero feasibility tolerance, lowered to exact factors when it is prepared.

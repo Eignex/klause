@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.stoppedAfter
 
 internal class SearchLeafRetries(
     private val session: SearchSession,

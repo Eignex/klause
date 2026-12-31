@@ -47,8 +47,7 @@ private fun PropagationResult.recordImplications(
     if (this !is PropagationResult.Implied) return
     val from = Lit.make(variable, value)
     for (k in boolKeys.indices) {
-        cancellation.charge(10L)
-        if (cancellation()) return
+        if (cancellation.stoppedAfter(10L)) return
         val other = boolKeys[k]
         if (other != variable) addEdge(from, Lit.make(other, boolValues[k]))
     }

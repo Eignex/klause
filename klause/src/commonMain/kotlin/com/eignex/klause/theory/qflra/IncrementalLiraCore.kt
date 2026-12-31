@@ -11,7 +11,8 @@ import com.eignex.klause.ir.asFraction
 import com.eignex.klause.ir.exactColumnLower
 import com.eignex.klause.ir.exactColumnUpper
 import com.eignex.klause.ir.exactRow
-import com.eignex.klause.ir.holds
+import com.eignex.klause.ir.integerLowerBound
+import com.eignex.klause.ir.integerUpperBound
 import com.eignex.klause.ir.rowsInto
 import com.eignex.klause.lp.ExactMixedEchelonHermite
 import com.eignex.klause.lp.LpTuning
@@ -61,8 +62,6 @@ import com.eignex.klause.solver.search.toCheck
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -211,8 +210,7 @@ internal class IncrementalLiraCore(
         if (!mixedPointCompletionEnabled || floatRes == null || !floatRes.optimal || intVarCount == 0) return false
         if (solveContext().certificationPolicy !== ProductionLpCertificationPolicy) return false
         val coordinates = if (marginPosition == MarginPosition.None) realVarCount + intVarCount else structuralCount
-        stop.charge(coordinates.toLong())
-        if (stop() || floatRes.primal.size < coordinates) return false
+        if (stop.stoppedAfter(coordinates.toLong()) || floatRes.primal.size < coordinates) return false
         floatCandidate = floatRes.primal.copyOf(coordinates)
         return true
     }
@@ -639,8 +637,8 @@ internal class IncrementalLiraCore(
         val tight = when (relation.op) {
             LinearOp.EQ -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Contradiction
             LinearOp.NE -> if (scaledRhs.isInteger) scaledRhs else return ReducedIntegerRelation.Tautology
-            LinearOp.LE -> if (relation.strict) scaledRhs.ceil() - BigFraction.ONE else scaledRhs.floor()
-            LinearOp.GE -> if (relation.strict) scaledRhs.floor() + BigFraction.ONE else scaledRhs.ceil()
+            LinearOp.LE -> scaledRhs.integerUpperBound(relation.strict)
+            LinearOp.GE -> scaledRhs.integerLowerBound(relation.strict)
         }
         return ReducedIntegerRelation.Relation(
             NormalizedLinearRelation(

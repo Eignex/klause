@@ -23,31 +23,50 @@ enum class PolynomialRelation {
 
     /** Greater or equal. */
     GE,
-}
+    ;
 
-// The relation that holds exactly when this one does not.
-@InternalKlauseApi
-fun PolynomialRelation.complement(): PolynomialRelation = when (this) {
-    PolynomialRelation.EQ -> PolynomialRelation.NE
-    PolynomialRelation.NE -> PolynomialRelation.EQ
-    PolynomialRelation.LT -> PolynomialRelation.GE
-    PolynomialRelation.LE -> PolynomialRelation.GT
-    PolynomialRelation.GT -> PolynomialRelation.LE
-    PolynomialRelation.GE -> PolynomialRelation.LT
-}
+    // The relation that holds exactly when this one does not.
+    @InternalKlauseApi
+    fun complement(): PolynomialRelation = when (this) {
+        EQ -> NE
+        NE -> EQ
+        LT -> GE
+        LE -> GT
+        GT -> LE
+        GE -> LT
+    }
 
-@InternalKlauseApi
-fun PolynomialRelation.holds(sign: Int): Boolean = when (this) {
-    PolynomialRelation.EQ -> sign == 0
-    PolynomialRelation.NE -> sign != 0
-    PolynomialRelation.LT -> sign < 0
-    PolynomialRelation.LE -> sign <= 0
-    PolynomialRelation.GT -> sign > 0
-    PolynomialRelation.GE -> sign >= 0
+    @InternalKlauseApi
+    fun holds(sign: Int): Boolean = when (this) {
+        EQ -> sign == 0
+        NE -> sign != 0
+        LT -> sign < 0
+        LE -> sign <= 0
+        GT -> sign > 0
+        GE -> sign >= 0
+    }
 }
 
 /** Immutable Boolean structure over exact polynomial relations in one coordinate scope. */
 sealed interface PolynomialRealFormula {
+    // The formulas a node combines; polynomial operands of atoms and selections are not included.
+    @InternalKlauseApi
+    fun children(): List<PolynomialRealFormula> = when (this) {
+        is And -> operands
+        is Or -> operands
+        is Not -> listOf(operand)
+        is PolynomialSelection -> listOf(condition)
+        else -> emptyList()
+    }
+
+    @InternalKlauseApi
+    fun expressionChildren(): List<PolynomialExpression> = when (this) {
+        is Atom -> listOf(left, right)
+        is PolynomialDistinct -> operands
+        is PolynomialSelection -> listOf(whenTrue, whenFalse)
+        else -> emptyList()
+    }
+
     /** A Boolean constant. */
     data class Constant(
         /** Constant truth value. */
@@ -71,13 +90,8 @@ sealed interface PolynomialRealFormula {
     ) : PolynomialRealFormula {
         private val hash = (31 * left.hashCode() + relation.hashCode()) * 31 + right.hashCode()
         override fun hashCode(): Int = hash
-        override fun equals(other: Any?): Boolean = this === other || (
-            other is Atom &&
-                hash == other.hash &&
-                relation == other.relation &&
-                left == other.left &&
-                right == other.right
-            )
+        override fun equals(other: Any?): Boolean =
+            this === other || (other is Atom && sameAtom(this, other, null))
     }
 
     /** Logical complement of the complete operand. */
@@ -124,16 +138,6 @@ class PolynomialSelection(
         31 + whenFalse.hashCode()
     override fun hashCode(): Int = hash
     override fun equals(other: Any?): Boolean = other is PolynomialSelection && polynomialFormulasEqual(this, other)
-}
-
-// The formulas a node combines; polynomial operands of atoms and selections are not included.
-@InternalKlauseApi
-fun PolynomialRealFormula.children(): List<PolynomialRealFormula> = when (this) {
-    is PolynomialRealFormula.And -> operands
-    is PolynomialRealFormula.Or -> operands
-    is PolynomialRealFormula.Not -> listOf(operand)
-    is PolynomialSelection -> listOf(condition)
-    else -> emptyList()
 }
 
 @InternalKlauseApi
@@ -198,18 +202,7 @@ inline fun PolynomialRealFormula.forEachDistinctNode(
         val node = formulas.removeLast()
         if (!seenFormulas.add(node)) continue
         onFormula(node)
-        when (node) {
-            is PolynomialRealFormula.Atom -> {
-                expressions.addLast(node.left)
-                expressions.addLast(node.right)
-            }
-            is PolynomialDistinct -> expressions.addAll(node.operands)
-            is PolynomialSelection -> {
-                expressions.addLast(node.whenTrue)
-                expressions.addLast(node.whenFalse)
-            }
-            else -> Unit
-        }
+        expressions.addAll(node.expressionChildren())
         formulas.addAll(node.children())
     }
     while (expressions.isNotEmpty()) {
@@ -221,14 +214,10 @@ inline fun PolynomialRealFormula.forEachDistinctNode(
     }
 }
 
-private fun polynomialFormulasEqual(left: PolynomialRealFormula, right: PolynomialRealFormula): Boolean =
-    polynomialFormulasEqual(left, right, onTraverse = null)
-
-@InternalKlauseApi
-fun polynomialFormulasEqual(
+internal fun polynomialFormulasEqual(
     left: PolynomialRealFormula,
     right: PolynomialRealFormula,
-    onTraverse: (() -> Unit)?,
+    onTraverse: (() -> Unit)? = null,
 ): Boolean = left === right || (
     left.hashCode() == right.hashCode() &&
         graphsEqual(left, right, { it.children() }) { first, second ->

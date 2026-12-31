@@ -3,9 +3,9 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.signum
@@ -55,15 +55,15 @@ internal class MipExactExpressionCapture(
             MipExpressionOpcode.UMINUS -> negate(first())
             MipExpressionOpcode.SQUARE -> product(listOf(first(), first()))
             MipExpressionOpcode.SQRT -> rationalPower(first(), HALF)
-            MipExpressionOpcode.SIN -> function(TranscendentalFunction.SIN, first())
-            MipExpressionOpcode.COS -> function(TranscendentalFunction.COS, first())
+            MipExpressionOpcode.SIN -> function(ExactRealFunction.SIN, first())
+            MipExpressionOpcode.COS -> function(ExactRealFunction.COS, first())
             MipExpressionOpcode.TAN -> {
-                val denominator = function(TranscendentalFunction.COS, first())
+                val denominator = function(ExactRealFunction.COS, first())
                 domains += relation(denominator, PolynomialRelation.NE, ZERO)
-                divide(function(TranscendentalFunction.SIN, first()), denominator)
+                divide(function(ExactRealFunction.SIN, first()), denominator)
             }
             MipExpressionOpcode.POW -> power(first(), second())
-            MipExpressionOpcode.EXP -> function(TranscendentalFunction.EXP, first())
+            MipExpressionOpcode.EXP -> function(ExactRealFunction.EXP, first())
             MipExpressionOpcode.LOG, MipExpressionOpcode.LOG2, MipExpressionOpcode.LOG10 ->
                 logarithm(first(), opcode)
             MipExpressionOpcode.LOGISTIC -> sigmoid(first(), hyperbolic = false)
@@ -81,8 +81,8 @@ internal class MipExactExpressionCapture(
         if (fixedBase != null) {
             if (fixedBase.signum() > 0) {
                 if (fixedBase == BigFraction.ONE) return ONE
-                val logarithm = function(TranscendentalFunction.LOG, base)
-                return function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+                val logarithm = function(ExactRealFunction.LOG, base)
+                return function(ExactRealFunction.EXP, product(listOf(exponent, logarithm)))
             }
             if (fixedBase.isZero) {
                 domains += relation(exponent, PolynomialRelation.GE, ZERO)
@@ -100,8 +100,8 @@ internal class MipExactExpressionCapture(
             listOf(posBase, TranscendentalFormula.And(listOf(zeroBase, nonnegExp))),
         )
         val safeBase = TranscendentalExpression.Conditional(posBase, base, ONE)
-        val logarithm = function(TranscendentalFunction.LOG, safeBase)
-        val raised = function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val logarithm = function(ExactRealFunction.LOG, safeBase)
+        val raised = function(ExactRealFunction.EXP, product(listOf(exponent, logarithm)))
         val zeroVal = TranscendentalExpression.Conditional(functionEquality(exponent, ZERO), ONE, ZERO)
         return TranscendentalExpression.Conditional(posBase, raised, zeroVal)
     }
@@ -132,20 +132,20 @@ internal class MipExactExpressionCapture(
 
     private fun logarithm(argument: TranscendentalExpression, opcode: MipExpressionOpcode): TranscendentalExpression {
         domains += relation(argument, PolynomialRelation.GT, ZERO)
-        val natural = function(TranscendentalFunction.LOG, argument)
+        val natural = function(ExactRealFunction.LOG, argument)
         val base = when (opcode) {
             MipExpressionOpcode.LOG2 -> TWO
             MipExpressionOpcode.LOG10 -> functionConstant(BigFraction.ofLong(10L))
             else -> return natural
         }
-        return divide(natural, function(TranscendentalFunction.LOG, base))
+        return divide(natural, function(ExactRealFunction.LOG, base))
     }
 
     private fun sigmoid(argument: TranscendentalExpression, hyperbolic: Boolean): TranscendentalExpression {
         val nonnegative = relation(argument, PolynomialRelation.GE, ZERO)
         val magnitude = TranscendentalExpression.Conditional(nonnegative, argument, negate(argument))
         val scale = if (hyperbolic) TWO else ONE
-        val decay = function(TranscendentalFunction.EXP, negate(product(listOf(scale, magnitude))))
+        val decay = function(ExactRealFunction.EXP, negate(product(listOf(scale, magnitude))))
         val denominator = sum(listOf(ONE, decay))
         val numerator = if (hyperbolic) sum(listOf(ONE, negate(decay))) else ONE
         val positive = divide(numerator, denominator)
@@ -162,8 +162,8 @@ internal class MipExactExpressionCapture(
         val isZero = functionEquality(base, ZERO)
         val magnitude = TranscendentalExpression.Conditional(nonnegative, base, negate(base))
         val safe = TranscendentalExpression.Conditional(isZero, ONE, magnitude)
-        val logarithm = function(TranscendentalFunction.LOG, safe)
-        val positive = function(TranscendentalFunction.EXP, product(listOf(exponent, logarithm)))
+        val logarithm = function(ExactRealFunction.LOG, safe)
+        val positive = function(ExactRealFunction.EXP, product(listOf(exponent, logarithm)))
         val signed = TranscendentalExpression.Conditional(nonnegative, positive, negate(positive))
         return TranscendentalExpression.Conditional(isZero, ZERO, signed)
     }
@@ -190,7 +190,7 @@ private val HALF = BigFraction.ofLong(2L).reciprocal()
 private fun relation(left: TranscendentalExpression, operation: PolynomialRelation, right: TranscendentalExpression) =
     TranscendentalFormula.Atom(left, operation, right)
 
-private fun function(operation: TranscendentalFunction, argument: TranscendentalExpression) =
+private fun function(operation: ExactRealFunction, argument: TranscendentalExpression) =
     TranscendentalExpression.Function(operation, argument)
 
 private fun rational(value: TranscendentalExpression): BigFraction? = (value as? TranscendentalExpression.Constant)

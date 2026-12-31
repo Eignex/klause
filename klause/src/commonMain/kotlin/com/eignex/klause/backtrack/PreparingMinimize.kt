@@ -16,9 +16,8 @@ import com.eignex.klause.solver.resources.SliceBudget
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.klause.util.lifetimeCancellation
-import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 import kotlin.time.TimeSource
 
 @Suppress("TooGenericExceptionCaught") // cleanup must preserve arbitrary engine failures
@@ -32,7 +31,7 @@ internal class PreparingMinimize(
     override var slicePreparationOnly: Boolean = false
         private set
     private var globalToken = params.cancellation
-    private val propagationToken = cancelledWhen({ globalToken.deadline() }, { globalToken.workScheduled() }) {
+    private val propagationToken = cancelledWhen({ globalToken.deadline() }, { globalToken.workScheduled }) {
         globalToken()
     }
     private var preparation: PropagationPreparation? = params.propagationPreparation(
@@ -102,7 +101,7 @@ internal class PreparingMinimize(
             return null
         }
         val before = work
-        try {
+        cleanupOnFailure({ close() }) {
             val preparing = checkNotNull(preparation)
             while (!globalToken() && !pause.isCancelled() && !budget.expired()) {
                 val prepared = installing
@@ -161,9 +160,6 @@ internal class PreparingMinimize(
             budget.noteOverspend()
             slicePreparationOnly = true
             return null
-        } catch (failure: Throwable) {
-            failure.suppressing { close() }
-            throw failure
         }
     }
 

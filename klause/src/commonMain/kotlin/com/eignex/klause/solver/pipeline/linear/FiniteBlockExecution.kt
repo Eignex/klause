@@ -15,7 +15,6 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.includingStop
 import kotlin.coroutines.cancellation.CancellationException
 
 internal fun solveIndependentFinite(

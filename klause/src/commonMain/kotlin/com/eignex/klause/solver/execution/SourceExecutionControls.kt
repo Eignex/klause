@@ -29,7 +29,6 @@ import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.asWorkScheduled
-import com.eignex.klause.util.includingStop
 
 internal class SourceExecutionControls(
     val theory: TheoryParams,

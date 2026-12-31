@@ -152,8 +152,7 @@ internal class SpatialPointPolish(
             val point = system.point
             for (op in substitutions) {
                 val result = op.result
-                stop.charge(1L)
-                if (stop()) return false
+                if (stop.stoppedAfter()) return false
                 val value = point[op.arguments.first()] * point[op.arguments.last()]
                 if (!value.isFinite()) return false
                 if (point[result] != value) productChanged = true

@@ -24,7 +24,6 @@ class BitsetDomain private constructor(
 ) : AbstractIntDomain(storage),
     IntSpan {
 
-    @InternalKlauseApi
     constructor(
         min: Long,
         max: Long,
@@ -51,7 +50,6 @@ class BitsetDomain private constructor(
     val storedWordCount: Int get() = bitset?.size ?: 1
 
     // The caller has checked that the members fit. Multi-word storage still needs the general traversal.
-    @InternalKlauseApi
     fun singleWordMaskRelativeTo(origin: Long): Long {
         if (bitset != null) return 0L
         val delta = bitsetLo - origin
@@ -264,7 +262,6 @@ class BitsetDomain private constructor(
     }
 
     // Visits the members word by word: bit `b` of the second argument is the value `b` past the first.
-    @InternalKlauseApi
     inline fun forEachWord(visit: (Long, Long) -> Unit) {
         val firstBit = minBit
         val lastBit = maxBit
@@ -298,7 +295,6 @@ class BitsetDomain private constructor(
         return !hasRun || action.accept(runLo, runHi)
     }
 
-    @InternalKlauseApi
     inline fun walkValues(visit: (Long) -> Unit) {
         forEachWord { base, members ->
             var word = members
@@ -340,7 +336,6 @@ class BitsetDomain private constructor(
 
     @InternalKlauseApi
     companion object {
-        @InternalKlauseApi
         fun singleWord(
             min: Long,
             max: Long,
@@ -352,7 +347,6 @@ class BitsetDomain private constructor(
         private fun highMask(bit: Int): Long = if (bit == 63) -1L else (1L shl (bit + 1)) - 1L
 
         // The bits of `word`, at index `w`, that lie in `minBit..maxBit`.
-        @InternalKlauseApi
         fun maskedWord(word: Long, w: Int, minBit: Int, maxBit: Int): Long {
             var masked = word
             if (w == minBit ushr 6) masked = masked and (-1L shl (minBit and 63))

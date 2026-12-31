@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.propagation.bake
@@ -22,13 +21,14 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.pipelineRequest
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
-import org.junit.BeforeClass
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import org.junit.BeforeClass
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 @RunWith(Parameterized::class)
 class FiniteTranscendentalWorkerConformanceTest(
@@ -60,7 +60,7 @@ class FiniteTranscendentalWorkerConformanceTest(
             realLower = DoubleArray(4) { if (it == 3) 1.0 else 0.0 },
             realUpper = DoubleArray(4) { if (it == 3) 1.0 else 0.0 })
         val functions = TranscendentalProblem(TranscendentalFormula.Atom(
-            TranscendentalExpression.Function(TranscendentalFunction.EXP,
+            TranscendentalExpression.Function(ExactRealFunction.EXP,
                 TranscendentalExpression.Variable(SourceRealId(8))),
             PolynomialRelation.EQ, TranscendentalExpression.Variable(SourceRealId(9))),
             (0 until 6).associate { "i$it" to it }, (0 until 4).associate { "r$it" to (6 + it) },

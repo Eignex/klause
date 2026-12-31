@@ -82,8 +82,7 @@ class WorkCreditPool(val limit: Long?, val concurrency: Concurrency = Concurrenc
 }
 
 @Suppress("TooGenericExceptionCaught") // failed parent admission must return every child reservation
-@InternalKlauseApi
-fun reserveWork(
+internal fun reserveWork(
     maximum: Int,
     pools: List<WorkCreditPool>,
     parent: ArithmeticWorkSource?,

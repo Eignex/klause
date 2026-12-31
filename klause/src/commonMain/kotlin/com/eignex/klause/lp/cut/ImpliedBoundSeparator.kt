@@ -7,7 +7,6 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.pollStop
 
 // Each probed implication `A ⇒ B` is the inequality `litVal(A) ≤ litVal(B)`, with `litVal` of a negative literal
 // `1 − x_c`. Explicit binary clauses already enter the LP as rows; probing is expensive, so the graph is cached.

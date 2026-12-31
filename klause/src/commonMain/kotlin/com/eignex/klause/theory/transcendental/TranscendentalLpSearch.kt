@@ -12,7 +12,6 @@ import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.toNonlinearOperator
 import com.eignex.klause.lp.engine.LpEngineTuning
@@ -22,6 +21,7 @@ import com.eignex.klause.theory.qfnra.PolynomialBooleanRegion
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.buildExactPolynomialGraph
 import com.eignex.klause.util.ArithmeticResourceLimit
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
@@ -171,9 +171,9 @@ internal class TranscendentalLpSearch(
         for (app in model.functions) {
             val col = baseGraph.columns[app.argument]
             val inDomain = when (app.function) {
-                TranscendentalFunction.LOG -> col.exactLower != null &&
+                ExactRealFunction.LOG -> col.exactLower != null &&
                     (col.exactLower.signum() > 0 || (col.exactLower.isZero && col.strictLower))
-                TranscendentalFunction.ASIN, TranscendentalFunction.ACOS ->
+                ExactRealFunction.ASIN, ExactRealFunction.ACOS ->
                     col.exactLower != null && col.exactLower >= BigFraction.MINUS_ONE &&
                         col.exactUpper != null && col.exactUpper <= BigFraction.ONE
                 else -> true

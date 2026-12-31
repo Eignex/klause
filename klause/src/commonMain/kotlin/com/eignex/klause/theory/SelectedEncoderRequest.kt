@@ -4,9 +4,8 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.encodingPreparationScope
-import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -62,7 +61,7 @@ internal class SelectedEncoderRequest private constructor(
             onFailure: (EncoderFailure) -> Unit,
         ): SelectedEncoderRequest? {
             val stop = cancellation.encodingPreparationScope()
-            val polling = stop.bindStopControl()
+            val polling = stop.withBoundedPolling()
             val accounting = stop.accounting
             val admission = stop.admission
             fun decline(reason: EncoderDecline, index: Int? = null): SelectedEncoderRequest? {

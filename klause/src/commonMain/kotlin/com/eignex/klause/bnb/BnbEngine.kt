@@ -4,7 +4,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchEngine
 import com.eignex.klause.solver.search.SearchStep
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.yieldWorker
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration.Companion.milliseconds

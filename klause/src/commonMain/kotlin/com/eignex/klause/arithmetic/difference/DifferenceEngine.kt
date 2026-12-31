@@ -2,7 +2,6 @@ package com.eignex.klause.arithmetic.difference
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
@@ -391,8 +390,7 @@ internal class DifferenceEngine private constructor(
         val path = IntArrayList()
         var current = to
         while (current != from) {
-            stop.charge(1)
-            if (stop() || path.size >= numNodes) return null
+            if (stop.stoppedAfter() || path.size >= numNodes) return null
             val edge = bfsPred[current]
             if (edge !in 0 until edgeCount) return null
             path.add(edge)
@@ -640,8 +638,9 @@ internal class DifferenceEngine private constructor(
         var current = source[edge]
         lane.clear()
         for (step in path) {
-            stop.charge(1)
-            if (stop() || step !in 0 until edgeCount || !active[step] || target[step] != current) return false
+            if (stop.stoppedAfter() || step !in 0 until edgeCount || !active[step] || target[step] != current) {
+                return false
+            }
             if (!lane.addWeight(step, accounting)) return false
             current = source[step]
         }

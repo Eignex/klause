@@ -53,8 +53,7 @@ internal fun prepareNativeSource(
         is AttachedSourceFormula.Functions -> formula.problem.numericCount.toLong() + formula.problem.boolCount
         is AttachedSourceFormula.Session -> 1L
     }
-    stop.charge(visits)
-    if (stop()) return request.declined(stopReason(stop))
+    if (stop.stoppedAfter(visits)) return request.declined(stopReason(stop))
     val route = when (formula) {
         is AttachedSourceFormula.Linear -> error("linear sources prepare their source-unit execution view")
 

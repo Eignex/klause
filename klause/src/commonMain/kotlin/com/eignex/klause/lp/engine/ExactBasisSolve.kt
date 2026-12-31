@@ -5,7 +5,6 @@ import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.compareTo
 import kotlin.time.TimeSource
@@ -34,7 +33,7 @@ internal class ExactBasisMeter(val limits: ExactBasisLimits, private val cancell
     var singularRank: Int? = null
     var pointRejection: LpPointRejection? = null
 
-    private val unboundedTime = limits.factor.time.isInfinite() || cancellation.workScheduled()
+    private val unboundedTime = limits.factor.time.isInfinite() || cancellation.workScheduled
 
     val token = if (unboundedTime) {
         cancellation

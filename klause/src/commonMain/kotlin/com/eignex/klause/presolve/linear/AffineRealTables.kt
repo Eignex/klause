@@ -34,8 +34,7 @@ internal fun Problem.withAffineRealLinks(control: ExecutionControl): Problem? {
         return null
     }
     if (links.isEmpty()) return null
-    control.charge(numFactors.toLong() + links.size)
-    if (control()) return null
+    if (control.stoppedAfter(numFactors.toLong() + links.size)) return null
     val mask = BooleanArray(numFactors + links.size) { it >= numFactors || impliedFactorMask?.get(it) == true }
     return withFactors(factors + links, mask)
 }

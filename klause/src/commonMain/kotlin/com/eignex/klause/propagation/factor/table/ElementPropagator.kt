@@ -4,9 +4,7 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationMark

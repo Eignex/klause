@@ -29,7 +29,7 @@ class ScanMeter(private val cancellation: ExecutionControl) : AutoCloseable {
         if (stopped) return false
         if ((polling?.due(1) ?: (remaining-- <= 0)) && !poll()) return false
         if (native == null) {
-            pending += minOf( units, Long.MAX_VALUE - pending)
+            pending += minOf(units, Long.MAX_VALUE - pending)
             return true
         }
         val held = reservation
@@ -48,10 +48,10 @@ class ScanMeter(private val cancellation: ExecutionControl) : AutoCloseable {
         while (left > 0L) {
             if (reservation == null) {
                 while (reservation == null) {
-                    reservation = checkNotNull(native).reserve(65536)
+                    reservation = checkNotNull(native).reserve(SCAN_RESERVATION)
                     if (reservation == null && !check()) return false
                 }
-                if (++grants == 64) {
+                if (++grants == SCAN_GRANTS_PER_CHECK) {
                     if (!check()) return false
                     grants = 0
                     continue
@@ -76,9 +76,9 @@ class ScanMeter(private val cancellation: ExecutionControl) : AutoCloseable {
 
     @PublishedApi
     internal fun poll(): Boolean {
-        remaining = 1023
+        remaining = STOP_POLL_INTERVAL - 1
         if (native == null) flush()
-        if (!stopped && ( cancellation() || source?.exhausted == true)) stopped = true
+        if (!stopped && (cancellation() || source?.exhausted == true)) stopped = true
         if (stopped) flush()
         return !stopped
     }
@@ -88,11 +88,10 @@ class ScanMeter(private val cancellation: ExecutionControl) : AutoCloseable {
         val consumed = used
         reservation = null
         used = 0
-        held?.settle (consumed)
+        held?.settle(consumed)
         val completed = pending
         pending = 0L
-        if (completed > 0L)
-            meter?.charge(completed)
+        if (completed > 0L) meter?.charge(completed)
         if (source?.exhausted == true) stopped = true
     }
 

@@ -4,7 +4,6 @@ import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.sourceLpPoint
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 
@@ -22,8 +21,8 @@ internal fun completeMixedRealComponents(
     val sizes = IntArray(columns) { 1 }
     val depth = Int.SIZE_BITS - columns.countLeadingZeroBits()
     for (row in rows) {
-        stop.charge(8L * (row.columns.size + 1L) * depth)
-        if (stop() || row.columns.any { it !in 0 until columns }) return null
+        if (stop.stoppedAfter(8L * (row.columns.size + 1L) * depth)) return null
+        if (row.columns.any { it !in 0 until columns }) return null
         if (!row.coefficients.all(arithmetic::admitted) || !arithmetic.admitted(row.rhs)) return null
         val first = row.columns.firstOrNull()
         if (first == null) {

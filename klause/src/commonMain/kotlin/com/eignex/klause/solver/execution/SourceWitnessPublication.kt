@@ -7,7 +7,6 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.coroutines.cancellation.CancellationException

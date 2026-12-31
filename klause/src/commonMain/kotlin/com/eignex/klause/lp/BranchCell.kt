@@ -61,8 +61,7 @@ internal class BranchCell(
     private fun partOfObjective(cancellation: ExecutionControl): BranchCell? {
         val rowsOf = Array(point.size) { IntArrayList() }
         for (index in rows.indices) {
-            cancellation.charge(rows[index].columns.size.toLong())
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter(rows[index].columns.size.toLong())) return null
             for (column in rows[index].columns) rowsOf[column].add(index)
         }
         val reached = BooleanArray(point.size)

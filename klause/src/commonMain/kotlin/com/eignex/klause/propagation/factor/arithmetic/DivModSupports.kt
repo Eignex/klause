@@ -3,7 +3,6 @@ package com.eignex.klause.propagation.factor.arithmetic
 import com.eignex.klause.factor.arithmetic.DIV_MOD_MAX_PAIRS
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Trailed

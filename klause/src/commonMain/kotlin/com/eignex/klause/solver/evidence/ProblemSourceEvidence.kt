@@ -28,7 +28,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.finite.verifyOpenWitness
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact

@@ -27,13 +27,11 @@ const val MAX_EXACT_INTEGER_DOUBLE: Double = MAX_EXACT_INTEGER.toDouble()
 const val INTEGRAL_DOUBLE_LIMIT: Double = 4_503_599_627_370_496.0
 
 // `2²⁷ + 1`: the Veltkamp split factor of Dekker's error-free product.
-@InternalKlauseApi
-const val VELTKAMP_SPLIT: Double = 134_217_729.0
+internal const val VELTKAMP_SPLIT: Double = 134_217_729.0
 
 // `2⁻⁹⁶⁸`: at this magnitude and above, every partial product of Dekker's error-free product is a multiple of the
 // smallest subnormal, so none of them rounds.
-@InternalKlauseApi
-const val MIN_ERROR_FREE_PRODUCT: Double = 4.0083367200179456e-292
+internal const val MIN_ERROR_FREE_PRODUCT: Double = 4.0083367200179456e-292
 
 // `2⁶³`: smallest positive double that overflows signed 64-bit `Long`; every double with `|x| < TWO_POW_63`
 // converts to `Long` without saturation or hitting `Long.MIN_VALUE`.

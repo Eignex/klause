@@ -22,7 +22,6 @@ import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkNumericalQuadraticSourceRecession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

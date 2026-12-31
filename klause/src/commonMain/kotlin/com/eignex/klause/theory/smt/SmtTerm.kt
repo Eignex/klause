@@ -7,7 +7,7 @@ import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.treeHash
-import com.eignex.klause.util.treesEqual
+import com.eignex.util.graph.graphsEqual
 import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -159,7 +159,7 @@ sealed interface SmtTermValue {
         val arguments: List<SmtTermValue>,
     ) : SmtTermValue {
         override fun equals(other: Any?): Boolean = other is Datatype &&
-            treesEqual<SmtTermValue>(this, other, {}, { it.parts() }) { a, b ->
+            graphsEqual<SmtTermValue>(this, other, { it.parts() }) { a, b ->
                 if (a is Datatype && b is Datatype) a.sort == b.sort && a.constructor == b.constructor else a == b
             }
 

@@ -77,8 +77,7 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.completion.DefaultContinuousLocalSupport
 import com.eignex.klause.theory.completion.LeafRealCompletion
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -199,11 +198,8 @@ private fun <H : ResumableHandle> FinitePipeline.openBlock(
     }
     val prepared = preparePortfolioExecution(request) as? PreparedPortfolioExecution.Ready ?: return null
     val executor = prepared.executor
-    return try {
+    return cleanupOnFailure({ executor.close() }) {
         executor.owning(openPortfolio(executor))
-    } catch (failure: Throwable) {
-        failure.suppressing { executor.close() }
-        throw failure
     }
 }
 

@@ -12,7 +12,6 @@ import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.workingLinearObjective
-import com.eignex.klause.util.includingStop
 
 internal object DeclinedRoute : SourceRouteExecutor<SourceProblemRoute.Declined> {
     override fun execute(run: SourceRouteRun<SourceProblemRoute.Declined>): SourceExecutionResult {

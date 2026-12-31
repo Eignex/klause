@@ -11,7 +11,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.ExtensionalSupportProvider

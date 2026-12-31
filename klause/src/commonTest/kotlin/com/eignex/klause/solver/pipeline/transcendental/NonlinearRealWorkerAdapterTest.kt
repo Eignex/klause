@@ -7,7 +7,6 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -45,7 +44,7 @@ class NonlinearRealWorkerAdapterTest {
     @Test
     fun `unresolved numeric root should keep its charges across slices`() {
         val x = TranscendentalExpression.Variable(SourceRealId(0))
-        val exp = TranscendentalExpression.Function(TranscendentalFunction.EXP, x)
+        val exp = TranscendentalExpression.Function(ExactRealFunction.EXP, x)
         val source = TranscendentalProblem(
             TranscendentalFormula.Atom(
                 TranscendentalExpression.Sum(listOf(exp, x)),
@@ -216,7 +215,7 @@ class NonlinearRealWorkerAdapterTest {
                     listOf(
                         TranscendentalExpression.Constant(PolynomialExpression.Constant.of(scale)),
                         TranscendentalExpression.Function(
-                            TranscendentalFunction.EXP,
+                            ExactRealFunction.EXP,
                             TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BIG_ONE)),
                         ),
                     ),

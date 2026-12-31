@@ -1,6 +1,5 @@
 package com.eignex.klause.ir.intdomain
 
-import com.eignex.klause.ir.includeInteriorValues
 import com.eignex.klause.ir.values
 import kotlin.test.Test
 import kotlin.test.assertEquals

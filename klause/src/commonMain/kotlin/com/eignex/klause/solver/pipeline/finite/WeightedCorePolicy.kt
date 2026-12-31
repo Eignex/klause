@@ -16,7 +16,6 @@ import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import kotlin.math.abs
 
 private const val WEIGHTED_CORE_SCALAR_MAGNITUDE = 9_007_199_254_740_991L

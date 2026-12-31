@@ -5,11 +5,9 @@ import com.eignex.klause.factor.arithmetic.WideAffineInt
 import com.eignex.klause.factor.arithmetic.integerDivMod
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.clampExact
 import com.eignex.klause.localsearch.DefinitionalSweep.SweepNode
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
@@ -56,8 +54,7 @@ internal fun wideDivModDefinitions(
         val wideRemainder = checkNotNull(relation.wideRemainder)
         for ((expression, quotient) in listOf(wideQuotient to true, wideRemainder to false)) {
             val count = expression.coefficients.size.toLong()
-            cancellation.charge(count * (1L + count.toString(2).length))
-            if (cancellation()) return emptyList()
+            if (cancellation.stoppedAfter(count * (1L + count.toString(2).length))) return emptyList()
             val weights = expression.coefficients.entries.sortedWith { left, right ->
                 left.value.compareTo(right.value)
             }

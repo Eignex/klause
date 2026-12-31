@@ -12,7 +12,6 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -26,15 +25,16 @@ import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
-import org.junit.BeforeClass
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
+import org.junit.BeforeClass
+import org.junit.runner.RunWith
+import org.junit.runners.Parameterized
 
 @RunWith(Parameterized::class)
 class FiniteTranscendentalWorkerTest(
@@ -47,7 +47,7 @@ class FiniteTranscendentalWorkerTest(
         @JvmStatic
         fun initializeRuntime() {
             val source = TranscendentalProblem(TranscendentalFormula.Atom(
-                TranscendentalExpression.Function(TranscendentalFunction.EXP,
+                TranscendentalExpression.Function(ExactRealFunction.EXP,
                     TranscendentalExpression.Variable(SourceRealId(1))), PolynomialRelation.EQ,
                 TranscendentalExpression.Constant(PolynomialExpression.Constant.of(BigFraction.ONE.num))),
                 mapOf("x" to 0), mapOf("y" to 1), emptyMap()).withFactors(Problem(
@@ -73,9 +73,9 @@ class FiniteTranscendentalWorkerTest(
 
     @Test
     fun `native globals and function completion should agree on each discrete coordinate`() {
-        val function = TranscendentalFunction.valueOf(function)
-        val input = if (function == TranscendentalFunction.LOG) BigFraction.ONE else BigFraction.ZERO
-        val expected = if (function in listOf(TranscendentalFunction.EXP, TranscendentalFunction.COS)) 1L else 0L
+        val function = ExactRealFunction.valueOf(function)
+        val input = if (function == ExactRealFunction.LOG) BigFraction.ONE else BigFraction.ZERO
+        val expected = if (function in listOf(ExactRealFunction.EXP, ExactRealFunction.COS)) 1L else 0L
         val global = if (scheduling) Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), 1)
         else AllDifferent(intArrayOf(0, 1))
         val factors = Problem(0, 2, arrayOf(IntDomain(0, 1), IntDomain(0, 1)), arrayOf(global,

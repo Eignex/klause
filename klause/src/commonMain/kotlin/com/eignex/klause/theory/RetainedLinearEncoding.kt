@@ -4,8 +4,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.RetainedFactors
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.ensureBoundedPolling
 
 internal class RetainedLinearEncoding(
     private val mapping: RetainedFactors,
@@ -20,7 +19,7 @@ internal class RetainedLinearEncoding(
         val factors = ArrayList<Factor>()
         val origins = ArrayList<Int>()
         val covered = BooleanArray(mapping.target.numFactors)
-        val stop = if (cancellation.stopPolling == null) cancellation.bindStopControl() else cancellation
+        val stop = cancellation.ensureBoundedPolling()
         val meter = stop.accounting
         val sourceQuota = stop.admission
         for (factor in encoded.factors) {

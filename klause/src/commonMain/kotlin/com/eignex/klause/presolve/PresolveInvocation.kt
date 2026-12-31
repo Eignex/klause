@@ -9,7 +9,6 @@ import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.PresolvePreparationStats
 import com.eignex.klause.stats.PresolveSizeStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.pollStop
 import com.eignex.util.numbers.saturatedMul
 import kotlin.time.Duration
 import kotlin.time.TimeSource

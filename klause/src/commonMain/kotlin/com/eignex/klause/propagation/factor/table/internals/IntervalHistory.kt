@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation.factor.table.internals
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.intdomain.AbstractIntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.FinitePropagationInterrupted

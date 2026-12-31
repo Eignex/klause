@@ -8,7 +8,7 @@ import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.util.suppressing
+import com.eignex.klause.util.cleanupOnFailure
 
 // Metadata sufficient for portfolio policy admission and scheduling before an arm's concrete engine is constructed.
 internal class PortfolioWorkerDescriptor(
@@ -70,15 +70,12 @@ internal class PortfolioArmFactory(
     fun materialize(plan: PreparedSourcePlan, slot: PortfolioWorkerSlot): PortfolioWorker {
         checkPlan(plan)
         val worker = create(slot)
-        try {
+        cleanupOnFailure({ worker.close() }) {
             require(worker.armId == armId) { "portfolio factory changed its composed arm identity" }
             worker.family = family
             if (descriptor?.startAfterIncumbent == true) worker.startAfterIncumbent = true
             bind(worker, plan)
             return worker
-        } catch (failure: Throwable) {
-            failure.suppressing { worker.close() }
-            throw failure
         }
     }
 }

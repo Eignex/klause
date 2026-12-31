@@ -12,8 +12,6 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.complement
-import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.solution.Assumptions

@@ -13,7 +13,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.constsOf
-import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
@@ -24,7 +23,6 @@ import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -443,8 +441,7 @@ internal object OpbDecoder {
         }
 
         private fun literalFor(terms: OpbTerms, index: Int): Int? {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             val literal = terms.literal(index)
             return layout?.literal(literal) ?: literal
         }

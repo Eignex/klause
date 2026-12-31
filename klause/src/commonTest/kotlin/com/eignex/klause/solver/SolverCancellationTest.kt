@@ -6,7 +6,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cancelledWhen
 import com.eignex.klause.util.lifetimeCancellation
-import com.eignex.klause.util.workScheduled
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -22,8 +21,8 @@ class SolverCancellationTest {
         val params = BacktrackParams(randomSeed = 0L).withLifetimeCancellation(adapted)
             .withCancellation(ExecutionControl.Never or diagnostic)
 
-        assertTrue(params.cancellation.workScheduled())
-        assertTrue(params.cancellation.lifetimeCancellation().workScheduled())
+        assertTrue(params.cancellation.workScheduled)
+        assertTrue(params.cancellation.lifetimeCancellation().workScheduled)
         assertFalse(params.cancellation())
     }
 

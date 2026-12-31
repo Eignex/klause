@@ -9,10 +9,10 @@ import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.util.numbers.BigFraction
 
 // The applications of real functions in a recorded script. No row or product states one, so each result is a column of
@@ -21,7 +21,7 @@ import com.eignex.util.numbers.BigFraction
 // Every application that the script evaluates needs an argument in the domain of its function, also where the value is
 // not used. Only `log` has a domain here, so only its applications keep the guards that reach them.
 internal class SmtRealFunctions(private val session: SmtTermSession) {
-    private class Application(val function: TranscendentalFunction, val argument: SmtTerm, val result: SmtTerm) {
+    private class Application(val function: ExactRealFunction, val argument: SmtTerm, val result: SmtTerm) {
         var isAlwaysEvaluated = false
 
         // True wherever one of the guards that reach the application is, and free elsewhere.
@@ -31,7 +31,7 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
     // `exp(exponent·log(base))` over integer terms, whose base is always positive.
     private class Power(val base: SmtTerm, val exponent: SmtTerm, val result: SmtTerm)
 
-    private val applications = LinkedHashMap<Pair<TranscendentalFunction, Int>, Application>()
+    private val applications = LinkedHashMap<Pair<ExactRealFunction, Int>, Application>()
     private val powers = ArrayList<Power>()
     private var pi: SmtTerm? = null
 
@@ -49,7 +49,7 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
     fun pi(): SmtTerm = pi ?: session.declareConst(".pi", SmtTermSort.Real).also { pi = it }
 
     // The value of [function] at the real term [argument], evaluated wherever [guard] holds or always without one.
-    fun apply(function: TranscendentalFunction, argument: SmtTerm, guard: SmtTerm?): SmtTerm {
+    fun apply(function: ExactRealFunction, argument: SmtTerm, guard: SmtTerm?): SmtTerm {
         session.constantRationalOrNull(argument)?.let { valueAt(function, it) }?.let { return session.realConst(it) }
         val application = applications.getOrPut(function to argument.id) {
             Application(function, argument, session.declareConst(".real.${applications.size}", SmtTermSort.Real))
@@ -57,7 +57,7 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
         if (guard != null && session.resolveRootLiteral(session.boolLiteralOf(guard)) == session.falseLiteral) {
             return application.result
         }
-        if (function == TranscendentalFunction.LOG) requirePositive(application, guard)
+        if (function == ExactRealFunction.LOG) requirePositive(application, guard)
         else application.isAlwaysEvaluated = true
         return application.result
     }
@@ -97,13 +97,13 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
         pi?.let { graphs += functionEquality(TranscendentalExpression.Pi, expression(it, integerCount)) }
         for (power in powers) {
             val logarithm = TranscendentalExpression.Function(
-                TranscendentalFunction.LOG, expression(power.base, integerCount),
+                ExactRealFunction.LOG, expression(power.base, integerCount),
             )
             val argument = TranscendentalExpression.Product(
                 listOf(expression(power.exponent, integerCount), logarithm),
             )
             graphs += functionEquality(
-                TranscendentalExpression.Function(TranscendentalFunction.EXP, argument),
+                TranscendentalExpression.Function(ExactRealFunction.EXP, argument),
                 expression(power.result, integerCount),
             )
         }
@@ -155,19 +155,19 @@ internal class SmtRealFunctions(private val session: SmtTermSession) {
         return if (Lit.isPositive(literal)) variable else TranscendentalFormula.Not(variable)
     }
 
-    private fun valueAt(function: TranscendentalFunction, argument: BigFraction): BigFraction? = when (function) {
-        TranscendentalFunction.EXP, TranscendentalFunction.COS -> BigFraction.ONE.takeIf { argument.isZero }
-        TranscendentalFunction.SIN -> BigFraction.ZERO.takeIf { argument.isZero }
-        TranscendentalFunction.LOG -> BigFraction.ZERO.takeIf { argument == BigFraction.ONE }
+    private fun valueAt(function: ExactRealFunction, argument: BigFraction): BigFraction? = when (function) {
+        ExactRealFunction.EXP, ExactRealFunction.COS -> BigFraction.ONE.takeIf { argument.isZero }
+        ExactRealFunction.SIN -> BigFraction.ZERO.takeIf { argument.isZero }
+        ExactRealFunction.LOG -> BigFraction.ZERO.takeIf { argument == BigFraction.ONE }
         else -> null
     }
 
     companion object {
-        fun named(name: String): TranscendentalFunction? = when (name) {
-            "exp" -> TranscendentalFunction.EXP
-            "log" -> TranscendentalFunction.LOG
-            "sin" -> TranscendentalFunction.SIN
-            "cos" -> TranscendentalFunction.COS
+        fun named(name: String): ExactRealFunction? = when (name) {
+            "exp" -> ExactRealFunction.EXP
+            "log" -> ExactRealFunction.LOG
+            "sin" -> ExactRealFunction.SIN
+            "cos" -> ExactRealFunction.COS
             else -> null
         }
     }

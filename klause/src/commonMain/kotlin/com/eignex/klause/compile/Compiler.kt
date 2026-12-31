@@ -15,8 +15,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.ImpliedFactors
 import com.eignex.klause.lowering.LinRelation

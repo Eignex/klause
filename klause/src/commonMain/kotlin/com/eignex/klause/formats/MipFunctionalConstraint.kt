@@ -3,8 +3,8 @@ package com.eignex.klause.formats
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
-import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -74,31 +74,31 @@ internal sealed interface MipFunctionalConstraint {
             val column = capture.column
             val y = column(result)
             val x = input?.let(column) ?: ZERO
-            fun fn(function: TranscendentalFunction, value: TranscendentalExpression = x) =
+            fun fn(function: ExactRealFunction, value: TranscendentalExpression = x) =
                 TranscendentalExpression.Function(function, value)
-            fun apply(function: TranscendentalFunction) = functionEquality(y, fn(function))
+            fun apply(function: ExactRealFunction) = functionEquality(y, fn(function))
             fun logBase() = fn(
-                TranscendentalFunction.LOG,
+                ExactRealFunction.LOG,
                 functionConstant(materializeParameter(stop)),
             )
             return when (kind) {
-                MipFunctionKind.EXP -> apply(TranscendentalFunction.EXP)
-                MipFunctionKind.LOG -> apply(TranscendentalFunction.LOG)
-                MipFunctionKind.SIN -> apply(TranscendentalFunction.SIN)
-                MipFunctionKind.COS -> apply(TranscendentalFunction.COS)
-                MipFunctionKind.EXPA -> functionEquality(y, fn(TranscendentalFunction.EXP, product(logBase(), x)))
-                MipFunctionKind.LOGA -> functionEquality(product(y, logBase()), fn(TranscendentalFunction.LOG))
+                MipFunctionKind.EXP -> apply(ExactRealFunction.EXP)
+                MipFunctionKind.LOG -> apply(ExactRealFunction.LOG)
+                MipFunctionKind.SIN -> apply(ExactRealFunction.SIN)
+                MipFunctionKind.COS -> apply(ExactRealFunction.COS)
+                MipFunctionKind.EXPA -> functionEquality(y, fn(ExactRealFunction.EXP, product(logBase(), x)))
+                MipFunctionKind.LOGA -> functionEquality(product(y, logBase()), fn(ExactRealFunction.LOG))
                 MipFunctionKind.LOGISTIC -> {
                     val reversed = product(functionConstant(BigFraction.MINUS_ONE), x)
-                    val exponent = fn(TranscendentalFunction.EXP, reversed)
+                    val exponent = fn(ExactRealFunction.EXP, reversed)
                     val denominator = TranscendentalExpression.Sum(listOf(ONE, exponent))
                     functionEquality(product(y, denominator), ONE)
                 }
 
                 MipFunctionKind.TAN -> {
-                    val cosine = fn(TranscendentalFunction.COS)
+                    val cosine = fn(ExactRealFunction.COS)
                     TranscendentalFormula.And(listOf(TranscendentalFormula.Not(functionEquality(cosine, ZERO)),
-                        functionEquality(product(y, cosine), fn(TranscendentalFunction.SIN))))
+                        functionEquality(product(y, cosine), fn(ExactRealFunction.SIN))))
                 }
 
                 MipFunctionKind.POLY -> functionEquality(

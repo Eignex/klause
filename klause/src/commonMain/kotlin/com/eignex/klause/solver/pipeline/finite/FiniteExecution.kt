@@ -46,7 +46,6 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.withPresolve
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.encodingPreparationScope
-import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 import kotlin.time.TimeSource

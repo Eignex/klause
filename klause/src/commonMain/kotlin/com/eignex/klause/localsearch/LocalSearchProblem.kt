@@ -13,7 +13,6 @@ import com.eignex.klause.projection.attachedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.paused
-import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.borrowBackingArray

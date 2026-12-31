@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.defaultIrSemantics
-import com.eignex.klause.ir.withStorage
 
 // Source names stay available to callers that render a solution; the built problem is name-free.
 internal class ProblemBuilder(

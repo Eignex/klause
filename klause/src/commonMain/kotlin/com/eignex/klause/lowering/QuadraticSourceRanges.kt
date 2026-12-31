@@ -14,7 +14,6 @@ import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.outwardSum
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextDown
 

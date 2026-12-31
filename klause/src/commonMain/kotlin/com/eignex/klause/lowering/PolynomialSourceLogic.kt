@@ -9,7 +9,6 @@ import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction

@@ -4,7 +4,6 @@ import com.eignex.klause.formats.MAX_REPRESENTABLE_DECIMAL_SCALE
 import com.eignex.klause.formats.decimalPower
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.TWO_POW_63
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO

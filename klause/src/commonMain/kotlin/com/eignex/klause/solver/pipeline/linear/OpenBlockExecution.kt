@@ -44,7 +44,6 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.SourceSolveArm
 import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.Duration
 

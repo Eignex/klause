@@ -11,7 +11,6 @@ import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.containingDeadline
 import com.eignex.klause.solver.source.maximizeSourceObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
 
 internal fun TheoryParams.boundTo(invocation: PreparedSourceInvocation): TheoryParams = copy(

@@ -1,7 +1,7 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.InternalKlauseApi
-import com.eignex.util.arrays.argsortByIntKey
+import com.eignex.klause.util.columnOrder
 
 /**
  * A canonical identity for a constraint up to variable identity: same factor type, same constants
@@ -112,7 +112,7 @@ enum class FactorKind {
 // Payload builder for `StructuralKey.of`. Appends scalars and length-prefixed array segments into a
 // primitive `long` buffer to avoid per-word boxing in symmetry refinement's inner loop.
 @InternalKlauseApi
-class StructuralKeyBuilder(expectedWords: Int = 0) {
+class StructuralKeyBuilder(expectedWords: Int = 0) : KeySink {
     // Caller estimates avoid growth and a final copy peaking at roughly three times a large payload.
     private var buf = LongArray(expectedWords.coerceAtLeast(STRUCTURAL_KEY_INITIAL_CAPACITY))
     private var size = 0
@@ -127,13 +127,29 @@ class StructuralKeyBuilder(expectedWords: Int = 0) {
         buf[size++] = word
     }
 
-    fun int(value: Int) = append(value.toLong())
+    override fun int(value: Int) = append(value.toLong())
 
-    fun long(value: Long) = append(value)
+    override fun long(value: Long) = append(value)
 
-    fun bool(value: Boolean) = append(if (value) 1L else 0L)
-
-    fun enum(value: Enum<*>) = append(value.ordinal.toLong())
+    override fun constInts(xs: IntArray) = ints(xs)
+    override fun constLongs(xs: LongArray) = longs(xs)
+    override fun constWords(fragment: LongArray) = words(fragment)
+    override fun intVar(id: Int) = int(id)
+    override fun intVarOrSelf(id: Int) = int(id)
+    override fun intVars(ids: IntArray) = ints(ids)
+    override fun sortedIntVars(ids: IntArray) = sortedInts(ids)
+    override fun realVar(id: Int) = int(id)
+    override fun termVar(ref: Int) = int(ref)
+    override fun sortedTermVars(a: Int, b: Int) {
+        int(minOf(a, b))
+        int(maxOf(a, b))
+    }
+    override fun boolVar(id: Int) = int(id)
+    override fun sortedBoolVars(ids: IntArray) = sortedInts(ids)
+    override fun boolLit(lit: Int) = int(lit)
+    override fun boolLits(lits: IntArray) = ints(lits)
+    override fun sortedBoolLits(lits: IntArray) = sortedInts(lits)
+    override fun pairsByVarKeyCoalescing(varKeys: IntArray, valueOf: (Int) -> Long) = pairsByKey(varKeys, valueOf)
 
     fun ints(xs: IntArray) {
         append(xs.size.toLong())
@@ -143,37 +159,19 @@ class StructuralKeyBuilder(expectedWords: Int = 0) {
 
     fun longs(xs: LongArray) {
         append(xs.size.toLong())
-        reserve(xs.size)
-        xs.copyInto(buf, size)
-        size += xs.size
+        words(xs)
     }
 
     fun sortedInts(xs: IntArray) {
-        append(xs.size.toLong())
-        reserve(xs.size)
-        val sorted = xs.copyOf()
-        sorted.sort()
-        for (x in sorted) buf[size++] = x.toLong()
+        ints(xs.sortedArray())
     }
 
     fun pairsByKey(keys: IntArray, valueOf: (Int) -> Long) {
         append(keys.size.toLong())
         reserve(keys.size, wordsPerEntry = 2)
-        var firstInversion = 1
-        while (firstInversion < keys.size && keys[firstInversion - 1] <= keys[firstInversion]) firstInversion++
-        if (firstInversion >= keys.size) {
-            for (i in keys.indices) {
-                buf[size++] = keys[i].toLong()
-                buf[size++] = valueOf(i)
-            }
-            return
-        }
-        val order = if (keys.size <= INDEX_SORT_INSERTION_MAX) {
-            IntArray(keys.size) { it }.also { sortIndicesByKey(it, keys) }
-        } else {
-            argsortByIntKey(keys.size) { keys[it] }
-        }
-        for (i in order) {
+        val order = columnOrder(keys)
+        for (position in keys.indices) {
+            val i = order?.get(position) ?: position
             buf[size++] = keys[i].toLong()
             buf[size++] = valueOf(i)
         }
@@ -194,21 +192,7 @@ class StructuralKeyBuilder(expectedWords: Int = 0) {
     private fun exactWords(): LongArray = if (size == buf.size) buf else buf.copyOf(size)
 }
 
-private fun sortIndicesByKey(order: IntArray, keys: IntArray) {
-    for (i in 1 until order.size) {
-        val cur = order[i]
-        val key = keys[cur]
-        var j = i - 1
-        while (j >= 0 && keys[order[j]] > key) {
-            order[j + 1] = order[j]
-            j--
-        }
-        order[j + 1] = cur
-    }
-}
-
-@InternalKlauseApi
-fun structuralKeyCapacity(capacity: Int, size: Int, entries: Int, wordsPerEntry: Int = 1): Int {
+internal fun structuralKeyCapacity(capacity: Int, size: Int, entries: Int, wordsPerEntry: Int = 1): Int {
     val required = size + entries.toLong() * wordsPerEntry
     if (required <= capacity) return capacity
     check(required <= Int.MAX_VALUE) { "Structural key requires $required words" }

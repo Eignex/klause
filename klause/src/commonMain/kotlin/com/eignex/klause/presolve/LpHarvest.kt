@@ -80,8 +80,7 @@ private inline fun <T : Any> onRootEngine(
     ).use { engine ->
         val prep = engine.preparation()
         while (prep.hasNext()) {
-            cancellation.charge(1L)
-            if (cancellation()) return null
+            if (cancellation.stoppedAfter()) return null
             prep.next()
         }
         if (cancellation()) null else body(engine)

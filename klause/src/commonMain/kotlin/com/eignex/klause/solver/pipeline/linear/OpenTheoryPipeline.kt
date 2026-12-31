@@ -39,7 +39,6 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.hasActivity
 import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
-import com.eignex.klause.util.includingStop
 import kotlin.time.TimeSource
 
 internal object OpenTheoryPipeline {

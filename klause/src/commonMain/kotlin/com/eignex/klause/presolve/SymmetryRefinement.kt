@@ -837,8 +837,7 @@ internal class RefinementPartition private constructor(
     // `splitDirtyCell` call, every vertex shares `oldColour` and variable space, so a cacheable symmetric factor
     // produces the identical hash for every member with the same `portKey` (coefficient / literal polarity).
     private fun portSignature(g: Int, oldColour: Int, cancellation: ExecutionControl): RefineKey? {
-        cancellation.charge(1L)
-        if (cancellation()) return null
+        if (cancellation.stoppedAfter()) return null
         val incident = incidence.incident[g]
         val portKeys = incidence.incidentPortKey[g]
         // space | SIG_PORT | oldColour | port count | each port's key hash, in canonical order.
@@ -852,13 +851,11 @@ internal class RefinementPartition private constructor(
                 val key = portKeys[i]
                 val existing = portHashCache[fi]
                 if (existing != null && existing.containsKey(key)) {
-                    cancellation.charge(1L)
-                    if (cancellation()) return null
+                    if (cancellation.stoppedAfter()) return null
                     words[portStart + i] = existing.getOrDefault(key, 0).toLong()
                     continue
                 }
-                cancellation.charge(incidence.factorPortWork[fi])
-                if (cancellation()) return null
+                if (cancellation.stoppedAfter(incidence.factorPortWork[fi])) return null
                 val h = problem.factors[fi].remapStructuralHash(colours.remap)
                 if (incidence.factorCacheable[fi]) {
                     val map = existing ?: MutableLongIntMap().also { portHashCache[fi] = it }

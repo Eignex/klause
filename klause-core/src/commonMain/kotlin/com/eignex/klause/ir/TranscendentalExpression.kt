@@ -4,18 +4,6 @@ import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.ExactRealFunction
 
 @InternalKlauseApi
-enum class TranscendentalFunction(val exactFunction: ExactRealFunction) {
-    EXP(ExactRealFunction.EXP),
-    LOG(ExactRealFunction.LOG),
-    SIN(ExactRealFunction.SIN),
-    COS(ExactRealFunction.COS),
-    ATAN(ExactRealFunction.ATAN),
-    ASIN(ExactRealFunction.ASIN),
-    ACOS(ExactRealFunction.ACOS),
-    LOGISTIC(ExactRealFunction.LOGISTIC),
-}
-
-@InternalKlauseApi
 sealed interface TranscendentalExpression {
     @InternalKlauseApi
     data class ExactValue(val value: com.eignex.klause.util.ExactRealValue) : TranscendentalExpression
@@ -31,7 +19,7 @@ sealed interface TranscendentalExpression {
 
     @InternalKlauseApi
     data class Function(
-        val function: TranscendentalFunction,
+        val function: ExactRealFunction,
         val argument: TranscendentalExpression,
     ) : TranscendentalExpression
 

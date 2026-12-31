@@ -20,8 +20,7 @@ sealed interface BinaryRounding {
 // The rounding of a point interval's value, or of the root strictly inside a nonpoint one. A nonpoint interval is
 // determined once it lies within the rounding cell of its midpoint's value; until then the split is that cell's bound
 // inside it. Zero is split on first, since the root's sign picks between the two zeros.
-@InternalKlauseApi
-fun roundToBinary64(interval: RationalInterval): BinaryRounding {
+internal fun roundToBinary64(interval: RationalInterval): BinaryRounding {
     val (lower, upper) = interval
     if (interval.isPoint) return BinaryRounding.Determined(nearestBinary64(lower))
     val midpoint = (lower + upper) * HALF
@@ -124,15 +123,13 @@ private fun tieToEven(first: Double, second: Double): Double = when {
     else -> second
 }
 
-@InternalKlauseApi
-class RoundingCell(val lower: BigFraction?, val upper: BigFraction?)
+internal class RoundingCell(val lower: BigFraction?, val upper: BigFraction?)
 
 private val HALF = BigFraction.ofLong(2).reciprocal()
 
 // The reals that round to `value` lie between these bounds, a bound itself going to whichever side is even. An
 // infinity's cell is unbounded on its far side, and its near bound is where finite values overflow.
-@InternalKlauseApi
-fun roundingCell(value: Double): RoundingCell {
+internal fun roundingCell(value: Double): RoundingCell {
     fun exact(value: Double) = requireNotNull(BigFraction.ofDouble(value))
     if (value.isInfinite()) {
         val largest = exact(Double.MAX_VALUE)

@@ -894,8 +894,7 @@ internal class NumericalLinearSearch(
             if (!row.strict) continue
             var value = BigFraction.ZERO
             for ((index, column) in row.columns.withIndex()) {
-                stop.charge(1L)
-                if (stop()) return false
+                if (stop.stoppedAfter()) return false
                 val coordinate = if (column < reals.size) reals[column]
                 else BigFraction.ofInteger(sample.exactIntValue(column - reals.size))
                 value += row.coefficients[index] * coordinate

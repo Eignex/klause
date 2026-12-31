@@ -165,16 +165,12 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
             problem = view,
             providers = providers,
             roleTables = roleTables.mapValues { (_, table) ->
-                table.projectUniformOrReselect(factorIndices.size, { it }) { table[factorIndices[it]] }
+                table.projected(factorIndices) { it }
             },
             keyedRoleTables = keyedRoleTables.mapValues { (key, tables) ->
                 val binding = providers.keyedRoles[key]
                 tables.mapValues { (_, table) ->
-                    table.projectUniformOrReselect(
-                        factorIndices.size,
-                        { if (remap == null || binding == null) it else binding.remapValue(it, remap) },
-                    ) {
-                        val descriptor = table[factorIndices[it]]
+                    table.projected(factorIndices) { descriptor ->
                         if (remap == null || binding == null) descriptor else binding.remapValue(descriptor, remap)
                     }
                 }
@@ -301,5 +297,10 @@ class PreparedFactorProjections @InternalKlauseApi constructor(
 }
 
 @InternalKlauseApi
+interface FactorProjectionOwner {
+    val factorProjections: PreparedFactorProjections?
+}
+
+@InternalKlauseApi
 fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
-    attachedProjections as? PreparedFactorProjections
+    (this as? FactorProjectionOwner)?.factorProjections

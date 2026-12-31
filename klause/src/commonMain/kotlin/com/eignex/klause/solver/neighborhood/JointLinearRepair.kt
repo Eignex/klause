@@ -35,7 +35,6 @@ import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.round
 import kotlin.time.TimeSource
@@ -376,7 +375,7 @@ internal class JointLinearRepair(
             observe("jointRepairCandidates")
         }
         val active = requireNotNull(query)
-        val millis = if (cancellation.workScheduled()) {
+        val millis = if (cancellation.workScheduled) {
             Long.MAX_VALUE
         } else {
             cancellation.deadline()?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds }

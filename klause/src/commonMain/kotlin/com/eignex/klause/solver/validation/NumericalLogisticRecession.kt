@@ -10,7 +10,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.klause.util.tightSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs

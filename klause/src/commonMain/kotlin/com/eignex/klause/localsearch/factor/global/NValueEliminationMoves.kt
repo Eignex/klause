@@ -8,8 +8,6 @@ import com.eignex.klause.factor.global.NVALUE_ELIMINATION_MAX_REPAIR_DEPTH
 import com.eignex.klause.factor.global.NVALUE_ELIMINATION_MAX_SPLIT_TARGETS
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.buildRepairChain

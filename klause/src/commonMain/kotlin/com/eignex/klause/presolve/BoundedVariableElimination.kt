@@ -3,7 +3,6 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.arrays.stableMergeSort
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList

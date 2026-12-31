@@ -26,10 +26,6 @@ private class EncodingPreparationCancellation(private val parent: ExecutionContr
         if (parent()) stopped.store(true)
         return stopped.load()
     }
-
-    override fun deadline() = parent.deadline()
-    override val accounting get() = parent.accounting
-    override val admission get() = admissionFrom(parent)
 }
 
 // Runs a nested preparation inside this one, pausing after each of its steps. Inline, so it adds no frame to resume.

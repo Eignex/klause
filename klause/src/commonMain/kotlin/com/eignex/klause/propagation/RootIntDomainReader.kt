@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.withStorage
 
 internal class RootIntDomainReader(private val problem: Problem) {
     var refuted = false
