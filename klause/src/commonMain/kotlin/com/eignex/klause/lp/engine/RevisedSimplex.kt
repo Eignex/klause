@@ -1786,6 +1786,10 @@ internal class RevisedSimplex(
             return CoreStepOutcome.Done(null)
         }
         val hadLive = basisLifecycle.kept && basisLifecycle.factorized
+        if (reuse && hadLive && warm == null && enforced == null && reset) {
+            tryReuseOptimalBounds()?.let { return CoreStepOutcome.Done(it) }
+        }
+        basicValueCache.clearOptimal()
         var kept = reuse && hadLive
         basisLifecycle.kept = false
         if (!kept && warm != null && hadLive && warm.basicVars.contentEquals(basicVar) &&
@@ -2105,6 +2109,7 @@ internal class RevisedSimplex(
         val depth = model.exactState?.depth ?: 0
         val minUpdates = if (depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
         if (updates < minUpdates || progress.optimalResidualRecoveryTried) {
+            if (updates < minUpdates) retainOptimalResult(result, enforced, residualsChecked = false)
             return CoreStepOutcome.Done(result)
         }
         if (!residualChecked) recordSourceResiduals(beta, result.duals)
@@ -2112,7 +2117,10 @@ internal class RevisedSimplex(
             observations.sourcePrimalResidual > feasibilityTolerance
         val boundBad = !observations.sourceBoundViolation.isFinite() ||
             observations.sourceBoundViolation > feasibilityTolerance
-        if (!primalBad && !boundBad) return CoreStepOutcome.Done(result)
+        if (!primalBad && !boundBad) {
+            retainOptimalResult(result, enforced, residualsChecked = true)
+            return CoreStepOutcome.Done(result)
+        }
         if (cancellation() || solveControl.workExhausted() ||
             !resourcesRemain(progress) || solveControl.restartsExhausted(progress)
         ) {
@@ -2125,6 +2133,155 @@ internal class RevisedSimplex(
         return when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
             SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> CoreStepOutcome.Restart(enforced)
             SimplexBasisRefactor.FAILED -> CoreStepOutcome.Done(null)
+        }
+    }
+
+    private fun retainOptimalResult(
+        result: FloatLpResult,
+        enforced: BooleanArray?,
+        residualsChecked: Boolean,
+    ) {
+        if (enforced != null || model.exactState == null || artificialBounds.active || costPerturbation.active ||
+            !result.optimal || trackDegeneracy || progressTrace != null
+        ) {
+            return
+        }
+        basicValueCache.retainOptimal(
+            result,
+            basicVar,
+            numVars,
+            observations.sourcePrimalResidual,
+            observations.sourceBoundViolation,
+            observations.sourceBasicDualResidual,
+            residualsChecked,
+        )
+    }
+
+    // Skips full status/basic-value/row scans and unscaled residual recomputation on zero-pivot bound edits when
+    // every changed basic column stays within its scaled and unscaled bounds and no changed nonbasic seat moves.
+    @Suppress("ReturnCount")
+    private fun tryReuseOptimalBounds(): FloatLpResult? {
+        if (artificialBounds.active || costPerturbation.active || trackDegeneracy || progressTrace != null) return null
+        val cached = basicValueCache.optimalResult ?: return null
+        val prevModel = basicValueCache.model ?: return null
+        val prevNumerical = basicValueCache.numerical ?: return null
+        val prevState = prevModel.exactState ?: return null
+        val nextState = model.exactState ?: return null
+        val beta = basicValueCache.values ?: return null
+        val slots = basicValueCache.basicSlot ?: return null
+        if (basicValueCache.primalOnly || basicValueCache.unpriced ||
+            prevNumerical.version != numerical.version ||
+            prevNumerical.costExponent != numerical.costExponent ||
+            prevState.matrixRevision != nextState.matrixRevision ||
+            prevState.objectiveRevision != nextState.objectiveRevision ||
+            prevState.baseModel !== nextState.baseModel ||
+            nextState.conflict != null ||
+            cancellation() ||
+            solveControl.workExhausted()
+        ) {
+            return null
+        }
+        val updates = solver().updateCount
+        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
+        val minUpdates = if (nextState.depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
+        if (updates >= minUpdates && !basicValueCache.residualsChecked) return null
+        val checkUnscaled = residualChecked || updates >= minUpdates
+        var checkedColumns = 0L
+        var maxChangedViolation = 0.0
+        val unchanged = nextState.checkChangedBounds(prevState) { col ->
+            checkedColumns++
+            if (status[col] == VarStatus.BASIC) {
+                val violation = changedBasicViolation(col, slots, beta, checkUnscaled)
+                if (violation < 0.0) false else {
+                    if (violation > maxChangedViolation) maxChangedViolation = violation
+                    true
+                }
+            } else {
+                changedNonbasicKeepsSeat(col, prevModel, prevNumerical)
+            }
+        }
+        work.add(checkedColumns + 1L)
+        if (unchanged != true) return null
+        basisLifecycle.kept = true
+        solvedExactState = nextState
+        optimalBasis = cached.basis
+        optimalPrimal = cached.primal
+        observations.warmStarted = true
+        observations.termination = LpFloatTermination.OPTIMAL_CANDIDATE
+        observations.sourcePrimalResidual = basicValueCache.sourcePrimalResidual
+        observations.sourceBoundViolation = maxOf(basicValueCache.sourceBoundViolation, maxChangedViolation)
+        observations.sourceBasicDualResidual = basicValueCache.sourceBasicDualResidual
+        val reused = FloatLpResult(
+            cached.basis,
+            cached.objective,
+            cached.duals,
+            cached.primal,
+            pivots = 0,
+            luMaxFill = 0.0,
+            luMaxDensity = 0.0,
+            luMaxDim = 0,
+            warmStarted = true,
+            refactorizations = 0,
+            optimal = true,
+            exactState = nextState,
+        )
+        basicValueCache.advanceOptimal(model, numerical, reused, observations.sourceBoundViolation)
+        return reused
+    }
+
+    // Returns the unscaled violation (>= 0) if the basic column still satisfies its bounds, or -1.0 if violated.
+    @Suppress("ReturnCount")
+    private fun changedBasicViolation(col: Int, slots: IntArray, beta: DoubleArray, checkUnscaled: Boolean): Double {
+        val slot = slots[col]
+        if (slot !in 0 until m || basicVar[slot] != col) return -1.0
+        val scaledValue = beta[slot]
+        if (!scaledValue.isFinite()) return -1.0
+        if ((finiteLowerAt(col) && scaledValue < lowerAt(col) - feasibilityTolerance) ||
+            (finiteUpperAt(col) && scaledValue > upperAt(col) + feasibilityTolerance)
+        ) {
+            return -1.0
+        }
+        if (!checkUnscaled) return 0.0
+        val sourceValue = numerical.sourceCoordinate(col, scaledValue)
+        if (!sourceValue.isFinite()) return -1.0
+        var violation = 0.0
+        if (model.hasFiniteLower(col)) violation = maxOf(violation, model.lowerD(col) - sourceValue)
+        if (model.hasFiniteUpper(col)) violation = maxOf(violation, sourceValue - model.upperD(col))
+        return if (violation > feasibilityTolerance) -1.0 else violation
+    }
+
+    @Suppress("ReturnCount", "CyclomaticComplexMethod")
+    private fun changedNonbasicKeepsSeat(col: Int, prevModel: LpModel, prevNumerical: LpScalingView): Boolean {
+        if (model.fixed(col) != prevModel.fixed(col)) return false
+        return when (status[col]) {
+            VarStatus.AT_LOWER, VarStatus.FIXED -> {
+                if (!finiteLowerAt(col) ||
+                    numerical.lowerD(col) != prevNumerical.lowerD(col) ||
+                    model.lowerD(col) != prevModel.lowerD(col)
+                ) return false
+                if (status[col] == VarStatus.FIXED &&
+                    (!finiteUpperAt(col) ||
+                        numerical.upperD(col) != prevNumerical.upperD(col) ||
+                        model.upperD(col) != prevModel.upperD(col))
+                ) return false
+                if (finiteUpperAt(col) && lowerAt(col) > upperAt(col) + feasibilityTolerance) return false
+                if (model.hasFiniteUpper(col) && model.lowerD(col) > model.upperD(col) + feasibilityTolerance) {
+                    return false
+                }
+                !(numericalMode && col >= n && !model.hasFiniteUpper(col) && prevModel.hasFiniteUpper(col))
+            }
+            VarStatus.AT_UPPER -> {
+                if (!finiteUpperAt(col) ||
+                    numerical.upperD(col) != prevNumerical.upperD(col) ||
+                    model.upperD(col) != prevModel.upperD(col)
+                ) return false
+                if (finiteLowerAt(col) && lowerAt(col) > upperAt(col) + feasibilityTolerance) return false
+                if (model.hasFiniteLower(col) && model.lowerD(col) > model.upperD(col) + feasibilityTolerance) {
+                    return false
+                }
+                !(numericalMode && col >= n && !model.hasFiniteLower(col) && prevModel.hasFiniteLower(col))
+            }
+            VarStatus.FREE, VarStatus.BASIC -> false
         }
     }
 

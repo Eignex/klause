@@ -236,4 +236,38 @@ class RevisedSimplexPricingTest {
             assertTrue(first.duals.contentEquals(popped.duals))
         }
     }
+
+    @Test
+    fun `unchanged optimal bound resolves should skip leaving row scans and fall through on violation`() {
+        val model = singleRowLp(longArrayOf(1L, 1L), Relation.LE, 10L) {
+            addVar(0L, 4L, cost = -1L)
+            addVar(0L, 4L, cost = 0L)
+        }
+        val trail = LpBoundTrail(assertNotNull(model.authoritativeModel()))
+        RevisedSimplex(assertNotNull(trail.state.toWorkingModel())).use { solver ->
+            val first = assertNotNull(solver.solve())
+            assertEquals(-4.0, first.objective)
+            assertTrue(solver.lastMetrics.sourceResidualCalls > 0L)
+
+            // Slack column 2 is basic at value 6; tightening slack >= 2 keeps the optimum unchanged.
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(2, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val reused = assertNotNull(solver.resolveBounds())
+            assertEquals(0, reused.pivots)
+            assertEquals(-4.0, reused.objective)
+            assertEquals(0L, solver.lastMetrics.dualLeavingRowsInspected)
+            assertEquals(0L, solver.lastMetrics.sourceResidualCalls)
+            assertEquals(0L, solver.lastMetrics.objectiveTransposeSolves)
+
+            // Tightening slack >= 8 violates the retained basic value 6 and falls through to dual simplex.
+            assertTrue(trail.assertBound(2, false, ExactLpSide(ExactLpNumber.of(8L)), 2L))
+            assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
+            val tightened = assertNotNull(solver.resolveBounds())
+            assertTrue(tightened.pivots > 0)
+            val certified = certifyLpResult(assertNotNull(trail.state.toWorkingModel()), solver, tightened)
+            assertEquals(LpVerdict.ATTAINED_OPTIMUM, certified.verdict)
+            assertEquals(BigFraction.ofLong(-2L), certified.lowerBound)
+        }
+    }
 }

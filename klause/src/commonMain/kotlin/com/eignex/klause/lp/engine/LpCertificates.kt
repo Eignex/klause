@@ -18,7 +18,7 @@ internal fun certifyLpBound(
     policy: LpCertificationPolicy = ProductionLpCertificationPolicy,
     cancellation: ExecutionControl = ExecutionControl.Never,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-    onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
+    onMissingBound: ((column: Int, upper: Boolean, multipliers: List<BigFraction>) -> Unit)? = null,
 ): CertifiedLpBound? {
     if (cancellation() || duals.size != model.m || !model.finiteExactInput(cancellation)) return null
     if (!model.hasContinuous) {
@@ -40,7 +40,7 @@ private fun rationalLpBound(
     duals: DoubleArray,
     cancellation: ExecutionControl = ExecutionControl.Never,
     scaleBits: Int = LpEngineTuning.DEFAULT.defaultDualScaleBits,
-    onMissingBound: ((column: Int, upper: Boolean) -> Unit)? = null,
+    onMissingBound: ((column: Int, upper: Boolean, multipliers: List<BigFraction>) -> Unit)? = null,
 ): CertifiedLpBound? {
     if (duals.size != model.m || cancellation()) return null
     val rounded = roundDuals(model, duals, scaleBits) ?: return null
@@ -48,7 +48,12 @@ private fun rationalLpBound(
         val weight = rounded.mult[row]
         if (weight == 0L) BigFraction.ZERO else BigFraction.of(weight, rounded.scale)
     }
-    return certifiedLagrangian(model, y, cancellation, onMissingBound)
+    return certifiedLagrangian(
+        model,
+        y,
+        cancellation,
+        onMissingBound?.let { report -> { column, upper -> report(column, upper, y) } },
+    )
 }
 
 // Rounded duals certify a bound just short of the optimum, or none when a free column stays uncancelled. When the float
@@ -159,7 +164,6 @@ internal fun exactLagrangian(
     if (cancellation() || multipliers.size != model.m || !model.finiteExactInput(cancellation)) return null
     val stride = PollStride()
     val y = model.objectiveMultipliers(multipliers)
-    val unadjusted = y === multipliers
     val allZero = y.all { it.isZero }
     val state = model.exactState
     val sides = if (onSupport != null && state != null) ArrayList<LpExactCitedSide>() else null
@@ -183,7 +187,7 @@ internal fun exactLagrangian(
         val upper = sign < 0
         val bounds = model.exactBounds(j)
         val side = (if (upper) bounds.upper else bounds.lower) ?: run {
-            if (unadjusted) onMissingBound?.invoke(j, upper)
+            onMissingBound?.invoke(j, upper)
             return null
         }
         // Even a zero endpoint justifies the bound when the reduced cost is nonzero.

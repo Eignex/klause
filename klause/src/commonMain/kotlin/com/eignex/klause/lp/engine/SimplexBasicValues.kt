@@ -16,6 +16,20 @@ internal class SimplexBasicValues {
     var unpriced = false
         private set
 
+    // Last cleanly solved optimal result on `model` (cleared on any basis/state change or non-optimal retain).
+    var optimalResult: FloatLpResult? = null
+        private set
+    var basicSlot: IntArray? = null
+        private set
+    var sourcePrimalResidual: Double = 0.0
+        private set
+    var sourceBoundViolation: Double = 0.0
+        private set
+    var sourceBasicDualResidual: Double = 0.0
+        private set
+    var residualsChecked: Boolean = false
+        private set
+
     fun invalidate() {
         values = null
         model = null
@@ -23,6 +37,39 @@ internal class SimplexBasicValues {
         status = null
         primalOnly = false
         unpriced = false
+        clearOptimal()
+    }
+
+    fun clearOptimal() {
+        optimalResult = null
+        residualsChecked = false
+    }
+
+    @Suppress("LongParameterList")
+    fun retainOptimal(
+        result: FloatLpResult,
+        basicVar: IntArray,
+        numVars: Int,
+        primalResidual: Double,
+        boundViolation: Double,
+        basicDualResidual: Double,
+        residualsChecked: Boolean,
+    ) {
+        val slots = basicSlot?.takeIf { it.size == numVars } ?: IntArray(numVars).also { basicSlot = it }
+        slots.fill(-1)
+        for (slot in basicVar.indices) slots[basicVar[slot]] = slot
+        optimalResult = result
+        sourcePrimalResidual = primalResidual
+        sourceBoundViolation = boundViolation
+        sourceBasicDualResidual = basicDualResidual
+        this.residualsChecked = residualsChecked
+    }
+
+    fun advanceOptimal(model: LpModel, numerical: LpScalingView, result: FloatLpResult, boundViolation: Double) {
+        this.model = model
+        this.numerical = numerical
+        optimalResult = result
+        sourceBoundViolation = boundViolation
     }
 
     fun retain(
@@ -33,6 +80,7 @@ internal class SimplexBasicValues {
         primalOnly: Boolean = false,
         unpriced: Boolean = false,
     ) {
+        clearOptimal()
         if (model.exactState == null) return
         values = (values ?: DoubleArray(model.m)).also { beta.copyInto(it) }
         this.model = model
