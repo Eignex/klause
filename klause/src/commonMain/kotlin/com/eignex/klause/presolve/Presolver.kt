@@ -229,11 +229,15 @@ internal class MatrixRoundHost(
         if (binary && finiteBase != null && hasBinaryCandidate(finiteBase, stop)) {
             ready.add(0, PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
         }
-        val available = stop.admission?.quotaAvailable ?: return null
-        if (ready.size < 2 || input.snapshotWork() >= available / maxOf(ready.size, tuning.maxPassSliceDivisor)) {
-            return null
-        }
-        return ContinuousPresolve(this, passes, finiteBase, budget, scope, stop, tuning).run(ready, maxRounds)
+        if (ready.size < 2) return null
+        // A shorter ready list saves the cost of inapplicable passes. Keep that saving available
+        // to later visits instead of spending the whole phase on the first concurrent analyses.
+        val grant = PresolveRoundEngine.roundSliceBudget(
+            budget, stop, maxRounds, passes.size, maxOf(candidates.size, ready.size), tuning.maxPassSliceDivisor,
+        ).nextShare(budget, stop)
+        if (input.snapshotWork() >= minOf(grant, stop.admission?.quotaAvailable ?: 0L)) return null
+        return ContinuousPresolve(this, passes, finiteBase, budget, scope, stop, tuning, grant)
+            .run(ready, maxRounds)
     }
 
     private fun currentSizeWithTerms(): PresolveSizeStats {

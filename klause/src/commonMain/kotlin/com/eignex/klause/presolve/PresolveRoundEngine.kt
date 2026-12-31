@@ -157,7 +157,7 @@ internal object PresolveRoundEngine {
         return Result(fired.toList(), infeasible)
     }
 
-    private class RoundSliceBudget(
+    internal class RoundSliceBudget(
         private val startSpent: Long,
         private val allowance: Long,
         private val fairPassShare: Long,
@@ -169,7 +169,7 @@ internal object PresolveRoundEngine {
         }
     }
 
-    private fun roundSliceBudget(
+    internal fun roundSliceBudget(
         budget: PresolveBudget,
         cancellation: ExecutionControl,
         roundsRemaining: Int,

@@ -16,6 +16,7 @@ internal class ContinuousPresolve(
     private val scope: ExecutionScope,
     private val stop: ExecutionControl,
     private val tuning: PresolveTuning,
+    private val grant: Long,
 ) {
     private val lane = if (base == null) PresolveLane.SOURCE else PresolveLane.FINITE
     private val current get() = checkNotNull(host.matrix)
@@ -31,7 +32,6 @@ internal class ContinuousPresolve(
     private var refuted = false
     private var tasksNs = 0L
     private var maxVisits = 0
-    private var grant = 0L
 
     private fun key(pass: PresolvePass) = when (pass) {
         PresolvePass.BREAK_OBJECTIVE_SYMMETRIES -> PresolvePass.BREAK_SYMMETRIES
@@ -47,7 +47,6 @@ internal class ContinuousPresolve(
         current.freeze()
         parent.recordRound()
         maxVisits = maxRounds
-        grant = free() / maxOf(ready.size, tuning.maxPassSliceDivisor)
         pending.addAll(ready)
         ready.filterTo(beforeProbing) { it.timing == PresolveTiming.FAST || it == PresolvePass.DUAL_FIX }
         PassQueue<Trial>(scope, stop).run(
