@@ -1217,10 +1217,9 @@ internal class NativeSatState(
                     i0 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_FIRST]
                     i1 = learnedRow[rowOffset + NativeLearnedMetadata.WATCH_SECOND]
                 }
-                val slot0IsFalse = lits[litStart + i0] == falseLit
-                val lIdx = if (slot0IsFalse) i0 else i1
-                val otherIdx = if (slot0IsFalse) i1 else i0
-                val otherLit = lits[litStart + otherIdx]
+                val first = lits[litStart + i0]
+                val slot0IsFalse = first == falseLit
+                val otherLit = if (slot0IsFalse) lits[litStart + i1] else first
                 val otherTruth = watchTruth(otherLit, truthPage)
                 work++
                 if (otherTruth == 2 - (otherLit and 1)) {
@@ -1234,7 +1233,7 @@ internal class NativeSatState(
                 }
                 val replacement: Int
                 if (len == 3) {
-                    val rep = 3 - lIdx - otherIdx
+                    val rep = 3 - i0 - i1
                     val lit = lits[litStart + rep]
                     work++
                     replacement = if (watchTruth(lit, truthPage) != 1 + (lit and 1)) rep else -1
@@ -1242,7 +1241,7 @@ internal class NativeSatState(
                     val scanStart = if (learnedRow == null) 0 else learnedRow[rowOffset + NativeLearnedMetadata.SCAN]
                     val workBeforeScan = if (pollable) state.work else 0L
                     replacement = findNonFalse(
-                        lits, litStart, len, lIdx, otherIdx, scanStart, truthPage, cancellation, polling, remaining,
+                        lits, litStart, len, i0, i1, scanStart, truthPage, cancellation, polling, remaining,
                     )
                     if (replacement < -1) {
                         state.work += work
