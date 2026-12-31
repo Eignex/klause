@@ -350,7 +350,7 @@ class ContinuousPresolveTest {
     }
 
     @Test
-    fun `a binary rewrite should invalidate the old LP without cancelling reconstruction`() = executionScope(2) { scope ->
+    fun `a binary rewrite should discard the LP and preserve reconstruction`() = executionScope(2) { scope ->
         val model = intProblem(
             Array(3) { IntDomain(0, 1) },
             Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 1),

@@ -196,6 +196,7 @@ internal class ContinuousPresolve(
                     }
                     next != null -> {
                         host.publish(next, obs)
+                        if (!stale) result.substitution?.let(host::rememberBinaryFixpoint)
                         if (!pass.keepsPriorDeductions(previous, next)) deductionEpoch++
                         fired.add(pass)
                         obs.record(PassOutcome.CHANGED)

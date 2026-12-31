@@ -134,6 +134,23 @@ internal class MatrixRoundHost(
 
     private var changed = 0L
     private val watchControl = initialCtx.presolveBudget?.orSpent(stop) ?: stop
+    private var postBinarySubCursor: MatrixChangeCursor? = null
+    private var postBinarySubBools = 0
+
+    // Record only a committed substitution, never a speculative worker's private version.
+    fun rememberBinaryFixpoint(sub: MatrixBinarySubResult) {
+        val m = matrix ?: return
+        if (!sub.preservesRootFixpoint || m.infeasible) return
+        postBinarySubBools = m.numBoolVars
+        postBinarySubCursor = m.syncedCursor()
+    }
+
+    fun unchangedSinceBinaryFixpoint(): Boolean {
+        val cursor = postBinarySubCursor ?: return false
+        val m = matrix ?: return false
+        return m.numBoolVars == postBinarySubBools &&
+            m.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
+    }
 
     private fun isPureClausal(): Boolean {
         if (matrix != null) return false
@@ -725,9 +742,6 @@ object Presolver {
 
         val fired = LinkedHashSet<PresolvePass>()
         var infeasible = false
-        var binarySubPreservesRootFixpoint = false
-        var postBinarySubCursor: MatrixChangeCursor? = null
-        var postBinarySubBools = 0
         val continuous = host.runContinuous(passes, maxRounds, runBinarySubstitution)
         if (continuous != null) {
             fired.addAll(continuous.fired)
@@ -736,15 +750,8 @@ object Presolver {
             val sub = host.runBinarySubstitution()
             if (sub.changed) {
                 fired.add(PresolvePass.SUBSTITUTE_BINARY_COLUMNS)
-                if (host.matrix?.infeasible == true) {
-                    infeasible = true
-                } else if (sub.preservesRootFixpoint) {
-                    host.matrix?.let { matrix ->
-                        binarySubPreservesRootFixpoint = true
-                        postBinarySubBools = matrix.numBoolVars
-                        postBinarySubCursor = MatrixChangeCursor().also(matrix::syncCursor)
-                    }
-                }
+                infeasible = host.matrix?.infeasible == true
+                host.rememberBinaryFixpoint(sub)
             }
         }
         if (continuous == null && !infeasible && passes.isNotEmpty() && maxRounds > 0 && !stop()) {
@@ -769,15 +776,12 @@ object Presolver {
             }
         }
 
-        val reuseBaseRootFixpoint = binarySubPreservesRootFixpoint &&
-            !infeasible &&
+        val reuseBaseRootFixpoint = !infeasible &&
+            fired.size == 1 &&
+            host.unchangedSinceBinaryFixpoint() &&
             problem.rootBakeComplete &&
             problem.rootDeductions is PropagationResult.Implied &&
-            ComponentRootBake.supportsDefault(problem.factorProjections, problem) &&
-            fired.size == 1 &&
-            postBinarySubCursor != null &&
-            m.numBoolVars == postBinarySubBools &&
-            m.changeLog.unchangedSince(postBinarySubCursor, bools = true, ints = true, reals = true)
+            ComponentRootBake.supportsDefault(problem.factorProjections, problem)
         val firedList = fired.toList()
         val transformed = materializeFinite(
             problem, m, ctx, stop, materializationCancellation, admitMaterialization, infeasible,

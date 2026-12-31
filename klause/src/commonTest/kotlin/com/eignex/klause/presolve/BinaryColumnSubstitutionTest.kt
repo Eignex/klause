@@ -24,6 +24,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.withBoundedPolling
+import com.eignex.util.concurrent.executionScope
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -329,6 +330,8 @@ class BinaryColumnSubstitutionTest {
         assertTrue(freshOutcome.changed)
         assertTrue((freshOutcome.problem as BakedProblem).rootBakeComplete)
         assertEquals(0L, freshBudget.rootConstructionEntries)
+
+        assertParallelRootConstruction(model, objective, reuse = true)
     }
 
     @Test
@@ -353,5 +356,18 @@ class BinaryColumnSubstitutionTest {
         assertTrue(channelOutcome.changed)
         assertTrue(channelBudget.rootConstructionEntries > 0L)
         assertTrue(channelOutcome.problem.baked is PropagationResult.Implied)
+
+        assertParallelRootConstruction(channeled, null, reuse = false)
+    }
+
+    private fun assertParallelRootConstruction(model: BakedProblem, objective: LinearObjective?, reuse: Boolean) {
+        val budget = PresolveBudget(1_000_000L)
+        val result = executionScope(2) { scope ->
+            val config = PresolveConfig.parse("off,+binary-columns,+dup-columns").withPassLanes(2, scope)
+            PresolvePipeline.run(model, objective, config, false, budget.orSpent(ExecutionControl.Never), budget)
+        }
+        assertTrue(budget.invocations.any { it.pass == "binary-columns" && "PublishedFresh" in it.matrixAnalysis })
+        assertEquals(reuse, budget.rootConstructionEntries == 0L)
+        assertTrue((result.problem as BakedProblem).rootBakeComplete)
     }
 }
