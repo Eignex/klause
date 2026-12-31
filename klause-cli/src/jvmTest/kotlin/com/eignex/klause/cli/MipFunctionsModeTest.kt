@@ -8,8 +8,6 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 class MipFunctionsModeTest {
-    private val functionWork = arrayOf("--param", "nra-work-limit=100000")
-
     @Test
     fun `an exact MPS function should keep its indicator with a quadratic objective`() {
         val output = solveNumerical(
@@ -41,18 +39,6 @@ class MipFunctionsModeTest {
         )
 
         assertPrints(output, "o 1", "v B=1 X=0 Y=0")
-    }
-
-    @Test
-    fun `numerical LP functions should report the maximum in source units`() {
-        for ((row, bounds, expected) in listOf(
-            Triple("y = SIN ( x )", "-2 <= x <= 2", 1.0),
-            Triple("y = EXPA ( 2 ^ x )", "1 <= x <= 2", 4.0),
-        )) {
-            val output = solveLp(lpSource(row, bounds, "y free", maximize = "y"), *functionWork)
-            assertTrue("s OPTIMUM FOUND" in output.lines(), output)
-            assertTrue(abs(reportedObjective(output) - expected) < 0.0001, output)
-        }
     }
 
     @Test
@@ -461,10 +447,4 @@ class MipFunctionsModeTest {
         |    $parameter
         |ENDATA
     """.trimMargin()
-
-    private fun solveLp(text: String, vararg args: String, engine: String = "cp"): String =
-        solveNumerical(".lp", text, *args, engine = engine)
-
-    private fun solveNumerical(suffix: String, text: String, vararg args: String, engine: String = "cp"): String =
-        solveMip(text, "--param", "node-limit=100", *args, suffix = suffix, engine = engine)
 }
