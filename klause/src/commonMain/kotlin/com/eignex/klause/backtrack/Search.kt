@@ -747,12 +747,6 @@ private class CpSatisfactionTraversalPolicy(
                 return true
             }
 
-            override fun recordBooleanDecision(literal: Int): Boolean {
-                activeNodeBudget?.spend()
-                queryDecisions++
-                return true
-            }
-
             override val stopCause: SearchStopCause? get() =
                 if (queryDecisions >= activeMaxDecisions || activeNodeBudget?.exhausted() == true) {
                     SearchStopCause.DecisionAllowance

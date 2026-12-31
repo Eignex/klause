@@ -17,8 +17,6 @@ internal class OpenTheoryExecutionAccounting(private val work: OpenTheoryWorkSin
         is SearchDecision.Theory -> work.theoryDecision()
     }
 
-    override fun recordBooleanDecision(literal: Int): Boolean = work.boolDecision()
-
     override fun consumeCheck(): Boolean = work.theoryCheck()
 }
 

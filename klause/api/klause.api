@@ -10804,9 +10804,7 @@ public final class com/eignex/klause/solver/search/HeuristicBooleanBranching : c
 	public synthetic fun <init> (Lcom/eignex/klause/solver/search/VariableBranching;ILkotlin/random/Random;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun alternatives (Lcom/eignex/klause/solver/search/SearchContext;)Ljava/util/List;
 	public fun onCommit (Lcom/eignex/klause/solver/search/SearchDecision;I)V
-	public fun onCommitBoolean (II)V
 	public fun onConflict (Lcom/eignex/klause/solver/search/SearchDecision;)V
-	public fun onConflictBoolean (I)V
 	public fun onLearnedConflict (Lcom/eignex/klause/solver/search/SearchLearnedConflict;)V
 	public fun onLearnedNodeBackjump ()V
 	public fun onModel (Lcom/eignex/klause/solver/search/AssembledSearchModel;)V
@@ -10892,15 +10890,11 @@ public final class com/eignex/klause/solver/search/SearchBoolValue : com/eignex/
 
 public abstract interface class com/eignex/klause/solver/search/SearchBranchAttemptObserver : com/eignex/klause/solver/search/SearchRunObserver {
 	public abstract fun onAttempt (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)V
-	public fun onAttemptBoolean (ILcom/eignex/klause/solver/search/SearchContext;)V
 }
 
 public final class com/eignex/klause/solver/search/SearchBranchAttemptObserver$DefaultImpls {
-	public static fun onAttemptBoolean (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;ILcom/eignex/klause/solver/search/SearchContext;)V
 	public static fun onCommit (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;Lcom/eignex/klause/solver/search/SearchDecision;I)V
-	public static fun onCommitBoolean (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;II)V
 	public static fun onConflict (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;Lcom/eignex/klause/solver/search/SearchDecision;)V
-	public static fun onConflictBoolean (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;I)V
 	public static fun onLearnedConflict (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;Lcom/eignex/klause/solver/search/SearchLearnedConflict;)V
 	public static fun onLearnedNodeBackjump (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;)V
 	public static fun onModel (Lcom/eignex/klause/solver/search/SearchBranchAttemptObserver;Lcom/eignex/klause/solver/search/AssembledSearchModel;)V
@@ -11294,7 +11288,6 @@ public abstract interface class com/eignex/klause/solver/search/SearchExecutionA
 	public fun consumeCheck ()Z
 	public fun getExhausted ()Z
 	public fun getStopCause ()Lcom/eignex/klause/solver/search/SearchStopCause;
-	public fun recordBooleanDecision (I)Z
 	public fun recordDecision (Lcom/eignex/klause/solver/search/SearchDecision;)Z
 }
 
@@ -11303,7 +11296,6 @@ public final class com/eignex/klause/solver/search/SearchExecutionAccounting$Def
 	public static fun consumeCheck (Lcom/eignex/klause/solver/search/SearchExecutionAccounting;)Z
 	public static fun getExhausted (Lcom/eignex/klause/solver/search/SearchExecutionAccounting;)Z
 	public static fun getStopCause (Lcom/eignex/klause/solver/search/SearchExecutionAccounting;)Lcom/eignex/klause/solver/search/SearchStopCause;
-	public static fun recordBooleanDecision (Lcom/eignex/klause/solver/search/SearchExecutionAccounting;I)Z
 	public static fun recordDecision (Lcom/eignex/klause/solver/search/SearchExecutionAccounting;Lcom/eignex/klause/solver/search/SearchDecision;)Z
 }
 
@@ -11315,7 +11307,6 @@ public final class com/eignex/klause/solver/search/SearchExecutionAccounting$Unl
 	public fun getExhausted ()Z
 	public fun getStopCause ()Lcom/eignex/klause/solver/search/SearchStopCause;
 	public fun hashCode ()I
-	public fun recordBooleanDecision (I)Z
 	public fun recordDecision (Lcom/eignex/klause/solver/search/SearchDecision;)Z
 	public fun toString ()Ljava/lang/String;
 }
@@ -11332,7 +11323,6 @@ public final class com/eignex/klause/solver/search/SearchExecutionControlAdapter
 	public fun getExhausted ()Z
 	public fun getStopCause ()Lcom/eignex/klause/solver/search/SearchStopCause;
 	public fun operationAllowance (Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/util/ExecutionControl;
-	public fun recordBooleanDecision (I)Z
 	public fun recordDecision (Lcom/eignex/klause/solver/search/SearchDecision;)Z
 	public fun reportStop (Lcom/eignex/klause/solver/search/SearchStopCause;)V
 }
@@ -11352,7 +11342,6 @@ public final class com/eignex/klause/solver/search/SearchExecutionControls$Defau
 	public static fun consumeCheck (Lcom/eignex/klause/solver/search/SearchExecutionControls;)Z
 	public static fun getExhausted (Lcom/eignex/klause/solver/search/SearchExecutionControls;)Z
 	public static fun operationAllowance (Lcom/eignex/klause/solver/search/SearchExecutionControls;Lcom/eignex/klause/util/ExecutionControl;)Lcom/eignex/klause/util/ExecutionControl;
-	public static fun recordBooleanDecision (Lcom/eignex/klause/solver/search/SearchExecutionControls;I)Z
 	public static fun recordDecision (Lcom/eignex/klause/solver/search/SearchExecutionControls;Lcom/eignex/klause/solver/search/SearchDecision;)Z
 }
 
@@ -11822,9 +11811,7 @@ public final class com/eignex/klause/solver/search/SearchRunLifecycle$None : com
 
 public abstract interface class com/eignex/klause/solver/search/SearchRunObserver {
 	public fun onCommit (Lcom/eignex/klause/solver/search/SearchDecision;I)V
-	public fun onCommitBoolean (II)V
 	public fun onConflict (Lcom/eignex/klause/solver/search/SearchDecision;)V
-	public fun onConflictBoolean (I)V
 	public fun onLearnedConflict (Lcom/eignex/klause/solver/search/SearchLearnedConflict;)V
 	public fun onLearnedNodeBackjump ()V
 	public fun onModel (Lcom/eignex/klause/solver/search/AssembledSearchModel;)V
@@ -11833,9 +11820,7 @@ public abstract interface class com/eignex/klause/solver/search/SearchRunObserve
 
 public final class com/eignex/klause/solver/search/SearchRunObserver$DefaultImpls {
 	public static fun onCommit (Lcom/eignex/klause/solver/search/SearchRunObserver;Lcom/eignex/klause/solver/search/SearchDecision;I)V
-	public static fun onCommitBoolean (Lcom/eignex/klause/solver/search/SearchRunObserver;II)V
 	public static fun onConflict (Lcom/eignex/klause/solver/search/SearchRunObserver;Lcom/eignex/klause/solver/search/SearchDecision;)V
-	public static fun onConflictBoolean (Lcom/eignex/klause/solver/search/SearchRunObserver;I)V
 	public static fun onLearnedConflict (Lcom/eignex/klause/solver/search/SearchRunObserver;Lcom/eignex/klause/solver/search/SearchLearnedConflict;)V
 	public static fun onLearnedNodeBackjump (Lcom/eignex/klause/solver/search/SearchRunObserver;)V
 	public static fun onModel (Lcom/eignex/klause/solver/search/SearchRunObserver;Lcom/eignex/klause/solver/search/AssembledSearchModel;)V
@@ -11847,9 +11832,7 @@ public final class com/eignex/klause/solver/search/SearchRunObserver$None : com/
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun onCommit (Lcom/eignex/klause/solver/search/SearchDecision;I)V
-	public fun onCommitBoolean (II)V
 	public fun onConflict (Lcom/eignex/klause/solver/search/SearchDecision;)V
-	public fun onConflictBoolean (I)V
 	public fun onLearnedConflict (Lcom/eignex/klause/solver/search/SearchLearnedConflict;)V
 	public fun onLearnedNodeBackjump ()V
 	public fun onModel (Lcom/eignex/klause/solver/search/AssembledSearchModel;)V
