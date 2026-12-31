@@ -454,7 +454,6 @@ internal class DifferenceEngine private constructor(
         if (tarjan.activeTotal != numNodes) tarjan.reset(numNodes)
         val index = tarjan.index
         val lowlink = tarjan.lowlink
-        val onStack = tarjan.onStack
         val tarjanStack = tarjan.tarjanStack
         val callStack = tarjan.callStack
         val iterStack = tarjan.iterStack
@@ -500,7 +499,6 @@ internal class DifferenceEngine private constructor(
                     lowlink[entered] = nextIndex
                     nextIndex++
                     tarjanStack[stackTop++] = entered
-                    onStack[entered] = true
                     entered = -1
                 }
                 val v = callStack[depth]
@@ -525,7 +523,7 @@ internal class DifferenceEngine private constructor(
                     cursor = activeNext[edge]
                     val w = target[edge]
                     val wIdx = index[w]
-                    if (wIdx != -1 && (!onStack[w] || wIdx >= low)) continue
+                    if (wIdx >= low) continue
                     if (!lane.isTight(edge, v, w, accounting)) continue
                     if (wIdx == -1) {
                         entered = w
@@ -541,7 +539,7 @@ internal class DifferenceEngine private constructor(
                         val sccStartPos = memberCount
                         while (true) {
                             val member = tarjanStack[--stackTop]
-                            onStack[member] = false
+                            index[member] = index.size
                             sccId[member] = nextScc
                             sccNodes[memberCount++] = member
                             if (member == v) break
