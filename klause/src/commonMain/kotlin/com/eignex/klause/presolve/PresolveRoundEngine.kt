@@ -53,12 +53,14 @@ internal object PresolveRoundEngine {
     class Result(val fired: List<PresolvePass>, val infeasible: Boolean)
 
     internal class Cooldown(private val tuning: PresolveTuning) {
-        private class Visit(val after: Long, val fraction: Double, val cost: Long)
+        private class Visit(val after: Long, val fraction: Double, val cost: Long, val booleans: Int?)
 
         private val visits = mutableMapOf<PresolvePass, Visit>()
 
-        fun due(pass: PresolvePass, changed: Long): Boolean {
+        fun due(pass: PresolvePass, changed: Long, booleans: Int? = null): Boolean {
             val visit = visits[pass] ?: return true
+            // A parallel pass may have inspected none of the auxiliaries posted by symmetry breaking.
+            if (visit.booleans != booleans) return true
             val delta = changed - visit.after
             return delta > 0 && delta >= visit.fraction && delta >= visit.cost
         }
@@ -70,9 +72,11 @@ internal object PresolveRoundEngine {
             share: Long,
             size: Long,
             after: Long,
+            booleans: Int? = null,
         ) {
             if (shouldCooldown(pass, outcome, observation, share, tuning.fastPassCooldownDivisor)) {
-                visits[pass] = Visit(after, tuning.rerunChangeFraction * size, observation?.changeForCost(pass) ?: 0L)
+                val cost = observation?.changeForCost(pass) ?: 0L
+                visits[pass] = Visit(after, tuning.rerunChangeFraction * size, cost, booleans)
             } else {
                 visits.remove(pass)
             }

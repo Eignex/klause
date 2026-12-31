@@ -11,6 +11,17 @@ import kotlin.test.assertTrue
 
 class PresolveRoundEngineTest {
     @Test
+    fun `a miss on the old variables should not suppress analysis of new auxiliaries`() {
+        val pass = PresolvePass.ELIMINATE_BOOL_VARS
+        val cooldown = PresolveRoundEngine.Cooldown(PresolveTuning.DEFAULT)
+        cooldown.record(pass, PassOutcome.UNCHANGED, null, 1000, 1000, 0, booleans = 110)
+        assertEquals(false, cooldown.due(pass, 1, booleans = 110))
+        assertTrue(cooldown.due(pass, 1, booleans = 111))
+        cooldown.record(pass, PassOutcome.UNCHANGED, null, 1000, 1001, 1, booleans = 111)
+        assertEquals(false, cooldown.due(pass, 2, booleans = 111))
+    }
+
+    @Test
     fun `a skipped clause pass should run in the next round once eligible`() {
         val problem = Problem(3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 2, 4))))
         val outcomes = ArrayList<PassOutcome>()
