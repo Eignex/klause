@@ -2,6 +2,9 @@ package com.eignex.klause.formats.mps
 
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -247,6 +250,135 @@ class MpsBoundsTest {
                 "RHS\n RHS C1 10.0\nRANGES\n RNG C1 $range\nENDATA"
             val c = Mps.parse(text).constraints.single()
             assertEquals(expected, c.lower to c.upper, "range $type $range")
+        }
+    }
+
+    @Test
+    fun `a semi-continuous or semi-integer column without LO should default its active lower bound to one`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val five = BigFraction.ofLong(5)
+        val cases = listOf("SC" to false, "SI" to true)
+
+        for ((boundType, integer) in cases) {
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 X COST 1
+                BOUNDS
+                 $boundType BND X 5
+                ENDATA
+            """.trimIndent()
+            for (overrides in listOf(SemanticOverrides(), exact)) {
+                val label = "$boundType $overrides"
+                val model = Mps.parse(text, overrides)
+                val source = assertNotNull(model.toLinearSourceProblem(), label)
+                val expectedExact = if (overrides == exact) listOf(BigFraction.ONE to five) else null
+
+                assertEquals(MpsVar("X", integer = integer, lower = 1.0, upper = 5.0), model.variables.single(), label)
+                assertEquals(
+                    expectedExact,
+                    model.sourceNumbers()?.variableBounds?.map { it.first?.fraction to it.second?.fraction },
+                    label,
+                )
+                assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO)), label)
+                assertNull(source.checkMpsWitness(listOf(half)), label)
+                assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)), label)
+                assertNotNull(source.checkMpsWitness(listOf(five)), label)
+            }
+        }
+    }
+
+    @Test
+    fun `an explicit zero LO bound should override the semi-continuous default active lower bound`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val five = BigFraction.ofLong(5)
+        val cases = listOf(
+            Triple("LO BND X 0", "SC BND X 5", false),
+            Triple("SC BND X 5", "LO BND X 0", false),
+            Triple("LO BND X 0", "SI BND X 5", true),
+            Triple("SI BND X 5", "LO BND X 0", true),
+        )
+
+        for ((firstBound, secondBound, integer) in cases) {
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 X COST 1
+                BOUNDS
+                 $firstBound
+                 $secondBound
+                ENDATA
+            """.trimIndent()
+            for (overrides in listOf(SemanticOverrides(), exact)) {
+                val label = "$firstBound / $secondBound $overrides"
+                val model = Mps.parse(text, overrides)
+                val source = assertNotNull(model.toLinearSourceProblem(), label)
+                val expectedExact = if (overrides == exact) listOf(BigFraction.ZERO to five) else null
+
+                assertEquals(MpsVar("X", integer = integer, lower = 0.0, upper = 5.0), model.variables.single(), label)
+                assertEquals(
+                    expectedExact,
+                    model.sourceNumbers()?.variableBounds?.map { it.first?.fraction to it.second?.fraction },
+                    label,
+                )
+                assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO)), label)
+                assertEquals(!integer, source.checkMpsWitness(listOf(half)) != null, label)
+                assertNotNull(source.checkMpsWitness(listOf(BigFraction.ONE)), label)
+                assertNotNull(source.checkMpsWitness(listOf(five)), label)
+            }
+        }
+    }
+
+    @Test
+    fun `an explicit positive LO bound should override the semi-continuous default active lower bound`() {
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+        val half = BigFraction.of(BIG_ONE, bigIntOf(2))
+        val two = BigFraction.ofLong(2)
+        val fiveHalves = BigFraction.of(bigIntOf(5), bigIntOf(2))
+        val five = BigFraction.ofLong(5)
+        val cases = listOf(
+            Triple("SC", "2.5", fiveHalves),
+            Triple("SI", "2", two),
+        )
+
+        for ((boundType, lowerText, lowerFraction) in cases) {
+            val integer = boundType == "SI"
+            val text = """
+                ROWS
+                 N COST
+                COLUMNS
+                 X COST 1
+                BOUNDS
+                 LO BND X $lowerText
+                 $boundType BND X 5
+                ENDATA
+            """.trimIndent()
+            for (overrides in listOf(SemanticOverrides(), exact)) {
+                val label = "$boundType LO $lowerText $overrides"
+                val model = Mps.parse(text, overrides)
+                val source = assertNotNull(model.toLinearSourceProblem(), label)
+                val expectedExact = if (overrides == exact) listOf(lowerFraction to five) else null
+
+                assertEquals(
+                    MpsVar("X", integer = integer, lower = lowerText.toDouble(), upper = 5.0),
+                    model.variables.single(),
+                    label,
+                )
+                assertEquals(
+                    expectedExact,
+                    model.sourceNumbers()?.variableBounds?.map { it.first?.fraction to it.second?.fraction },
+                    label,
+                )
+                assertNotNull(source.checkMpsWitness(listOf(BigFraction.ZERO)), label)
+                assertNull(source.checkMpsWitness(listOf(BigFraction.ONE)), label)
+                assertNull(source.checkMpsWitness(listOf(lowerFraction - half)), label)
+                assertNotNull(source.checkMpsWitness(listOf(lowerFraction)), label)
+                assertNotNull(source.checkMpsWitness(listOf(five)), label)
+            }
         }
     }
 }

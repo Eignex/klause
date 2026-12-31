@@ -754,6 +754,8 @@ object Mps {
         semanticOverrides: SemanticOverrides,
     ): MpsModel {
         vars.forEach { v ->
+            // By MPS semi-continuous convention, an SC or SI column without an explicit LO takes 0 or
+            // [1, ub], unlike ordinary columns and the LP format whose default lower bound is 0.
             if (v.semiRange && !v.explicitLower) {
                 v.hasLower = true
                 v.lowerDouble = 1.0
@@ -802,6 +804,8 @@ object Mps {
         semanticOverrides: SemanticOverrides,
     ): MpsModel {
         vars.forEach { v ->
+            // By MPS semi-continuous convention, an SC or SI column without an explicit LO takes 0 or
+            // [1, ub], unlike ordinary columns and the LP format whose default lower bound is 0.
             if (v.semiRange && !v.explicitLower) v.lowerExact = MpsSourceNumber.ONE
             if (v.integer && !v.explicitLower && !v.explicitUpper) {
                 v.upperExact = MpsSourceNumber.ONE
