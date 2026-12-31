@@ -190,13 +190,20 @@ class SmtLibModeRoutingTest {
     }
 
     @Test
-    fun `a numerical run should compare real constants within the tolerance`() {
-        val base = "(declare-const x Real) (assert (= (- x x) 0.00000001)) "
+    fun `a numerical run should not judge a real constant within the tolerance`() {
+        val answers = mapOf(
+            "(= (- x x) 0.00000001)" to null,
+            "(or false (not (= (- x x) 0.0000005)))" to null,
+            "(< (- x x) 0.00000095)" to null,
+            "(< (- x x) 0.5)" to "sat",
+            "(= (- x x) 0.5)" to "unsat",
+        )
 
-        for ((rest, verdict) in listOf("" to "sat", "(assert (< (- x x) 0.00000001))" to "unsat")) {
-            val replies = solveSource(".smt2", "$base$rest (check-sat)", "--numerical").trim().lines()
+        for ((formula, answer) in answers) {
+            val script = "(declare-const x Real) (assert $formula) (check-sat)"
+            val replies = solveSource(".smt2", script, "--numerical").trim().lines()
 
-            assertEquals(listOf(verdict), replies.filterNot { it.startsWith(";") })
+            assertEquals(answer, replies.find { it == "sat" || it == "unsat" }, formula)
         }
     }
 
