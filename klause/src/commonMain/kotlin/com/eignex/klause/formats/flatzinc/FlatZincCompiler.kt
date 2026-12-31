@@ -585,53 +585,30 @@ internal class FlatZincCompiler(
         failHere("solve objective `$name` is not a declared variable")
     }
 
-    internal fun synthesizeOutputItems(): List<OutputItem> {
-        val items = ArrayList<OutputItem>()
+    private fun synthesizeOutputItems(): List<OutputItem> = buildList {
         for (decl in model.varDecls) {
-            val asArray = decl.annotations.firstOrNull { it.name == "output_array" }
-            val asVar = decl.annotations.firstOrNull { it.name == "output_var" }
-            when {
-                asArray != null -> {
-                    items += OutputItem.Literal("${decl.name} = ")
-                    items += OutputItem.ShowArray(decl.name)
-                    items += OutputItem.Literal(";\n")
-                }
-
-                asVar != null -> {
-                    items += OutputItem.Literal("${decl.name} = ")
-                    items += OutputItem.ShowVar(decl.name)
-                    items += OutputItem.Literal(";\n")
-                }
+            val item = when {
+                decl.annotations.any { it.name == "output_array" } -> OutputItem.ShowArray(decl.name)
+                decl.annotations.any { it.name == "output_var" } -> OutputItem.ShowVar(decl.name)
+                else -> continue
             }
+            add(OutputItem.Literal("${decl.name} = "))
+            add(item)
+            add(OutputItem.Literal(";\n"))
         }
-        return items
     }
 
-    internal fun compileOutput(items: List<FznExpr>): List<OutputItem> = items.map { compileOutputItem(it) }
-
-    internal fun compileOutputItem(e: FznExpr): OutputItem = when (e) {
-        is FznExpr.StringLit -> OutputItem.Literal(e.value)
-
-        is FznExpr.AnnCall -> when (e.name) {
-            "show" -> {
-                val arg = e.args.firstOrNull() ?: failHere("show() needs an argument")
-                when (arg) {
-                    is FznExpr.Ident -> {
-                        if (arg.name in arrays) {
-                            OutputItem.ShowArray(arg.name)
-                        } else {
-                            OutputItem.ShowVar(arg.name)
-                        }
-                    }
-
-                    else -> unsupportedHere("show(): unsupported argument shape")
-                }
+    private fun compileOutput(items: List<FznExpr>): List<OutputItem> = items.map { item ->
+        when (item) {
+            is FznExpr.StringLit -> OutputItem.Literal(item.value)
+            is FznExpr.AnnCall -> {
+                if (item.name != "show") unsupportedHere("output: unsupported function call `${item.name}`")
+                val arg = item.args.firstOrNull() ?: failHere("show() needs an argument")
+                if (arg !is FznExpr.Ident) unsupportedHere("show(): unsupported argument shape")
+                if (arg.name in arrays) OutputItem.ShowArray(arg.name) else OutputItem.ShowVar(arg.name)
             }
-
-            else -> unsupportedHere("output: unsupported function call `${e.name}`")
+            else -> unsupportedHere("unsupported output item: ${item::class.simpleName}")
         }
-
-        else -> unsupportedHere("unsupported output item: ${e::class.simpleName}")
     }
 
     // Position of the declaration or constraint being compiled, so semantic errors report their origin.

@@ -31,7 +31,7 @@ import com.eignex.klause.cli.stats.searchStatPairs
 import com.eignex.klause.cli.stats.timeStatPairs
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.formats.flatzinc.FlatZincProgram
+import com.eignex.klause.formats.flatzinc.FlatZincSolutionWriter
 import com.eignex.klause.formats.flatzinc.OznApplier
 import com.eignex.klause.formats.flatzinc.SolveDirective
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
@@ -39,11 +39,9 @@ import com.eignex.klause.formats.flatzinc.linearObjective
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.formats.flatzinc.prepareSourceExecution
 import com.eignex.klause.formats.flatzinc.sourceAttachment
-import com.eignex.klause.formats.flatzinc.writeFlatZincSolution
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
-import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.stats.SolveStats
 import com.eignex.util.io.useSource
@@ -74,85 +72,22 @@ internal object MiniZincMode : CliMode {
             }
             val applier = mzn.oznPath?.let { OznApplier(readInputText(it)) }
             context.clock.sourceRead()
-            val original = program.sourceProgram
-            sourceSemantics = original.semantics
-            floatSource = original.floatVarsByName.isNotEmpty()
+            sourceSemantics = program.semantics
+            floatSource = program.floatVarsByName.isNotEmpty()
             cliLogger(context.options.verbose, context.diagnostic, context.commentPrefix).v {
-                "parsed $path: bools=${original.problem.numBoolVars} ints=${original.problem.numIntVars} " +
-                    "factors=${original.problem.numFactors}"
+                "parsed $path: bools=${program.problem.numBoolVars} ints=${program.problem.numIntVars} " +
+                    "factors=${program.problem.numFactors}"
             }
-            val render: (Sample) -> String = { sample ->
-                val text = applier?.render(original, sample, mzn.outputObjective)
-                    ?: writeFlatZincSolution(original, sample, mzn.outputObjective)
-                if (mzn.completeAssignment) withCompleteAssignment(original, text) {
-                    writeFlatZincSolution(original.copy(outputItems = null), sample, true)
-                } else text
-            }
-
-            val objective = original.linearObjective()
-            val maximize = original.solve is SolveDirective.Maximize
+            val writer = FlatZincSolutionWriter(program, applier, mzn.outputObjective, mzn.completeAssignment)
+            val objective = program.linearObjective()
+            val maximize = program.solve is SolveDirective.Maximize
             val sourceObjective = if (maximize) objective?.negated() else objective
             val (invocation, lpStats) = context.routeSource(
                 prepare = program::prepareSourceExecution,
             ) { stop ->
                 context.sourceRequest(program.sourceAttachment(), stop, sourceObjective, maximize)
             }
-            return preparedSourceSolvable(invocation, render, { assignment ->
-                val text = applier?.render(original, assignment, mzn.outputObjective)
-                    ?: writeFlatZincSolution(original, assignment, mzn.outputObjective)
-                if (mzn.completeAssignment) withCompleteAssignment(original, text) {
-                    writeFlatZincSolution(original.copy(outputItems = null), assignment, true)
-                } else text
-            }, lpStats)
-        }
-
-        private fun withCompleteAssignment(
-            program: FlatZincProgram,
-            rendered: String,
-            renderPoint: () -> String,
-        ): String {
-            val count = program.boolVarsByName.size.toLong() + program.intVarsByName.size
-            val decline = when {
-                program.floatVarsByName.isNotEmpty() || program.setVarsByName.isNotEmpty() ->
-                    "integer and Boolean coordinates required"
-                count > 65_536 -> "coordinate limit"
-                (program.boolVarsByName.keys.asSequence() + program.intVarsByName.keys.asSequence())
-                    .sumOf { it.length.toLong() } > 4 * 1024 * 1024 -> "name limit"
-                else -> null
-            }
-            val separator = "----------\n"
-            fun unavailable(reason: String): String =
-                rendered.removeSuffix(separator) + "% klause-assignment-unavailable: $reason\n" + separator
-
-            if (decline != null) return unavailable(decline)
-            val point = renderPoint()
-            val pointEnd = if (point.endsWith(separator)) point.length - separator.length else point.length
-            val prefix = "% klause-assignment: "
-            var encodedSize = 100L
-            forEachAssignmentLine(point, pointEnd) { start, end ->
-                encodedSize += end - start + prefix.length.toLong() + 1
-                if (encodedSize > 8 * 1024 * 1024) return unavailable("text limit")
-            }
-            val outputEnd = if (rendered.endsWith(separator)) rendered.length - separator.length else rendered.length
-            return buildString((outputEnd + encodedSize).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()) {
-                appendRange(rendered, 0, outputEnd)
-                append("% klause-assignment-begin: flatzinc-integer-v1\n")
-                forEachAssignmentLine(point, pointEnd) { start, end ->
-                    append(prefix).appendRange(point, start, end).append('\n')
-                }
-                append("% klause-assignment-end\n")
-                append(separator)
-            }
-        }
-
-        private inline fun forEachAssignmentLine(text: String, end: Int, visit: (Int, Int) -> Unit) {
-            var start = 0
-            for (i in 0 until end) {
-                if (text[i] != '\n' && text[i] != '\r') continue
-                if (i > start) visit(start, i)
-                start = i + 1
-            }
-            if (start < end) visit(start, end)
+            return preparedSourceSolvable(invocation, writer::render, writer::render, lpStats)
         }
 
         override fun output(context: RunContext): OutputProtocol =

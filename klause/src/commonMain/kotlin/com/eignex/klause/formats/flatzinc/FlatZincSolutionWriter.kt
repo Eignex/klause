@@ -1,7 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.arithmetic.polynomial.narrowToNearestDoubles
-import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
@@ -14,7 +14,7 @@ import com.eignex.klause.util.numeric.nearestDouble
 
 /** Render one solved sample in FlatZinc output format. */
 fun writeFlatZincSolution(program: FlatZincProgram, sample: Sample, outputObjective: Boolean = false): String =
-    writeFlatZincSolution(program.forSample(sample), FlatZincValues(sample), outputObjective)
+    FlatZincValues(program, sample).render(outputObjective)
 
 /** Render an open-theory witness in the FlatZinc solution protocol. */
 fun writeFlatZincSolution(
@@ -28,197 +28,227 @@ internal fun writeFlatZincSolution(
     assignment: OpenTheoryAssignment,
     outputObjective: Boolean,
     narrowing: ExecutionControl,
-): String = writeFlatZincSolution(program, FlatZincValues(assignment, narrowing), outputObjective)
+): String = FlatZincValues(program, assignment, narrowing).render(outputObjective)
 
-internal class FlatZincValues private constructor(
-    val boolValue: (Int) -> Boolean,
-    val intValue: (Int) -> String,
-    private val approximateRealValue: (Int) -> Double,
-    val exactRealValue: (Int) -> String?,
-    private val displayed: DisplayedReals,
+@InternalKlauseApi
+class FlatZincSolutionWriter(
+    private val program: FlatZincProgram,
+    private val applier: OznApplier?,
+    private val outputObjective: Boolean,
+    private val completeAssignment: Boolean,
 ) {
-    private constructor(sample: Sample, displayed: DisplayedReals) : this(
-        { sample.boolValue(it) },
-        { sample.exactIntValue(it).toString() },
-        { sample.approximateRealValue(it) },
-        { id ->
-            sample.exactReals?.get(id)?.toString() ?: sample.algebraicReals?.get(id)?.let { value ->
-                value.toExactString()
-            }
-        },
-        displayed,
-    )
+    fun render(sample: Sample): String =
+        FlatZincValues(program, sample).render(outputObjective, applier, completeAssignment)
 
-    constructor(sample: Sample, narrowing: ExecutionControl = publicationNarrowing()) : this(
-        sample,
-        DisplayedReals(narrowing) { id -> sample.algebraicReals?.get(id)?.takeIf { sample.exactReals == null } },
-    )
+    fun render(assignment: OpenTheoryAssignment): String =
+        FlatZincValues(program, assignment).render(outputObjective, applier, completeAssignment)
+}
 
-    constructor(assignment: OpenTheoryAssignment, narrowing: ExecutionControl = publicationNarrowing()) : this(
-        assignment::boolValue,
-        assignment::intValue,
-        approximateRealValue = { id ->
-            if (assignment is OpenTheoryAssignment.Sampled) assignment.sample.approximateRealValue(id)
-            else exactRational(assignment.realValue(id)).toDouble()
-        },
-        exactRealValue = { id ->
-            val sample = (assignment as? OpenTheoryAssignment.Sampled)?.sample
-            val exactReals = sample?.exactReals
-            when {
-                sample == null -> assignment.realValue(id)
-                exactReals != null -> exactReals[id].toString()
-                sample.algebraicReals != null || sample.symbolicReals != null -> assignment.realValue(id)
-                else -> null
-            }
-        },
-        displayed = DisplayedReals(narrowing) { id ->
-            if (assignment is OpenTheoryAssignment.Sampled && assignment.sample.exactReals != null) null
-            else assignment.algebraicRealValue(id)
-        },
-    )
+internal class FlatZincValues(
+    val program: FlatZincProgram,
+    val point: OpenTheoryAssignment,
+    private val narrowing: ExecutionControl = publicationNarrowing(),
+    private val finite: Boolean = false,
+) {
+    constructor(program: FlatZincProgram, sample: Sample) :
+        this(program.forSample(sample), OpenTheoryAssignment.Sampled(sample), finite = true)
 
+    private val sample = (point as? OpenTheoryAssignment.Sampled)?.sample
+    val objective = objectiveColumn(program.solve)
     private val printed = HashSet<Int>()
-    private var published: DoubleArray? = null
+    private val narrowed = HashMap<Int, AlgebraicReal>()
+    private val published = program.publishedReals(point::boolValue, point::intValue, ::nearest, publicationNarrowing())
 
-    fun checked(program: FlatZincProgram): FlatZincValues = apply {
-        published = program.publishedReals(boolValue, intValue, ::nearest, publicationNarrowing())
+    // Only the open renderer carries symbolic coordinates. A rational sample takes priority in either renderer.
+    private fun exactValue(id: Int): String? = when {
+        sample == null -> point.realValue(id)
+        sample.exactReals != null -> checkNotNull(sample.exactReals)[id].toString()
+        finite -> sample.algebraicReals?.get(id)?.toExactString()
+        sample.algebraicReals != null || sample.symbolicReals != null -> point.realValue(id)
+        else -> null
     }
 
-    // An algebraic coordinate narrows to its nearest binary64 value; one past binary64 prints as the largest
-    // finite value of its sign, which rounding notes.
+    // All displayed algebraic coordinates share the solution's private narrowing allowance.
+    private fun root(id: Int): AlgebraicReal? {
+        if (sample?.exactReals != null) return null
+        narrowed[id]?.let { return it }
+        val value = if (finite) sample?.algebraicReals?.get(id) else point.algebraicRealValue(id)
+        return value?.let { narrowToNearestDoubles(listOf(it), narrowing).single() }?.also { narrowed[id] = it }
+    }
+
+    private fun nearest(id: Int): Double = root(id)?.approximateDouble ?: sample?.approximateRealValue(id)
+        ?: exactRational(point.realValue(id)).toDouble()
+
     fun realValue(id: Int): Double {
         printed += id
         val value = published?.get(id) ?: nearest(id)
         return if (value.isInfinite()) (if (value > 0) Double.MAX_VALUE else -Double.MAX_VALUE) else value
     }
 
-    // Why a printed realValue is not the coordinate's nearest binary64 value, or null when it is.
-    fun rounding(id: Int): String? = when {
+    private fun rounding(id: Int): String? = when {
         id !in printed -> null
         published?.get(id)?.let { it != nearest(id) } == true -> "tolerance"
-        displayed.undetermined(id) -> "undetermined"
+        root(id)?.let { it.nearestDouble == null } == true -> "undetermined"
         nearest(id).isInfinite() -> "overflow"
         else -> null
     }
 
-    private fun nearest(id: Int): Double = displayed.value(id) ?: approximateRealValue(id)
-
-    fun floatValue(b: FloatCoordinate): Double =
-        realValue(b.varId)
-
     fun members(layout: SetVarLayout): List<Int> =
-        layout.elements.filterIndexed { i, _ -> boolValue(layout.indicatorBoolIds[i]) }
-}
+        layout.elements.filterIndexed { i, _ -> point.boolValue(layout.indicatorBoolIds[i]) }
 
-// Algebraic coordinates narrowed on first display, all under one private allowance for the solution.
-private class DisplayedReals(private val narrowing: ExecutionControl, private val algebraic: (Int) -> AlgebraicReal?) {
-    private val narrowed = HashMap<Int, AlgebraicReal>()
-
-    private fun root(id: Int): AlgebraicReal? = narrowed[id] ?: algebraic(id)?.let { value ->
-        narrowToNearestDoubles(listOf(value), narrowing).single().also { narrowed[id] = it }
+    fun render(
+        outputObjective: Boolean,
+        applier: OznApplier? = null,
+        completeAssignment: Boolean = false,
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): String = buildString {
+        if (applier == null) {
+            append(header())
+            val items = program.outputItems
+            if (items == null) assignments { append(it) }
+            else for (item in items) {
+                when (item) {
+                    is OutputItem.Literal -> append(item.text)
+                    is OutputItem.ShowVar -> append(scalar(item.name))
+                    is OutputItem.ShowArray -> appendArray(item.name)
+                }
+            }
+        } else {
+            append(applier.evaluate(this@FlatZincValues, cancellation))
+        }
+        if (outputObjective) append(objectiveLine())
+        appendCoordinates()
+        // The OZN objective comment does not mark a coordinate as printed in the model output.
+        if (applier != null && objective != null) insert(0, header())
+        if (completeAssignment) appendAssignment()
+        append("----------\n")
     }
 
-    fun value(id: Int): Double? = root(id)?.approximateDouble
-
-    fun undetermined(id: Int): Boolean = root(id)?.let { it.nearestDouble == null } == true
-}
-
-private fun writeFlatZincSolution(program: FlatZincProgram, sample: FlatZincValues, outputObjective: Boolean): String {
-    sample.checked(program)
-    val sb = StringBuilder(writeFlatZincObjective(program, sample))
-    val items = program.outputItems
-    if (items != null) {
-        for (item in items) {
-            when (item) {
-                is OutputItem.Literal -> sb.append(item.text)
-                is OutputItem.ShowVar -> sb.append(renderScalar(program, sample, item.name))
-                is OutputItem.ShowArray -> sb.append(renderArray(program, sample, item.name))
+    private fun header(): String {
+        val column = objective ?: return ""
+        val value = when (column.kind) {
+            SolveDirective.ObjKind.Bool -> if (point.boolValue(column.varId)) "1" else "0"
+            SolveDirective.ObjKind.Int -> point.intValue(column.varId)
+            SolveDirective.ObjKind.Float -> {
+                val exact = program.semantics.effective.feasibilityTolerance?.isExact != false
+                exactValue(column.varId)?.takeIf { exact } ?: objectiveValue(column)
             }
         }
-    } else {
-        // Skip internal set-indicator bools in fallback output.
-        val setIndicatorBools = program.setVarsByName.values.flatMap { it.indicatorBoolIds.toList() }.toSet()
+        return "% objective=$value\n"
+    }
+
+    private fun objectiveLine() = objective?.let { "_objective = ${objectiveValue(it)};\n" }.orEmpty()
+
+    private fun objectiveValue(column: ObjectiveColumn): String = when (column.kind) {
+        SolveDirective.ObjKind.Bool -> point.boolValue(column.varId).toString()
+        SolveDirective.ObjKind.Int -> point.intValue(column.varId)
+        SolveDirective.ObjKind.Float -> realValue(column.varId).toString()
+    }
+
+    private inline fun assignments(exact: Boolean = false, emit: (String) -> Unit) {
+        val indicators = if (exact || program.setVarsByName.isEmpty()) emptySet<Int>() else buildSet {
+            for (layout in program.setVarsByName.values) for (id in layout.indicatorBoolIds) add(id)
+        }
         for ((name, id) in program.boolVarsByName) {
-            if (id in setIndicatorBools) continue
-            sb.append("$name = ${sample.boolValue(id)};\n")
+            if (id !in indicators) emit("$name = ${point.boolValue(id)};\n")
         }
         for ((name, id) in program.intVarsByName) {
-            if (program.floatVarsByName.containsKey(name)) continue
-            sb.append("$name = ${sample.intValue(id)};\n")
+            if (name !in program.floatVarsByName) emit("$name = ${point.intValue(id)};\n")
         }
-        for ((name, b) in program.floatVarsByName) {
-            sb.append("$name = ${sample.floatValue(b)};\n")
+        for ((name, coordinate) in program.floatVarsByName) {
+            val id = coordinate.varId
+            emit("$name = ${if (exact) exactValue(id) else realValue(id)};\n")
         }
-        for ((name, layout) in program.setVarsByName) {
-            sb.append("$name = ${renderSet(sample, layout)};\n")
-        }
+        if (!exact) for ((name, layout) in program.setVarsByName) emit("$name = ${renderSet(layout)};\n")
     }
-    if (outputObjective) {
-        sb.append(writeFlatZincObjectiveValue(program, sample))
-    }
-    sb.append(writeFlatZincExactCoordinates(program, sample))
-    sb.append("----------\n")
-    return sb.toString()
-}
 
-internal fun writeFlatZincExactCoordinates(
-    program: FlatZincProgram,
-    sample: FlatZincValues,
-): String {
-    val sb = StringBuilder()
-    if (program.floatVarsByName.isNotEmpty()) {
-        sb.append("% klause-float-semantics: flatzinc-binary64\n")
-        for ((name, b) in program.floatVarsByName.entries.sortedBy { it.key }) {
-            val representation = program.floatRepresentations[name]
-            val kind = "exact"
-            sb.append("% klause-float-component: $name = $kind")
-            representation?.let { sb.append(" component=${it.component}") }
-            sb.append('\n')
-            sample.rounding(b.varId)?.let { sb.append("% klause-float-rounding: $name = $it\n") }
+    private fun StringBuilder.appendCoordinates() {
+        val floats = program.floatVarsByName
+        if (floats.isEmpty()) return
+        append("% klause-float-semantics: flatzinc-binary64\n")
+        for ((name, b) in floats.entries.sortedBy { it.key }) {
+            append("% klause-float-component: $name = exact")
+            program.floatRepresentations[name]?.let { append(" component=${it.component}") }
+            append('\n')
+            rounding(b.varId)?.let { append("% klause-float-rounding: $name = $it\n") }
+        }
+        if (floats.values.any { exactValue(it.varId) == null }) return
+        assignments(exact = true) { append("% klause-exact: ").append(it) }
+        objective?.let {
+            val value = if (it.kind == SolveDirective.ObjKind.Float) exactValue(it.varId) else objectiveValue(it)
+            append("% klause-exact: _objective = $value;\n")
         }
     }
-    if (program.floatVarsByName.isNotEmpty() &&
-        program.floatVarsByName.values.all { sample.exactRealValue(it.varId) != null }
-    ) {
-        val prefix = "klause-exact"
-        for ((name, id) in program.boolVarsByName) {
-            sb.append("% $prefix: $name = ${sample.boolValue(id)};\n")
+
+    private fun StringBuilder.appendAssignment() {
+        val start = length
+        fun unavailable(reason: String) {
+            setLength(start)
+            append("% klause-assignment-unavailable: $reason\n")
         }
-        for ((name, id) in program.intVarsByName) {
-            if (name !in program.floatVarsByName) {
-                sb.append("% $prefix: $name = ${sample.intValue(id)};\n")
+        val bools = program.boolVarsByName.keys
+        val ints = program.intVarsByName.keys
+        if (program.floatVarsByName.isNotEmpty() || program.setVarsByName.isNotEmpty()) {
+            return unavailable("integer and Boolean coordinates required")
+        }
+        if (bools.size.toLong() + ints.size > 65_536) return unavailable("coordinate limit")
+        if ((bools.asSequence() + ints.asSequence()).sumOf { it.length.toLong() } > 4 * 1024 * 1024) {
+            return unavailable("name limit")
+        }
+        append("% klause-assignment-begin: flatzinc-integer-v1\n")
+        val prefix = "% klause-assignment: "
+        var encodedSize = 100L
+        fun appendLines(text: String): Boolean {
+            var from = 0
+            for (i in text.indices) {
+                if (text[i] != '\n' && text[i] != '\r') continue
+                if (i > from) {
+                    encodedSize += prefix.length.toLong() + (i - from) + 1
+                    if (encodedSize > 8 * 1024 * 1024) return false
+                    append(prefix).appendRange(text, from, i).append('\n')
+                }
+                from = i + 1
+            }
+            return true
+        }
+        if (!appendLines(header())) return unavailable("text limit")
+        assignments { if (!appendLines(it)) return unavailable("text limit") }
+        if (!appendLines(objectiveLine())) return unavailable("text limit")
+        append("% klause-assignment-end\n")
+    }
+
+    private fun scalar(name: String): String {
+        program.setVarsByName[name]?.let { return renderSet(it) }
+        program.boolVarsByName[name]?.let { return point.boolValue(it).toString() }
+        program.floatVarsByName[name]?.let { return realValue(it.varId).toString() }
+        program.intVarsByName[name]?.let { return point.intValue(it) }
+        throw IllegalArgumentException("output: unknown var `$name`")
+    }
+
+    private fun renderSet(layout: SetVarLayout): String = members(layout).joinToString(", ", "{", "}")
+
+    private fun StringBuilder.appendArray(name: String) {
+        val array = program.arraysByName[name] ?: throw IllegalArgumentException("output: unknown array `$name`")
+        append('[')
+        when (array) {
+            is FlatZincArray.BoolParam -> array.values.joinTo(this)
+            is FlatZincArray.IntParam -> array.values.joinTo(this)
+            is FlatZincArray.FloatParam -> array.values.joinTo(this)
+            is FlatZincArray.IntSetParam -> array.values.joinTo(this) { it.render() }
+            is FlatZincArray.SetVars -> array.layouts.joinTo(this) { renderSet(it) }
+            is FlatZincArray.Vars -> for ((i, id) in array.varIds.withIndex()) {
+                if (i > 0) append(", ")
+                when (array.elementKind) {
+                    FlatZincArray.Vars.ElementKind.Bool -> append(point.boolValue(id))
+                    FlatZincArray.Vars.ElementKind.Int -> append(point.intValue(id))
+                    FlatZincArray.Vars.ElementKind.Float ->
+                        append(realValue(requireNotNull(array.floatCoordinates)[i].varId))
+                }
             }
         }
-        for ((name, b) in program.floatVarsByName) {
-            val value = sample.exactRealValue(b.varId)
-            sb.append("% $prefix: $name = $value;\n")
-        }
-        objectiveColumn(program.solve)?.let { objective ->
-            val value = when (objective.kind) {
-                SolveDirective.ObjKind.Float -> sample.exactRealValue(objective.varId)
-                else -> renderObjective(sample, objective)
-            }
-            sb.append("% $prefix: _objective = $value;\n")
-        }
+        append(']')
     }
-    return sb.toString()
 }
-
-internal fun writeFlatZincObjective(program: FlatZincProgram, sample: FlatZincValues): String {
-    val objective = objectiveColumn(program.solve) ?: return ""
-    val value = when (objective.kind) {
-        SolveDirective.ObjKind.Bool -> if (sample.boolValue(objective.varId)) "1" else "0"
-        SolveDirective.ObjKind.Int -> sample.intValue(objective.varId)
-        SolveDirective.ObjKind.Float -> {
-            val exact = program.semantics.effective.feasibilityTolerance?.isExact != false
-            sample.exactRealValue(objective.varId)?.takeIf { exact } ?: renderObjective(sample, objective)
-        }
-    }
-    return "% objective=$value\n"
-}
-
-internal fun writeFlatZincObjectiveValue(program: FlatZincProgram, sample: FlatZincValues): String =
-    objectiveColumn(program.solve)?.let { "_objective = ${renderObjective(sample, it)};\n" }.orEmpty()
 
 internal class ObjectiveColumn(val varId: Int, val kind: SolveDirective.ObjKind)
 
@@ -226,57 +256,4 @@ internal fun objectiveColumn(solve: SolveDirective): ObjectiveColumn? = when (so
     is SolveDirective.Minimize -> ObjectiveColumn(solve.varId, solve.kind)
     is SolveDirective.Maximize -> ObjectiveColumn(solve.varId, solve.kind)
     SolveDirective.Satisfy -> null
-}
-
-private fun renderObjective(sample: FlatZincValues, objective: ObjectiveColumn): String = when (objective.kind) {
-    SolveDirective.ObjKind.Bool -> sample.boolValue(objective.varId).toString()
-    SolveDirective.ObjKind.Int -> sample.intValue(objective.varId)
-    SolveDirective.ObjKind.Float -> sample.realValue(objective.varId).toString()
-}
-
-private fun renderScalar(program: FlatZincProgram, sample: FlatZincValues, name: String): String {
-    program.setVarsByName[name]?.let { return renderSet(sample, it) }
-    program.boolVarsByName[name]?.let { return sample.boolValue(it).toString() }
-    program.floatVarsByName[name]?.let { b -> return sample.floatValue(b).toString() }
-    program.intVarsByName[name]?.let { return sample.intValue(it) }
-    throw IllegalArgumentException("output: unknown var `$name`")
-}
-
-// Reconstruct MiniZinc set output `{a, b, c}` from indicator bools.
-private fun renderSet(sample: FlatZincValues, layout: SetVarLayout): String =
-    sample.members(layout).joinToString(", ", "{", "}")
-
-private fun renderArray(program: FlatZincProgram, sample: FlatZincValues, name: String): String {
-    val arr = program.arraysByName[name]
-        ?: throw IllegalArgumentException("output: unknown array `$name`")
-    val sb = StringBuilder("[")
-    when (arr) {
-        is FlatZincArray.BoolParam -> arr.values.joinTo(sb, ", ") { it.toString() }
-
-        is FlatZincArray.IntParam -> arr.values.joinTo(sb, ", ") { it.toString() }
-
-        is FlatZincArray.FloatParam -> arr.values.joinTo(sb, ", ") { it.toString() }
-
-        is FlatZincArray.IntSetParam -> arr.values.joinTo(sb, ", ") { it.render() }
-
-        is FlatZincArray.SetVars -> arr.layouts.joinTo(sb, ", ") { renderSet(sample, it) }
-
-        is FlatZincArray.Vars -> {
-            for (i in arr.varIds.indices) {
-                if (i > 0) sb.append(", ")
-                when (arr.elementKind) {
-                    FlatZincArray.Vars.ElementKind.Bool -> sb.append(sample.boolValue(arr.varIds[i]))
-
-                    FlatZincArray.Vars.ElementKind.Int -> sb.append(sample.intValue(arr.varIds[i]))
-
-                    FlatZincArray.Vars.ElementKind.Float -> {
-                        val b = requireNotNull(arr.floatCoordinates)[i]
-                        sb.append(sample.floatValue(b))
-                    }
-                }
-            }
-        }
-    }
-    sb.append("]")
-    return sb.toString()
 }
