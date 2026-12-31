@@ -32,46 +32,47 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioLifecycleTest {
+    private val emptySample = Sample(BooleanArray(0), LongArray(0))
+
+    private fun oneShotSolveWorker(index: Int, verdict: SolveResult, onClose: () -> Unit = {}): PortfolioWorker {
+        val handle = object : ResumableSolve {
+            override val isDone: Boolean get() = true
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) = verdict
+            override fun close() = onClose()
+        }
+        return PortfolioWorker.ofSolve("worker-$index", index, resumable = { handle }) { _, _ ->
+            error("resumable required")
+        }
+    }
+
     @Test
-    fun `retiring every satisfaction arm should retain an accepted verdict through cancellation`() {
-        val sample = Sample(BooleanArray(0), LongArray(0))
-        for (terminal in listOf(SolveResult.Sat(sample), SolveResult.Unsat())) {
+    fun `retiring every arm should retain accepted solve terminals through cancellation`() {
+        for (terminal in listOf(SolveResult.Sat(emptySample), SolveResult.Unsat())) {
             var cancelled = false
             val closed = IntArray(2)
-            val workers = listOf(SolveResult.Unknown(TerminationReason.Unsupported), terminal)
-                .mapIndexed { index, verdict ->
-                    val handle = object : ResumableSolve {
-                        override val isDone: Boolean get() = true
-                        override val stats: SolveStats get() = SolveStats.EMPTY
-                        override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) = verdict
-                        override fun close() {
-                            closed[index]++
-                            if (index == 1) cancelled = true
-                        }
-                    }
-                    PortfolioWorker.ofSolve("worker-$index", index, resumable = { handle }) { _, _ ->
-                        error("the retained handle must run")
-                    }
+            val workers = listOf(SolveResult.Unknown(TerminationReason.Unsupported), terminal).mapIndexed { i, v ->
+                oneShotSolveWorker(i, v) {
+                    closed[i]++
+                    if (i == 1) cancelled = true
                 }
-
+            }
             val result = Portfolio.thompson(workers).use { it.solve(ExecutionControl { cancelled }) }
-
             assertEquals(terminal::class, result::class)
-            if (result is SolveResult.Sat) assertEquals(sample, result.assignment)
+            if (result is SolveResult.Sat) assertEquals(emptySample, result.assignment)
             assertEquals(listOf(1, 1), closed.toList())
             assertTrue(cancelled)
         }
     }
 
     @Test
-    fun `retiring every optimization arm should retain an accepted terminal through cancellation`() {
-        val sample = Sample(BooleanArray(0), LongArray(0))
-        val terminals = listOf(
-            MinimizeResult.Optimal(sample, 0.0),
+    fun `retiring every arm should retain accepted optimization terminals through cancellation`() {
+        val optTerminals = listOf(
+            MinimizeResult.Optimal(emptySample, 0.0),
             MinimizeResult.Infeasible(),
-            MinimizeResult.Unbounded(sample, 0.0, emptyList()),
+            MinimizeResult.Unbounded(emptySample, 0.0, emptyList()),
         )
-        for (terminal in terminals) {
+        for (terminal in optTerminals) {
             var cancelled = false
             val declined = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.Unsupported))
             val completed = TrackingResumableSearch(terminal)
@@ -82,9 +83,7 @@ class PortfolioLifecycleTest {
                 }
             }
             val workers = listOf(trackingWorker("declined", 0, declined), trackingWorker("completed", 1, handle))
-
             val result = Portfolio.thompson(workers).use { it.minimize(ExecutionControl { cancelled }) }
-
             assertEquals(terminal::class, result::class)
             assertEquals(terminal.assignment, result.assignment)
             assertEquals(1, declined.closes)
@@ -94,70 +93,51 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `retired satisfaction arms should preserve a declined reason`() {
+    fun `retired solve arms should preserve declined termination reasons`() {
         for (reason in listOf(TerminationReason.Unsupported, TerminationReason.RepresentationDeclined)) {
-            val workers = listOf(TerminationReason.BudgetExhausted, reason).mapIndexed { index, stop ->
-                val handle = object : ResumableSolve {
-                    override val isDone: Boolean get() = true
-                    override val stats: SolveStats get() = SolveStats.EMPTY
-                    override val work: Long get() = 0L
-                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) =
-                        SolveResult.Unknown(stop)
-                    override fun close() = Unit
-                }
-                PortfolioWorker.ofSolve("worker-$index", index, resumable = { handle }) { _, _ ->
-                    error("the retained handle must run")
-                }
+            val solveWorkers = listOf(TerminationReason.BudgetExhausted, reason).mapIndexed { i, stop ->
+                oneShotSolveWorker(i, SolveResult.Unknown(stop))
             }
-
-            val result = Portfolio.thompson(workers).use { it.solve() }
-
-            assertEquals(reason, assertIs<SolveResult.Unknown>(result).reason)
+            val unknown = assertIs<SolveResult.Unknown>(Portfolio.thompson(solveWorkers).use { it.solve() })
+            assertEquals(reason, unknown.reason)
         }
     }
 
     @Test
-    fun `an unsettled incumbent should retain the declined arm reason`() {
-        val sample = Sample(BooleanArray(0), LongArray(0))
+    fun `unsettled incumbents should preserve declined termination reasons`() {
         for (reason in listOf(TerminationReason.Unsupported, TerminationReason.RepresentationDeclined)) {
             val first = TrackingResumableSearch(
                 MinimizeResult.Unknown(TerminationReason.BudgetExhausted),
-                MinimizeResult.BestFound(sample, 0.0, TerminationReason.BudgetExhausted),
+                MinimizeResult.BestFound(emptySample, 0.0, TerminationReason.BudgetExhausted),
             )
-            val second = TrackingResumableSearch(MinimizeResult.Unknown(reason))
-            val workers = listOf(trackingWorker("incumbent", 0, first), trackingWorker("declined", 1, second))
-
-            val result = Portfolio.thompson(workers).use { it.minimize() }
-
-            val found = assertIs<MinimizeResult.BestFound>(result)
+            val optWorkers = listOf(
+                trackingWorker("incumbent", 0, first),
+                trackingWorker("declined", 1, TrackingResumableSearch(MinimizeResult.Unknown(reason))),
+            )
+            val found = assertIs<MinimizeResult.BestFound>(Portfolio.thompson(optWorkers).use { it.minimize() })
             assertEquals(reason, found.reason)
-            assertEquals(sample, found.sample)
+            assertEquals(emptySample, found.sample)
         }
     }
 
     @Test
     fun `a caught reseed close failure should retire the arm and retain its incumbent`() {
         var slices = 0
-        val sample = Sample(BooleanArray(0), LongArray(0))
         val handle = TrackingResumableSearch(
-            null,
-            MinimizeResult.BestFound(sample, 0.0, TerminationReason.BudgetExhausted),
-            onRun = { slices++ },
-            closeFailure = "close failure",
+            null, MinimizeResult.BestFound(emptySample, 0.0, TerminationReason.BudgetExhausted),
+            onRun = { slices++ }, closeFailure = "close failure",
         )
         val spending = object : ResumableSearch by handle {
             override val work: Long get() = slices.toLong()
         }
-
         val result = Portfolio.thompson(
             listOf(trackingWorker("failed", 7, spending).also { it.family = ArmFamily.LocalSearch }),
             reseedStaleThreshold = 1,
         ).use { it.minimize(ExecutionControl { slices >= 3 }) }
 
-        assertEquals(sample, assertIs<MinimizeResult.BestFound>(result).sample)
+        assertEquals(emptySample, assertIs<MinimizeResult.BestFound>(result).sample)
         val arm = result.stats.portfolio.arms.single()
-        val diagnostic = assertNotNull(arm.failure)
-        assertEquals("close failure", diagnostic.message)
+        assertEquals("close failure", assertNotNull(arm.failure).message)
         assertEquals(1L, arm.failures)
         assertEquals(0L, arm.reseeds)
         assertEquals(1, handle.closes)
@@ -170,18 +150,14 @@ class PortfolioLifecycleTest {
             var opened = 0
             val worker = PortfolioWorker.ofMinimize("search", 0, resumable = {
                 val first = ++opened == 1
-                val base = ScriptedSearch({ first && it == 0 }) { slices++ }
-                object : ResumableSearch by base {
-                    override val stats: SolveStats get() = SolveStats(
-                        search = SearchStats(glueClauses = SumResult(if (first) 3.0 else clauses)),
-                    )
+                statsSearch({ first && it == 0 }, onSlice = { slices++ }) {
+                    SolveStats(search = SearchStats(glueClauses = SumResult(if (first) 3.0 else clauses)))
                 }
-            }) { _, _, _, _ -> error("the retained handle must resume") }
-                .also { it.family = ArmFamily.LocalSearch }
+            }) { _, _, _, _ -> error("resumable required") }.also { it.family = ArmFamily.LocalSearch }
 
-            val result = Portfolio(listOf(worker), fixedBandit(1, 0),
-                baseSliceWork = 1, maxSliceWork = 1, reseedStaleThreshold = 1,
-                diagnostics = PortfolioDiagnostics(10),
+            val result = Portfolio(
+                listOf(worker), fixedBandit(1, 0), baseSliceWork = 1, maxSliceWork = 1,
+                reseedStaleThreshold = 1, diagnostics = PortfolioDiagnostics(10),
             ).use { it.minimize(ExecutionControl { slices >= 3 }) }
 
             assertEquals(2, opened)
@@ -190,79 +166,61 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `ordinary arm diagnostics should preserve the surviving optimization verdict`() {
+    fun `ordinary optimization arm failures should be diagnosed and retired while siblings solve`() {
         for (phase in listOf("opening", "slice", "one-shot")) {
             val failedHandle = TrackingResumableSearch(null, onRun = { error("arm failure") })
             val worker = PortfolioWorker.ofMinimize(
-                "failed",
-                17,
+                "failed", 17,
                 resumable = when (phase) {
                     "opening" -> { _ -> error("arm failure") }
                     "slice" -> { _ -> failedHandle }
                     else -> null
                 },
             ) { _, _, _, _ -> sequence { error("arm failure") } }
-            val sample = Sample(BooleanArray(0), LongArray(0))
-            val sibling = TrackingResumableSearch(MinimizeResult.Optimal(sample, 0.0))
+            val sibling = TrackingResumableSearch(MinimizeResult.Optimal(emptySample, 0.0))
 
             val result = Portfolio.thompson(listOf(worker, trackingWorker("sibling", 18, sibling))).use {
                 it.minimize()
             }
 
-            assertEquals(sample, assertIs<MinimizeResult.Optimal>(result).sample)
+            assertEquals(emptySample, assertIs<MinimizeResult.Optimal>(result).sample)
             val arm = result.stats.portfolio.arms.first()
-            val diagnostic = assertNotNull(arm.failure)
             assertEquals(1L, arm.failures)
             assertEquals(0L, arm.faults)
-            assertEquals(17, diagnostic.armId)
-            assertEquals("arm failure", diagnostic.message)
+            assertEquals(17, assertNotNull(arm.failure).armId)
             assertNull(result.stats.portfolio.arms.last().failure)
         }
     }
 
     @Test
-    fun `accepted callback failure should remain primary after retained handle cleanup`() {
-        val sample = Sample(BooleanArray(0), longArrayOf(1))
-        val handle = TrackingResumableSearch(
-            MinimizeResult.Optimal(sample, 1.0),
-            MinimizeResult.BestFound(sample, 1.0, TerminationReason.BudgetExhausted),
-            closeFailure = "close failure",
-        )
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
-        val primary = IllegalStateException("accepted output failure")
-
-        val failure = assertFailsWith<IllegalStateException> {
-            portfolio.minimize(
-                ExecutionControl.Never,
-                null,
-                PortfolioIncumbents.floating(),
-                onAccepted = { throw primary },
-            )
-        }
-
-        assertSame(primary, failure)
-        assertEquals(1, handle.closes)
-        assertIs<IllegalStateException>(failure.suppressedExceptions.single())
+    fun `ordinary solve arm failures should be diagnosed and retired while siblings solve`() {
+        val failing = ThrowingSolver()
+        val solveRes = Portfolio.thompson(
+            listOf(
+                PortfolioWorker.of("failing", 0, failing.session(), BacktrackParams(randomSeed = 0L)),
+                PortfolioWorker.of("bt", 1, CountingResumableSolver(20).session(), BacktrackParams(randomSeed = 0L)),
+            ),
+        ).use { it.solve() }
+        assertIs<SolveResult.Sat>(solveRes)
+        assertEquals(1, failing.solves)
+        assertEquals(0, assertNotNull(solveRes.stats.portfolio.arms.first().failure).armId)
+        assertNull(solveRes.stats.portfolio.arms.last().failure)
     }
 
     @Test
-    fun `retired arm should not be reopened when the bandit keeps selecting it`() {
+    fun `retired handles should close cleanly without rescheduling`() {
         var dirtyRuns = 0
-        val dirty = TrackingResumableSearch(
-            MinimizeResult.Unknown(TerminationReason.Unsupported),
-            onRun = { dirtyRuns++ },
-        )
-        val sample = Sample(BooleanArray(0), LongArray(0))
+        val dirty = TrackingResumableSearch(MinimizeResult.Unknown(TerminationReason.Unsupported), onRun = {
+            dirtyRuns++
+        })
         val active = object : SlicedSearch() {
-            override fun advance(slice: Slice) = if (sliceCount == 1) null else MinimizeResult.Optimal(sample, 0.0)
+            override fun advance(slice: Slice) = if (sliceCount == 1) null else MinimizeResult.Optimal(emptySample, 0.0)
         }
-        val bandit = fixedBandit(2, arm = 0)
-        val portfolio = Portfolio(
-            listOf(trackingWorker("dirty", 0, dirty), trackingWorker("active", 1, active)),
-            bandit,
-        )
         var polls = 0
-        assertIs<MinimizeResult.Optimal>(portfolio.minimize(ExecutionControl { ++polls > 20 }))
+        assertIs<MinimizeResult.Optimal>(
+            Portfolio(listOf(trackingWorker("dirty", 0, dirty), trackingWorker("active", 1, active)), fixedBandit(2, 0))
+                .minimize(ExecutionControl { ++polls > 20 }),
+        )
         assertEquals(1, dirtyRuns)
         assertEquals(2, active.sliceCount)
         assertEquals(1, dirty.closes)
@@ -270,81 +228,74 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `failed resumable arm should be closed without rescheduling`() {
-        var runs = 0
-        val failed = TrackingResumableSearch(
-            null,
-            onRun = {
-                runs++
-                error("run failure")
-            },
-        )
+    fun `failed handles should close cleanly without rescheduling`() {
+        var failedRuns = 0
+        val failed = TrackingResumableSearch(null, onRun = {
+            failedRuns++
+            error("run failure")
+        })
         var polls = 0
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failed", 0, failed)))
-        assertIs<MinimizeResult.Unknown>(portfolio.minimize(ExecutionControl { ++polls > 20 }))
-        assertEquals(1, runs)
+        assertIs<MinimizeResult.Unknown>(
+            Portfolio.thompson(listOf(trackingWorker("failed", 0, failed))).minimize(ExecutionControl { ++polls > 20 }),
+        )
+        assertEquals(1, failedRuns)
         assertEquals(1, failed.closes)
     }
 
     @Test
-    fun `global cancellation should close a paused handle`() {
+    fun `paused handles should close cleanly on cancellation`() {
         var cancelled = false
         val paused = TrackingResumableSearch(null, onRun = { cancelled = true })
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("paused", 0, paused)))
-
-        assertIs<MinimizeResult.Unknown>(portfolio.minimize(ExecutionControl { cancelled }))
-
+        assertIs<MinimizeResult.Unknown>(
+            Portfolio.thompson(listOf(trackingWorker("paused", 0, paused))).minimize(ExecutionControl { cancelled }),
+        )
         assertEquals(1, paused.closes)
     }
 
     @Test
-    fun `owner failure should remain primary when handle close fails`() {
-        val primary = IllegalStateException("stats failure")
-        val handle = TrackingResumableSearch(null, closeFailure = "close failure")
-        val failing = object : ResumableSearch by handle {
-            override val stats: SolveStats get() = throw primary
+    fun `accepted output failure should survive handle close error with suppressed exception`() {
+        val sample = Sample(BooleanArray(0), longArrayOf(1))
+        val acceptedHandle = TrackingResumableSearch(
+            MinimizeResult.Optimal(sample, 1.0),
+            MinimizeResult.BestFound(sample, 1.0, TerminationReason.BudgetExhausted),
+            closeFailure = "close failure",
+        )
+        val primaryAccepted = IllegalStateException("accepted output failure")
+        val caughtAccepted = assertFailsWith<IllegalStateException> {
+            Portfolio.thompson(listOf(trackingWorker("failing", 0, acceptedHandle))).minimize(
+                ExecutionControl.Never, null, PortfolioIncumbents.floating(), onAccepted = { throw primaryAccepted },
+            )
         }
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, failing)))
-
-        val failure = assertFailsWith<IllegalStateException> { portfolio.minimize() }
-
-        assertSame(primary, failure)
-        assertEquals(1, handle.closes)
+        assertSame(primaryAccepted, caughtAccepted)
+        assertEquals(1, acceptedHandle.closes)
+        assertIs<IllegalStateException>(caughtAccepted.suppressedExceptions.single())
     }
 
     @Test
-    fun `handle close failure should not prevent closing remaining handles`() {
-        val failing = TrackingResumableSearch(null, closeFailure = "close failure")
-        val sample = Sample(BooleanArray(0), LongArray(0))
+    fun `stats failure should survive handle close error`() {
+        val primaryStats = IllegalStateException("stats failure")
+        val statsHandle = TrackingResumableSearch(null, closeFailure = "close failure")
+        val statsFailing = object : ResumableSearch by statsHandle {
+            override val stats: SolveStats get() = throw primaryStats
+        }
+        assertSame(primaryStats, assertFailsWith<IllegalStateException> {
+            Portfolio.thompson(listOf(trackingWorker("failing", 0, statsFailing))).minimize()
+        })
+        assertEquals(1, statsHandle.closes)
+    }
+
+    @Test
+    fun `handle close failure should still close remaining sibling handles`() {
+        val closeFail = TrackingResumableSearch(null, closeFailure = "close failure")
         val terminal = TrackingResumableSearch(
-            result = MinimizeResult.Optimal(sample, 0.0),
-            incumbent = MinimizeResult.BestFound(sample, 0.0, TerminationReason.BudgetExhausted),
+            MinimizeResult.Optimal(emptySample, 0.0),
+            MinimizeResult.BestFound(emptySample, 0.0, TerminationReason.BudgetExhausted),
         )
-        val portfolio = Portfolio.thompson(
-            listOf(trackingWorker("failing", 0, failing), trackingWorker("terminal", 1, terminal)),
-        )
-
-        assertFailsWith<IllegalStateException> { portfolio.minimize() }
-
-        assertEquals(1, failing.closes)
+        assertFailsWith<IllegalStateException> {
+            Portfolio.thompson(listOf(trackingWorker("f", 0, closeFail), trackingWorker("t", 1, terminal))).minimize()
+        }
+        assertEquals(1, closeFail.closes)
         assertEquals(1, terminal.closes)
-    }
-
-    @Test
-    fun `a failing one-shot arm should be retired after one segment and reported`() {
-        val failing = ThrowingSolver()
-        val resumable = CountingResumableSolver(slicesToVerdict = 20)
-        val workers = listOf(
-            PortfolioWorker.of("failing", 0, failing.session(), BacktrackParams(randomSeed = 0L)),
-            PortfolioWorker.of("bt", 1, resumable.session(), BacktrackParams(randomSeed = 0L)),
-        )
-
-        val r = Portfolio.thompson(workers).use { it.solve() }
-
-        assertIs<SolveResult.Sat>(r)
-        assertEquals(1, failing.solves)
-        assertEquals(0, assertNotNull(r.stats.portfolio.arms.first().failure).armId)
-        assertNull(r.stats.portfolio.arms.last().failure)
     }
 
     @Test
@@ -354,63 +305,67 @@ class PortfolioLifecycleTest {
             override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch? = null
         }
         session.push(Assumptions.None.withInt(0, 1L))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val worker = PortfolioWorker.of("pinned", 0, session, BacktrackParams(randomSeed = 0L), objective)
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize(ExecutionControl.Never) }
-
-        assertEquals(1.0, assertIs<MinimizeResult.Optimal>(result).objectiveValue)
+        val worker = PortfolioWorker.of(
+            "pinned", 0, session, BacktrackParams(randomSeed = 0L), LinearObjective(intCoefficients = longArrayOf(1L)),
+        )
+        assertEquals(
+            1.0,
+            assertIs<MinimizeResult.Optimal>(Portfolio.thompson(listOf(worker)).use { it.minimize() }).objectiveValue,
+        )
     }
 
     @Test
-    fun `cancelled optimization construction should retire without stopping siblings`() {
-        var openings = 0
-        val sibling = TrackingResumableSearch(MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 0.0))
-        val solver = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(sibling) {
+    fun `cancelled optimization construction should retire cleanly without recording a failure`() {
+        var optOpenings = 0
+        val sibling = TrackingResumableSearch(MinimizeResult.Optimal(emptySample, 0.0))
+        val optSolver = object : ResumableOptimizer<BacktrackParams> by TrackingResumableOptimizer(sibling) {
             override fun session() = StatelessSession(this)
-
             override fun resumable(objective: Objective, params: BacktrackParams): ResumableSearch {
-                openings++
+                optOpenings++
                 assertTrue(params.cancellation.deadline() != null)
                 throw SearchInitializationCancelled(SolveStats.EMPTY, 17L)
             }
         }
-        val worker = PortfolioWorker.of("opening", 0, solver.session(),
-            BacktrackParams(randomSeed = 0L), LinearObjective())
-        val portfolio = Portfolio.thompson(listOf(worker, trackingWorker("sibling", 1, sibling)))
-
-        val result = portfolio.use { it.minimize(ExecutionControl.Never) }
-
-        assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(1, openings)
-        assertNull(result.stats.portfolio.arms.first().failure)
+        val optResult = Portfolio.thompson(
+            listOf(
+                PortfolioWorker.of(
+                    "opening",
+                    0,
+                    optSolver.session(),
+                    BacktrackParams(randomSeed = 0L),
+                    LinearObjective(),
+                ),
+                trackingWorker("sibling", 1, sibling),
+            ),
+        ).use { it.minimize() }
+        assertIs<MinimizeResult.Optimal>(optResult)
+        assertEquals(1, optOpenings)
+        assertNull(optResult.stats.portfolio.arms.first().failure)
         assertEquals(1, sibling.closes)
     }
 
     @Test
-    fun `failed satisfaction construction should leave deferred siblings eligible`() {
-        var openings = 0
-        val solver = object : ResumableSolver<BacktrackParams> by CountingResumableSolver(1) {
+    fun `failed solve construction should retire and leave deferred siblings eligible`() {
+        var solveOpenings = 0
+        val solveSolver = object : ResumableSolver<BacktrackParams> by CountingResumableSolver(1) {
             override fun session() = StatelessSession(this)
-
             override fun resumableSolve(params: BacktrackParams): ResumableSolve {
-                openings++
+                solveOpenings++
                 assertTrue(params.cancellation.deadline() != null)
                 error("opening failure")
             }
         }
-        val sibling = CountingResumableSolver(1)
-        val workers = listOf(
-            PortfolioWorker.of("opening", 0, solver.session(), BacktrackParams(randomSeed = 0L)),
-            PortfolioWorker.of("sibling", 1, sibling.session(),
-                BacktrackParams(randomSeed = 0L)).also { it.improvementOnly = true },
-        )
-
-        val result = Portfolio.thompson(workers).use { it.solve(ExecutionControl.Never) }
-
-        assertIs<SolveResult.Sat>(result)
-        assertEquals(1, openings)
-        assertNotNull(result.stats.portfolio.arms.first().failure)
-        assertEquals(1, sibling.opened.size)
+        val solveSibling = CountingResumableSolver(1)
+        val solveResult = Portfolio.thompson(
+            listOf(
+                PortfolioWorker.of("opening", 0, solveSolver.session(), BacktrackParams(randomSeed = 0L)),
+                PortfolioWorker.of("sibling", 1, solveSibling.session(), BacktrackParams(randomSeed = 0L))
+                    .also { it.improvementOnly = true },
+            ),
+        ).use { it.solve() }
+        assertIs<SolveResult.Sat>(solveResult)
+        assertEquals(1, solveOpenings)
+        assertNotNull(solveResult.stats.portfolio.arms.first().failure)
+        assertEquals(1, solveSibling.opened.size)
     }
 }

@@ -53,6 +53,13 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioBuilderTest {
+    private val continuous = realProblem(
+        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
+        intDomains = arrayOf(IntDomain(0, 5)),
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(3.0),
+    ).bake()
+
     private fun numericalFactory(problem: BakedProblem, scenario: PortfolioScenario): FinitePortfolioFactory =
         PortfolioBuilder.factories(problem, scenario, null, null, null, null, problemProfileOf(problem, false))
             .single()
@@ -66,111 +73,110 @@ class PortfolioBuilderTest {
         }
         var reads = 0
         val recipe = BacktrackRecipe("guided") { _, onEvent ->
-            BacktrackParams(randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
+            BacktrackParams(
+                randomSeed = 0L, variableSelector = InputOrder, valueSelector = SolutionGuided(IndomainMin),
                 phaseSaving = true,
                 relaxation = LpBacktrackConfig(
                     lpPlan = LpPlan(bounding = true, rootMaxWork = 1L, rootCutHarvest = false),
                 ),
-                onEvent = onEvent)
+                onEvent = onEvent,
+            )
         }
-        val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.COP, engine = EngineMix.BACKTRACK,
-            btPool = listOf({ recipe }))
-        val factory = PortfolioBuilder.factories(problem, scenario, objective, null, null, null,
-            problemProfileOf(problem, true),
+        val scenario = PortfolioScenario(1, 1, Kind.COP, EngineMix.BACKTRACK, btPool = listOf { recipe })
+        val factory = PortfolioBuilder.factories(
+            problem, scenario, objective, null, null, null, problemProfileOf(problem, true),
             acceptedIncumbents = IncumbentSource {
                 reads++
                 canonical.current()
-            }).single()
-
+            },
+        ).single()
         val first = factory.materialize(0, 0L, null).use {
             it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).first()
         }
-
         assertTrue(reads > 0)
         assertEquals(15.0, assertIs<MinimizeResult.WithSample>(first).objective)
     }
 
     @Test
-    fun `early core admission should preserve its pool and ordinary worker admission`() {
+    fun `automatic and early core admission should preserve ordinary roster while toggling early trial`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(1, 2))
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val baseline = PortfolioBuilder.build(problem, scenario, objective)
         val early = PortfolioBuilder.build(problem, scenario.copy(earlyCoreAdmission = true), objective)
-
         (baseline + early).useAll {
             assertEquals(baseline.map { it.label }, early.map { it.label })
-            assertEquals(baseline.filter { it.label != "bt/core-guided" }.map { it.improvementOnly },
-                early.filter { it.label != "bt/core-guided" }.map { it.improvementOnly })
+            assertEquals(
+                baseline.filter { it.label != "bt/core-guided" }.map { it.improvementOnly },
+                early.filter { it.label != "bt/core-guided" }.map { it.improvementOnly },
+            )
+            assertTrue(baseline.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
+            assertTrue(baseline.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
             val ordinary = baseline.single { it.label == "bt/core-guided" }
             val candidate = early.single { it.label == "bt/core-guided" }
-            assertTrue(ordinary.improvementOnly)
-            assertFalse(candidate.improvementOnly)
+            assertTrue(ordinary.improvementOnly && !candidate.improvementOnly)
             assertTrue(ordinary.auxiliaryProof && candidate.auxiliaryProof)
             assertTrue(ordinary.retainInitialProofCoverage && candidate.retainInitialProofCoverage)
-            assertFalse(ordinary.earlyCoreTrial)
-            assertTrue(candidate.earlyCoreTrial)
+            assertTrue(!ordinary.earlyCoreTrial && candidate.earlyCoreTrial)
         }
     }
 
     @Test
-    fun `complete only selected pools should not request native heuristic views`() {
+    fun `source heuristic views should be skipped for backtrack only pools and fetched lazily for heuristic pools`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
-        for ((engine, params) in listOf(
-            FiniteEngine.BACKTRACK to emptyList(),
-            FiniteEngine.MIXED to listOf("ls=0", "bt=1"),
-        )) {
+        for ((engine, params) in listOf(FiniteEngine.BACKTRACK to emptyList(),
+            FiniteEngine.MIXED to listOf("ls=0", "bt=1"))) {
             val plan = assertIs<PortfolioPlan.Execute>(
                 FinitePipeline.planPortfolio(
-                    PortfolioPlanRequest(
-                        engine, false, 1, params, 3, 1, LpConfig.OFF, null, null,
-                    ),
+                    PortfolioPlanRequest(engine, false, 1, params, 3, 1, LpConfig.OFF, null, null),
                 ),
             )
             var views = 0
-
             val factories = PortfolioBuilder.factories(
-                problem, plan.scenario, null, null, null, null,
-                problemProfileOf(problem, false), sourceHints = {
+                problem, plan.scenario, null, null, null, null, problemProfileOf(problem, false),
+                sourceHints = {
                     views++
                     null
                 },
             )
-
-            assertTrue(factories.isNotEmpty())
-            assertTrue(factories.all { it.family == ArmFamily.Backtrack })
+            assertTrue(factories.isNotEmpty() && factories.all { it.family == ArmFamily.Backtrack })
             assertEquals(0, views)
         }
-    }
 
-    @Test
-    fun `selected heuristic pools should request their native view once`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
         for ((engine, expected) in listOf(
             EngineMix.LOCAL_SEARCH to ExecutionStrategy.LOCAL_SEARCH,
             EngineMix.ALNS to ExecutionStrategy.ALNS,
         )) {
             var views = 0
             var selected = emptySet<ExecutionStrategy>()
-            val scenario = PortfolioScenario(1, 2, Kind.CSP, engine)
-
             val factories = PortfolioBuilder.factories(
-                problem, scenario, null, null, null, null,
-                problemProfileOf(problem, false), sourceHints = { strategies ->
+                problem, PortfolioScenario(1, 2, Kind.CSP, engine), null, null, null, null,
+                problemProfileOf(problem, false), sourceHints = { s ->
                     views++
-                    selected = strategies
+                    selected = s
                     null
                 },
             )
-
             assertTrue(factories.isNotEmpty())
             assertEquals(setOf(expected), selected)
             assertEquals(1, views)
         }
+
+        var deferredViews = 0
+        val parallel = PortfolioBuilder.factories(
+            problem, PortfolioScenario.parallel(4, Kind.COP), null, null, null, null,
+            problemProfileOf(problem, true), sourceHints = {
+                deferredViews++
+                null
+            },
+        )
+        assertEquals(0, deferredViews)
+        parallel.first { it.family != ArmFamily.Backtrack }.materialize(0, 0L, null).close()
+        assertEquals(1, deferredViews)
     }
 
     @Test
-    fun `an annotated roster should give its source order initial admission and complete source authority`() {
+    fun `an annotated roster should give its source order initial admission`() {
         val annotation = SearchHints(
             listOf(
                 SearchGroup(intArrayOf(), intArrayOf(0, 1, 2)),
@@ -184,15 +190,12 @@ class PortfolioBuilderTest {
                 Circuit(intArrayOf(0, 1, 2), subcircuit = subcircuit),
                 *Array(4) { IntDomain(0, if (it == 3) 1 else 2) },
             ).bake()
-
             val workers = PortfolioBuilder.build(problem, scenario, objective)
-
             workers.useAll {
                 val generic = workers.single { it.label == "bt/annotation" }
                 assertFalse(generic.improvementOnly)
                 assertEquals(ArmFamily.Backtrack, generic.family)
-                assertTrue(generic.permitsSourceProofs)
-                assertTrue(generic.controlsObjectiveCutoff)
+                assertTrue(generic.permitsSourceProofs && generic.controlsObjectiveCutoff)
                 assertNotNull(generic.sourceBinding)
                 assertSame(workers.first().sharingInvocation, generic.sharingInvocation)
             }
@@ -200,42 +203,48 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `numerical completion should materialize finite heuristic workers without theory neighborhoods`() {
+    fun `an annotated roster should attach standby lp only on multi core`() {
+        val singleAnn = SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(0), VariableSelection.InputOrder)))
+            .toBacktrackParams(0, 1)
+        val realObj = LinearObjective(realCoefficients = doubleArrayOf(1.0))
+        val singleFactories = PortfolioBuilder.factories(
+            continuous, PortfolioScenario.sequential(Kind.COP).copy(annotationArm = singleAnn),
+            realObj, null, null, null, problemProfileOf(continuous, true),
+        )
+        val parallelFactories = PortfolioBuilder.factories(
+            continuous, PortfolioScenario.parallel(4, Kind.COP).copy(annotationArm = singleAnn),
+            realObj, null, null, null, problemProfileOf(continuous, true),
+        )
+        assertTrue(singleFactories.none { it.descriptor?.standbyForLp == true })
+        assertTrue(parallelFactories.any { it.descriptor?.standbyForLp == true })
+    }
+
+    @Test
+    fun `numerical heuristic workers should materialize exact witnesses`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
-            val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
-            val factory = numericalFactory(problem, scenario)
-            val worker = factory.materialize(0, 3L, null)
-
-            worker.use {
-                val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
-
-                assertFalse("exact-neighborhood" in worker.label)
+            val exactWorker =
+                numericalFactory(problem, PortfolioScenario(1, 1, Kind.CSP, engine)).materialize(0, 3L, null)
+            exactWorker.use {
+                val result = it.solve(ExecutionControl.Never, maxInstructions = 10_000)
+                assertFalse("exact-neighborhood" in it.label)
                 assertNotNull(assertIs<SolveResult.Sat>(result).assignment.exactReals)
             }
         }
     }
 
     @Test
-    fun `numerical heuristic worker copies should retain the configured source tolerance guarantee`() {
+    fun `numerical heuristic workers should respect tolerance checks`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.ALNS)) {
-            val scenario = PortfolioScenario(
-                cores = 1,
-                arms = 1,
-                kind = Kind.CSP,
-                engine = engine,
-                reportLsResiduals = true,
-                reportLsPhaseTimes = true,
-                toleranceCheck = { it.reals.size == 1 && it.reals[0] in 0.0..1.0 },
+            val tolerantScenario = PortfolioScenario(
+                1, 1, Kind.CSP, engine, reportLsResiduals = true, reportLsPhaseTimes = true,
+                toleranceCheck = { s -> s.reals.size == 1 && s.reals[0] in 0.0..1.0 },
             )
-            val factory = numericalFactory(problem, scenario)
-            val worker = factory.materialize(0, 3L, NodeBudget(10_000))
-
-            worker.use {
-                val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
-
-                val sample = assertIs<SolveResult.Sat>(result).assignment
+            val tolerantWorker = numericalFactory(problem, tolerantScenario).materialize(0, 3L, NodeBudget(10_000))
+            tolerantWorker.use {
+                val sample =
+                    assertIs<SolveResult.Sat>(it.solve(ExecutionControl.Never, maxInstructions = 10_000)).assignment
                 assertNull(sample.exactReals)
                 assertTrue(sample.reals.single() in 0.0..1.0)
             }
@@ -243,89 +252,43 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `an exhausted containing allowance should not admit a tolerance completion`() {
+    fun `numerical heuristic workers should honor exhausted budgets before checking tolerance`() {
         val problem = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0)).bake()
         var checks = 0
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.CSP,
-            engine = EngineMix.LOCAL_SEARCH,
-            toleranceCheck = {
-                checks++
-                true
-            },
-        )
-        val factory = numericalFactory(problem, scenario)
-        val worker = factory.materialize(0, 3L, NodeBudget(0))
-
-        worker.use {
-            val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
-
-            assertIs<SolveResult.Unknown>(result)
+        val exhausted = PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH, toleranceCheck = {
+            checks++
+            true
+        })
+        numericalFactory(problem, exhausted).materialize(0, 3L, NodeBudget(0)).use {
+            assertIs<SolveResult.Unknown>(it.solve(ExecutionControl.Never, maxInstructions = 10_000))
             assertEquals(0, checks)
         }
     }
 
     @Test
-    fun `automatic core worker should wait for sibling incumbent discovery`() {
-        val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
-        val objective = LinearObjective(longArrayOf(1, 2))
-        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
-
-        workers.useAll {
-            assertTrue(workers.single { it.label == "bt/core-guided" }.improvementOnly)
-            assertTrue(workers.any { it.family == ArmFamily.Backtrack && !it.improvementOnly })
-            assertTrue(workers.any { it.family == ArmFamily.LocalSearch && !it.improvementOnly })
-        }
-    }
-
-    @Test
-    fun `a restricted public worker should not refute its feasible containing source`() {
+    fun `restricted workers should not refute feasible sources`() {
         val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, false)))).bake()
         val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.CSP,
-            engine = EngineMix.BACKTRACK,
+            1, 1, Kind.CSP, EngineMix.BACKTRACK,
             btEdit = { it.copy(assumptions = Assumptions(bools = mapOf(0 to true))) },
         )
-        val workers = PortfolioBuilder.build(problem, scenario)
-
-        val result = Portfolio.thompson(workers).use { it.solve() }
-
-        assertIs<SolveResult.Unknown>(result)
+        assertIs<SolveResult.Unknown>(Portfolio.thompson(PortfolioBuilder.build(problem, scenario)).use { it.solve() })
     }
 
     @Test
-    fun `clause sharing should require another backtrack worker including replicas`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
+    fun `clause sharing should require peer backtrack arms`() {
+        val empty = Problem(0, 0, emptyArray(), emptyArray()).bake()
         for (cores in listOf(1, 2)) {
-            val scenario = PortfolioScenario(cores, 1, Kind.CSP, EngineMix.BACKTRACK)
-
-            val workers = PortfolioBuilder.build(problem, scenario)
-
-            workers.useAll {
-                for (worker in workers) assertEquals(cores > 1, Signal.ClauseUses in worker.signals)
-            }
+            val workers = PortfolioBuilder.build(empty, PortfolioScenario(cores, 1, Kind.CSP, EngineMix.BACKTRACK))
+            workers.useAll { for (w in workers) assertEquals(cores > 1, Signal.ClauseUses in w.signals) }
         }
     }
 
-    private val continuous = realProblem(
-        Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.GE, 2L),
-        intDomains = arrayOf(IntDomain(0, 5)),
-        realLower = doubleArrayOf(0.0),
-        realUpper = doubleArrayOf(3.0),
-    ).bake()
-
     @Test
-    fun `a disabled bounding ceiling should keep the continuous incumbent pool`() {
-        val ceilings = listOf(LpConfig.OFF, LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false)))
-
-        for (ceiling in ceilings) {
-            val scenario = PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling)
-            val workers = PortfolioBuilder.build(continuous, scenario)
-
+    fun `continuous models should omit lp arms when bounding ceiling is disabled`() {
+        for (ceiling in listOf(LpConfig.OFF, LpConfig(overrides = mapOf(LpTechnique.BOUNDING to false)))) {
+            val workers =
+                PortfolioBuilder.build(continuous, PortfolioScenario.sequential(Kind.COP).copy(lpCeiling = ceiling))
             workers.useAll {
                 assertEquals(
                     listOf("bt/satOptimized", "bt/conflictDriven"),
@@ -337,102 +300,40 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `a local-search arm over continuous columns should report certified real values`() {
-        val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = EngineMix.LOCAL_SEARCH)
-        val worker = PortfolioBuilder.build(continuous, scenario).single()
-
-        val result = worker.solve(ExecutionControl.Never, maxInstructions = 10_000)
-
-        assertNotNull(assertIs<SolveResult.Sat>(result).assignment.exactReals)
+    fun `continuous local search worker should produce exact real witness`() {
+        val lsWorker =
+            PortfolioBuilder.build(continuous, PortfolioScenario(1, 1, Kind.CSP, EngineMix.LOCAL_SEARCH)).single()
+        val lsSat = assertIs<SolveResult.Sat>(lsWorker.solve(ExecutionControl.Never, maxInstructions = 10_000))
+        assertNotNull(lsSat.assignment.exactReals)
     }
 
     @Test
-    fun `workers built without a solve request should decide a tolerant model within its tolerance`() {
-        // Exact arithmetic refutes `3 * y = 6.0000000001` over `y` in `[0, 2]`.
-        val problem = tolerantReals(
-            arrayOf(Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ,
-                6.0000000001)),
+    fun `continuous tolerant models should satisfy under local search and backtrack`() {
+        val tolerant = tolerantReals(
+            arrayOf(
+                Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 6.0000000001),
+            ),
             doubleArrayOf(0.0), doubleArrayOf(2.0),
         ).bake()
-
-        val results = listOf(EngineMix.LOCAL_SEARCH, EngineMix.BACKTRACK).associateWith { engine ->
-            val scenario = PortfolioScenario(cores = 1, arms = 1, kind = Kind.CSP, engine = engine)
-            PortfolioBuilder.build(problem, scenario).single()
+        for (engine in listOf(EngineMix.LOCAL_SEARCH, EngineMix.BACKTRACK)) {
+            val res = PortfolioBuilder.build(tolerant, PortfolioScenario(1, 1, Kind.CSP, engine)).single()
                 .use { it.solve(ExecutionControl.Never, maxInstructions = 10_000) }
+            assertIs<SolveResult.Sat>(res, "$engine")
         }
-
-        assertEquals(emptyMap(), results.filterValues { it !is SolveResult.Sat })
     }
 
     @Test
-    fun `finite mixed portfolios should keep fractional cost improvements across integer branches`() {
-        val source = realProblem(
+    fun `continuous optimization should preserve exact fractional costs`() {
+        val fractional = realProblem(
             Linear(longArrayOf(-1), intArrayOf(0), doubleArrayOf(3.0), intArrayOf(0), LinearOp.EQ, 0),
-            intDomains = arrayOf(IntDomain(0, 2)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
+            intDomains = arrayOf(IntDomain(0, 2)), realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0),
         ).bake()
-        val objective = LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.COP,
-            engine = EngineMix.BACKTRACK,
-            seed = 17,
-            lpCeiling = LpConfig.OFF,
-        )
-        val executor = FinitePipeline.portfolioExecutor(source, scenario, objective, null)
-
-        val result = executor.use { it.minimize() }
-
-        val sample = assertIs<MinimizeResult.Optimal>(result).sample
+        val obj = LinearObjective(constant = 1L shl 62, realCoefficients = doubleArrayOf(-1.0))
+        val fracScenario = PortfolioScenario(1, 1, Kind.COP, EngineMix.BACKTRACK, seed = 17, lpCeiling = LpConfig.OFF)
+        val sample = assertIs<MinimizeResult.Optimal>(
+            FinitePipeline.portfolioExecutor(fractional, fracScenario, obj, null).use { it.minimize() },
+        ).sample
         assertEquals(2L, sample.intValue(0))
         assertEquals("2/3", sample.exactReals?.single().toString())
-    }
-
-    @Test
-    fun `multi core mixed pools should defer heuristic hints until a heuristic factory materializes`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
-        var views = 0
-        val scenario = PortfolioScenario.parallel(4, Kind.COP)
-
-        val factories = PortfolioBuilder.factories(
-            problem,
-            scenario,
-            objective = null,
-            lsObjective = null,
-            definitionalSweep = null,
-            onEvent = null,
-            profile = problemProfileOf(problem, true),
-            sourceHints = {
-                views++
-                null
-            },
-        )
-
-        assertEquals(0, views)
-        val heuristic = factories.first { it.family != ArmFamily.Backtrack }
-        heuristic.materialize(0, 0L, null).close()
-        assertEquals(1, views)
-    }
-
-    @Test
-    fun `standby conflictDriven should attach only on multi core pools`() {
-        val annotation = SearchHints(
-            listOf(SearchGroup(intArrayOf(), intArrayOf(0), VariableSelection.InputOrder)),
-        ).toBacktrackParams(0, 1)
-        val single = PortfolioScenario.sequential(Kind.COP).copy(annotationArm = annotation)
-        val parallel = PortfolioScenario.parallel(4, Kind.COP).copy(annotationArm = annotation)
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
-
-        val singleFactories = PortfolioBuilder.factories(
-            continuous, single, objective, null, null, null, problemProfileOf(continuous, true),
-        )
-        val parallelFactories = PortfolioBuilder.factories(
-            continuous, parallel, objective, null, null, null, problemProfileOf(continuous, true),
-        )
-
-        assertTrue(singleFactories.none { it.descriptor?.standbyForLp == true })
-        assertTrue(parallelFactories.any { it.descriptor?.standbyForLp == true })
     }
 }
