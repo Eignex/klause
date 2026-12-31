@@ -813,18 +813,12 @@ internal class DualSimplexPhase(
         if (colStateReady && freeColumnCount == 0 && pivotRowEntryBound.isFinite() &&
             !feasibilityOnly && progressTrace == null
         ) {
-            val rawCount = if (touchedCount < 0) {
-                if (belowLower) {
-                    filterDenseBelowLower(numVars, pivotRowEntries, colState, elig)
-                } else {
-                    filterDenseAboveUpper(numVars, pivotRowEntries, colState, elig)
-                }
-            } else {
-                if (belowLower) {
-                    filterSparseBelowLower(touchedColumns, touchedCount, pivotRowEntries, colState, elig)
-                } else {
-                    filterSparseAboveUpper(touchedColumns, touchedCount, pivotRowEntries, colState, elig)
-                }
+            val touched = touchedColumns
+            val rawCount = when {
+                touchedCount < 0 && belowLower -> filterEligible(numVars, { it }, Long::inv)
+                touchedCount < 0 -> filterEligible(numVars, { it }) { it }
+                belowLower -> filterEligible(touchedCount, { touched[it] }, Long::inv)
+                else -> filterEligible(touchedCount, { touched[it] }) { it }
             }
             val count = priceFilteredCandidates(
                 model, numerical, elig, rawCount, pivotRowEntries, colState, enteringRatios,
@@ -842,66 +836,23 @@ internal class DualSimplexPhase(
         }
     }
 
-    // Zero-branch integer eligibility filters for finite pivot rows: `states[j]` is a 2-bit mask
-    // (`0b00` blocked, `0b01` AT_LOWER, `0b10` AT_UPPER, `0b11` FREE) matching the positive/negative
-    // repairing-entry bit selected by `shift`, while `nonZero` masks out ±0.0 without FP comparisons.
-    // `out` has capacity `numVars + 1` so every speculative store stays in bounds.
-    private fun filterDenseBelowLower(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
-        var count = 0
-        for (j in 0 until numVars) {
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterDenseAboveUpper(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
-        var count = 0
-        for (j in 0 until numVars) {
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterSparseBelowLower(
-        touched: IntArray,
-        touchedCount: Int,
-        entries: DoubleArray,
-        states: ByteArray,
-        out: IntArray,
+    // Inline column lookup and sign choice to keep the scan branchless. The oriented sign selects
+    // the AT_LOWER or AT_UPPER bit of the state (blocked has neither, free has both). Mask out ±0.0
+    // separately. An extra output slot keeps every speculative store in bounds.
+    private inline fun filterEligible(
+        size: Int,
+        columnAt: (Int) -> Int,
+        orient: (Long) -> Long,
     ): Int {
+        val entries = pivotRowEntries
+        val states = colState
+        val out = eligibleBuf
         var count = 0
-        for (t in 0 until touchedCount) {
-            val j = touched[t]
+        for (i in 0 until size) {
+            val j = columnAt(i)
             val bits = entries[j].toRawBits()
             val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterSparseAboveUpper(
-        touched: IntArray,
-        touchedCount: Int,
-        entries: DoubleArray,
-        states: ByteArray,
-        out: IntArray,
-    ): Int {
-        var count = 0
-        for (t in 0 until touchedCount) {
-            val j = touched[t]
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (orient(bits) ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
             count += (states[j].toInt() ushr shift) and nonZero
         }
