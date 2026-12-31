@@ -54,51 +54,78 @@ class TablePropagatorExplanationTest {
     }
 
     @Test
-    fun `wide short tables should explain the last support and its loss`() {
-        for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
-            val outcome = PropagationReasonOracle.assertReasonsImply(
-                wideShortTableProblem(),
-                "wide-short-$expected",
-            ) { state ->
-                state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1) &&
-                    (expected == Outcome.DEDUCTION || state.setInt(7, 1))
-            }
-            assertEquals(expected, outcome)
+    fun `wide short table prunes should be implied by their explanations`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            wideShortTableProblem(),
+            "wide-short-deduction",
+        ) { state ->
+            state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
-    fun `wide interval tables should explain pruning and conflicts beyond the bitmask width`() {
-        for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
-            val outcome = PropagationReasonOracle.assertReasonsImply(
-                wideSpanIntervalProblem(),
-                "wide-span-$expected",
-            ) { state ->
-                if (expected == Outcome.DEDUCTION) {
-                    state.setInt(0, 0) && state.excludeIntValue(2, 10)
-                } else {
-                    state.setInt(0, 1) && state.tightenIntMax(2, 95)
-                }
-            }
-            assertEquals(expected, outcome)
+    fun `wide short table conflicts should be implied by their explanations`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            wideShortTableProblem(),
+            "wide-short-conflict",
+        ) { state ->
+            state.setInt(0, 1) && state.setInt(1, 0) && state.setInt(2, 1) && state.setInt(7, 1)
         }
+
+        assertEquals(Outcome.CONFLICT, outcome)
     }
 
     @Test
-    fun `aliased tables should explain pruning and conflicts`() {
+    fun `wide span interval table prunes should stay sound beyond the bitmask width`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            wideSpanIntervalProblem(),
+            "wide-span-deduction",
+        ) { state ->
+            state.setInt(0, 0) && state.excludeIntValue(2, 10)
+        }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `wide span interval table conflicts should stay sound beyond the bitmask width`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            wideSpanIntervalProblem(),
+            "wide-span-conflict",
+        ) { state ->
+            state.setInt(0, 1) && state.tightenIntMax(2, 95)
+        }
+
+        assertEquals(Outcome.CONFLICT, outcome)
+    }
+
+    @Test
+    fun `aliased columns in ground and short tables should keep prune explanations sound`() {
         for (short in listOf(false, true)) {
-            for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
-                val outcome = PropagationReasonOracle.assertReasonsImply(
-                    aliasedTableProblem(short), "aliased-$expected-$short",
-                ) { state ->
-                    if (expected == Outcome.DEDUCTION) {
-                        state.tightenIntMin(0, 1) && state.excludeIntValue(0, 2)
-                    } else {
-                        state.setInt(0, 2) && state.tightenIntMax(1, 1)
-                    }
-                }
-                assertEquals(expected, outcome)
+            val outcome = PropagationReasonOracle.assertReasonsImply(
+                aliasedTableProblem(short),
+                "aliased-deduction-$short",
+            ) { state ->
+                state.tightenIntMin(0, 1) && state.excludeIntValue(0, 2)
             }
+
+            assertEquals(Outcome.DEDUCTION, outcome)
+        }
+    }
+
+    @Test
+    fun `aliased columns in ground and short tables should keep conflict explanations sound`() {
+        for (short in listOf(false, true)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(
+                aliasedTableProblem(short),
+                "aliased-conflict-$short",
+            ) { state ->
+                state.setInt(0, 2) && state.tightenIntMax(1, 1)
+            }
+
+            assertEquals(Outcome.CONFLICT, outcome)
         }
     }
 

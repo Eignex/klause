@@ -194,8 +194,13 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `mixed integer gmi should separate continuous fractional models in both modes`() {
-        for (numerical in listOf(false, true)) assertMixedIntegerGmiSeparates(numerical)
+    fun `mixed integer gmi should separate continuous fractional models in numerical mode`() {
+        assertMixedIntegerGmiSeparates(numerical = true)
+    }
+
+    @Test
+    fun `mixed integer gmi should separate continuous fractional models in exact mode`() {
+        assertMixedIntegerGmiSeparates(numerical = false)
     }
 
     private fun assertMixedIntegerGmiSeparates(numerical: Boolean) {

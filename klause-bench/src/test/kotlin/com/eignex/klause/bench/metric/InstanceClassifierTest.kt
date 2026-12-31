@@ -4,7 +4,9 @@ import com.eignex.klause.bench.catalog.ExternalCollections
 import com.eignex.klause.bench.catalog.Format
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.MethodSource
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +14,29 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class InstanceClassifierTest {
+    companion object {
+        @JvmStatic
+        fun linearMpsModels(): List<Arguments> {
+            val header = "ROWS\n N obj\nCOLUMNS\n"
+            val quoted = "    MARKER 'MARKER' 'INTORG'\n    x obj 1\n    MARKER 'MARKER' 'INTEND'\n"
+            val unquoted = "    M0 MARKER INTORG\n    x obj 1\n    M1 MARKER INTEND\n"
+            val bound = "BOUNDS\n BV BND x\nENDATA"
+            return listOf(
+                Arguments.of("LP", "NAME c\n$header    y obj 1\nENDATA"),
+                Arguments.of("LP", "ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"),
+                Arguments.of("MIP", "NAME m\n$header$quoted    y obj 1\nENDATA"),
+                Arguments.of("MIP", "NAME m\n$header${quoted}ENDATA"),
+                Arguments.of("MIP", "NAME unquoted\n$header$unquoted    y obj 2\nENDATA"),
+                Arguments.of("MIP", "NAME unquoted\n$header${unquoted}ENDATA"),
+                Arguments.of("MIP", "NAME bnd\n$header    x obj 1\n    y obj 2\n$bound"),
+                Arguments.of("MIP", "NAME bnd\n$header    x obj 1\n$bound"),
+                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n LI x 1\nENDATA"),
+                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n UI x 5\nENDATA"),
+                Arguments.of("MIP", "$header x obj 1\nBOUNDS\n SI x 8\nENDATA"),
+            )
+        }
+    }
+
     @ParameterizedTest
     @CsvSource(
         "QF_ABV, smt-euf smt-bitvectors",
@@ -77,32 +102,10 @@ class InstanceClassifierTest {
         assertEquals(setOf("bool-maxsat"), themes(Format.WCNF, "p wcnf 1 1 2\n1 1 0\n"))
     }
 
-    @Test
-    fun `linear mps models separate numerical lp and mip from exact smt linear-real`() {
-        val mixed = """
-            NAME m
-            ROWS
-             N obj
-            COLUMNS
-                MARKER 'MARKER' 'INTORG'
-                x obj 1
-                MARKER 'MARKER' 'INTEND'
-                y obj 1
-            ENDATA
-        """.trimIndent()
-        val integer = mixed.lines().filterNot { it.trim().startsWith("y ") }.joinToString("\n")
-        val continuous = """
-            NAME c
-            ROWS
-             N obj
-            COLUMNS
-                y obj 1
-            ENDATA
-        """.trimIndent()
-
-        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, mixed).themes)
-        assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, integer).themes)
-        assertLogicAndTheme("LP", Format.MPS, continuous)
+    @ParameterizedTest
+    @MethodSource("linearMpsModels")
+    fun `linear MPS logic and theme should reflect declared integer columns`(logic: String, source: String) {
+        assertLogicAndTheme(logic, Format.MPS, source)
     }
 
     @Test
@@ -137,54 +140,6 @@ class InstanceClassifierTest {
 
         assertEquals("global", features.structure)
         assertEquals(setOf("cp"), features.themes)
-    }
-
-    @ParameterizedTest
-    @CsvSource("bounds,true", "bounds,false", "markers,true", "markers,false")
-    fun `MPS integer columns should identify a MIP`(declaration: String, mixed: Boolean) {
-        val bounded = """
-            NAME bnd
-            ROWS
-             N obj
-            COLUMNS
-                x obj 1
-                y obj 2
-            BOUNDS
-             BV BND x
-            ENDATA
-        """.trimIndent()
-        val marked = """
-            NAME unquoted
-            ROWS
-             N obj
-            COLUMNS
-                M0 MARKER INTORG
-                x obj 1
-                M1 MARKER INTEND
-                y obj 2
-            ENDATA
-        """.trimIndent()
-        val mps = if (declaration == "bounds") bounded else marked
-
-        assertLogicAndTheme("MIP", Format.MPS, if (mixed) mps else mps.replace("    y obj 2\n", ""))
-    }
-
-    @Test
-    fun `mps names and comments should not start integer sections`() {
-        val mps = "ROWS\n N INTORG\nCOLUMNS\n x INTORG 1\n y INTORG 2 $ MARKER INTORG\nENDATA"
-
-        val features = InstanceClassifier.fromSource(Format.MPS, mps)
-        assertEquals("LP", features.logic)
-        assertEquals(setOf("mp-lp"), features.themes)
-    }
-
-    @Test
-    fun `mps integer bounds should identify columns without a bound set name`() {
-        for (bound in listOf("LI x 1", "UI x 5", "SI x 8")) {
-            val mps = "ROWS\n N obj\nCOLUMNS\n x obj 1\nBOUNDS\n $bound\nENDATA"
-
-            assertEquals(setOf("mp-mip"), InstanceClassifier.fromSource(Format.MPS, mps).themes, bound)
-        }
     }
 
     @Test

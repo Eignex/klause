@@ -114,17 +114,27 @@ class ReginIncrementalTest {
     }
 
     @Test
-    fun `permutation Hall reasons should justify pruning and overload`() {
-        for (expected in listOf(Outcome.DEDUCTION, Outcome.CONFLICT)) {
-            val outcome = PropagationReasonOracle.assertReasonsImply(
-                permutationProblem(6),
-                "perm-hall-$expected",
-            ) { state ->
-                state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) &&
-                    (expected == Outcome.DEDUCTION || state.tightenIntMax(2, 1))
-            }
-            assertEquals(expected, outcome)
+    fun `permutation AllDifferent should fall back to Tarjan pruning and keep Hall deduction reasons sound`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            permutationProblem(6),
+            "perm-hall-deduction",
+        ) { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
+    }
+
+    @Test
+    fun `permutation AllDifferent should fall back to Tarjan matching and keep Hall conflict reasons sound`() {
+        val outcome = PropagationReasonOracle.assertReasonsImply(
+            permutationProblem(6),
+            "perm-hall-conflict",
+        ) { state ->
+            state.tightenIntMax(0, 1) && state.tightenIntMax(1, 1) && state.tightenIntMax(2, 1)
+        }
+
+        assertEquals(Outcome.CONFLICT, outcome)
     }
 
     @Test

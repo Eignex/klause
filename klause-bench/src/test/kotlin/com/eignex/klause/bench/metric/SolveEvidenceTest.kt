@@ -32,6 +32,22 @@ class SolveEvidenceTest {
 
         @JvmStatic
         fun renderedWitnesses(): List<Arguments> = listOf(
+            Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS,
+        ).map { format ->
+            Arguments.of(format, "v x1\no 2\nv -x1 x2\nc solveTime=1\n", "v -x1 x2")
+        } + listOf(
+            Arguments.of(
+                Format.SMTLIB,
+                "sat\n(\n  (define-fun x () Int 2)\n)\n)\n",
+                "(\n  (define-fun x () Int 2)\n)",
+            ),
+            Arguments.of(
+                Format.XCSP3,
+                "v <instantiation><list>x</list><values>1</values></instantiation>\n" +
+                    "v <instantiation><list>x</list><values>2</values></instantiation>\n" +
+                    "v <instantiation>\nv <list>x</list>\n",
+                "v <instantiation><list>x</list><values>2</values></instantiation>",
+            ),
             Arguments.of(Format.OPB, "s SATISFIABLE\nv\nc solutions=1\n", "v"),
             Arguments.of(Format.SMTLIB, "sat\n(\n)\n; solveTime=0.01\n", "(\n)"),
             Arguments.of(
@@ -78,15 +94,6 @@ class SolveEvidenceTest {
         assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hashes["flatzinc"])
         assertEquals(hashes["flatzinc"], SolveEvidence.fileHashes(mapOf("flatzinc" to relocated))["flatzinc"])
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hashes["outputMapping"])
-    }
-
-    @Test
-    fun `competition records should retain the final rendered witness`() {
-        for (format in listOf(Format.OPB, Format.DIMACS, Format.WCNF, Format.MPS)) {
-            val witness = SolveEvidence.finalWitness(format, "v x1\no 2\nv -x1 x2\nc solveTime=1\n")
-
-            assertEquals("v -x1 x2", witness)
-        }
     }
 
     @ParameterizedTest
@@ -167,15 +174,6 @@ class SolveEvidenceTest {
 
         assertEquals(listOf("(", "", "", "  (define-fun |wide é𝄞| () Int 2)", "", ")")
             .joinToString(separator), witness)
-    }
-
-    @Test
-    fun `an unmatched SMT closing line should retain the completed model`() {
-        val raw = "sat\n(\n  (define-fun x () Int 2)\n)\n)\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertEquals("(\n  (define-fun x () Int 2)\n)", witness)
     }
 
     @ParameterizedTest
@@ -278,17 +276,6 @@ class SolveEvidenceTest {
         val witness = SolveEvidence.finalWitness(Format.MINIZINC, raw) { error("no solution to map") }
 
         assertEquals("\n% klause-exact: x = 1/3;", witness)
-    }
-
-    @Test
-    fun `only the last complete XCSP3 instantiation should be retained`() {
-        val model = "<instantiation><list>x</list><values>2</values></instantiation>"
-        val raw = "v <instantiation><list>x</list><values>1</values></instantiation>\n" +
-            "v $model\nv <instantiation>\nv <list>x</list>\n"
-
-        val witness = SolveEvidence.finalWitness(Format.XCSP3, raw)
-
-        assertEquals("v $model", witness)
     }
 
     @Test

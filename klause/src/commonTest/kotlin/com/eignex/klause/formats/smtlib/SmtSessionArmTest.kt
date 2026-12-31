@@ -125,12 +125,17 @@ class SmtSessionArmTest {
     }
 
     @Test
-    fun `a restricted session should decide only the selected block`() {
+    fun `a session restricted to a satisfiable block should ignore the refutation of another`() {
         val problem = admitAssertions("(> u v)", "(> v w)", "(> w u)", "(> x y)", "(>= y 5)", ints = "u v w x y")
-        for ((variable, satisfiable) in listOf("x" to true, "u" to false)) {
-            val result = problem.solveBlockBySession(variable)
-            if (satisfiable) assertIs<OpenTheoryResult.Sat>(result) else assertIs<OpenTheoryResult.Unsat>(result)
-        }
+
+        assertIs<OpenTheoryResult.Sat>(problem.solveBlockBySession("x"))
+    }
+
+    @Test
+    fun `a session restricted to a contradictory block should refute it`() {
+        val problem = admitAssertions("(> u v)", "(> v w)", "(> w u)", "(> x y)", "(>= y 5)", ints = "u v w x y")
+
+        assertIs<OpenTheoryResult.Unsat>(problem.solveBlockBySession("u"))
     }
 
     @Test

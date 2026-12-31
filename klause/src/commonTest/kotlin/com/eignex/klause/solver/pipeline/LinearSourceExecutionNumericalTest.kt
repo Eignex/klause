@@ -59,16 +59,19 @@ class LinearSourceExecutionNumericalTest {
     )
 
     @Test
-    fun `mixed MPS presolve should refute integer equalities only outside tolerance`() {
-        val tolerance = SourceTolerance(relative = oneOver(10_000_000L))
-        val cases = listOf(
-            prepareMixedMpsIntegerEquality(y = 9) to false,
-            prepareMixedMpsIntegerEquality(y = 8, tolerance) to true,
-        )
+    fun `numerical mixed MPS presolve should retain a tolerated integer equality`() {
+        val preparation = prepareMixedMpsIntegerEquality(y = 9)
 
-        for ((preparation, infeasible) in cases) {
-            assertEquals(infeasible, assertNotNull(preparation.presolve).infeasible)
-        }
+        assertFalse(assertNotNull(preparation.presolve).infeasible)
+    }
+
+    @Test
+    fun `numerical mixed MPS presolve should refute an equality outside relative tolerance`() {
+        val tolerance = SourceTolerance(relative = oneOver(10_000_000L))
+
+        val preparation = prepareMixedMpsIntegerEquality(y = 8, tolerance)
+
+        assertTrue(assertNotNull(preparation.presolve).infeasible)
     }
 
     @Test

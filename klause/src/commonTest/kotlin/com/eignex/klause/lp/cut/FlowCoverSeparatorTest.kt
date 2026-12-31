@@ -242,8 +242,13 @@ class FlowCoverSeparatorTest {
     }
 
     @Test
-    fun `the model separator should cut fractional flow covers in both modes`() {
-        for (numerical in listOf(true, false)) assertFractionalFlowCover(numerical)
+    fun `model cut separator should separate continuous fractional fixed charge flow covers in numerical mode`() {
+        assertFractionalFlowCover(numerical = true)
+    }
+
+    @Test
+    fun `model cut separator should separate continuous fractional fixed charge flow covers in exact mode`() {
+        assertFractionalFlowCover(numerical = false)
     }
 
     @Test
