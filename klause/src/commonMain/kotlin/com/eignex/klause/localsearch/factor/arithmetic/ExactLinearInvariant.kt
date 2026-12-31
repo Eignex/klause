@@ -118,9 +118,11 @@ internal class ExactLinearInvariant(
         aux: Boolean,
         softCap: Int,
     ): Int {
+        val lo = bounds.lower
+        val hi = bounds.upper
         val distance = when {
-            bounds.lower != null && sum < bounds.lower -> bounds.lower - sum
-            bounds.upper != null && sum > bounds.upper -> sum - bounds.upper
+            lo != null && sum < lo -> lo - sum
+            hi != null && sum > hi -> sum - hi
             else -> BIG_ZERO
         }
         val inRange = distance == BIG_ZERO

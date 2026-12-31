@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -30,7 +31,8 @@ class LexLess(
 
     override fun remap(mapping: VarRemap): Factor = LexLess(mapping.ints(xs), mapping.ints(ys), strict)
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.bool(strict)
         sink.intVars(xs)
         sink.intVars(ys)

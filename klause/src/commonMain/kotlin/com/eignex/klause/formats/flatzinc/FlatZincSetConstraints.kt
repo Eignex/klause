@@ -12,7 +12,6 @@ import com.eignex.klause.lowering.assertInInterval
 import com.eignex.klause.lowering.assertSetEquality
 import com.eignex.klause.lowering.assertSubset
 import com.eignex.klause.lowering.literal
-import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postSetMembership
 import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyOrOfLits
@@ -145,14 +144,14 @@ internal fun FlatZincCompiler.emitSetIn(c: FznConstraint, reified: Boolean) {
 private fun FlatZincCompiler.emitSetInCompactSet(elem: FznExpr, set: FlatZincIntSet, rExpr: FznExpr?) {
     val constant = resolveIntConstOrNull(elem)
     if (constant != null) {
-        emitSetInKnownResult(constant in set, rExpr)
+        postKnownResult(constant in set, rExpr?.let { resolveBoolLit(it) })
         return
     }
     val xVar = resolveIntVar(elem)
     val dom = intDomains[xVar]
     val reachable = set.restrictedTo(dom)
     if (reachable.isEmpty || reachable.covers(dom)) {
-        emitSetInKnownResult(!reachable.isEmpty, rExpr)
+        postKnownResult(!reachable.isEmpty, rExpr?.let { resolveBoolLit(it) })
     } else {
         emitSetInIntervals(xVar, dom, reachable, rExpr?.let { resolveBoolLit(it) })
     }
@@ -189,15 +188,6 @@ internal fun FlatZincIntSet.restrictedTo(domain: IntDomain): FlatZincIntSet {
 internal fun FlatZincIntSet.covers(domain: IntDomain): Boolean =
     intervalCount == 1 && starts[0] <= domain.min && ends[0] >= domain.max
 
-private fun FlatZincCompiler.emitSetInKnownResult(isMember: Boolean, rExpr: FznExpr?) {
-    if (rExpr != null) {
-        val r = resolveBoolLit(rExpr)
-        addClause(if (isMember) r else Lit.negate(r))
-    } else if (!isMember) {
-        postFalseFactor()
-    }
-}
-
 internal fun FlatZincCompiler.emitSetInIntervals(
     xVar: Int,
     dom: IntDomain,
@@ -223,12 +213,8 @@ internal fun FlatZincCompiler.emitSetInIntervals(
 private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rExpr: FznExpr?) {
     val inRange = xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
     val member = if (inRange) layout.literal(xConst.toInt()) else null
-    if (rExpr == null) {
-        if (member == null) postFalseFactor() else addClause(member)
-        return
-    }
-    val r = resolveBoolLit(rExpr)
-    if (member == null) addClause(Lit.negate(r)) else postEquivalence(r, member)
+    val reifier = rExpr?.let { resolveBoolLit(it) }
+    if (member == null) postKnownResult(false, reifier) else postLiteralResult(member, reifier)
 }
 
 internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) {
@@ -278,15 +264,7 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
     val universe = (s.universe.toSet() + t.universe.toSet()).sorted().toIntArray()
-    if (universe.isEmpty()) {
-        if (reified) {
-            val r = resolveBoolLit(c.args[2])
-            addClause(if (strict) Lit.negate(r) else r)
-        } else if (strict) {
-            postFalseFactor()
-        }
-        return
-    }
+    if (universe.isEmpty()) return postKnownResult(!strict, if (reified) resolveBoolLit(c.args[2]) else null)
     val last = universe.last()
     var sLater = s.literal(last)
     var tLater = t.literal(last)

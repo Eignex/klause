@@ -210,12 +210,13 @@ private fun FinitePipeline.solveScoped(
         FiniteSourceAcceptance(
             { sample -> requireNotNull(checkLinearSource)(sample, stop) },
             permitsToleranceOptimum = linearPermits,
-            objective = if (linearSource.view.source.objective == null) null else { sample ->
-                val checked = linearSource.check(sample, stop) as? LinearSourceCheck.Accepted
-                checked?.witness?.objective?.let { value ->
-                    val scaled = value * linearSource.view.objectiveScale
-                    if (linearSource.view.source.objective.sense == ObjectiveSense.MAXIMIZE)
-                        scaled.negated() else scaled
+            objective = linearSource.view.source.objective?.let { sourceObjective ->
+                { sample ->
+                    val checked = linearSource.check(sample, stop) as? LinearSourceCheck.Accepted
+                    checked?.witness?.objective?.let { value ->
+                        val scaled = value * linearSource.view.objectiveScale
+                        if (sourceObjective.sense == ObjectiveSense.MAXIMIZE) scaled.negated() else scaled
+                    }
                 }
             },
             unscaledAccept = unscaledLinear,

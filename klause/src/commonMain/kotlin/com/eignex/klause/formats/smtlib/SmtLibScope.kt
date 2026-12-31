@@ -196,11 +196,13 @@ internal class SmtLibScope(
     private var querySeen = false
     private var exited = false
 
-    fun command(expression: SExpr): Boolean = try {
-        executeCommand(expression)
+    private inline fun <T> withNodeSorts(block: () -> T): T = try {
+        block()
     } finally {
         if (!retainTerms) nodeSorts.clear()
     }
+
+    fun command(expression: SExpr): Boolean = withNodeSorts { executeCommand(expression) }
 
     private fun executeCommand(expression: SExpr): Boolean {
         val command = expression as? SExpr.SList ?: return false
@@ -284,19 +286,8 @@ internal class SmtLibScope(
                 val label = command.items[1] as? SExpr.Atom ?: smtUnsupported("malformed polynomial symbol")
                 val name = definitionName(label) ?: return false
                 val parameters = command.items.getOrNull(2) as? SExpr.SList ?: return false
-                val names = ArrayList<String>()
-                val uniqueNames = HashSet<String>()
                 val sorts = ArrayList<SmtSort>()
-                for (parameter in parameters.items) {
-                    cancellation.polynomialSourceCheckpoint(1)
-                    val pair = parameter as? SExpr.SList ?: return false
-                    if (pair.items.size != 2) return false
-                    val parameterName = pair.polynomialName(0)
-                    if (!uniqueNames.add(parameterName) || theoryFunction(parameterName) ||
-                        reservedName(parameterName)) return false
-                    names += parameterName
-                    sorts += sourceSort(pair.items[1])
-                }
+                val names = bindingNames(parameters) { sorts += sourceSort(it) } ?: return false
                 val result = sourceSort(command.items[3])
                 val locals = names.indices.associate { index ->
                     names[index] to term("parameter:${symbolIdentity++}", emptyList(), sorts[index])
@@ -372,6 +363,21 @@ internal class SmtLibScope(
     private fun acceptsCommand(head: String): Boolean = !exited &&
         (!querySeen || head in setOf("get-model", "get-objectives", "exit", "set-info", "set-option"))
 
+    private inline fun bindingNames(bindings: SExpr.SList, readValue: (SExpr) -> Unit): List<String>? {
+        val names = ArrayList<String>()
+        val uniqueNames = HashSet<String>()
+        for (binding in bindings.items) {
+            cancellation.polynomialSourceCheckpoint(1)
+            val pair = binding as? SExpr.SList ?: return null
+            if (pair.items.size != 2) return null
+            val name = pair.polynomialName(0)
+            if (!uniqueNames.add(name) || theoryFunction(name) || reservedName(name)) return null
+            names += name
+            readValue(pair.items[1])
+        }
+        return names
+    }
+
     private fun definitionName(label: SExpr.Atom): String? {
         val name = SExpr.SList(listOf(label)).polynomialName(0)
         return name.takeUnless(::isTakenSymbol)
@@ -389,7 +395,7 @@ internal class SmtLibScope(
         return true
     }
 
-    internal fun defineClosedConstant(label: SExpr.Atom, body: SExpr): SmtSort? = try {
+    internal fun defineClosedConstant(label: SExpr.Atom, body: SExpr): SmtSort? = withNodeSorts {
         if (!acceptsCommand("define-fun")) null else {
             val name = definitionName(label)
             val node = if (name != null) sort(body, null) else null
@@ -399,25 +405,19 @@ internal class SmtLibScope(
                 if (registerDefinition(name, declaration, emptyList(), node)) result else null
             }
         }
-    } finally {
-        if (!retainTerms) nodeSorts.clear()
     }
 
-    internal fun termSort(expression: SExpr): SmtSort? = try {
+    internal fun termSort(expression: SExpr): SmtSort? = withNodeSorts {
         sort(expression, null)?.let(::nodeSort)
-    } finally {
-        if (!retainTerms) nodeSorts.clear()
     }
 
     internal fun termSort(expression: SExpr, locals: Map<String, SmtSort>,
         resultSorts: MutableMap<SmtExpressionIdentity, SmtSort>,
-        substitution: Map<String, SmtSort> = emptyMap()): SmtSort? = try {
+        substitution: Map<String, SmtSort> = emptyMap()): SmtSort? = withNodeSorts {
         val parameters = locals.mapValues { (_, type) ->
             term("parameter:${symbolIdentity++}", emptyList(), type)
         }
         sort(expression, parameters, resultSorts, substitution)?.let(::nodeSort)
-    } finally {
-        if (!retainTerms) nodeSorts.clear()
     }
 
     internal fun modelValue(name: String, sort: SmtSort) {
@@ -637,18 +637,8 @@ internal class SmtLibScope(
                                 work.addLast(frame)
                                 continue
                             }
-                            val names = ArrayList<String>()
-                            val uniqueNames = HashSet<String>()
                             val arguments = ArrayList<SExpr>()
-                            for (binding in bindings.items) {
-                                cancellation.polynomialSourceCheckpoint(1)
-                                val pair = binding as? SExpr.SList ?: return null
-                                if (pair.items.size != 2) return null
-                                val name = pair.polynomialName(0)
-                                if (!uniqueNames.add(name) || theoryFunction(name) || reservedName(name)) return null
-                                names += name
-                                arguments += pair.items[1]
-                            }
+                            val names = bindingNames(bindings) { arguments += it } ?: return null
                             work.addLast(Frame.Let(names, node.items[2]))
                             for (argument in arguments.asReversed()) {
                                 work.addLast(Frame.Evaluate(argument))

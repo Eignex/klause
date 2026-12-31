@@ -14,6 +14,18 @@ import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 
+internal fun FlatZincCompiler.postKnownResult(holds: Boolean, reifier: Int?) {
+    if (reifier != null) {
+        factors.add(Clause(intArrayOf(if (holds) reifier else Lit.negate(reifier))))
+    } else if (!holds) {
+        postFalseFactor()
+    }
+}
+
+internal fun FlatZincCompiler.postLiteralResult(literal: Int, reifier: Int?) {
+    if (reifier == null) factors.add(Clause(intArrayOf(literal))) else postEquivalence(reifier, literal)
+}
+
 internal fun FlatZincCompiler.emitBoolClause(c: FznConstraint) {
     expectArity(c, 2)
     val pos = evalBoolVarArray(c.args[0])

@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.global
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -22,7 +23,8 @@ class Sort(val xs: IntArray, val ys: IntArray) : KeyedFactor(FactorKind.SORT) {
     override fun remap(mapping: VarRemap): Factor = Sort(mapping.ints(xs), mapping.ints(ys))
 
     // The input multiset ignores order, so `xs` is keyed as a set; `ys` is positional.
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.sortedIntVars(xs)
         sink.intVars(ys)
     }

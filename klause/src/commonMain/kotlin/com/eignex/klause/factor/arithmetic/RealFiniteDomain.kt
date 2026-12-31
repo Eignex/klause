@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
@@ -32,7 +33,8 @@ class RealFiniteDomain(
 
     override fun remap(mapping: VarRemap): Factor = RealFiniteDomain(mapping.real(variable), captured)
 
-    internal override fun buildKey(sink: KeySink) {
+    @InternalKlauseApi
+    override fun buildKey(sink: KeySink) {
         sink.realVar(variable)
         sink.int(captured.size)
         for (value in captured) sink.long(value.toBits())

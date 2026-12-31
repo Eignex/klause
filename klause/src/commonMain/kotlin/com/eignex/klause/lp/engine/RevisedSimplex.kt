@@ -604,8 +604,7 @@ internal class RevisedSimplex(
     }
 
     private fun canRetryUnscaled(progress: SolveProgress, allowFallback: Boolean = allowUnscaledFallback): Boolean =
-        allowFallback && numerical.applied && numerical.unscaledFallbackSafe &&
-            !solveControl.restartsExhausted(progress)
+        allowFallback && numerical.equilibrated && !solveControl.restartsExhausted(progress)
 
     private fun invalidateUncertainBasisState() {
         continuationAvailable = false
@@ -804,7 +803,7 @@ internal class RevisedSimplex(
     } catch (primary: ArithmeticException) {
         val recoverable = primary is LpScalingArithmeticException || primary is BasisArithmeticException
         if (!recoverable || repairCallbackFailure === primary) closeAndRethrow(primary)
-        if (allowUnscaledFallback && numerical.applied && resourcesRemain(progress) &&
+        if (allowUnscaledFallback && numerical.equilibrated && resourcesRemain(progress) &&
             !solveControl.restartsExhausted(progress)
         ) {
             installUnscaledFallback(model)
@@ -2244,11 +2243,11 @@ internal class RevisedSimplex(
         return stopped(LpFloatTermination.UNBOUNDED_CANDIDATE)
     }
 
-    // On an unscaled solve, a slack column has unit matrix entry against `rowMaxAbs[i]`, so a tiny
+    // Without equilibration, a slack column has unit matrix entry against `rowMaxAbs[i]`, so a tiny
     // wrong-sign slack reduced cost `d_{n+i}` translates into `|d_{n+i}| * rowMaxAbs[i]` in structural units.
     @Suppress("ReturnCount")
     private fun unscaledSlackDualFeasible(duals: DoubleArray): Boolean {
-        if (numerical.applied) return true
+        if (numerical.equilibrated) return true
         for (i in 0 until m) {
             val j = n + i
             if (status[j] == VarStatus.BASIC || model.fixed(j)) continue

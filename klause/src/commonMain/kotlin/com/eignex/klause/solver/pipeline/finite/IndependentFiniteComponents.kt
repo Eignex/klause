@@ -1311,9 +1311,10 @@ private class BlockPoint(problem: BakedProblem) {
     fun add(block: IndependentSourceProjection, point: Sample) {
         block.bools.forEachIndexed { local, id -> bools[id] = point.boolValue(local) }
         block.ints.forEachIndexed { local, id -> ints[id] = point.intValue(local) }
+        val pointExactReals = point.exactReals
         block.reals.forEachIndexed { local, id ->
             reals[id] = point.approximateRealValue(local)
-            if (point.exactReals == null) exact = null else exact?.set(id, point.exactReals[local])
+            if (pointExactReals == null) exact = null else exact?.set(id, pointExactReals[local])
         }
     }
 
