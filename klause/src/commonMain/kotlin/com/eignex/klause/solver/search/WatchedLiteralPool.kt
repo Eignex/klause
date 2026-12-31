@@ -606,7 +606,6 @@ internal abstract class WatchedLiteralPool(
                 val slot = clause and ClausePages.PAGE_MASK
                 val literals = page.slab
                 val start = page.offsets[slot]
-                val end = start + page.lengths[slot]
                 if (literals[start] == falsified) {
                     literals[start] = literals[start + 1]
                     literals[start + 1] = falsified
@@ -614,8 +613,8 @@ internal abstract class WatchedLiteralPool(
                 }
                 val other = literals[start]
                 val otherTruth = if (other == blocker) blockerTruth else truth(other)
-                retained = packWatch(other, clause, binary = false)
                 if (otherTruth != 1) {
+                    val end = start + page.lengths[slot]
                     var position = start + maxOf(2, offset)
                     while (position < end) {
                         if (scan != null && ++steps > CANCELLATION_POLL_MAX_INTERVAL) {
@@ -640,6 +639,7 @@ internal abstract class WatchedLiteralPool(
                     }
                     outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
                 }
+                retained = packWatch(other, clause, binary = false)
             }
             if (scan != null && outcome is ComponentResult.Indeterminate) {
                 return scan.pause(watching, source, target)
