@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.meta.coreguided.CoreGuidedSearch
+import com.eignex.klause.meta.coreguided.SeparableObjectiveView
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult

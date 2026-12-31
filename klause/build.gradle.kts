@@ -18,6 +18,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":klause-core"))
+            api(project(":klause-cp"))
             api(project(":klause-simplex"))
             api(project(":klause-simplex-exact"))
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
@@ -27,6 +28,7 @@ kotlin {
             }
         }
         commonTest.dependencies {
+            implementation(project(":klause-test-fixtures"))
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-protobuf")

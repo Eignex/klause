@@ -1,5 +1,9 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.backtrack.SearchOutcome
+import com.eignex.klause.backtrack.projectedOutcomes
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.solution.Sample
@@ -115,3 +119,17 @@ internal fun List<PresolvePass>.transformationGuarantees(
     context: PresolveContext = PresolveContext.EMPTY,
 ): TransformationGuarantees =
     fold(TransformationGuarantees.IDENTITY) { acc, pass -> acc.then(pass.guaranteesUnder(context)) }
+
+internal fun BacktrackSolver.projectedOutcomes(
+    params: BacktrackParams,
+    boolVars: IntArray,
+    intVars: IntArray,
+    mapping: SourceMapping,
+): Sequence<SearchOutcome> {
+    require(mapping.target === problem && mapping.guarantees.projectedSolutions) {
+        "projected enumeration requires complete source coverage for this reduced model"
+    }
+    return projectedOutcomes(params, boolVars, intVars, source = mapping.source) { sample ->
+        mapping.reconstructFrom(problem, sample)
+    }
+}

@@ -9,6 +9,7 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.backtrack.LpBacktrackRelaxationProvider
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationProblem
 
@@ -92,8 +93,11 @@ fun BacktrackParams.lpParams(): LpParams {
 }
 
 /** Construct a [BacktrackSolver] equipped with exact LP relaxation and continuous leaf completion. */
-fun BacktrackSolver.Companion.withLp(problem: BakedProblem): BacktrackSolver =
-    BacktrackSolver(problem, relaxation = LpBacktrackRelaxationProvider(LpSolveContext.Production))
+fun BacktrackSolver.Companion.withLp(problem: BakedProblem): BacktrackSolver = BacktrackSolver(
+    problem,
+    relaxation = LpBacktrackRelaxationProvider(LpSolveContext.Production),
+    clauseEliminator = PresolveClauseEliminator,
+)
 
 internal fun BacktrackSolver.Companion.withLp(
     problem: BakedProblem,
@@ -106,4 +110,5 @@ internal fun BacktrackSolver.Companion.withLp(
     nativeProjection = nativeProjection,
     tuning = tuning,
     relaxation = LpBacktrackRelaxationProvider(solveContext, lpTuning),
+    clauseEliminator = PresolveClauseEliminator,
 )

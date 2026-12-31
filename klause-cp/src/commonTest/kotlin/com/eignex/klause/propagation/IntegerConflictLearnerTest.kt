@@ -1,0 +1,636 @@
+package com.eignex.klause.propagation
+
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.table.Table
+import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.model.PbOp
+import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchComponent
+import com.eignex.klause.solver.search.SearchConflictResolution
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchLearnedConflictResult
+import com.eignex.klause.solver.search.SearchModelContinuation
+import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.search.SearchRunObserver
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.toLongExact
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+class IntegerConflictLearnerTest {
+    @Test
+    fun `an integer conflict after blocking a model should derive a row`() {
+        for (booleans in 0..1) {
+            val native = PropagationSession(doublingProblem(numBoolVars = booleans), pbLearning = booleans != 0)
+                .apply { enableIntegerRowLearning() }
+            val conflictingBranch = SearchDecision.IntAtLeast(0, 2)
+            var modelReturned = false
+            val cp = CpSearchComponent(native, branching = doublingConflictBranching { modelReturned })
+            val search = SearchSession(listOf(cp), atoms = SearchAtomRegistry(booleans))
+            var learned: ConflictAnalyzer.AnalysisResult? = null
+            val run = search.openRun(booleans, modelContinuation = SearchModelContinuation.BlockAtRoot,
+                observer = object : SearchRunObserver {
+                    override fun onConflict(decision: SearchDecision?) {
+                        if (decision == conflictingBranch) {
+                            learned = cp.lastConflict?.learnedClause
+                        }
+                    }
+                })
+            assertIs<SearchRunEvent.Satisfied>(run.next())
+            modelReturned = true
+
+            assertIs<SearchRunEvent.Satisfied>(run.next())
+
+            val row = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(learned)
+            assertEquals(booleans + 1, row.backjumpLevel)
+        }
+    }
+
+    @Test
+    fun `an integer probe should return its clausal refutation`() {
+        val native = PropagationSession(doublingProblem(), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            assertIs<PropagationResult.Implied>(pinIntAtMost(2, 7))
+        }
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.probeInt(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `an integer probe should stop when its clausal refutation exceeds the work limit`() {
+        val native = PropagationSession(doublingProblem(), pbLearning = false).apply {
+            enableIntegerRowLearning()
+            assertIs<PropagationResult.Implied>(pinIntAtMost(2, 7))
+        }
+
+        val conflict = native.withWorkLimit(32) { native.probeInt(0, 2) }
+
+        assertNull(conflict)
+    }
+
+    @Test
+    fun `a table endpoint should preserve an available arithmetic assertion`() {
+        val native = PropagationSession(Problem(0, 4,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 1)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Table(intArrayOf(3, 2), longArrayOf(0, 0, 1, 0), longArrayOf(0, 7, 1, 24)),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(3, 0))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        native.admitLearnedRow(assertIs(conflict.learnedClause))
+        assertEquals(1L, native.intDomain(0).max)
+    }
+
+    @Test
+    fun `an unsupported conflict should preserve the clause result without arithmetic work`() {
+        val results = listOf(false, true).map { enabled ->
+            val state = PropagationState(Problem(3, 1, arrayOf(IntDomain(0, 1)), arrayOf(
+                Clause(IntArray(3) { Lit.make(it, true) }),
+            )), Assumptions.None)
+            state.integerRowLearning = enabled
+            state.integerLearningTrailAtLevel = { 0 }
+            assertTrue(state.pinBool(0, false))
+            assertTrue(state.pinBool(1, false))
+            state.currentLevel = 1
+            assertTrue(state.pinBool(2, false))
+
+            val result = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(ConflictAnalyzer(state).analyze(0))
+
+            result to state.work
+        }
+
+        assertEquals(results[0], results[1])
+    }
+
+    @Test
+    fun `retained arithmetic rows should supply both seeds and reusable endpoint reasons`() {
+        for (retainedSeed in listOf(false, true)) {
+            val (native, conflict) = conflictUsingRetainedRow(retainedSeed)
+
+            native.admitLearnedRow(assertIs(conflict.learnedClause))
+            assertEquals(1L, native.intDomain(0).max)
+        }
+    }
+
+    private fun conflictUsingRetainedRow(retainedSeed: Boolean): Pair<PropagationSession, PropagationResult.Unsat> {
+        val original = if (retainedSeed)
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0) else
+            Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0)
+        val variables = if (retainedSeed) intArrayOf(0, 1, 2) else intArrayOf(0, 1)
+        val coefficients = if (retainedSeed) longArrayOf(2, 1, -1) else longArrayOf(2, -1)
+        val retained = atMostRow(variables, coefficients, 0)
+        val native = PropagationSession(intProblem(original, IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)),
+            pbLearning = false).apply {
+            enableIntegerRowLearning()
+        }
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(retained, 3))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+        return native to assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+    }
+
+    @Test
+    fun `a conflict should resolve more than sixteen arithmetic reasons before assertion`() {
+        val width = 24
+        val native = summedDoublingSession(width)
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(width + 1, 200))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 5))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertTrue(learned.row.coefficient(0) > bigIntOf(32))
+    }
+
+    @Test
+    fun `cancellation during a row derivation should withhold the row and keep the session usable`() {
+        val width = 24
+        val native = summedDoublingSession(width)
+        var armed = false
+        var polls = 0
+        val cp = CpSearchComponent(native)
+        val shared = SearchSession(listOf(cp), atoms = SearchAtomRegistry(0),
+            cancellation = ExecutionControl { armed && ++polls >= 20 })
+        assertIs<ComponentResult.Consistent>(shared.initialize())
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(width + 1, 200)))
+        armed = true
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(cp.lastConflict?.learnedClause)
+        shared.popTo(1)
+        armed = false
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 5)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+    }
+
+    @Test
+    fun `an exhausted local allowance should preserve the asserting clause fallback`() {
+        for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
+            val native = PropagationSession(doublingProblem(), pbLearning = false).apply { enableIntegerRowLearning() }
+            native.explanationState.arithmeticLearningLimits = limits
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+            assertTrue(assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause).asserting)
+            assertTrue(native.explanationState.learned.integerRows.isNullOrEmpty())
+        }
+    }
+
+    @Test
+    fun `distinct guarded sources should combine into a multi guard mapped consequence`() {
+        val native = guardedSourcesSession()
+        val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
+        val shared = startedSession(2, cp, decisions = bothGuards + SearchDecision.IntAtMost(12, 11))
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+        assertTerms(intArrayOf(0, 1, 3), longArrayOf(4, 1, -1), learned.row)
+        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true)), learned.row.guards)
+        assertEquals(learned.fallbackClause.backjumpLevel, learned.backjumpLevel)
+        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 15)))
+        assertEquals(3L, shared.intUpperBound(4))
+        val state = native.explanationState
+        assertSame(assertNotNull(state.learned.integerRows).single(), state.factorAt(state.intMaxReason[0]))
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 7)))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertEquals(false, shared.boolValue(1))
+    }
+
+    @Test
+    fun `a single component cp session should admit a derived row despite an interior hole on a peer component`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val silentPeer = object : SearchComponent {}
+        val cp = CpSearchComponent(native)
+        val shared = startedSession(0, silentPeer, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
+        assertTrue(native.explanationState.excludeIntValue(0, 5, null))
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+        assertTrue(cp.prefersNativeConflictAnalysis)
+        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
+        assertEquals(1L, shared.intUpperBound(0))
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(2, 11)))
+        assertEquals(2L, shared.intUpperBound(0))
+    }
+
+    @Test
+    fun `a combination beyond sixteen terms should produce a consumed consequence`() {
+        for (root in listOf(false, true)) {
+            val native = PropagationSession(Problem(0, 19,
+                Array(19) {
+                    when (it) {
+                        0 -> IntDomain(0, 6)
+                        1, 3 -> IntDomain(0, 12)
+                        2 -> IntDomain(0, 24)
+                        18 -> IntDomain(0, if (root) 11 else 36)
+                        else -> IntDomain(0, 1)
+                    }
+                }, arrayOf(
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 3), LinearOp.LE, 0),
+                    Linear(IntArray(17) { if (it == 16) -1 else 1 }, IntArray(17) { it + 2 }, LinearOp.LE, 0),
+                    Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                )), pbLearning = false).apply { enableIntegerRowLearning() }
+            val cp = CpSearchComponent(native)
+            val shared = startedSession(0, cp)
+            if (!root) assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(18, 11)))
+
+            assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+            assertTerms(intArrayOf(0, 1) + IntArray(15) { it + 4 },
+                longArrayOf(4, 1) + LongArray(15) { if (it == 14) -1 else 1 }, learned.row)
+            assertEquals(if (root) 0 else 1, learned.backjumpLevel)
+            assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
+            assertTrue(native.intDomain(0).max <= 2L)
+        }
+    }
+
+    @Test
+    fun `a selected eager endpoint should retain its grant beside an unselected wide source`() {
+        val width = 512
+        val native = PropagationSession(Problem(0, width + 4,
+            Array(width + 4) { index ->
+                IntDomain(0, when (index) {
+                    0 -> 6
+                    1 -> 12
+                    2 -> 24
+                    3 -> 36
+                    else -> 0
+                })
+            }, arrayOf(Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0))),
+            pbLearning = false).apply { enableIntegerRowLearning() }
+        val older = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 1) + IntArray(width) { it + 4 },
+            Array(width + 2) {
+                bigIntOf(when (it) {
+                    0 -> 2
+                    1 -> -1
+                    else -> 1
+                })
+            }, bigIntOf(0), useLo = true))
+        val newest = assertNotNull(IntegerConflictRow.source(intArrayOf(0, 2, 3),
+            arrayOf(bigIntOf(2), bigIntOf(1), bigIntOf(-1)), bigIntOf(0), useLo = true))
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(older, 3))
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(newest, 3))
+        native.explanationState.arithmeticLearningLimits = ArithmeticLearningLimits(work = 512)
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(3, 11))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertTerms(intArrayOf(0, 1, 3), longArrayOf(4, 1, -1), learned.row)
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned))
+        assertEquals(1L, native.intDomain(0).max)
+    }
+
+    @Test
+    fun `an alternative source should not bypass an unavailable mapped premise`() {
+        val native = guardedSourcesSession()
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.IntAtMost(12, 11))
+        }
+        val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
+        val shared = startedSession(2, peer, cp, decisions = bothGuards)
+
+        assertRowAdmission(false, native, cp, shared)
+    }
+
+    @Test
+    fun `an unavailable premise on an unused bound side should still admit a derived integer row`() {
+        val native = guardedSourcesSession()
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult {
+                val upper = context.publish(SearchDecision.IntAtMost(4, 5))
+                return if (upper is ComponentResult.Consistent) context.publish(SearchDecision.IntAtLeast(9, 1))
+                else upper
+            }
+        }
+        val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
+        val shared = startedSession(2, peer, cp, decisions = bothGuards + SearchDecision.IntAtMost(12, 11))
+
+        assertRowAdmission(true, native, cp, shared)
+    }
+
+    // Runs into the conflict of [guardedSourcesSession] and applies it, which keeps its row only when [admitted].
+    private fun assertRowAdmission(
+        admitted: Boolean, native: PropagationSession, cp: CpSearchComponent, shared: SearchSession,
+    ) {
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+        assertEquals(admitted, cp.prefersNativeConflictAnalysis)
+        applyLearnedConflict(cp, shared)
+        assertEquals(!admitted, native.explanationState.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `an exhausted discovery grant should publish no alternative row`() {
+        val native = guardedSourcesSession()
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(native.pinBool(1, true))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(3, 11))
+        val state = native.explanationState
+        state.currentLevel = 4
+        assertTrue(state.setIntMinAsDecision(0, 2))
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(state.conflictAnalyzer.analyze(2))
+        state.workLimit = state.work + 12
+
+        assertFailsWith<FinitePropagationInterrupted> {
+            IntegerConflictLearner(state).learn(2, 4, learned.fallbackClause)
+        }
+
+        assertTrue(state.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `either equality conflict direction should retain the same asserting row`() {
+        for (sign in listOf(-1, 1)) {
+            val native = PropagationSession(Problem(0, 3,
+                arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 8)), arrayOf(
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                    Linear(intArrayOf(2 * sign, sign, -sign), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+                )), pbLearning = false).apply { enableIntegerRowLearning() }
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+            assertTerms(intArrayOf(0, 2), longArrayOf(4, -1), learned.row)
+            assertEquals(bigIntOf(0), learned.row.bound)
+            assertEquals(1, learned.backjumpLevel)
+        }
+    }
+
+    @Test
+    fun `an integer objective cutoff should seed a learned row`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 8)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(), longArrayOf(2, 1, -1))
+        native.tightenObjectiveCutoff(bigIntOf(0))
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+    }
+
+    @Test
+    fun `an objective cutoff over Boolean and integer terms should derive a mixed row`() {
+        val native = PropagationSession(Problem(1, 2, Array(2) { IntDomain(0, 5) }, arrayOf(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        native.holdObjectiveCutoff(longArrayOf(2), longArrayOf(1, 1))
+        native.tightenObjectiveCutoff(bigIntOf(3))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
+
+        native.admitLearnedRow(assertIs(conflict.learnedClause))
+        assertEquals(false, native.boolValue(0))
+    }
+
+    @Test
+    fun `Boolean PB and cardinality rows should derive and propagate a learned row`() {
+        val native = PropagationSession(Problem(5, 1, arrayOf(IntDomain(0, 0)), arrayOf(
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 3),
+            PseudoBoolean(
+                longArrayOf(3, 3, 2, 2),
+                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
+                PbOp.LE,
+                7,
+            ),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinBool(3, true))
+        assertIs<PropagationResult.Implied>(native.pinBool(4, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, false))
+
+        native.admitLearnedRow(assertIs(conflict.learnedClause))
+        assertEquals(true, native.boolValue(0))
+    }
+
+    @Test
+    fun `Boolean clause reason should resolve through a PB conflict into a learned row`() {
+        val native = PropagationSession(Problem(4, 1, arrayOf(IntDomain(0, 0)), arrayOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+            PseudoBoolean(
+                longArrayOf(3, 3, 3),
+                intArrayOf(Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
+                PbOp.LE,
+                7,
+            ),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinBool(3, true))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(0, true))
+
+        native.admitLearnedRow(assertIs(conflict.learnedClause))
+        assertEquals(false, native.boolValue(0))
+    }
+
+    @Test
+    fun `a cascaded row with an unavailable shared premise should retain clause fallback`() {
+        val native = PropagationSession(Problem(0, 6,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24),
+                IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(2, 1, -1), intArrayOf(3, 4, 5), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(3, 4), LinearOp.LE, 0),
+                Linear(intArrayOf(1, 1), intArrayOf(0, 3), LinearOp.GE, 3),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val peer = object : SearchComponent {
+            override fun initialize(context: SearchContext): ComponentResult =
+                context.publish(SearchDecision.IntAtMost(5, 7))
+        }
+        val cp = CpSearchComponent(native)
+        val shared = startedSession(0, peer, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+        val first = assertIs<SearchConflictResolution.Backjump>(cp.resolveConflict(shared)).conflict
+        shared.popTo(first.decisionLevel)
+
+        val cascade = assertIs<SearchLearnedConflictResult.Backjump>(first.apply(shared)).conflict
+        shared.popTo(cascade.decisionLevel)
+        assertIs<SearchLearnedConflictResult.Resume>(cascade.apply(shared))
+
+        assertEquals(1, native.explanationState.learned.integerRows?.size)
+        assertEquals(8L, shared.intLowerBound(2))
+    }
+
+    @Test
+    fun `a paired arithmetic assertion should publish both row and clause deductions`() {
+        val native = PropagationSession(doublingProblem(numBoolVars = 2, factors = listOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+        val row = atMostRow(intArrayOf(0, 2), longArrayOf(4, -1), 0)
+        val fallback = ConflictAnalyzer.AnalysisResult.Learned(intArrayOf(Lit.make(0, true)),
+            backjumpLevel = 0, lbd = 1, decisionLevels = intArrayOf(0))
+        val learned = ConflictAnalyzer.AnalysisResult.LearnedIntegerRow(row,
+            backjumpLevel = 1, lbd = 2, decisionLevels = intArrayOf(0, 1), fallbackClause = fallback)
+
+        val result = assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned))
+
+        assertEquals(1L, result.deductions.intMaxOrNull(0))
+        assertEquals(true, result.boolValueOrNull(0))
+    }
+
+    @Test
+    fun `a reified source reason should retain its guard in the row and fallback despite an incidental hole`() {
+        for (y in listOf(IntDomain(0, 12), IntDomain(0, 12).excludeValue(2))) {
+            val native = PropagationSession(Problem(1, 3,
+                arrayOf(IntDomain(0, 6), y, IntDomain(0, 24)), arrayOf(
+                    Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                    Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                ))).apply { enableIntegerRowLearning() }
+            assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+            val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+            assertEquals(Lit.make(0, true), learned.row.guard)
+            assertTrue(learned.fallbackClause.literals.contains(Lit.make(0, false)))
+            native.admitLearnedRow(learned)
+            assertEquals(1L, native.intDomain(0).max)
+        }
+    }
+
+    @Test
+    fun `cancellation before row analysis should publish no learned result`() {
+        val state = recordingState(doublingProblem())
+        state.integerRowLearning = true
+        assertTrue(state.setIntMaxAsDecision(2, 7))
+        state.runToFixpoint(allFactors = true)
+        assertTrue(state.setIntMinAsDecision(0, 2))
+        assertNotNull(state.runToFixpoint(allFactors = false))
+        state.finiteWork.cancellation = ExecutionControl { true }
+
+        val result = state.conflictAnalyzer.analyze(1)
+
+        assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(result)
+        assertTrue(state.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `integer rounding that loses conflict should retain clause fallback`() {
+        val native = PropagationSession(Problem(0, 2, arrayOf(IntDomain(0, 3), IntDomain(0, 2)), arrayOf(
+            Linear(intArrayOf(1, 2), intArrayOf(0, 1), LinearOp.LE, 3),
+            Linear(intArrayOf(-1, -2), intArrayOf(0, 1), LinearOp.LE, -3),
+        ))).apply { enableIntegerRowLearning() }
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinInt(0, 2))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertTrue(native.explanationState.learned.integerRows.isNullOrEmpty())
+    }
+
+    @Test
+    fun `a reason divided to a unit pivot should keep a coprime resolvent within a word`() {
+        val scale = (1L shl 55) + 1
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 1024)), arrayOf(
+                Linear(longArrayOf(scale - 1, -scale), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(longArrayOf(2, 2, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        assertEquals(listOf(bigIntOf(4), bigIntOf(-1)), learned.row.coefficients.toList())
+        native.admitLearnedRow(learned)
+        assertEquals(1L, native.intDomain(0).max)
+    }
+
+    @Test
+    fun `a resolvent beyond word activity should keep the clause fallback`() {
+        val scale = (1L shl 55) + 1
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 16), IntDomain(0, 12), IntDomain(0, 1024)), arrayOf(
+                Linear(longArrayOf(7L * (1L shl 52) + 1, -scale), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(longArrayOf(2, 2, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+        assertTrue(assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause).asserting)
+    }
+
+    @Test
+    fun `historical holes should withhold a row even after the live interval loses the hole`() {
+        for (reverse in listOf(false, true)) {
+            val rows = listOf(
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            )
+            val native = PropagationSession(Problem(0, 3,
+                arrayOf(IntDomain(0, 6), IntDomain(0, 12).excludeValue(4), IntDomain(0, 24)),
+                (if (reverse) rows.reversed() else rows).toTypedArray())).apply { enableIntegerRowLearning() }
+            assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 7))
+
+            val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(0, 2))
+
+            assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        }
+    }
+
+    private val bothGuards = listOf(SearchDecision.Bool(Lit.make(0, true)), SearchDecision.Bool(Lit.make(1, true)))
+
+    private fun assertTerms(variables: IntArray, coefficients: LongArray, row: IntegerConflictRow) {
+        assertContentEquals(variables, row.variables)
+        assertContentEquals(coefficients, row.coefficients.map { it.toLongExact() }.toLongArray())
+    }
+
+    // Two guarded rows that each bound x once their Boolean holds, the older through columns 2 and 3.
+    private fun guardedSourcesSession() = PropagationSession(Problem(2, 4,
+        arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24), IntDomain(0, 36)), arrayOf(
+            Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear.reified(Lit.make(0, true), intArrayOf(2, 1, -1), intArrayOf(0, 2, 3), LinearOp.LE, 0),
+            Linear.reified(Lit.make(1, true), intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+        )), pbLearning = false).apply { enableIntegerRowLearning() }
+}

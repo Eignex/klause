@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.presolve.PresolveClauseEliminator
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
@@ -26,8 +27,8 @@ class ClausePrimalProjectionTest {
                 Assumptions(bools = mapOf(0 to false, 4 to true)),
                 true,
                 ExecutionControl.Never,
-                {},
-            ).projection,
+                PresolveClauseEliminator,
+            ) {}.projection,
         )
 
         val result = BacktrackSolver(prepared.problem).minimize(LinearObjective(), BacktrackParams(randomSeed = 0L))
