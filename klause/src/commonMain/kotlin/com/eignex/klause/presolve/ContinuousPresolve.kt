@@ -154,6 +154,7 @@ internal class ContinuousPresolve(
         var edits: MatrixReductions? = null
         var staleMiss = false
         var covered = false
+        var retry = false
         parent.observe(pass, lane, host::currentSize) { observation ->
             val obs = checkNotNull(observation)
             obs.recordEntries(current.liveSlotCount.toLong() + current.liveTermCount)
@@ -205,7 +206,8 @@ internal class ContinuousPresolve(
                 // An intervening publication can also have queued this pass through wake. Once
                 // all its edits are covered, wait for the next change before scheduling it again.
                 covered = edits?.fullyApplied == true && !result.interrupted && !task.interrupted
-                if (stale && changed && !covered && retries.add(pass)) {
+                retry = stale && changed && !covered && retries.add(pass)
+                if (retry) {
                     pending.add(pass)
                 } else {
                     visits[pass] = (visits[pass] ?: 0) + 1
@@ -253,7 +255,9 @@ internal class ContinuousPresolve(
                 }
             }
         }
-        if (!publish || refuted) return
+        // A discarded edit has no recorded yield. Pricing it as a miss would suppress its
+        // first attempt on the current matrix, especially for eliminations that cannot replay.
+        if (!publish || refuted || (retry && !retained)) return
         val outcome = when {
             current !== previous -> PassOutcome.CHANGED
             !retained || task.interrupted || result?.interrupted == true -> PassOutcome.INTERRUPTED
