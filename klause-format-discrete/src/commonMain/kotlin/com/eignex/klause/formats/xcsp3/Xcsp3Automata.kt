@@ -3,8 +3,8 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.formats.NameIds
 import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.lowering.Automaton
+import com.eignex.klause.lowering.LayeredMddBuilder
 import com.eignex.klause.lowering.LayeredMddData
-import com.eignex.klause.lowering.packLayeredMdd
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -193,21 +193,9 @@ private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
         if (outStart[id] == outStart[id + 1] && layer[id] != nLayers) return null
     }
 
-    val countPerLayer = IntArray(nLayers + 1)
-    val localIdx = IntArray(q)
-    for (id in 1..q) {
-        localIdx[id - 1] = countPerLayer[layer[id]]
-        countPerLayer[layer[id]]++
-    }
-    val nodeLayer = IntArray(q) { layer[it + 1] }
-    val edgeSrc = IntArray(nEdges) { trs.srcIds[it] - 1 }
-    val edgeDst = IntArray(nEdges) { trs.dstIds[it] - 1 }
-    val accepting = IntArrayList()
-    for (id in 1..q) if (layer[id] == nLayers) accepting.add(id - 1)
-    return packLayeredMdd(
-        nLayers, countPerLayer, localIdx, nodeLayer,
-        edgeSrc, trs.symbols, edgeDst, root - 1, accepting.toIntArray(),
-    )
+    val diagram = LayeredMddBuilder(nLayers, IntArray(q) { layer[it + 1] })
+    for (k in 0 until nEdges) diagram.add(trs.srcIds[k] - 1, trs.symbols[k], trs.dstIds[k] - 1)
+    return diagram.build()
 }
 
 private fun Compiler.Builder.emitRegular(seqVars: IntArray, automaton: Automaton) {

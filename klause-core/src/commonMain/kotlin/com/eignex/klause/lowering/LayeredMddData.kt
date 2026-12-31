@@ -29,52 +29,55 @@ class LayeredMddData(
     )
 }
 
-// Shared by the XCSP3 and FlatZinc `mdd` front-ends, which derive node layers and local indices their own
-// way. Records keep the edge order, so a caller that preserves its edge order gets a stable diagram.
+// Each format supplies the layers. Nodes keep source order within a layer and the first root is initial.
+// Every final-layer node accepts, with FlatZinc folding all such nodes onto its single terminal.
 @InternalKlauseApi
-fun packLayeredMdd(
-    nLayers: Int,
-    numStatesPerLayer: IntArray,
-    localIdx: IntArray,
-    nodeLayer: IntArray,
-    edgeSrc: IntArray,
-    edgeSym: LongArray,
-    edgeDst: IntArray,
-    initialNode: Int,
-    acceptingNodes: IntArray,
-    edgeSymHi: LongArray? = null,
-): LayeredMddData {
-    val perLayer = Array(nLayers + 1) { LongArrayList() }
-    val perLayerHi = if (edgeSymHi != null) Array(nLayers + 1) { LongArrayList() } else null
-    var anyInterval = false
-    for (k in edgeSrc.indices) {
-        val layerIdx = nodeLayer[edgeSrc[k]]
-        val layer = perLayer[layerIdx]
-        val lo = edgeSym[k]
-        layer.add(localIdx[edgeSrc[k]].toLong())
-        layer.add(lo)
-        layer.add(localIdx[edgeDst[k]].toLong())
-        if (edgeSymHi != null) {
-            val hi = edgeSymHi[k]
-            if (hi > lo) anyInterval = true
-            requireNotNull(perLayerHi)[layerIdx].add(hi)
+class LayeredMddBuilder(
+    private val nLayers: Int,
+    private val layers: IntArray,
+    singleTerminal: Boolean = false,
+    intervals: Boolean = false,
+) {
+    private val counts = IntArray(nLayers + 1)
+    private val local = IntArray(layers.size)
+    private val records = Array(nLayers) { LongArrayList() }
+    private val upper = if (intervals) Array(nLayers) { LongArrayList() } else null
+    private var anyInterval = false
+
+    init {
+        if (singleTerminal) counts[nLayers] = 1
+        for (node in layers.indices) {
+            val layer = layers[node]
+            if (layer in 0 until nLayers || layer == nLayers && !singleTerminal) local[node] = counts[layer]++
         }
     }
-    val transitions = LongArrayList()
-    val symbolHi = if (anyInterval) LongArrayList() else null
-    val layerStarts = IntArray(nLayers + 1)
-    for (lyr in 0 until nLayers) {
-        layerStarts[lyr] = transitions.size
-        perLayer[lyr].forEach { transitions.add(it) }
-        if (symbolHi != null) requireNotNull(perLayerHi)[lyr].forEach { symbolHi.add(it) }
+
+    fun add(src: Int, lo: Long, dst: Int, hi: Long = lo) {
+        val layer = layers[src]
+        val row = records[layer]
+        row.add(local[src].toLong())
+        row.add(lo)
+        row.add(local[dst].toLong())
+        upper?.get(layer)?.add(hi)
+        if (hi > lo) {
+            check(upper != null)
+            anyInterval = true
+        }
     }
-    layerStarts[nLayers] = transitions.size
-    return LayeredMddData(
-        numStatesPerLayer = numStatesPerLayer,
-        layerStarts = layerStarts,
-        transitions = transitions.toLongArray(),
-        initial = localIdx[initialNode],
-        accepting = IntArray(acceptingNodes.size) { localIdx[acceptingNodes[it]] },
-        symbolHi = symbolHi?.toLongArray(),
-    )
+
+    fun build(): LayeredMddData {
+        val starts = IntArray(nLayers + 1)
+        for (i in records.indices) starts[i + 1] = starts[i] + records[i].size
+        val transitions = LongArray(starts.last())
+        val symbolHi = if (anyInterval) LongArray(transitions.size / 3) else null
+        for (i in records.indices) {
+            var next = starts[i]
+            records[i].forEach { transitions[next++] = it }
+            if (symbolHi != null) {
+                next = starts[i] / 3
+                requireNotNull(upper)[i].forEach { symbolHi[next++] = it }
+            }
+        }
+        return LayeredMddData(counts, starts, transitions, 0, IntArray(counts.last()) { it }, symbolHi)
+    }
 }
