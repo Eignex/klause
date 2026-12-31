@@ -16,8 +16,9 @@ class ProjectionTableTest {
     }
 
     @Test
-    fun `keepingPrefix preserves uniform prefixes and appends tail descriptors without rescanning`() {
+    fun `keepingPrefix preserves a uniform prefix when appending differing tail descriptors`() {
         val base = ProjectionTable.uniform(300, compact = true, "clause")
+
         val appended = base.keepingPrefix(300, 302) { index -> if (index == 300) "bound" else "clause" }
 
         assertEquals(302, appended.size)
@@ -28,8 +29,15 @@ class ProjectionTableTest {
         assertEquals("bound", appended[300])
         assertEquals("clause", appended[301])
         assertTrue(appended.all { it == "clause" || it == "bound" })
+    }
+
+    @Test
+    fun `keepingPrefix collapses back to uniform when tail descriptors match the prefix`() {
+        val base = ProjectionTable.uniform(300, compact = true, "clause")
+        val appended = base.keepingPrefix(300, 301) { "bound" }
 
         val replaced = appended.keepingPrefix(300, 301) { "clause" }
+
         assertTrue(replaced.isUniform)
         assertEquals(301, replaced.uniformSpan)
         assertEquals("clause", replaced[300])

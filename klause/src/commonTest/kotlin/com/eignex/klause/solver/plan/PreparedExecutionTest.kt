@@ -57,7 +57,7 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `single contiguous owner validates and resolves every canonical factor`() {
+    fun `single contiguous owner resolves every canonical factor`() {
         val model = clauseProblem(4)
         val empty = descriptor("finite", ComponentResponsibility.FINITE, ComponentIndices.range(0))
         val owner = descriptor("boolean", ComponentResponsibility.BOOLEAN, ComponentIndices.range(4))
@@ -67,12 +67,21 @@ class PreparedExecutionTest {
         for (index in 0 until 4) {
             assertSame(owner, prepared.factorOwner(index))
         }
-        assertFailsWith<IllegalArgumentException> { prepared.factorOwner(-1) }
-        assertFailsWith<IllegalArgumentException> { prepared.factorOwner(4) }
     }
 
     @Test
-    fun `multiple contiguous owners validate regardless of descriptor order`() {
+    fun `factorOwner rejects indices outside the canonical model`() {
+        val model = clauseProblem(4)
+        val owner = descriptor("boolean", ComponentResponsibility.BOOLEAN, ComponentIndices.range(4))
+        val prepared = structure(model, listOf(owner))
+
+        assertFailsWith<IllegalArgumentException> { prepared.factorOwner(-1) }
+        assertFailsWith<IllegalArgumentException> { prepared.factorOwner(4) }
+        assertSame(owner, prepared.factorOwner(3))
+    }
+
+    @Test
+    fun `multiple contiguous owners resolve regardless of descriptor order`() {
         val model = clauseProblem(6)
         val tail = descriptor("tail", ComponentResponsibility.COMPLETION, listOf(4, 5))
         val head = descriptor("head", ComponentResponsibility.FINITE, listOf(0, 1))
@@ -94,7 +103,7 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `non-contiguous and unsorted owners validate and resolve factor owners`() {
+    fun `non-contiguous and unsorted owners resolve every canonical factor`() {
         val model = clauseProblem(5)
         val evens = descriptor("finite", ComponentResponsibility.FINITE, listOf(4, 0, 2))
         val odds = descriptor("boolean", ComponentResponsibility.BOOLEAN, listOf(1, 3))
@@ -109,28 +118,43 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `empty canonical model accepts empty ownership and rejects stray factors`() {
+    fun `empty canonical model accepts empty ownership`() {
         val model = clauseProblem(0)
         val empty = descriptor("finite", ComponentResponsibility.FINITE, emptyList())
+
         val prepared = structure(model, listOf(empty))
+
         assertFailsWith<IllegalArgumentException> { prepared.factorOwner(0) }
+    }
+
+    @Test
+    fun `empty canonical model rejects stray primary ownership`() {
+        val model = clauseProblem(0)
 
         assertFailsWith<IllegalArgumentException> {
             structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0))))
         }
+        structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, emptyList())))
+    }
+
+    @Test
+    fun `empty canonical model rejects stray participating factors`() {
+        val model = clauseProblem(0)
+
         assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
                 listOf(descriptor("finite", ComponentResponsibility.FINITE, emptyList(), participating = listOf(0))),
             )
         }
+        structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, emptyList())))
     }
 
     @Test
-    fun `ownership validation rejects duplicate primary owners across contiguous and sparse sets`() {
+    fun `ownership validation rejects overlapping contiguous primary owners`() {
         val model = clauseProblem(4)
 
-        val contiguousOverlap = assertFailsWith<IllegalArgumentException> {
+        val failure = assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
                 listOf(
@@ -139,9 +163,15 @@ class PreparedExecutionTest {
                 ),
             )
         }
-        assertTrue(contiguousOverlap.message.orEmpty().contains("2"))
 
-        val internalDuplicate = assertFailsWith<IllegalArgumentException> {
+        assertTrue(failure.message.orEmpty().contains("2"))
+    }
+
+    @Test
+    fun `ownership validation rejects duplicate factor indices within one component`() {
+        val model = clauseProblem(4)
+
+        val failure = assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
                 listOf(
@@ -150,9 +180,15 @@ class PreparedExecutionTest {
                 ),
             )
         }
-        assertTrue(internalDuplicate.message.orEmpty().contains("1"))
 
-        val sparseOverlap = assertFailsWith<IllegalArgumentException> {
+        assertTrue(failure.message.orEmpty().contains("1"))
+    }
+
+    @Test
+    fun `ownership validation rejects overlapping sparse primary owners`() {
+        val model = clauseProblem(4)
+
+        val failure = assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
                 listOf(
@@ -161,28 +197,39 @@ class PreparedExecutionTest {
                 ),
             )
         }
-        assertTrue(sparseOverlap.message.orEmpty().contains("3"))
 
-        val valid = structure(
-            model,
-            listOf(
-                descriptor("first", ComponentResponsibility.FINITE, listOf(0, 2)),
-                descriptor("second", ComponentResponsibility.BOOLEAN, listOf(1, 3)),
-            ),
-        )
-        assertEquals("second", valid.factorOwner(3).semantics)
+        assertTrue(failure.message.orEmpty().contains("3"))
     }
 
     @Test
-    fun `ownership validation rejects uncovered factors and out-of-range indices`() {
+    fun `ownership validation rejects models with no primary owners`() {
         val model = clauseProblem(4)
 
         assertFailsWith<IllegalArgumentException> {
             structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, emptyList())))
         }
+        val fixed = structure(
+            model,
+            listOf(descriptor("finite", ComponentResponsibility.FINITE, ComponentIndices.range(4))),
+        )
+        assertEquals("finite", fixed.factorOwner(0).semantics)
+    }
+
+    @Test
+    fun `ownership validation rejects partial contiguous primary coverage`() {
+        val model = clauseProblem(4)
+
         assertFailsWith<IllegalArgumentException> {
             structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2))))
         }
+        val fixed = structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 3))))
+        assertEquals("finite", fixed.factorOwner(3).semantics)
+    }
+
+    @Test
+    fun `ownership validation rejects a gap between contiguous primary owners`() {
+        val model = clauseProblem(4)
+
         assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
@@ -192,18 +239,42 @@ class PreparedExecutionTest {
                 ),
             )
         }
+        val fixed = structure(
+            model,
+            listOf(
+                descriptor("first", ComponentResponsibility.FINITE, listOf(0, 1)),
+                descriptor("second", ComponentResponsibility.BOOLEAN, listOf(2, 3)),
+            ),
+        )
+        assertEquals("second", fixed.factorOwner(2).semantics)
+    }
+
+    @Test
+    fun `ownership validation rejects primary factor indices above the model size`() {
+        val model = clauseProblem(4)
+
         assertFailsWith<IllegalArgumentException> {
-            structure(
-                model,
-                listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 4))),
-            )
+            structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 4))))
         }
+        val fixed = structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 3))))
+        assertEquals("finite", fixed.factorOwner(3).semantics)
+    }
+
+    @Test
+    fun `ownership validation rejects negative primary factor indices`() {
+        val model = clauseProblem(4)
+
         assertFailsWith<IllegalArgumentException> {
-            structure(
-                model,
-                listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(-1, 0, 1, 2))),
-            )
+            structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(-1, 0, 1, 2))))
         }
+        val fixed = structure(model, listOf(descriptor("finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 3))))
+        assertEquals("finite", fixed.factorOwner(0).semantics)
+    }
+
+    @Test
+    fun `ownership validation rejects out-of-range participating factor indices`() {
+        val model = clauseProblem(4)
+
         assertFailsWith<IllegalArgumentException> {
             structure(
                 model,
@@ -217,7 +288,6 @@ class PreparedExecutionTest {
                 ),
             )
         }
-
         val fixed = structure(
             model,
             listOf(
