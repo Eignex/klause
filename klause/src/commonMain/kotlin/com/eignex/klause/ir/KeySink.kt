@@ -80,7 +80,7 @@ internal fun materializeKey(kind: FactorKind, expectedWords: Int, build: (KeySin
     MaterializingKeySink(kind, expectedWords).also(build).toKey()
 
 // Equals `remap(mapping).structuralKey().hashCode()` without allocating the remapped factor or key.
-internal fun hashRemappedKey(kind: FactorKind, mapping: VarRemap, build: (KeySink) -> Unit): Int =
+internal inline fun hashRemappedKey(kind: FactorKind, mapping: VarRemap, build: (KeySink) -> Unit): Int =
     HashingKeySink(kind, mapping).also(build).hash()
 
 internal class MaterializingKeySink(private val kind: FactorKind, expectedWords: Int = 0) : KeySink {
