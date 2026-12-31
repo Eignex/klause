@@ -39,8 +39,10 @@ class PortfolioWorker private constructor(
     val label: String,
     /** Index of this worker's arm in the composed pool; replicas of one arm share it. */
     val armId: Int,
-    private val solveFn: (ExecutionControl, Long?) -> SolveResult,
-    private val improvementsFn: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
+    private val solveFn: (ExecutionControl, Long?) -> SolveResult =
+        { _, _ -> error("worker does not solve directly") },
+    private val improvementsFn: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult> =
+        { _, _, _, _ -> error("worker cannot stream improvements") },
     private val withInstructions: Boolean,
     private val samplesFn: (ExecutionControl) -> Sequence<Sample> = { emptySequence() },
     private val resumableFn: ((() -> Double, IncumbentSource<Sample, *>?, ExecutionControl?, Sample?) ->
@@ -358,41 +360,41 @@ class PortfolioWorker private constructor(
             }
         }
 
-        // A worker over an engine with no Session. With resumable, a Portfolio resumes one handle each segment
-        // instead of calling solve.
         internal fun ofSolve(
             label: String,
             armId: Int,
             countsInstructions: Boolean = false,
-            resumable: (() -> ResumableSolve)? = null,
-            assumptions: Assumptions? = null,
             solve: (ExecutionControl, Long?) -> SolveResult,
-        ): PortfolioWorker = PortfolioWorker(
-            label = label,
-            armId = armId,
-            solveFn = solve,
-            improvementsFn = { _, _, _, _ -> error("PortfolioWorker '$label' cannot stream improvements") },
-            resumableSolveFn = resumable?.let { open -> { _ -> open() } },
-            withInstructions = countsInstructions,
-        ).also { it.executionAssumptions = assumptions }
+        ): PortfolioWorker = PortfolioWorker(label, armId, solveFn = solve, withInstructions = countsInstructions)
 
-        // An optimizing worker over an engine with no Session. With resumable, a Portfolio resumes one handle each
-        // segment instead of calling improvements.
         internal fun ofMinimize(
             label: String,
             armId: Int,
             countsInstructions: Boolean = false,
-            resumable: ((readBound: () -> Double) -> ResumableSearch)? = null,
-            assumptions: Assumptions? = null,
             improvements: (() -> Double, Sample?, ExecutionControl, Long?) -> Sequence<MinimizeResult>,
         ): PortfolioWorker = PortfolioWorker(
-            label = label,
-            armId = armId,
-            solveFn = { _, _ -> error("PortfolioWorker '$label' only minimizes") },
-            improvementsFn = improvements,
-            resumableFn = resumable?.let { open -> { readBound, _, _, _ -> open(readBound) } },
-            withInstructions = countsInstructions,
-        ).also { it.executionAssumptions = assumptions }
+            label, armId, improvementsFn = improvements, withInstructions = countsInstructions,
+        )
+
+        // These engines always open a handle. Only a null handle sends a segment through direct execution.
+        internal fun slicedSolve(
+            label: String,
+            armId: Int,
+            countsInstructions: Boolean = false,
+            resumable: () -> ResumableSolve,
+        ): PortfolioWorker = PortfolioWorker(
+            label, armId, withInstructions = countsInstructions, resumableSolveFn = { resumable() },
+        )
+
+        internal fun slicedMinimize(
+            label: String,
+            armId: Int,
+            countsInstructions: Boolean = false,
+            resumable: (readBound: () -> Double) -> ResumableSearch,
+        ): PortfolioWorker = PortfolioWorker(
+            label, armId, withInstructions = countsInstructions,
+            resumableFn = { readBound, _, _, _ -> resumable(readBound) },
+        )
 
         // An optimizing worker whose search reads the verified incumbents themselves, not only the cutoff they imply.
         // It runs by slice only.
@@ -403,8 +405,6 @@ class PortfolioWorker private constructor(
         ): PortfolioWorker = PortfolioWorker(
             label = label,
             armId = armId,
-            solveFn = { _, _ -> error("PortfolioWorker '$label' only minimizes") },
-            improvementsFn = { _, _, _, _ -> error("PortfolioWorker '$label' runs only by slice") },
             resumableFn = { _, incumbents, _, _ -> resumable(incumbents ?: IncumbentSource<Sample, Nothing> { null }) },
             withInstructions = false,
         )

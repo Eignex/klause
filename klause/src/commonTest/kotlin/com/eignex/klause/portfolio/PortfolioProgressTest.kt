@@ -63,9 +63,9 @@ class PortfolioProgressTest {
     @Test
     fun `worker exit should report initialization cancellation outcomes`() {
         val initEvents = mutableListOf<PortfolioEvent>()
-        val initWorker = PortfolioWorker.ofMinimize("opening", 0, resumable = {
+        val initWorker = PortfolioWorker.slicedMinimize("opening", 0) {
             throw SearchInitializationCancelled(SolveStats.EMPTY, 17L)
-        }) { _, _, _, _ -> error("opening must not fall back") }
+        }
         Portfolio.thompson(listOf(initWorker), onProgress = initEvents::add).use { it.minimize() }
         val initExit = initEvents.filterIsInstance<PortfolioEvent.WorkerExit>().single()
         assertEquals("initialization-cancelled", initExit.cause)
@@ -78,9 +78,9 @@ class PortfolioProgressTest {
     fun `worker exit should bind cutoff bits to the incumbent version actually read`() {
         val events = mutableListOf<PortfolioEvent>()
         val reads = mutableListOf<Double>()
-        val reader = PortfolioWorker.ofMinimize("reader", 0, resumable = { bound ->
+        val reader = PortfolioWorker.slicedMinimize("reader", 0) { bound ->
             ScriptedSearch({ true }, perSlice = 2) { reads += bound() }
-        }) { _, _, _, _ -> error("retained search required") }
+        }
         Portfolio.thompson(
             listOf(reader), baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0,
             reseedStaleThreshold = 0, diagnostics = PortfolioDiagnostics(6), onProgress = events::add,
@@ -102,9 +102,9 @@ class PortfolioProgressTest {
     @Test
     fun `worker exit should distinguish empty bound reads from unread workers`() {
         val emptyEvents = mutableListOf<PortfolioEvent>()
-        val emptyReader = PortfolioWorker.ofMinimize("reader", 0, resumable = { bound ->
+        val emptyReader = PortfolioWorker.slicedMinimize("reader", 0) { bound ->
             TrackingResumableSearch(null, onRun = { bound() })
-        }) { _, _, _, _ -> error("retained search required") }
+        }
         val unread = trackingWorker("unread", 1, TrackingResumableSearch(null))
         Portfolio.thompson(
             listOf(emptyReader, unread), baseSliceWork = 1, maxSliceWork = 1,

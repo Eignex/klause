@@ -151,7 +151,7 @@ class PortfolioTest {
             }
         }
         var generations = 0
-        val reseeding = PortfolioWorker.ofMinimize(
+        val reseeding = PortfolioWorker.slicedMinimize(
             label = "stale",
             armId = 1,
             resumable = { _ ->
@@ -176,7 +176,6 @@ class PortfolioTest {
                     }
                 }
             },
-            improvements = { _, _, _, _ -> error("the resumable handle must run") },
         ).also { it.family = ArmFamily.LocalSearch }
 
         val workers = listOf(trackingWorker("retiring", 0, retiring), reseeding)

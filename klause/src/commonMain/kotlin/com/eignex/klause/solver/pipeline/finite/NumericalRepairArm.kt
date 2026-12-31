@@ -73,12 +73,11 @@ internal class NumericalRepairArm private constructor(
                 limits.cancellation, limits.timeout,
                 { repair.exhausted }, open = { repair.neighborhood() })
             val activeMillis = requireNotNull(cost.activeMillis)
-            PortfolioWorker.ofMinimize(JOINT_REPAIR, arm, countsInstructions = true, resumable = {
+            PortfolioWorker.slicedMinimize(JOINT_REPAIR, arm, countsInstructions = true) {
                 val search = requireNotNull(worker.newResumableSearch(incumbents::bound))
                 BoundedCompanionSearch(search, "finiteNumericalJointRepair", activeLimit = activeMillis.milliseconds,
                     activeWorkLimit = if (scenario.reproducible) companionWorkAllowance(activeMillis) else null)
-            }) { _, _, _, _ -> error("numerical joint repair runs only by slice") }
-                .bindEvidence(identity, provesResults = false)
+            }.bindEvidence(identity, provesResults = false)
         }
     }
 

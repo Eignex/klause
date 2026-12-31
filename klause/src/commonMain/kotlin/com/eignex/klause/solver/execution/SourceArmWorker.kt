@@ -8,7 +8,6 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
@@ -33,11 +32,8 @@ internal fun sourceArmWorker(
     completion: (invocation: () -> EngineInvocation?) -> SourcePointCompletion,
 ): PortfolioWorker {
     lateinit var worker: PortfolioWorker
-    fun search(): ResumableSolve = arm.open(params, completion { worker.evidenceInvocation }).outside(presolve)
-    worker = PortfolioWorker.ofSolve(arm.label, armId, resumable = ::search) { slice, _ ->
-        search().use {
-            it.runSlice(slice, Long.MAX_VALUE, -1L) ?: SolveResult.Unknown(TerminationReason.Cancelled, it.stats)
-        }
+    worker = PortfolioWorker.slicedSolve(arm.label, armId) {
+        arm.open(params, completion { worker.evidenceInvocation }).outside(presolve)
     }.leadingWith(arm)
     return worker
 }

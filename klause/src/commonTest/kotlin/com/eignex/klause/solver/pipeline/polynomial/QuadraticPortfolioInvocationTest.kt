@@ -185,7 +185,7 @@ class QuadraticPortfolioInvocationTest {
         arm: Int,
         terminal: QuadraticOptimizationResult,
         slice: ((MinimizeResult.WithSample) -> Unit) -> MinimizeResult,
-    ) = PortfolioWorker.ofMinimize(label, arm, resumable = {
+    ) = PortfolioWorker.slicedMinimize(label, arm) {
         object : QuadraticPortfolioSearch {
             private var done = false
             override val completion: QuadraticOptimizationResult? get() = if (done) terminal else null
@@ -198,7 +198,7 @@ class QuadraticPortfolioInvocationTest {
                 onIncumbent: (MinimizeResult.WithSample) -> Unit,
             ): MinimizeResult = slice(onIncumbent).also { done = true }
         }
-    }) { _, _, _, _ -> error("fixture runs by slice") }
+    }
 
     private class SingleWorkerRun(source: Problem, private val objective: QuadraticObjectiveSpec) {
         private val plan = source.preparePolynomialExecutionPlan().withObjective(objective)

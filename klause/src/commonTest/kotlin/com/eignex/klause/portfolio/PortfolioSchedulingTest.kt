@@ -74,9 +74,9 @@ class PortfolioSchedulingTest {
         for (restarting in listOf(false, true)) {
             for (threshold in listOf(1, 3)) {
                 var slices = 0
-                val worker = PortfolioWorker.ofMinimize(
+                val worker = PortfolioWorker.slicedMinimize(
                     "complete", 0, resumable = { ScriptedSearch({ it == 0 || it == 5 }) { slices++ } },
-                ) { _, _, _, _ -> error("resumable required") }.also { it.restartingSearch = restarting }
+                ).also { it.restartingSearch = restarting }
                 val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
                     it.minimize(ExecutionControl { slices >= 10 })
                 }
@@ -265,10 +265,10 @@ class PortfolioSchedulingTest {
             val workers = listOf(
                 trackingWorker("complete", 0, ScriptedSearch({ false }) { visits += 0 }),
                 lsWorker("heuristic", 1, heuristic),
-                PortfolioWorker.ofMinimize("opening", 2, countsInstructions = true, resumable = {
+                PortfolioWorker.slicedMinimize("opening", 2, countsInstructions = true) {
                     visits += 2
                     throw SearchInitializationCancelled(SolveStats.EMPTY, initialWork)
-                }) { _, _, _, _ -> error("cancelled initialization must retire") },
+                },
             )
             Portfolio(workers, fixedBandit(workers.size, 0)).also { it.runTimeSource = TestTimeSource() }.use {
                 it.minimize(ExecutionControl { visits.size >= 200 })
@@ -302,9 +302,7 @@ class PortfolioSchedulingTest {
                     return null
                 }
             }
-            PortfolioWorker.ofSolve("walk$arm", arm, countsInstructions = true, resumable = { handle }) { _, _ ->
-                error("resumable required")
-            }
+            PortfolioWorker.slicedSolve("walk$arm", arm, countsInstructions = true) { handle }
         }
         Portfolio(workers, fixedBandit(2, 1), lsInstructionsPerWork = 1.0).also { it.runTimeSource = clock }.use {
             it.solve(ExecutionControl { turns.size >= 4 })
@@ -524,11 +522,9 @@ class PortfolioSchedulingTest {
                 }
             }
             val workers = listOf(
-                PortfolioWorker.ofMinimize("bootstrap", 0, resumable = {
+                PortfolioWorker.slicedMinimize("bootstrap", 0) {
                     opened++
                     handle
-                }) { _, _, _, _ ->
-                    error("resumable required")
                 }.also { it.family = ArmFamily.Lns },
             ) + List(2) { sibling ->
                 val arm = sibling + 1
@@ -561,12 +557,12 @@ class PortfolioSchedulingTest {
     fun `unfinished preparation should respect reseed guards across stale thresholds`() {
         for (threshold in listOf(1, 3)) {
             var slices = 0
-            val worker = PortfolioWorker.ofMinimize("preparing", 0, resumable = {
+            val worker = PortfolioWorker.slicedMinimize("preparing", 0) {
                 val src = ScriptedSearch({ it == 0 || it == 5 }) { slices++ }
                 ownSearch(object : ResumableSearch by src, ReseedGuard {
                     override val canReseed: Boolean get() = slices >= 6
                 }) {}
-            }) { _, _, _, _ -> error("resumable required") }.also { it.family = ArmFamily.LocalSearch }
+            }.also { it.family = ArmFamily.LocalSearch }
             val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
                 it.minimize(ExecutionControl { slices >= 6 })
             }

@@ -41,9 +41,7 @@ class PortfolioLifecycleTest {
             override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) = verdict
             override fun close() = onClose()
         }
-        return PortfolioWorker.ofSolve("worker-$index", index, resumable = { handle }) { _, _ ->
-            error("resumable required")
-        }
+        return PortfolioWorker.slicedSolve("worker-$index", index) { handle }
     }
 
     @Test
@@ -148,12 +146,12 @@ class PortfolioLifecycleTest {
         for (clauses in listOf(1.0, 3.0, 5.0)) {
             var slices = 0
             var opened = 0
-            val worker = PortfolioWorker.ofMinimize("search", 0, resumable = {
+            val worker = PortfolioWorker.slicedMinimize("search", 0) {
                 val first = ++opened == 1
                 statsSearch({ first && it == 0 }, onSlice = { slices++ }) {
                     SolveStats(search = SearchStats(glueClauses = SumResult(if (first) 3.0 else clauses)))
                 }
-            }) { _, _, _, _ -> error("resumable required") }.also { it.family = ArmFamily.LocalSearch }
+            }.also { it.family = ArmFamily.LocalSearch }
 
             val result = Portfolio(
                 listOf(worker), fixedBandit(1, 0), baseSliceWork = 1, maxSliceWork = 1,
@@ -169,14 +167,11 @@ class PortfolioLifecycleTest {
     fun `ordinary optimization arm failures should be diagnosed and retired while siblings solve`() {
         for (phase in listOf("opening", "slice", "one-shot")) {
             val failedHandle = TrackingResumableSearch(null, onRun = { error("arm failure") })
-            val worker = PortfolioWorker.ofMinimize(
-                "failed", 17,
-                resumable = when (phase) {
-                    "opening" -> { _ -> error("arm failure") }
-                    "slice" -> { _ -> failedHandle }
-                    else -> null
-                },
-            ) { _, _, _, _ -> sequence { error("arm failure") } }
+            val worker = when (phase) {
+                "opening" -> PortfolioWorker.slicedMinimize("failed", 17) { error("arm failure") }
+                "slice" -> PortfolioWorker.slicedMinimize("failed", 17) { failedHandle }
+                else -> PortfolioWorker.ofMinimize("failed", 17) { _, _, _, _ -> sequence { error("arm failure") } }
+            }
             val sibling = TrackingResumableSearch(MinimizeResult.Optimal(emptySample, 0.0))
 
             val result = Portfolio.thompson(listOf(worker, trackingWorker("sibling", 18, sibling))).use {

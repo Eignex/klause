@@ -217,7 +217,7 @@ internal class FiniteTranscendentalWorker(
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, search.backtrack()::solve)
         FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(search.localSearch().solve(local)).publishSource()
-        FiniteEngine.ALNS -> alns(cancellation)
+        FiniteEngine.ALNS -> search.witness(cancellation).publishSource()
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
 
@@ -237,14 +237,9 @@ internal class FiniteTranscendentalWorker(
             }
             ExecutionStrategy.ALNS -> {
                 val open = search.openWitness(slot)
-                PortfolioWorker.ofSolve(
-                    "${strategy.labelPrefix}+finite-functions", spec.armId, countsInstructions = true,
-                    resumable = { open().publishSource() },
-                ) { stop, instructions -> alns(stop, instructions) }.bindEvidence(identity, provesResults = false)
+                PortfolioWorker.slicedSolve("${strategy.labelPrefix}+finite-functions", spec.armId,
+                    countsInstructions = true) { open().publishSource() }.bindEvidence(identity, provesResults = false)
             }
             ExecutionStrategy.MIXED -> error("admission supplies participating arms")
         }
-
-    private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult =
-        search.witness(stop, instructions).publishSource()
 }

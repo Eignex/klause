@@ -68,7 +68,6 @@ import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -76,7 +75,6 @@ import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.open.startRefusal
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.selectedFactorProjections
@@ -98,7 +96,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toDouble
-import com.eignex.util.numbers.toLongExact
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.abs
@@ -256,7 +253,7 @@ internal class OpenPortfolio(
             if (rational) {
                 add(
                     PortfolioArmFactory(preparedPlan, 0, ArmFamily.Backtrack) { slot ->
-                        PortfolioWorker.ofMinimize("theory/exact-rational-descent", 0, resumable = {
+                        PortfolioWorker.slicedMinimize("theory/exact-rational-descent", 0) {
                             val descent = RationalTheoryDescent(
                                 sourceModel,
                                 objective,
@@ -274,8 +271,7 @@ internal class OpenPortfolio(
                                         direction = ray.direction),
                                 )
                             }, onGapClosed = gapBound::store)
-                        }) { _, _, _, _ -> error("the rational descent runs only by slice") }
-                            .bindEvidence(identity)
+                        }.bindEvidence(identity)
                     },
                 )
             }
@@ -403,11 +399,6 @@ internal class OpenPortfolio(
 
     private fun assignmentOf(sample: Sample): OpenTheoryAssignment = OpenTheoryAssignment.Sampled(sample)
 
-    // The theory exactly as the default open route decides it.
-    private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
-        (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, tuning)
-            as OpenTheoryExecution.Satisfy).result
-
     private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =
         map { factory ->
             PortfolioArmFactory(
@@ -425,23 +416,8 @@ internal class OpenPortfolio(
         clausePool: SharedClausePool? = null,
     ): PortfolioWorker {
         lateinit var worker: PortfolioWorker
-        worker = PortfolioWorker.ofSolve(
-            "theory/${request.route.name.lowercase()}",
-            0,
-            resumable = {
-                theorySlices(request, workerParams(slot), clausePool, slot.index) { worker.evidenceInvocation }
-            },
-        ) { slice, _ ->
-            toSolveResult(
-                decide(
-                    request,
-                    workerParams(slot).copy(
-                        cancellation = theoryParams.cancellation.includingStop( slot.cancellation )
-                            .includingStop( slice, )
-                    ),
-                ),
-                worker.evidenceInvocation
-            )
+        worker = PortfolioWorker.slicedSolve("theory/${request.route.name.lowercase()}", 0) {
+            theorySlices(request, workerParams(slot), clausePool, slot.index) { worker.evidenceInvocation }
         }
         return worker
     }
@@ -709,55 +685,18 @@ internal class OpenPortfolio(
                 )
                 val unwrapWide = wideIntPins.isNotEmpty()
                 val worker = if (objective == null) {
-                    PortfolioWorker.ofSolve(
-                        label,
-                        firstArm + i,
-                        countsInstructions = true,
-                        resumable = {
-                            val handle = engine.resumableSolve(params).let {
-                                if (unwrapWide) it.mapResults(SolveResult::withSourceWitness) else it
-                            }
-                            if (theory != null) DeclineAwareSolve(handle, declined) else handle
-                        },
-                    ) { stop, budget ->
-                        val result = engine.solve(
-                            params.copy(
-                                cancellation = params.cancellation.includingStop(stop),
-                                maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
-                            ),
-                            warm = null,
-                        ).let { if (unwrapWide) it.withSourceWitness() else it }
-                        if (result is SolveResult.Unknown && declined()) {
-                            result.copy(reason = TerminationReason.RepresentationDeclined)
-                        } else result
+                    PortfolioWorker.slicedSolve(label, firstArm + i, countsInstructions = true) {
+                        val handle = engine.resumableSolve(params).let {
+                            if (unwrapWide) it.mapResults(SolveResult::withSourceWitness) else it
+                        }
+                        if (theory != null) DeclineAwareSolve(handle, declined) else handle
                     }
                 } else {
-                    PortfolioWorker.ofMinimize(
-                        label,
-                        firstArm + i,
-                        countsInstructions = true,
-                        resumable = {
-                            val handle = engine.resumable(objective, params).let {
-                                if (unwrapWide) UnwrapWitnessSearch(it, objective) else it
-                            }
-                            if (theory != null) DeclineAwareSearch(handle, declined) else handle
-                        },
-                    ) { _, warm, stop, budget ->
-                        val from = warm?.takeUnless { unwrapWide }?.let { inWindows(it, searchModel) } ?: start
-                        engine.improvements(
-                            objective,
-                            params.copy(
-                                cancellation = params.cancellation.includingStop(stop),
-                                initialAssignment = from,
-                                maxInstructions = budget?.let { minOf(it, params.maxInstructions ?: it) },
-                            ),
-                            warm = null,
-                        ).map { result ->
-                            val unwrapped = if (unwrapWide) result.unwrapWitness(objective) else result
-                            if (unwrapped is MinimizeResult.Unknown && declined()) {
-                                unwrapped.copy(reason = TerminationReason.RepresentationDeclined)
-                            } else unwrapped
+                    PortfolioWorker.slicedMinimize(label, firstArm + i, countsInstructions = true) {
+                        val handle = engine.resumable(objective, params).let {
+                            if (unwrapWide) UnwrapWitnessSearch(it, objective) else it
                         }
+                        if (theory != null) DeclineAwareSearch(handle, declined) else handle
                     }
                 }
                 worker.bindEvidence(ModelIdentity.of(sourceModel, objective), provesResults = false)
@@ -904,27 +843,6 @@ private fun openWitnessVerifier(
     } else {
         Verification.Rejected("objective $claimed, but the assignment scores $exact")
     }
-}
-
-// `sample` moved into `searchModel`'s windows, so it seeds a search whose invariants were sized for them.
-internal fun inWindows(sample: Sample, searchModel: LocalSearchModel): Sample {
-    val domains = searchModel.domains
-    if (sample.numIntVars != domains.size) return sample
-    val exact = sample.exactInts
-    if (exact != null) {
-        val projected = LongArray(domains.size) { id ->
-            val value = exact[id]
-            val domain = domains[id]
-            when {
-                value < bigIntOf(domain.min) -> domain.min
-                value > bigIntOf(domain.max) -> domain.max
-                else -> domain.clamp(value.toLongExact())
-            }
-        }
-        return Sample(sample.bools, projected, sample.reals, sample.exactReals)
-    }
-    if ((0 until sample.numIntVars).all { domains[it].contains(sample.intValue(it)) }) return sample
-    return sample.copy(ints = LongArray(domains.size) { domains[it].clamp(sample.intValue(it)) })
 }
 
 private fun wideIntegerPins(model: Problem): Map<Int, BigFraction> = buildMap {

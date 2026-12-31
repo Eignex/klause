@@ -51,8 +51,8 @@ internal class FiniteCompletionSearch(
         (arm?.let(LocalSearchCatalog::recipe) ?: LocalSearchCatalog.leadRecipe(finite, optimizing))
             .solver(finite, completion, tuning.localSearch, LpContinuousLocalSupport)
 
-    fun slice(stop: ExecutionControl, instructions: Long?): LocalSearchParams =
-        local().let { it.copy(cancellation = it.cancellation or stop).withinInstructions(instructions) }
+    fun slice(stop: ExecutionControl): LocalSearchParams =
+        local().let { it.copy(cancellation = it.cancellation or stop) }
 
     fun neighborhood(slot: PortfolioWorkerSlot, iterations: Int, backtracks: Boolean = true): Alns {
         val inner = localSearch()
@@ -68,16 +68,15 @@ internal class FiniteCompletionSearch(
     fun minimize(
         objective: LinearObjective,
         stop: ExecutionControl,
-        instructions: Long?,
         iterations: Int,
     ): MinimizeResult {
         val inner = localSearch()
-        val params = slice(stop, instructions)
+        val params = slice(stop)
         return inner.session().use { neighborhood(inner, it, params, iterations).minimize(objective, params) }
     }
 
-    fun witness(stop: ExecutionControl, instructions: Long?): SolveResult {
-        val result = minimize(probe, stop, instructions, WITNESS_ITERATIONS)
+    fun witness(stop: ExecutionControl): SolveResult {
+        val result = minimize(probe, stop, WITNESS_ITERATIONS)
         return result.assignment?.let { SolveResult.Sat(it, result.stats) } ?: SolveResult.Unknown(
             (result as? MinimizeResult.Unknown)?.reason ?: TerminationReason.BudgetExhausted, result.stats,
         )

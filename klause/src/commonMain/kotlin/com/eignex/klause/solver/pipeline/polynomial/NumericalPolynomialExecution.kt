@@ -721,11 +721,9 @@ private class NumericalPolynomialExecution(
             factories += PortfolioArmFactory(preparedPlan, arm, family, { binding }, descriptor) { slot ->
                 val open = create(slot)
                 if (objective != null) {
-                    PortfolioWorker.ofMinimize(label, arm, countsInstructions = !proves, resumable = { _ -> open() },
-                    ) { _, _, _, _ -> error("$label runs by slice") }
+                    PortfolioWorker.slicedMinimize(label, arm, countsInstructions = !proves) { open() }
                 } else {
-                    PortfolioWorker.ofSolve(label, arm, countsInstructions = !proves, resumable = { solve(open()) },
-                    ) { _, _ -> error("$label runs by slice") }
+                    PortfolioWorker.slicedSolve(label, arm, countsInstructions = !proves) { solve(open()) }
                 }.bindSource(binding)
             }
         }
@@ -831,33 +829,25 @@ private class NumericalPolynomialExecution(
                     )
                     if (lsObjective != null) {
                         lateinit var worker: PortfolioWorker
-                        worker = PortfolioWorker.ofMinimize(
-                            lsLabel,
-                            armIndex,
-                            countsInstructions = true,
-                            resumable = {
-                                val seeds = walkSeeds?.takeIf {
-                                    lsAssumptions.isEmpty && lsAssumptions.deductions.isEmpty
-                                }
-                                val seed = if (seedOpening) seeds?.current() else null
-                                if (seed != null) {
-                                    worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_READ, seed.version)
-                                }
-                                val handle = lsEngine.resumable(
-                                    lsObjective,
-                                    runParams.copy(initialAssignment = seed?.assignment, pooledIncumbents = seeds),
-                                )
-                                if (seed == null) handle else SeededWalk(handle, worker, seed.version)
-                            },
-                        ) { _, _, _, _ -> error("$lsLabel runs by slice") }
+                        worker = PortfolioWorker.slicedMinimize(lsLabel, armIndex, countsInstructions = true) {
+                            val seeds = walkSeeds?.takeIf {
+                                lsAssumptions.isEmpty && lsAssumptions.deductions.isEmpty
+                            }
+                            val seed = if (seedOpening) seeds?.current() else null
+                            if (seed != null) {
+                                worker.observeLifecycle(PortfolioLifecycleKind.INCUMBENT_READ, seed.version)
+                            }
+                            val handle = lsEngine.resumable(
+                                lsObjective,
+                                runParams.copy(initialAssignment = seed?.assignment, pooledIncumbents = seeds),
+                            )
+                            if (seed == null) handle else SeededWalk(handle, worker, seed.version)
+                        }
                         worker
                     } else {
-                        PortfolioWorker.ofSolve(
-                            lsLabel,
-                            armIndex,
-                            countsInstructions = true,
-                            resumable = { lsEngine.resumableSolve(runParams) },
-                        ) { _, _ -> error("$lsLabel runs by slice") }
+                        PortfolioWorker.slicedSolve(lsLabel, armIndex, countsInstructions = true) {
+                            lsEngine.resumableSolve(runParams)
+                        }
                     }.bindSource(lsBinding)
                 }
             }

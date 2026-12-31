@@ -240,10 +240,8 @@ class PortfolioFastStartTest {
                 }
             }
             val workers = listOf(
-                PortfolioWorker.ofSolve("ls0", 0, countsInstructions = true, resumable = { lsHandle }) { _, _ ->
-                    error("resumable required")
-                }.also { it.family = ArmFamily.LocalSearch },
-                PortfolioWorker.ofSolve("bt1", 1, resumable = { btHandle }) { _, _ -> error("resumable required") },
+                PortfolioWorker.slicedSolve("ls0", 0, countsInstructions = true) { lsHandle },
+                PortfolioWorker.slicedSolve("bt1", 1) { btHandle },
             )
             val result = Portfolio(
                 workers, fixedBandit(2, 1), baseSliceMillis = 2_000L, probeSliceMillis = 300L,

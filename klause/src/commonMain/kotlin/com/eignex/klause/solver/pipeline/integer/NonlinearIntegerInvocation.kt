@@ -5,7 +5,6 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.tightestBounds
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -37,12 +36,10 @@ import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.SymbolicSatisfaction
 import com.eignex.klause.solver.pipeline.polynomial.buildNonlinearIntegerLocalSearchModel
-import com.eignex.klause.solver.pipeline.polynomial.runToEnd
 import com.eignex.klause.solver.pipeline.polynomial.searchEngine
 import com.eignex.klause.solver.pipeline.polynomial.searchParams
 import com.eignex.klause.solver.pipeline.polynomial.sourceCompletion
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
-import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FactorPolynomialProjection
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -269,25 +266,14 @@ internal class NonlinearIntegerInvocation(
         val (strategy, armId, label, lsArm) = spec
         val identity = ModelIdentity.of(source)
         if (strategy == ExecutionStrategy.COMPLETE) {
-            return PortfolioWorker.ofSolve(
-                label,
-                armId,
-                resumable = { openBnbSearch() },
-            ) { _, _ -> error("nonlinear traversal runs by slice") }
-                .bindEvidence(identity)
+            return PortfolioWorker.slicedSolve(label, armId) { openBnbSearch() }.bindEvidence(identity)
         }
         val shared = slot.own(NonlinearIntegerSharedState())
         if (strategy == ExecutionStrategy.LOCAL_SEARCH) {
             val maxFlips = minOf(params.maximumMoves, polynomial.strategy.localSearch.maxFlips)
-            return PortfolioWorker.ofSolve(
-                label,
-                armId,
-                countsInstructions = true,
-                resumable = { localSearchOver(shared, slot.seed, maxFlips, lsArm = lsArm).open() },
-            ) { global, budget ->
-                localSearchOver(shared, slot.seed, maxFlips, budget, lsArm).open()
-                    .runToEnd(global, stop, ::incompleteReason)
-            }.also { it.family = ArmFamily.LocalSearch }.bindEvidence(identity, provesResults = false)
+            return PortfolioWorker.slicedSolve(label, armId, countsInstructions = true) {
+                localSearchOver(shared, slot.seed, maxFlips, lsArm).open()
+            }.bindEvidence(identity, provesResults = false)
         }
         return neighborhoodAlnsWorker(
             label,
@@ -315,7 +301,6 @@ internal class NonlinearIntegerInvocation(
         shared: NonlinearIntegerSharedState,
         seed: Long,
         maximumMoves: Long,
-        instructions: Long? = null,
         lsArm: LocalSearchArm? = null,
     ): SymbolicSatisfaction {
         val meter = if (polynomial.maximumWork == null && external.accounting == null) null else WorkMeter { units ->
@@ -337,7 +322,7 @@ internal class NonlinearIntegerInvocation(
         return SymbolicSatisfaction(
             built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
-                base.copy(randomSeed = seed, maxFlips = maximumMoves).withinInstructions(instructions),
+                base.copy(randomSeed = seed, maxFlips = maximumMoves),
                 polynomial.strategy.assumptions, lifetime, nodeBudget,
             ),
             stopReason = { if (stop()) incompleteReason() else null },

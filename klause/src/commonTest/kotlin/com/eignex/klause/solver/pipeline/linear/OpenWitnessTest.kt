@@ -9,7 +9,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.openBounds
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.realProblem
@@ -171,22 +170,6 @@ class OpenWitnessTest {
         assertEquals("1/3", assignment.realValue(0))
         assertEquals(true, assignment.boolValue(0))
         assertEquals(BigFraction.of(wide, bigIntOf(1)) + third, incumbent.objective)
-    }
-
-    @Test
-    fun `a wide theory witness should be explicitly projected into local search windows`() {
-        val wide = parseBigInt("9223372036854775808")
-        val witness = Sample(BooleanArray(0), LongArray(0), exactInts = listOf(wide, bigIntOf(10) - wide))
-        witness.attachCertificateFor(model)
-        val search = LocalSearchModel.open(model)
-
-        val projected = inWindows(witness.copy(), search)
-
-        assertEquals(search.domains[0].max, projected.ints[0])
-        assertEquals(search.domains[1].min, projected.ints[1])
-        assertNull(projected.exactInts)
-        assertNull(projected.witnessCertificate)
-        assertEquals(wide, witness.exactInts?.first())
     }
 
     // x0 ≥ 0 declared, open above, and x0 + x1 = 10 with x1 open on both sides.

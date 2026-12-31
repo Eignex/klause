@@ -54,30 +54,17 @@ internal fun neighborhoodAlnsWorker(
         declined() -> TerminationReason.RepresentationDeclined
         else -> TerminationReason.BudgetExhausted
     }
-    if (objective == null) return PortfolioWorker.ofSolve(
-        label,
-        armId,
-        countsInstructions = true,
-        resumable = {
+    val worker = if (objective == null) {
+        PortfolioWorker.slicedSolve(label, armId, countsInstructions = true) {
             object : NeighborhoodHandle<SolveResult>(open()), InstructionSlicedSolve {
                 override fun runSlice(allowance: SliceAllowance): SolveResult? = advancing(
                     { search.advance(slice(allowance), allowance.units) || stop(allowance.global)() },
                     { search.solveResult(reason(allowance.global)) },
                 )
             }
-        },
-        solve = { global, budget ->
-            open().use { search ->
-                search.advance(stop(global).withBoundedPolling(), budget ?: Long.MAX_VALUE)
-                search.solveResult(reason(global))
-            }
-        },
-    ).also { it.family = family }
-    return PortfolioWorker.ofMinimize(
-        label,
-        armId,
-        countsInstructions = true,
-        resumable = {
+        }
+    } else {
+        PortfolioWorker.slicedMinimize(label, armId, countsInstructions = true) {
             object : NeighborhoodHandle<MinimizeResult>(open()), InstructionSlicedSearch {
                 override fun runSlice(
                     allowance: SliceAllowance,
@@ -99,12 +86,7 @@ internal fun neighborhoodAlnsWorker(
                     { search.minimizeResult(reason(allowance.global), objectiveValue) },
                 )
             }
-        },
-        improvements = { _, _, global, budget ->
-            open().use { search ->
-                search.advance(stop(global).withBoundedPolling(), budget ?: Long.MAX_VALUE)
-                sequenceOf(search.minimizeResult(reason(global)))
-            }
-        },
-    ).also { it.family = family }
+        }
+    }
+    return worker.also { it.family = family }
 }

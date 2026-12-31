@@ -51,7 +51,7 @@ class PortfolioInvocationTest {
                 return SolveResult.Unknown(TerminationReason.BudgetExhausted)
             }
         }
-        return PortfolioWorker.ofSolve("source", 0, resumable = { handle }) { _, _ -> error("resumable required") }
+        return PortfolioWorker.slicedSolve("source", 0) { handle }
     }
 
     private fun descriptorFactory(

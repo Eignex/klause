@@ -141,9 +141,8 @@ class PortfolioWorkAccountingTest {
                 }
             }
             val arms = listOf(
-                PortfolioWorker.ofMinimize("lns", 0, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
-                    error("retained search required")
-                }.also { it.family = ArmFamily.Lns },
+                PortfolioWorker.slicedMinimize("lns", 0, countsInstructions = true) { handle }
+                    .also { it.family = ArmFamily.Lns },
             )
 
             val diagnostics = PortfolioDiagnostics(100L) { event ->

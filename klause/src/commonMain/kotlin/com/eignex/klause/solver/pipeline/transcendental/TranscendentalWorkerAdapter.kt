@@ -12,7 +12,6 @@ import com.eignex.klause.meta.alns.NeighborhoodCondition
 import com.eignex.klause.meta.alns.NeighborhoodRepair
 import com.eignex.klause.meta.alns.NeighborhoodResult
 import com.eignex.klause.meta.alns.tightestBounds
-import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchArm
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -36,11 +35,9 @@ import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
 import com.eignex.klause.solver.pipeline.polynomial.SymbolicSatisfaction
 import com.eignex.klause.solver.pipeline.polynomial.buildTranscendentalLocalSearchModel
-import com.eignex.klause.solver.pipeline.polynomial.runToEnd
 import com.eignex.klause.solver.pipeline.polynomial.searchEngine
 import com.eignex.klause.solver.pipeline.polynomial.searchParams
 import com.eignex.klause.solver.pipeline.polynomial.sourceCompletion
-import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
@@ -170,21 +167,10 @@ internal class TranscendentalWorkerAdapter(
             return it.worker(spec, slot, requireNotNull(binding).model)
         }
         val worker = when (strategy) {
-            ExecutionStrategy.COMPLETE -> PortfolioWorker.ofSolve(
-                label,
-                armId,
-                resumable = { completeHandle() },
-            ) { global, _ ->
-                completeHandle().use { requireNotNull(it.runSlice(global, Long.MAX_VALUE, -1)) }
+            ExecutionStrategy.COMPLETE -> PortfolioWorker.slicedSolve(label, armId) { completeHandle() }
+            ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.slicedSolve(label, armId, countsInstructions = true) {
+                localSearchFrom(slot.seed, lsArm).open()
             }
-            ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.ofSolve(
-                label,
-                armId,
-                countsInstructions = true,
-                resumable = { localSearchFrom(slot.seed, lsArm = lsArm).open() },
-            ) { global, budget ->
-                localSearchFrom(slot.seed, budget, lsArm).open().runToEnd(global, stop, ::reason)
-            }.also { it.family = ArmFamily.LocalSearch }
             else -> neighborhoodAlnsWorker(
                 label, armId,
                 strategy.family,
@@ -340,7 +326,6 @@ internal class TranscendentalWorkerAdapter(
 
     private fun localSearchFrom(
         seed: Long,
-        instructions: Long? = null,
         lsArm: LocalSearchArm? = null,
     ): SymbolicSatisfaction {
         val local = params.strategy.localSearch
@@ -354,7 +339,7 @@ internal class TranscendentalWorkerAdapter(
         return SymbolicSatisfaction(
             built.searchEngine(completion, tuning.localSearch, arm = lsArm),
             built.searchParams(
-                local.copy(randomSeed = seed).withinInstructions(instructions),
+                local.copy(randomSeed = seed),
                 params.strategy.assumptions(FiniteEngine.LOCAL_SEARCH), stop or local.cancellation, nodeBudget,
             ),
         )

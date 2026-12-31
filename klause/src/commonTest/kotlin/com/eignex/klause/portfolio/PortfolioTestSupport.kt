@@ -435,6 +435,4 @@ internal fun statsSearch(
 }
 
 internal fun lsWorker(label: String, armId: Int, handle: ResumableSearch): PortfolioWorker =
-    PortfolioWorker.ofMinimize(label, armId, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
-        error("the retained handle must resume")
-    }
+    PortfolioWorker.slicedMinimize(label, armId, countsInstructions = true) { handle }

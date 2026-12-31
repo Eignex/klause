@@ -124,22 +124,22 @@ internal abstract class QuadraticWorker(
         val complete = strategy == ExecutionStrategy.COMPLETE
         localSearchArm = spec.lsArm
         val workerLabel = if (spec.lsArm != null) spec.label else "${strategy.labelPrefix}+$label"
-        return PortfolioWorker.ofMinimize(workerLabel, spec.armId,
-            countsInstructions = !complete,
-            resumable = {
-                when (strategy) {
-                    ExecutionStrategy.COMPLETE -> runtime.completeHandle(::countedWork, ::advanceComplete)
-                    ExecutionStrategy.LOCAL_SEARCH -> runtime.localSearchHandle(
-                        controls.strategy.localSearch.cancellation, { localSearch }, ::retainedLocalSearch,
-                    )
-                    ExecutionStrategy.ALNS -> runtime.neighborhoodHandle(
-                        controls.strategy.localSearch.cancellation, { neighborhood }, ::retainedNeighborhood,
-                    )
-                    ExecutionStrategy.MIXED -> error("mixed execution requires the shared invocation")
-                }
-            }) { _, _, _, _ -> error("quadratic search runs by slice") }
-            .bindSource(SourceWorkerBinding(identity, provesResults = complete, preparedPlan = prepared,
-                quadraticInvocation = scope))
+        return PortfolioWorker.slicedMinimize(workerLabel, spec.armId, countsInstructions = !complete) {
+            when (strategy) {
+                ExecutionStrategy.COMPLETE -> runtime.completeHandle(::countedWork, ::advanceComplete)
+                ExecutionStrategy.LOCAL_SEARCH -> runtime.localSearchHandle(
+                    controls.strategy.localSearch.cancellation, { localSearch }, ::retainedLocalSearch,
+                )
+                ExecutionStrategy.ALNS -> runtime.neighborhoodHandle(
+                    controls.strategy.localSearch.cancellation, { neighborhood }, ::retainedNeighborhood,
+                )
+                ExecutionStrategy.MIXED -> error("mixed execution requires the shared invocation")
+            }
+        }.bindSource(
+            SourceWorkerBinding(
+                identity, provesResults = complete, preparedPlan = prepared, quadraticInvocation = scope,
+            ),
+        )
     }
 
     override fun close() = runtime.close()
