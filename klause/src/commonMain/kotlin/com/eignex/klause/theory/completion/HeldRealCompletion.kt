@@ -77,7 +77,9 @@ internal class HeldRealCompletion(
 
     override fun complete(candidate: Sample, cancellation: ExecutionControl): Completion =
         withHeld(candidate, cancellation) { held ->
-            completeHolding(candidate, held, cancellation) { leaf, pins -> leaf.complete(candidate, cancellation, pins) }
+            completeHolding(candidate, held, cancellation) { leaf, pins ->
+                leaf.complete(candidate, cancellation, pins)
+            }
         }
 
     fun nearest(candidate: Sample, cancellation: ExecutionControl): Completion =
