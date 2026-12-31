@@ -151,22 +151,13 @@ internal class HallHoles(
         }
     }
 
-    private class BoundBatch {
-        val vars = IntArrayList()
-        val lowers = IntArrayList()
-        val needs = LongArrayList()
-        val levels = IntArrayList()
-
-        fun add(x: Int, lower: Boolean, need: Long, level: Int) {
-            vars.add(x)
-            lowers.add(if (lower) 1 else 0)
-            needs.add(need)
-            levels.add(level)
-        }
+    // A repeated reason costs one literal, so only a singleton needs its original bound.
+    private class Bound(val variable: Int, val lower: Boolean, val need: Long, val level: Int) {
+        var shared = false
     }
 
     private var batches: LinkedHashMap<IntArray, HoleBatch>? = null
-    private var boundBatches: MutableIntObjectMap<BoundBatch>? = null
+    private var bounds: MutableIntObjectMap<Bound>? = null
     private val liveTrail = atTrail == state.undo.size
 
     fun citeBound(x: Int, lower: Boolean, need: Long, liveBound: Long, atLevel: Int) {
@@ -176,8 +167,9 @@ internal class HallHoles(
                 if (ant.isEmpty()) return
                 if (ant.size == 1) {
                     val lit = ant[0]
-                    val groups = boundBatches ?: MutableIntObjectMap<BoundBatch>().also { boundBatches = it }
-                    groups.getOrPut(lit) { BoundBatch() }.add(x, lower, need, atLevel)
+                    val groups = bounds ?: MutableIntObjectMap<Bound>().also { bounds = it }
+                    val first = groups[lit]
+                    if (first == null) groups.put(lit, Bound(x, lower, need, atLevel)) else first.shared = true
                     return
                 }
             }
@@ -225,23 +217,11 @@ internal class HallHoles(
     }
 
     private fun finishBounds() {
-        val groups = boundBatches ?: return
-        groups.forEach { lit, batch ->
-            val added = if (lit != Lit.NONE && lit !in out) 1 else 0
-            if (added < batch.vars.size) {
+        bounds?.forEach { lit, bound ->
+            if (bound.shared || lit == Lit.NONE || lit in out) {
                 out.add(lit)
             } else {
-                for (i in 0 until batch.vars.size) {
-                    out.add(
-                        state.boundLiteral(
-                            batch.vars[i],
-                            batch.lowers[i] != 0,
-                            batch.needs[i],
-                            atTrail,
-                            batch.levels[i],
-                        )
-                    )
-                }
+                out.add(state.boundLiteral(bound.variable, bound.lower, bound.need, atTrail, bound.level))
             }
         }
     }
