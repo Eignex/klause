@@ -243,6 +243,8 @@ internal class PresolveMatrix internal constructor(
         modified = true
     }
 
+    fun hasNewRebuildSince(input: PresolveMatrix): Boolean = rebuildStack.size > input.rebuildStack.size
+
     fun pushRebuild(rebuilds: SourceRebuilds) {
         if (rebuilds.isEmpty) return
         for (step in rebuilds.steps) {

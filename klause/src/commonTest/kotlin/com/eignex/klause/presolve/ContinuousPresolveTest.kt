@@ -177,6 +177,33 @@ class ContinuousPresolveTest {
     }
 
     @Test
+    fun `removing a transitive implication should keep earlier deductions`() {
+        val model = Problem(3, 0, emptyArray(), listOf(
+            clause(neg(0), pos(1)), clause(neg(1), pos(2)), clause(neg(0), pos(2)),
+        ))
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        val graph = PresolvePass.IMPLICATION_GRAPH
+        graph.applyMatrix(head, MatrixPassState(false, listOf(graph)), PresolveContext.EMPTY, ExecutionControl.Never)
+        assertEquals(2, head.liveSlotCount)
+        assertTrue(graph.keepsPriorDeductions(base, head))
+    }
+
+    @Test
+    fun `substituting an equivalent literal should invalidate earlier deductions`() {
+        val model = Problem(3, 0, emptyArray(), listOf(
+            clause(neg(0), pos(1)), clause(neg(1), pos(0)), clause(pos(1), pos(2)),
+        ))
+        val base = assertNotNull(PresolveMatrixCodec.load(model))
+        base.freeze()
+        val head = assertNotNull(base.fork(ExecutionControl.Never))
+        val graph = PresolvePass.IMPLICATION_GRAPH
+        graph.applyMatrix(head, MatrixPassState(false, listOf(graph)), PresolveContext.EMPTY, ExecutionControl.Never)
+        assertFalse(graph.keepsPriorDeductions(base, head))
+    }
+
+    @Test
     fun `independent bounds should intersect across versions until a column rewrite`() {
         val model = intProblem(arrayOf(IntDomain(0, 9), IntDomain(0, 9)))
         val base = assertNotNull(PresolveMatrixCodec.load(model))

@@ -248,8 +248,17 @@ internal class ContinuousPresolve(
     }
 }
 
-// A dual fix selects a subset of the original solutions. Every necessary bound still holds in
-// that subset. The reverse is unsafe: a stale dual choice may conflict with a newer choice.
-internal fun PresolvePass.keepsPriorDeductions(before: PresolveMatrix, after: PresolveMatrix): Boolean =
-    (preservesSolutionSet || this == PresolvePass.DUAL_FIX) && before.numBoolVars == after.numBoolVars &&
-        before.objective === after.objective && !after.columns.intColumnsWidened
+// A restriction keeps old necessary conditions even if it removes solutions. This is directional:
+// it does not license replaying an old symmetry choice or dual fix on a more restricted model.
+internal fun PresolvePass.keepsPriorDeductions(before: PresolveMatrix, after: PresolveMatrix): Boolean {
+    if (before.numBoolVars != after.numBoolVars || before.objective !== after.objective ||
+        after.columns.intColumnsWidened || after.hasNewRebuildSince(before)
+    ) return false
+    return when (this) {
+        PresolvePass.DUAL_FIX, PresolvePass.BREAK_SYMMETRIES, PresolvePass.BREAK_OBJECTIVE_SYMMETRIES, -> true
+        // Alias substitution adds a rebuild step. Without it only redundant implications are dropped.
+        PresolvePass.IMPLICATION_GRAPH -> true
+        PresolvePass.SUBSTITUTE_BINARY_COLUMNS -> false
+        else -> preservesSolutionSet
+    }
+}
