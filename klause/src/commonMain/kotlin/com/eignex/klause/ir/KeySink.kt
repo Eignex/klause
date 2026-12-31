@@ -136,7 +136,6 @@ internal inline fun coalesceMappedLongPairs(
     val packed = LongArray(vars.size) { (mapVar(vars[it]).toLong() shl Int.SIZE_BITS) or it.toLong() }
     packed.sort()
     val images = IntArray(packed.size)
-    val sums = LongArray(packed.size)
     var count = 0
     var start = 0
     while (start < packed.size) {
@@ -149,12 +148,13 @@ internal inline fun coalesceMappedLongPairs(
         }
         if (sum != 0L) {
             images[count] = image
-            sums[count] = sum
+            // Each group consumes at least one entry, so the sums fit in the already-read prefix.
+            packed[count] = sum
             count++
         }
         start = end
     }
-    return CoalescedLongPairs(images, sums, count)
+    return CoalescedLongPairs(images, packed, count)
 }
 
 // Mirrors StructuralKeyBuilder's word layout: `contentHashCode` over the payload words, then
