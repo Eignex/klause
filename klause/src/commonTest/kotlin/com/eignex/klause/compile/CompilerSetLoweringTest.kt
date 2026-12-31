@@ -1,5 +1,7 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.ReifiedCardinality
 import com.eignex.klause.factor.bool.Cardinality
@@ -29,6 +31,7 @@ import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
 import com.eignex.klause.model.SetSpec
 import com.eignex.klause.model.SetUnion
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.IntSetHandle
 import com.eignex.klause.schema.NominalSetHandle
@@ -56,7 +59,7 @@ class CompilerSetLoweringTest {
     fun `unsorted and duplicated JSON int set universe matches singleton literal`() {
         val json = """{"entries":{"s":{"set":[2,1,2]},"eq":{"constraint":{"setEq":[{"ref":"s"},{"elements":[1]}]}}}}"""
         val compiled = JsonSchema.parse(json).compile()
-        val sample = assertIs<SolveResult.Sat>(compiled.problem.solveBt()).assignment
+        val sample = assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake())).assignment
         assertEquals(setOf(1), compiled.decode(IntSetHandle("s", listOf(1, 2)), sample))
     }
 
@@ -71,7 +74,7 @@ class CompilerSetLoweringTest {
                 "noBlue" to NamedConstraint(Not(SetNominalIn("blue", SetRef("a")))),
             ),
         ).compile()
-        val sample = assertIs<SolveResult.Sat>(compiled.problem.solveBt()).assignment
+        val sample = assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake())).assignment
         assertEquals(setOf("red"), compiled.decode(NominalSetHandle("a", listOf("red", "blue")), sample))
         assertEquals(setOf("red"), compiled.decode(NominalSetHandle("b", listOf("blue", "red")), sample))
     }
@@ -89,7 +92,7 @@ class CompilerSetLoweringTest {
                 "sizeB" to NamedConstraint(IntCompare(SetCard(SetRef("b")), IntCmpOp.EQ, IntLit(1))),
             ),
         ).compile()
-        val sample = assertIs<SolveResult.Sat>(compiled.problem.solveBt()).assignment
+        val sample = assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake())).assignment
         assertEquals(setOf("red"), compiled.decode(NominalSetHandle("a", listOf("red", "blue")), sample))
         assertEquals(setOf("green"), compiled.decode(NominalSetHandle("b", listOf("blue", "green")), sample))
     }
@@ -116,7 +119,7 @@ class CompilerSetLoweringTest {
                 "off" to NamedConstraint(Not(BoolRef("__set_ind_0"))),
             ),
         ).compile()
-        val sample = assertIs<SolveResult.Sat>(compiled.problem.solveBt()).assignment
+        val sample = assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake())).assignment
         assertEquals(setOf(1), compiled.decode(IntSetHandle("s", listOf(1, 2)), sample))
     }
 
@@ -130,7 +133,7 @@ class CompilerSetLoweringTest {
             ),
         )
         for ((label, entries) in cases) {
-            assertIs<SolveResult.Unsat>(SchemaDef<SchemaEntry>(entries).compile().problem.solveBt(), label)
+            assertIs<SolveResult.Unsat>(solveUnder(SchemaDef<SchemaEntry>(entries).compile().problem.bake()), label)
         }
     }
 
@@ -147,9 +150,10 @@ class CompilerSetLoweringTest {
         assertEquals(0, contiguous.problem.factors.filterIsInstance<Table>().size)
         assertTrue(contiguous.problem.factors.any { it is Cardinality })
         val xId = contiguous.intVarIdByName.getValue("x")
+        val samples = BacktrackSolver(contiguous.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(
             setOf(1L to setOf(1), 2L to setOf(2), 3L to setOf(3)),
-            contiguous.problem.enumerateBt().map {
+            samples.map {
                 it.intValue(xId) to contiguous.decode(IntSetHandle("s", listOf(1, 2, 3)), it)
             }.toSet(),
         )
@@ -167,9 +171,10 @@ class CompilerSetLoweringTest {
         assertEquals(1, sparse.problem.factors.filterIsInstance<Element>().size)
         assertEquals(1, sparse.problem.factors.filterIsInstance<Table>().size)
         val xId = sparse.intVarIdByName.getValue("x")
+        val samples = BacktrackSolver(sparse.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(
             setOf(10L to setOf(10), 30L to setOf(30)),
-            sparse.problem.enumerateBt().map {
+            samples.map {
                 it.intValue(xId) to sparse.decode(IntSetHandle("s", listOf(10, 30)), it)
             }.toSet(),
         )
@@ -181,7 +186,8 @@ class CompilerSetLoweringTest {
             mapOf("x" to IntSpec(0, 5), "inLit" to NamedConstraint(SetIn(IntRef("x"), SetLiteral(listOf(1, 4))))),
         ).compile()
         assertIs<Table>(literalSparse.problem.factors.single())
-        assertEquals(setOf(1L, 4L), literalSparse.problem.enumerateBt().map { it.intValue(0) }.toSet())
+        val samples = BacktrackSolver(literalSparse.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        assertEquals(setOf(1L, 4L), samples.map { it.intValue(0) }.toSet())
     }
 
     @Test
@@ -194,7 +200,7 @@ class CompilerSetLoweringTest {
         ).compile()
         val xId = outside.intVarIdByName.getValue("x")
         val handle = IntSetHandle("s", listOf(1, 2))
-        val samples = outside.problem.enumerateBt()
+        val samples = BacktrackSolver(outside.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         val pairs = samples.map { it.intValue(xId) to outside.decode(handle, it) }.toSet()
         assertEquals(12, pairs.size)
         assertEquals(pairs.size, samples.size)
@@ -210,7 +216,7 @@ class CompilerSetLoweringTest {
             ),
         ).compile()
         assertEquals(1, covered.problem.factors.filterIsInstance<Element>().size)
-        val samples = covered.problem.enumerateBt()
+        val samples = BacktrackSolver(covered.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(8, samples.size)
         val bId = covered.boolVarIdByName.getValue("b")
         val cxId = covered.intVarIdByName.getValue("x")
@@ -229,7 +235,7 @@ class CompilerSetLoweringTest {
                 "inLit" to NamedConstraint(SetIn(sum, SetLiteral(listOf(1)))),
             ),
         ).compile()
-        val litSat = assertIs<SolveResult.Sat>(literal.problem.solveBt())
+        val litSat = assertIs<SolveResult.Sat>(solveUnder(literal.problem.bake()))
         assertEquals(1L, litSat.assignment.intValue(0) + litSat.assignment.intValue(1))
 
         val setVar = SchemaDef<SchemaEntry>(
@@ -239,7 +245,7 @@ class CompilerSetLoweringTest {
                 "notLit" to NamedConstraint(Not(SetIn(sum, SetLiteral(listOf(2))))),
             ),
         ).compile()
-        val setSat = assertIs<SolveResult.Sat>(setVar.problem.solveBt())
+        val setSat = assertIs<SolveResult.Sat>(solveUnder(setVar.problem.bake()))
         assertEquals(1L, setSat.assignment.intValue(0) + setSat.assignment.intValue(1))
         assertTrue(1 in setVar.decode(IntSetHandle("s", listOf(1, 2)), setSat.assignment))
     }
@@ -253,7 +259,7 @@ class CompilerSetLoweringTest {
             val common by constraint { "blue" inSet (a intersect b intersect c) }
         }
         val compiled = schema.compile()
-        val samples = compiled.problem.enumerateBt()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(7, compiled.problem.numBoolVars)
         assertEquals(8, samples.size)
         for (sample in samples) {
@@ -271,7 +277,7 @@ class CompilerSetLoweringTest {
             val two by constraint { card(both) eq 2 }
         }.compile().problem
         assertEquals(5, problem.numBoolVars)
-        assertEquals(6, problem.enumerateBt().size)
+        assertEquals(6, BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).count())
     }
 
     @Test
@@ -282,7 +288,7 @@ class CompilerSetLoweringTest {
             val different by constraint { b iff (1 ne card(s)) }
         }
         val compiled = schema.compile()
-        val samples = compiled.problem.enumerateBt()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertTrue(compiled.problem.factors.any { it is ReifiedCardinality })
         assertEquals(4, samples.size)
         val bId = compiled.boolVarIdByName.getValue("b")
@@ -299,7 +305,7 @@ class CompilerSetLoweringTest {
             val count by constraint { card(s) eq x }
         }
         val compiled = schema.compile()
-        val samples = compiled.problem.enumerateBt()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertIs<Linear>(compiled.problem.factors.single())
         assertEquals(1, compiled.problem.numIntVars)
         assertEquals(4, samples.size)
@@ -315,7 +321,7 @@ class CompilerSetLoweringTest {
             val smaller by constraint { b iff (x + 1 lt card(s)) }
         }
         val compiled = schema.compile()
-        val samples = compiled.problem.enumerateBt()
+        val samples = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).toList()
         assertEquals(1, compiled.problem.numIntVars)
         assertEquals(8, samples.size)
         val bId = compiled.boolVarIdByName.getValue("b")
@@ -332,7 +338,7 @@ class CompilerSetLoweringTest {
             val more by constraint { card(a union b) ne card(a) }
         }.compile().problem
         assertEquals(0, problem.numIntVars)
-        assertEquals(2, problem.enumerateBt().size)
+        assertEquals(2, BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).count())
     }
 
     @Test
@@ -341,7 +347,7 @@ class CompilerSetLoweringTest {
             val impossible by constraint { card(setOfInts()) ne 0 }
         }.compile().problem
         assertEquals(0, problem.numIntVars)
-        assertIs<SolveResult.Unsat>(problem.solveBt())
+        assertIs<SolveResult.Unsat>(solveUnder(problem.bake()))
     }
 
     @Test
@@ -352,7 +358,7 @@ class CompilerSetLoweringTest {
                 val impossible by constraint { if (high) card(s) gt Int.MAX_VALUE else card(s) lt Int.MIN_VALUE }
             }.compile().problem
             assertEquals(0, problem.numIntVars)
-            assertIs<SolveResult.Unsat>(problem.solveBt())
+            assertIs<SolveResult.Unsat>(solveUnder(problem.bake()))
         }
     }
 }

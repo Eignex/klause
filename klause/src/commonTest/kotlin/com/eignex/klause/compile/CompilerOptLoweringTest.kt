@@ -211,12 +211,12 @@ class CompilerOptLoweringTest {
         assertTrue(compiled.problem.factors.any { it is Reified && it.body is Cumulative })
         val b = compiled.boolVarIdByName.getValue("b")
         val directBaked = compiled.problem.bake()
-        assertFalse(assertIs<SolveResult.Sat>(compiled.problem.solveBt()).assignment.boolValue(b))
+        assertFalse(assertIs<SolveResult.Sat>(solveUnder(directBaked)).assignment.boolValue(b))
         assertIs<SolveResult.Unsat>(solveUnder(directBaked, bools = mapOf(b to true)))
 
         val presolved = PresolvePipeline.run(compiled.problem, null, PresolveConfig.DEFAULT, true)
         assertEquals(0, presolved.problem.factors.filterIsInstance<Reified>().size)
-        val expandedSat = assertIs<SolveResult.Sat>(presolved.problem.solveBt())
+        val expandedSat = assertIs<SolveResult.Sat>(solveUnder(presolved.problem.bake()))
         assertFalse(presolved.reconstruct(expandedSat.assignment).boolValue(b))
 
         val ls = LocalSearchSolver(directBaked).solve(LocalSearchParams(randomSeed = 0L, maxFlips = 500))
@@ -307,7 +307,7 @@ class CompilerOptLoweringTest {
             numBoolVars = 1,
         )
         val directBaked = problem.bake()
-        assertFalse(assertIs<SolveResult.Sat>(problem.solveBt()).assignment.boolValue(0))
+        assertFalse(assertIs<SolveResult.Sat>(solveUnder(directBaked)).assignment.boolValue(0))
         assertIs<SolveResult.Unsat>(solveUnder(directBaked, bools = mapOf(0 to true)))
         assertFalse(
             assertIs<SolveResult.Sat>(
@@ -315,7 +315,7 @@ class CompilerOptLoweringTest {
             ).assignment.boolValue(0),
         )
         val presolved = PresolvePipeline.run(problem, null, PresolveConfig.DEFAULT, true)
-        val expandedSat = assertIs<SolveResult.Sat>(presolved.problem.solveBt())
+        val expandedSat = assertIs<SolveResult.Sat>(solveUnder(presolved.problem.bake()))
         assertFalse(presolved.reconstruct(expandedSat.assignment).boolValue(0))
         val pinnedTrue = problem.withFactors(problem.factors + Clause(intArrayOf(Lit.make(0, true))))
         val structuralOnly = PresolvePipeline.run(pinnedTrue, null, PresolveConfig.parse("off,+structural"), true)

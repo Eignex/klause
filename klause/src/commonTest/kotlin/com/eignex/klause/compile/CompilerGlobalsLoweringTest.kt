@@ -1,5 +1,7 @@
 package com.eignex.klause.compile
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.codec.FactorCodecs
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
@@ -34,7 +36,7 @@ class CompilerGlobalsLoweringTest {
             }
         }.compile()
 
-        val sat = assertIs<SolveResult.Sat>(compiled.problem.solveBt())
+        val sat = assertIs<SolveResult.Sat>(solveUnder(compiled.problem.bake()))
         assertEquals(1L, sat.assignment.intValue(compiled.intVarIdByName.getValue("x")))
         assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
     }
@@ -48,7 +50,7 @@ class CompilerGlobalsLoweringTest {
                 Int.MAX_VALUE,
             )
         }
-    }.compile().problem.solveBt()
+    }.compile().problem.let { solveUnder(it.bake()) }
 
     @Test
     fun `cost regular should reject a wrapped negative symbol for a large offset`() {
@@ -76,7 +78,7 @@ class CompilerGlobalsLoweringTest {
             ),
         )
         for ((label, entries) in cases) {
-            assertIs<SolveResult.Sat>(SchemaDef<SchemaEntry>(entries).compile().problem.solveBt(), label)
+            assertIs<SolveResult.Sat>(solveUnder(SchemaDef<SchemaEntry>(entries).compile().problem.bake()), label)
         }
     }
 
@@ -90,7 +92,7 @@ class CompilerGlobalsLoweringTest {
                 ),
             ),
         ).compile()
-        assertIs<SolveResult.Unsat>(compiled.problem.solveBt())
+        assertIs<SolveResult.Unsat>(solveUnder(compiled.problem.bake()))
     }
 
     @Test
@@ -103,7 +105,7 @@ class CompilerGlobalsLoweringTest {
                 ),
             ),
         ).compile()
-        assertIs<SolveResult.Unsat>(compiled.problem.solveBt())
+        assertIs<SolveResult.Unsat>(solveUnder(compiled.problem.bake()))
     }
 
     @Test
@@ -121,7 +123,8 @@ class CompilerGlobalsLoweringTest {
                 codecs.decodeFromJsonElement(codecs.encodeToJsonElement(compiled.factors[it]))
             },
         )
-        assertEquals(setOf(1L to -2L, 2L to 4L), problem.enumerateBt().map { it.intValue(0) to it.intValue(1) }.toSet())
+        val samples = BacktrackSolver(problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+        assertEquals(setOf(1L to -2L, 2L to 4L), samples.map { it.intValue(0) to it.intValue(1) }.toSet())
     }
 
     @Test
