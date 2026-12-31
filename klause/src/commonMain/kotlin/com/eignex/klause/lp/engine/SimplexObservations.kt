@@ -48,6 +48,8 @@ internal class SimplexObservations {
     var sourcePrimalResidual = 0.0
     var sourceBoundViolation = 0.0
     var sourceBasicDualResidual = 0.0
+    var scaledPrimalResidual = 0.0
+    var scaledBoundViolation = 0.0
     var sourceResidualCalls = 0L
     var sourceResidualNanos = 0L
     var sourceResidualScaledCalls = 0L
@@ -66,6 +68,8 @@ internal class SimplexObservations {
         sourcePrimalResidual = 0.0
         sourceBoundViolation = 0.0
         sourceBasicDualResidual = 0.0
+        scaledPrimalResidual = 0.0
+        scaledBoundViolation = 0.0
         sourceResidualCalls = 0L
         sourceResidualNanos = 0L
         sourceResidualScaledCalls = 0L
