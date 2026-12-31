@@ -177,19 +177,6 @@ internal class MatrixOccurrenceIndex(
     internal fun liveBoolSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
         collectLiveSlots(bools, v, matrix, control) { slot -> matrix.slotMentionsBool(slot, v) }
 
-    internal fun collectLiveBoolSlotsInto(
-        v: Int,
-        matrix: PresolveMatrix,
-        control: ExecutionControl,
-        out: IntArrayList,
-    ) {
-        out.clear()
-        forEachLiveSlot(bools, v, matrix, control, { slot -> matrix.slotMentionsBool(slot, v) }) { slot ->
-            out.add(slot)
-            true
-        }
-    }
-
     internal fun liveIntSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
         collectLiveSlots(ints, v, matrix, control) { slot -> matrix.slotMentionsInt(slot, v) }
 
