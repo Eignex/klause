@@ -2,12 +2,8 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
-import com.eignex.klause.portfolio.PortfolioEvidence
-import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
-import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.routePortfolioPolicy
-import com.eignex.klause.portfolio.strategyArmFactory
+import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.openResult
@@ -17,16 +13,13 @@ import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.open.TranscendentalTheoryRequest
-import com.eignex.klause.solver.pipeline.polynomial.expandStrategyArms
-import com.eignex.klause.solver.pipeline.polynomial.polynomialWitnessVerifier
+import com.eignex.klause.solver.pipeline.polynomial.polynomialPortfolio
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.stats.ProblemClass
-import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.kumulant.core.Concurrency
 
@@ -67,13 +60,7 @@ internal class TranscendentalPortfolioInvocation(
             lsArms,
         )
         val factories = armSpecs.map { spec ->
-            val strategy = spec.strategy
-            strategyArmFactory(
-                plan, strategy, route = "exact-transcendental", identity, binding.assumptions,
-                binding = { SourceWorkerBinding(binding, provesResults = it) },
-                armId = spec.armId,
-                label = spec.label,
-            ) { slot ->
+            spec.factory(binding) { slot ->
                 val strategyParams = params.strategy
                 val controls = params.copy(
                     maximumWork = params.maximumWork?.let(slot::nativeAllowance),
@@ -91,10 +78,10 @@ internal class TranscendentalPortfolioInvocation(
                 )
                 val adapter = slot.own(TranscendentalWorkerAdapter(
                     completion?.problem ?: request.problem,
-                    controls, strategy.engine, binding, completion, tuning,
+                    controls, spec.strategy.engine, binding, completion, tuning,
                 ))
                 workers += adapter
-                adapter.worker(strategy, slot, spec.armId, spec.label, spec.lsArm)
+                adapter.worker(spec, slot)
             }
         }
         val budget = params.nodeBudget ?: params.strategy.nodeBudget
@@ -103,9 +90,7 @@ internal class TranscendentalPortfolioInvocation(
         } else {
             params.strategy.localSearch.randomSeed
         }
-        val profile = ProblemProfile(ProblemClass.Open, optimizing = false, wide = true, scheduling = false)
-        val invocation = PortfolioInvocation(
-            plan,
+        val invocation = binding.polynomialPortfolio(
             factories,
             PortfolioInvocationControls(
                 parallelism = cores,
@@ -114,9 +99,7 @@ internal class TranscendentalPortfolioInvocation(
                 nodeBudget = budget,
                 reseedStaleThreshold = 0,
             ),
-            PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope))
-                .bindInvocation(binding, scope),
-        ) { routePortfolioPolicy(it, profile, leadWithComplete = true) }
+        )
         val result = invocation.use { it.solve(scope) }
         val published = result.openResult(::TranscendentalAssignment) {
             when {

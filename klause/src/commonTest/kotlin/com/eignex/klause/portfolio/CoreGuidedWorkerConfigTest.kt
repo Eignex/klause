@@ -50,7 +50,7 @@ class CoreGuidedWorkerConfigTest {
                 cancelled = true
             })
         }
-        val worker = BacktrackWorkerConfig(recipe).withCoreRefinement(CoreRefinementMode.REASONS)
+        val worker = BacktrackWorkerConfig(recipe, coreRefinement = CoreRefinementMode.REASONS)
             .materializeAlone(problem, objective, seed = 3L)
 
         worker.use {

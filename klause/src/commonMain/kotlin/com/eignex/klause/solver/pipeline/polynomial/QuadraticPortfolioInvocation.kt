@@ -22,9 +22,10 @@ import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
+import com.eignex.klause.portfolio.StrategyArmSpec
+import com.eignex.klause.portfolio.expandStrategyArms
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.routePortfolioPolicy
-import com.eignex.klause.portfolio.strategyArmFactory
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
@@ -129,16 +130,14 @@ internal class QuadraticPortfolioInvocation(
         )
         val engines = armSpecs.map { spec ->
             val strategy = spec.strategy
-            strategyArmFactory(
-                plan, strategy, route = "quadratic", identity, assumptions,
+            spec.factory(
+                plan, identity, assumptions,
                 binding = {
                     SourceWorkerBinding(
                         identity, provesResults = it, preparedPlan = plan, quadraticInvocation = expected,
                     )
                 },
                 startAfterIncumbent = engine == FiniteEngine.MIXED && strategy == ExecutionStrategy.ALNS,
-                armId = spec.armId,
-                label = spec.label,
             ) { slot ->
                 val scope = native.worker(slot.index, params.maximumWork?.let(slot::nativeAllowance))
                 create(spec, slot, scope, ::acceptedIncumbent)

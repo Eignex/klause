@@ -58,18 +58,6 @@ internal data class AlnsWorkerConfig(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): AlnsWorkerConfig = copy(toleranceCheck = check)
-
-    fun withLocalSearchTuning(tuning: LocalSearchTuning): AlnsWorkerConfig = copy(localSearchTuning = tuning)
-
-    fun withBacktrackTuning(tuning: BacktrackTuning): AlnsWorkerConfig = copy(backtrackTuning = tuning)
-
-    fun withLpTuning(tuning: LpTuning): AlnsWorkerConfig = copy(lpTuning = tuning)
-
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(nodeBudget = budget)
-
-    override fun withNumericalLp(): AlnsWorkerConfig = copy(numericalLp = true)
-
     fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig = copy(
         connectedRepairLp = LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) },
         repairLpCeiling = ceiling,
@@ -82,60 +70,64 @@ internal data class AlnsWorkerConfig(
         site: WorkerSite,
         objective: LinearObjective?,
         lsObjective: IncrementalObjective?,
+    ): PortfolioWorker = buildWorker(site, objective, lsObjective, null)
+
+    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker =
+        buildWorker(site, null, null, scorer)
+
+    private fun buildWorker(
+        site: WorkerSite,
+        objective: LinearObjective?,
+        lsObjective: IncrementalObjective?,
+        scorer: ObjectiveScorer?,
     ): PortfolioWorker {
         val problem = site.problem
-        val definitionalSweep = site.definitionalSweep
+        val sweep = site.definitionalSweep
         val seed = site.seed + site.index
-        val evidenceModel = ModelIdentity.of(problem, objective)
-        val matchedPools = site.poolsFor(evidenceModel)
-        val meter = SharingMeter()
-        val completion = if (problem.numRealVars > 0) {
-            LeafRealCompletion(
-                problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpTuning.engine,
-            )
+        val evidenceModel = ModelIdentity.of(problem, scorer?.objective ?: objective)
+        val pools = if (scorer == null) site.poolsFor(evidenceModel) else site.pools
+        // Scored searches keep the real values they graded and learn clauses conditioned on their incumbent.
+        val meter = if (scorer == null) SharingMeter() else null
+        val completion = if (scorer == null && problem.numRealVars > 0) {
+            LeafRealCompletion(problem, objective, toleranceCheck, numericalLp, lpTuning.engine)
         } else null
-        val destroyOperators = buildList {
-            addAll(DestroyOperator.Defaults)
-            add(DestroyOperator.ObjectiveCluster)
-            matchedPools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
+        val local = LocalSearchSolver(
+            problem, definitionalSweep = sweep, perMoveInvariants = sweep != null, completion = completion,
+        ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport).apply {
+            if (scorer == null) engine.sharedRootLpPoint = pools?.rootLpPoint
+            reuse(pools?.localSearchProjection, pools?.localSearchInvariants)
         }
+        val scored = scorer?.let { ScoredAlns(it, problem, sweep) }
         val alns = Alns(
-            inner = LocalSearchSolver(
-                problem,
-                definitionalSweep = definitionalSweep,
-                perMoveInvariants = definitionalSweep != null,
-                completion = completion,
-            ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport).apply {
-                engine.sharedRootLpPoint = matchedPools?.rootLpPoint
-                reuse(matchedPools?.localSearchProjection, matchedPools?.localSearchInvariants)
+            inner = local,
+            destroyOperators = scored?.destroyOperators ?: buildList {
+                addAll(DestroyOperator.Defaults)
+                add(DestroyOperator.ObjectiveCluster)
+                pools?.rootLpPoint?.let { add(DestroyOperator.rins(it)) }
             },
-            destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = repairSolver(problem, matchedPools),
-            backtrackParams = repairParams(
-                seed,
-                meter,
-                toleranceCheck,
-                clauses = matchedPools?.clauses,
-                origin = site.index,
-                tally = matchedPools?.contributions,
-                lpConfig = mipRepairLp(problem, objective),
-            ),
+            backtrack = repairSolver(problem, pools),
+            backtrackParams = if (meter == null) {
+                BacktrackParams(randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck)
+            } else {
+                repairParams(seed, meter, toleranceCheck, pools, site.index, mipRepairLp(problem, objective))
+            },
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
-            pooledIncumbents = matchedPools?.solutions,
-            literalSweep = definitionalSweep,
+            pooledIncumbents = pools?.solutions,
+            literalSweep = sweep,
+            scored = scored,
             connectedRepairRelaxation = connectedRepairLp?.takeIf {
                 objective != null && problem.numRealVars == 0 &&
                     DiffnOrderScope.hasMultipleVariableFactors(problem.factors)
             }?.let { LpBacktrackConfig(lpConfig = it) },
             rng = Random(seed),
         )
-        return worker(alns, site, objective, lsObjective)
+        return worker(alns, site, scorer ?: objective, lsObjective)
             .alsoClose(completion)
             .bindEvidence(evidenceModel).also {
-                it.nativeProjection = matchedPools?.nativeProjection
-                it.sharedPropagationIndexes = matchedPools?.propagationIndexes
+                it.nativeProjection = pools?.nativeProjection
+                it.sharedPropagationIndexes = pools?.propagationIndexes
                 it.sharingMeter = meter
             }
     }
@@ -181,41 +173,6 @@ internal data class AlnsWorkerConfig(
             }
     }
 
-    // Repairs exchange no clauses, since every one a scored search learns rests on its incumbent. Real columns keep the
-    // engines' own completions, as in the scored local-search arm.
-    override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
-        val problem = site.problem
-        val pools = site.pools
-        val definitionalSweep = site.definitionalSweep
-        val seed = site.seed + site.index
-        val local = LocalSearchSolver(
-            problem,
-            definitionalSweep = definitionalSweep,
-            perMoveInvariants = definitionalSweep != null,
-        ).withTuning(localSearchTuning).withContinuousSupport(DefaultContinuousLocalSupport)
-            .apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
-        val scored = ScoredAlns(scorer, problem, definitionalSweep)
-        val alns = Alns(
-            inner = local,
-            destroyOperators = scored.destroyOperators,
-            repairOperators = BacktrackRepair.Defaults,
-            backtrack = repairSolver(problem, pools),
-            backtrackParams = BacktrackParams(
-                randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
-            ),
-            minDestroyFraction = profile.minDestroyFraction,
-            maxDestroyFraction = profile.maxDestroyFraction,
-            pooledIncumbents = pools?.solutions,
-            literalSweep = definitionalSweep,
-            rng = Random(seed),
-            scored = scored,
-        )
-        return worker(alns, site, scorer, null).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
-            it.nativeProjection = pools?.nativeProjection
-            it.sharedPropagationIndexes = pools?.propagationIndexes
-        }
-    }
-
     private fun searchParams(site: WorkerSite, lsObjective: IncrementalObjective?) = LocalSearchParams(
         randomSeed = site.seed + site.index,
         costShaping = CostShaping.Linear(),
@@ -256,18 +213,17 @@ internal data class AlnsWorkerConfig(
         seed: Long,
         meter: SharingMeter,
         tolerance: ((Sample) -> Boolean)?,
-        clauses: SharedClausePool? = null,
+        pools: SharedPools? = null,
         origin: Int = SharedClausePool.NO_ORIGIN,
-        tally: ContributionTally? = null,
         lpConfig: LpConfig? = null,
     ): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies a bounded
         // set of peer unit clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
-        val exchange = clauses?.let {
+        val exchange = pools?.clauses?.let {
             PoolClauseExchange(
                 it,
                 origin = origin,
-                tally = tally,
+                tally = pools.contributions,
                 meter = meter,
                 conditioned = true,
                 unitsOnly = true,

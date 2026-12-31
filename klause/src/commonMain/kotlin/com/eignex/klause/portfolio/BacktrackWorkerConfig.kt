@@ -27,6 +27,7 @@ import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.resources.NodeBudget
@@ -46,20 +47,6 @@ internal data class BacktrackWorkerConfig(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) : WorkerConfig {
 
-    fun withToleranceCheck(check: (Sample) -> Boolean): BacktrackWorkerConfig = copy(toleranceCheck = check)
-
-    override fun withNumericalLp(): BacktrackWorkerConfig = copy(numericalLp = true)
-
-    fun withOptimalityGap(gap: OptimalityGap): BacktrackWorkerConfig = copy(optimalityGap = gap)
-
-    override fun withNodeBudget(budget: NodeBudget): WorkerConfig = copy(recipe = recipe.spending(budget))
-
-    override fun withCoreRefinement(mode: CoreRefinementMode): BacktrackWorkerConfig = copy(coreRefinement = mode)
-
-    fun withBacktrackTuning(tuning: BacktrackTuning): BacktrackWorkerConfig = copy(backtrackTuning = tuning)
-
-    fun withLpTuning(tuning: LpTuning): BacktrackWorkerConfig = copy(lpTuning = tuning)
-
     val arm: BacktrackArm? get() = recipe.arm
     override val label: String get() = recipe.label
 
@@ -73,7 +60,7 @@ internal data class BacktrackWorkerConfig(
         val evidenceModel = ModelIdentity.of(problem, objective)
         lateinit var worker: PortfolioWorker
         val matchedPools = site.poolsFor(evidenceModel)
-        val workerLabel = "bt/${recipe.label}"
+        val workerLabel = "bt/$label"
         var params = recipe.build(site.seed + 1000L + index, site.eventsFrom(workerLabel))
         // The gap is in the portfolio's objective units, which only a worker on the pooled model shares.
         params = params.copy(toleranceCheck = toleranceCheck,
@@ -150,12 +137,6 @@ internal data class BacktrackWorkerConfig(
                 params = params.copy(pooledIncumbents = source.metered(meter), solutionPhasing = true)
             }
         }
-        // A pure CSP has no bound to prune on, so withBound is wired only when optimising.
-        val withBound: ((BacktrackParams, () -> Double) -> BacktrackParams)? =
-            if (objective != null) { p, supplier ->
-                p.copy(objectiveBoundSupplier = supplier)
-            } else null
-        val context = LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine)
         // The arm searches as an LP-guided tree where the node LPs represent the whole model: every node solves its LP
         // without an allowance, and no restart discards the open nodes that carry the floor.
         val treeLpConfig = params.lpConfig
@@ -180,35 +161,10 @@ internal data class BacktrackWorkerConfig(
         } else {
             lpTuning
         }
-        val solver = BacktrackSolver.withLp(
-            problem, context, matchedPools?.nativeProjection, backtrackTuning, searchTuning,
-        )
-        val session = StatelessSession(solver)
-        worker = PortfolioWorker.of(
-            workerLabel,
-            site.armId,
-            session,
-            params,
-            objective = objective,
-            withBound = withBound,
-            withSharedIncumbents = if (objective != null) { p, shared -> p.copy(sharedIncumbents = shared) } else null,
-        ).bindEvidence(evidenceModel).also {
-            it.controlsObjectiveCutoff = objective != null
-            it.atomicOptimizationOpening = objective != null && solver.hasAtomicOptimizationOpening(params)
-            it.lpTree = lpTree
-            it.restartingSearch = params.emaRestart || params.adaptiveRestart ||
-                params.lubyRestartBase != null
-            it.sharedPools = matchedPools
-            it.nativeProjection = matchedPools?.nativeProjection
-            val sharedIndexes = matchedPools?.propagationIndexes
-            solver.sharedPropagationIndexes = sharedIndexes
-            solver.sharedRootLpPoint = matchedPools?.rootLpPoint
-            it.sharedPropagationIndexes = sharedIndexes
-            it.sharing = sharingOf(matchedPools, objective, params)
-            it.sharingMeter = meter
-            it.optimalityGap = params.optimalityGap
-        }
-        return worker.also { it.backtrackArm = recipe.arm }
+        worker = sessionWorker(site, workerLabel, matchedPools, params, objective, searchTuning)
+        worker.lpTree = lpTree
+        worker.sharing = sharingOf(matchedPools, objective, params)
+        return worker.bind(evidenceModel, matchedPools, meter, params, objective != null)
     }
 
     // Peers exchange incumbents alone: every clause, floor and bound a scored search derives rests on its incumbent,
@@ -216,7 +172,7 @@ internal data class BacktrackWorkerConfig(
     override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
         val problem = site.problem
         val pools = site.pools
-        val workerLabel = "bt/${recipe.label}"
+        val workerLabel = "bt/$label"
         val built = recipe.build(site.seed + 1000L + site.index, site.eventsFrom(workerLabel))
         if (recipe.arm == BacktrackArm.CoreGuided || built.objectiveGuidedValues) {
             rejectScore()
@@ -232,36 +188,51 @@ internal data class BacktrackWorkerConfig(
                 solutionPhasing = true,
             )
         }
+        worker = sessionWorker(site, workerLabel, pools, params, scorer)
+        return worker.bind(identity, pools, meter, params, optimizing = true)
+    }
+
+    private fun sessionWorker(
+        site: WorkerSite,
+        workerLabel: String,
+        pools: SharedPools?,
+        params: BacktrackParams,
+        objective: Objective?,
+        searchTuning: LpTuning = lpTuning,
+    ): PortfolioWorker {
+        val context = LpSolveContext.forProblem(site.problem, numericalLp, tuning = lpTuning.engine)
         val solver = BacktrackSolver.withLp(
-            problem,
-            LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
-            pools?.nativeProjection,
-            backtrackTuning,
-            lpTuning,
+            site.problem, context, pools?.nativeProjection, backtrackTuning, searchTuning,
         )
         solver.sharedPropagationIndexes = pools?.propagationIndexes
-        worker = PortfolioWorker.of(
-            workerLabel,
-            site.armId,
-            StatelessSession(solver),
-            params,
-            scorer,
-            withSharedIncumbents = { p, shared -> p.copy(sharedIncumbents = shared) },
-            withBound = { p, supplier -> p.copy(objectiveBoundSupplier = supplier) },
-        ).bindEvidence(identity).also {
-            it.controlsObjectiveCutoff = true
-            // Opening throws once its token fires, so an expired slice must not retire the arm.
-            it.atomicOptimizationOpening = true
-            // Never reported as a restarting search, whatever its restarts: its proof relies on retained coverage,
-            // so it keeps the non-restarting proof share.
-            it.sharedPools = pools
-            it.nativeProjection = pools?.nativeProjection
-            it.sharedPropagationIndexes = pools?.propagationIndexes
-            it.sharingMeter = meter
-            it.optimalityGap = params.optimalityGap
-            it.backtrackArm = recipe.arm
+        val scored = objective is ObjectiveScorer
+        if (!scored) solver.sharedRootLpPoint = pools?.rootLpPoint
+        return PortfolioWorker.of(
+            workerLabel, site.armId, StatelessSession(solver), params, objective,
+            withSharedIncumbents = if (objective != null) { p, shared -> p.copy(sharedIncumbents = shared) } else null,
+            withBound = if (objective != null) { p, read -> p.copy(objectiveBoundSupplier = read) } else null,
+        ).also {
+            // A scored proof needs uninterrupted opening and retained coverage even when its search restarts.
+            it.atomicOptimizationOpening = objective != null && (scored || solver.hasAtomicOptimizationOpening(params))
+            it.restartingSearch = !scored &&
+                (params.emaRestart || params.adaptiveRestart || params.lubyRestartBase != null)
         }
-        return worker
+    }
+
+    private fun PortfolioWorker.bind(
+        model: ModelIdentity,
+        pools: SharedPools?,
+        meter: SharingMeter,
+        params: BacktrackParams,
+        optimizing: Boolean,
+    ): PortfolioWorker = bindEvidence(model).also {
+        it.controlsObjectiveCutoff = optimizing
+        it.sharedPools = pools
+        it.nativeProjection = pools?.nativeProjection
+        it.sharedPropagationIndexes = pools?.propagationIndexes
+        it.sharingMeter = meter
+        it.optimalityGap = params.optimalityGap
+        it.backtrackArm = recipe.arm
     }
 
     companion object {

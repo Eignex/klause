@@ -6,7 +6,6 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.open.PolynomialStrategyParams
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.open.QuadraticPublicationObserver
@@ -55,7 +54,7 @@ internal class QuadraticStrategyAdapters(
             ) { spec, slot, scope, read ->
                 val strategy = spec.strategy
                 val controls = params.copy(maximumWork = null, cancellation = scope.polynomial,
-                    strategy = strategyOf(slot))
+                    strategy = params.strategy.forSlot(slot))
                 val worker = slot.own(
                     NonlinearRealWorkerAdapter.Quadratic(
                         request,
@@ -69,20 +68,9 @@ internal class QuadraticStrategyAdapters(
                     ),
                 )
                 worker.readIncumbent = read
-                worker.worker(
-                    strategy,
-                    plan,
-                    armId = spec.armId,
-                    labelOverride = if (spec.lsArm != null) spec.label else null,
-                    lsArm = spec.lsArm,
-                )
+                worker.worker(spec, plan)
             }
     }
-
-    private fun strategyOf(slot: PortfolioWorkerSlot): PolynomialStrategyParams = params.strategy.copy(
-        backtrack = slot.backtrack(params.strategy.backtrack),
-        localSearch = slot.localSearch(params.strategy.localSearch),
-    )
 
     // Extends the points of a source arm to samples in the coordinates this route publishes.
     private fun pointCompletion(slot: PortfolioWorkerSlot, scope: QuadraticNativeScope): SourcePointCompletion {
@@ -100,7 +88,9 @@ internal class QuadraticStrategyAdapters(
             val binding = EngineInvocation(
                 request.preparedPlan.withoutObjective(), ModelIdentity.of(model.source),
             )
-            NonlinearRealWorkerAdapter.Polynomial(model, invocation, strategyOf(slot), binding, stop, tuning)
+            NonlinearRealWorkerAdapter.Polynomial(
+                model, invocation, params.strategy.forSlot(slot), binding, stop, tuning,
+            )
         }
         return if (request.sharedModel != null) completion else CapturedCompletion(completion)
     }

@@ -69,12 +69,12 @@ class LocalSearchWorkerConfigTest : RuntimeInitializedTest() {
         val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0))
         val check: (Sample) -> Boolean = { it.exactReals != null }
         val workers = listOf(
-            LocalSearchWorkerConfig.byLabel("cbls/fixed").withToleranceCheck(check),
-            AlnsWorkerConfig().withToleranceCheck(check),
+            LocalSearchWorkerConfig.byLabel("cbls/fixed").copy(toleranceCheck = check, numericalLp = true),
+            AlnsWorkerConfig(toleranceCheck = check, numericalLp = true),
         )
 
         for (config in workers) {
-            val result = config.withNumericalLp().materializeAlone(working, objective, seed = 1L).use { worker ->
+            val result = config.materializeAlone(working, objective, seed = 1L).use { worker ->
                 worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 10L).last()
             }
 

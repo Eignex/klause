@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.integer
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.integerSource
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -72,7 +73,7 @@ class NonlinearIntegerInvocationTest {
                 maximumMoves = 1024)
             val invocation = NonlinearIntegerInvocation(source.pipelineRequest(), params, FiniteEngine.LOCAL_SEARCH)
             PortfolioWorkerSlot(0, 1L, ExecutionControl.Never, null, 1, emptySet()).use { slot ->
-                invocation.worker(ExecutionStrategy.LOCAL_SEARCH, slot).use { worker ->
+                invocation.worker(StrategyArmSpec(ExecutionStrategy.LOCAL_SEARCH, "exact-nia"), slot).use { worker ->
                     assertNotNull(worker.newResumableSolve()).use { search ->
                         val result = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64L)
 

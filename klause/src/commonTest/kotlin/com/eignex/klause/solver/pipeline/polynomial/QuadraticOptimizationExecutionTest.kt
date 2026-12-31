@@ -20,6 +20,7 @@ import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.portfolio.StrategyArmSpec
 import com.eignex.klause.realProblem
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.PolynomialStrategyParams
@@ -226,7 +227,7 @@ class QuadraticOptimizationExecutionTest {
         val whole = OpenTheoryPipeline.minimize(request, objective, params, FiniteEngine.BACKTRACK)
         val native = QuadraticNativeScope(params)
         val adapter = minimizingAdapter(request, objective, params, native, FiniteEngine.BACKTRACK)
-        val worker = adapter.worker(ExecutionStrategy.COMPLETE)
+        val worker = adapter.worker(StrategyArmSpec(ExecutionStrategy.COMPLETE, "quadratic"))
         val handle = assertIs<QuadraticPortfolioSearch>(worker.newResumableSearch { Double.POSITIVE_INFINITY })
         var slices = 0
 
@@ -381,7 +382,8 @@ class QuadraticOptimizationExecutionTest {
             source.pipelineRequest(), objective, params, QuadraticNativeScope(params), FiniteEngine.ALNS,
         )
         return assertIs<InstructionSlicedSearch>(
-            adapter.worker(ExecutionStrategy.ALNS).newResumableSearch { Double.POSITIVE_INFINITY },
+            adapter.worker(StrategyArmSpec(ExecutionStrategy.ALNS, "quadratic"))
+                .newResumableSearch { Double.POSITIVE_INFINITY },
         )
     }
 

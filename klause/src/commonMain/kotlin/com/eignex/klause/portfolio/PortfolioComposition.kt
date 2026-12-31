@@ -204,14 +204,6 @@ internal class WorkerSite(
 
 // A composed arm not yet materialised; each arm builds its own worker, so the builder needs no engine switch.
 internal sealed interface WorkerConfig {
-    fun withNodeBudget(budget: NodeBudget): WorkerConfig
-    fun withCoreRefinement(mode: CoreRefinementMode): WorkerConfig = this
-
-    // LP deductions accept float results within tolerances; arms that solve no LP ignore it.
-    fun withNumericalLp(): WorkerConfig = this
-    fun withLsResiduals(): WorkerConfig = this
-    fun withLsPhaseTimes(): WorkerConfig = this
-
     // The catalog label, before the engine prefix is added.
     val label: String
 
@@ -225,17 +217,6 @@ internal sealed interface WorkerConfig {
 internal fun WorkerConfig.rejectScore(): Nothing = pipelineConfigError(
     "$label minimizes only a LinearObjective and cannot join a portfolio over another Objective",
 )
-
-// This arm deciding its LPs in one arithmetic and accepting real points by [check], when there is one.
-internal fun WorkerConfig.deciding(numericalLp: Boolean, check: ((Sample) -> Boolean)?): WorkerConfig {
-    val decided = if (numericalLp) withNumericalLp() else this
-    return if (check == null) decided else when (decided) {
-        is BacktrackWorkerConfig -> decided.withToleranceCheck(check)
-        is LocalSearchWorkerConfig -> decided.withToleranceCheck(check)
-        is AlnsWorkerConfig -> decided.withToleranceCheck(check)
-        else -> decided
-    }
-}
 
 internal val PortfolioScenario.automaticLocalSearch: Boolean
     get() = engine == EngineMix.LOCAL_SEARCH && !explicitArms && lsPool == null
@@ -257,7 +238,7 @@ internal object PortfolioComposition {
     fun compose(
         scenario: PortfolioScenario,
         facts: ProblemFacts = ProblemFacts.assumed(scenario.kind),
-    ): List<WorkerConfig> = seated(scenario, facts).map { it.config }
+    ): List<WorkerConfig> = seated(scenario, facts).map { it.config.configured(scenario) }
 
     // A curated mixed optimization pool larger than its initial active roster searches for its first solution with
     // that prefix, leaving at least `cores` non-core arms active in parallel runs.
@@ -269,7 +250,7 @@ internal object PortfolioComposition {
         val first = if (deferred) minOf(seated.size, activeLimit) else seated.size
         val standby = lpStandbyArms(scenario, facts, seated)
         return PortfolioArmPlan(
-            seated.map { it.config },
+            seated.map { it.config.configured(scenario) },
             first,
             seated.map { it.role },
             seated.map { it.report },
@@ -296,19 +277,12 @@ internal object PortfolioComposition {
                 .capLp(scenario.lpCeiling)
                 .spending(scenario.nodeBudget),
         )
-        val decided = raw.deciding(scenario.numericalLp, scenario.toleranceCheck)
-        val gap = scenario.optimalityGap
-        val finalConfig = if (gap != null && decided is BacktrackWorkerConfig) {
-            decided.withOptimalityGap(gap)
-        } else {
-            decided
-        }
-        return listOf(finalConfig)
+        return listOf(raw.configured(scenario))
     }
 
     private fun seated(scenario: PortfolioScenario, facts: ProblemFacts): List<SeatedArm> {
         val count = scenario.arms
-        val arms = when (scenario.engine) {
+        return when (scenario.engine) {
             EngineMix.LOCAL_SEARCH -> lsArms(scenario, facts)
             EngineMix.BACKTRACK -> btArms(scenario, count, facts)
             EngineMix.MIXED -> mixedArms(scenario, facts)
@@ -316,13 +290,21 @@ internal object PortfolioComposition {
                 SeatedArm(it.withConnectedRepairLp(scenario.lpCeiling), ArmRole.NeighbourhoodImprovement)
             }
         }
-        val gap = scenario.optimalityGap
-        return arms.map { arm ->
-            val decided = arm.config.deciding(scenario.numericalLp, scenario.toleranceCheck)
-            SeatedArm(
-                if (gap != null && decided is BacktrackWorkerConfig) decided.withOptimalityGap(gap) else decided,
-                arm.role, arm.needed,
+    }
+
+    private fun WorkerConfig.configured(scenario: PortfolioScenario): WorkerConfig {
+        val numerical = scenario.numericalLp
+        val check = scenario.toleranceCheck
+        return when (this) {
+            is BacktrackWorkerConfig -> copy(
+                numericalLp = numerical, toleranceCheck = check, optimalityGap = scenario.optimalityGap,
             )
+            is CoreGuidedWorkerConfig -> copy(numericalLp = numerical)
+            is LocalSearchWorkerConfig -> copy(
+                numericalLp = numerical, toleranceCheck = check,
+                reportResiduals = scenario.reportLsResiduals, reportPhaseTimes = scenario.reportLsPhaseTimes,
+            )
+            is AlnsWorkerConfig -> copy(numericalLp = numerical, toleranceCheck = check)
         }
     }
 
