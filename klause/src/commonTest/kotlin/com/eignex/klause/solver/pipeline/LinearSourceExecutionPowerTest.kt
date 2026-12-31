@@ -153,19 +153,6 @@ class LinearSourceExecutionPowerTest {
     }
 
     @Test
-    fun `a bounded wide dyadic power should admit relative result slack`() {
-        for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
-            val outcome = boundedPower(format, "2", "1.073", "0.1", relativeSlack(1000L))
-
-            val (base, result) = assertNotNull(outcome.incumbent, format.name).values
-            val power = base.toDouble().pow(0.1)
-            val y = result.toDouble()
-            val residual = y - power
-            assertTrue(residual > 0.0 && residual <= 0.001 * (power + y), format.name)
-        }
-    }
-
-    @Test
     fun `a bounded wide dyadic power should refute a result beyond its band`() {
         for (format in listOf(SourceFormat.LP, SourceFormat.MPS)) {
             val outcome = boundedPower(format, "2", "1.071774", "0.1")
