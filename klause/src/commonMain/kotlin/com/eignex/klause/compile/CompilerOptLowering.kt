@@ -1,10 +1,7 @@
 package com.eignex.klause.compile
 
-import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.circuit.Circuit
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
@@ -16,9 +13,6 @@ import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.withoutZeroTerms
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.BoolExpr
-import com.eignex.klause.model.CircuitExpr
-import com.eignex.klause.model.CumulativeExpr
-import com.eignex.klause.model.CumulativeExprOpt
 import com.eignex.klause.model.DisjunctiveExpr
 import com.eignex.klause.model.DisjunctiveExprOpt
 import com.eignex.klause.model.IntCmpOp
@@ -27,15 +21,11 @@ import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntSum
-import com.eignex.klause.model.NValueExprOpt
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
-import com.eignex.klause.model.SubcircuitExpr
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.subExact
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 
@@ -134,14 +124,6 @@ private fun Lowering.presenceSubstituted(
     return column
 }
 
-// Emits a compact full-width Reified(NValue) factor; budgeted decomposition runs in preparation.
-internal fun Lowering.reifyNValueOpt(expr: NValueExprOpt): Int {
-    val xsIds = IntArray(expr.xs.size) { varIdOfLifted(expr.xs[it]) }
-    val nId = varIdOfLifted(expr.n)
-    val presentLits = lowerAllBool(expr.presents)
-    return reifyWith { Reified(it, NValue(nId, xsIds, expr.mode.toFactorMode(), presentLits)) }
-}
-
 internal fun Lowering.reifyDisjunctive(expr: DisjunctiveExpr): Int =
     reifyUnary(expr.starts, expr.durations, emptyList())
         ?: reifyPairwiseNoOverlap(expr.starts, expr.durations) { _, _, noOverlap -> noOverlap }
@@ -175,49 +157,3 @@ private fun pairwiseNoOverlap(si: IntExpr, di: Int, sj: IntExpr, dj: Int): BoolE
         IntCompare(IntSum(listOf(sj, IntLit(dj))), IntCmpOp.LE, si),
     ),
 )
-
-// Emits a compact full-width Reified(Cumulative) factor; budgeted decomposition runs in preparation.
-internal fun Lowering.reifyCumulative(expr: CumulativeExpr): Int =
-    reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = null)
-
-internal fun Lowering.reifyCumulativeOpt(expr: CumulativeExprOpt): Int =
-    reifyCumulativeFactor(expr.starts, expr.durations, expr.resources, expr.capacity, presents = expr.presents)
-
-internal fun Lowering.reifyCircuit(expr: CircuitExpr): Int =
-    reifyCircuitFactor(expr.succ, expr.valueOffset, sub = false)
-
-internal fun Lowering.reifySubcircuit(expr: SubcircuitExpr): Int =
-    reifyCircuitFactor(expr.succ, expr.valueOffset, sub = true)
-
-// The factor decides its truth from the successors alone: auxiliary walk positions would be free under a
-// false literal and could fake a violation of a valid cycle.
-private fun Lowering.reifyCircuitFactor(succ: List<IntExpr>, valueOffset: Int, sub: Boolean): Int {
-    val sources = IntArray(succ.size) { varIdOfLifted(succ[it]) }
-    // Two nodes sharing a successor never lie on one cycle, and the factor's scoring needs distinct columns.
-    if (sources.toHashSet().size != sources.size) return falseLit()
-    val ids = if (valueOffset == 0) {
-        sources
-    } else {
-        IntArray(sources.size) { zeroBasedSuccessor(sources[it], valueOffset) }
-    }
-    return reifyWith { Reified(it, Circuit(succ = ids, subcircuit = sub)) }
-}
-
-// Keeps the full shifted domain: an out-of-range successor falsifies the relation, not the model.
-private fun Lowering.zeroBasedSuccessor(source: Int, valueOffset: Int): Int {
-    val domain = intDomains[source]
-    val offset = valueOffset.toLong()
-    return shiftedColumn(source, valueOffset, IntDomain(subExact(domain.min, offset), subExact(domain.max, offset)))
-}
-
-private fun Lowering.reifyCumulativeFactor(
-    starts: List<IntExpr>,
-    durations: List<Int>,
-    resources: List<Int>,
-    capacity: Int,
-    presents: List<BoolExpr>?,
-): Int {
-    val startIds = IntArray(starts.size) { varIdOfLifted(starts[it]) }
-    val presentLits = if (presents == null) emptyIntArray() else lowerAllBool(presents)
-    return reifyWith { Reified(it, cumulativeOf(startIds, durations, resources, capacity, presentLits)) }
-}

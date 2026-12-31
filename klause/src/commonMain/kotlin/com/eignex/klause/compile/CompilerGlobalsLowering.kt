@@ -23,7 +23,7 @@ import com.eignex.util.numbers.toLongExact
  * variables or exploded per-layer tables. They are unsupported in reified contexts.
  */
 
-private fun Lowering.assertFalse() = factors.postContradiction(newBoolVar())
+internal fun Lowering.assertFalse() = factors.postContradiction(newBool())
 
 private fun Lowering.materializeBoundedMddTerm(expr: IntExpr, bounds: IntDomain): Int {
     val lifted = lift(expr)
