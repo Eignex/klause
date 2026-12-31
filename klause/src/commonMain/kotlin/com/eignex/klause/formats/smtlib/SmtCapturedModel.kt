@@ -55,7 +55,7 @@ internal class SmtCapturedModel(
         null
     }
 
-    override fun render(): String = SExprReader(sourceModel.toSmtLib()).readAll().single().smtText()
+    override fun render(): String = sourceModel.sessionText()
     override fun evaluate(term: SExpr): String = fixed.evaluate(term)
     override fun abstractValues(): Map<String, SmtSort> = fixed.abstractValues()
     override fun syncAbstractValues(synced: Int, accept: (String, SmtSort) -> Unit): Int =

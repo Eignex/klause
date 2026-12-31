@@ -156,7 +156,7 @@ internal class SmtFixedModel(
         allowSolverSymbols,
     )
 
-    override fun render(): String = SExprReader(model.toSmtLib()).readAll().single().smtText()
+    override fun render(): String = model.sessionText()
 
     override fun abstractValues(): Map<String, SmtSort> = ensureAbstractValues()
 
