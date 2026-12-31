@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -337,6 +338,7 @@ class NativeWatchListsTest {
         watches.truncateTo(0, 1)
 
         assertEquals(1, watches.sizeForScan(0))
+        assertNull(watches.borrowOverflow(0))
         assertContentEquals(
             longArrayOf(packNativeWatch(0, 2, binary = true)),
             LongArray(watches.size(0)) { watches[0, it] },
@@ -521,5 +523,93 @@ class NativeWatchListsTest {
         assertNull(watches.replacementPage(start + NATIVE_REPLACEMENT_SIZE * 2))
         assertEquals(packNativeWatch(NATIVE_REPLACEMENT_SIZE, 2, binary = true), watches[0, NATIVE_REPLACEMENT_SIZE])
         assertTrue(page[(start + NATIVE_REPLACEMENT_SIZE) and NATIVE_REPLACEMENT_MASK] < 0L)
+    }
+
+    @Test
+    fun `repeated empty and reopen of short overflow tails should reuse pooled arrays in lifo order`() {
+        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 4))), 8)
+        val capacity = watches.sourceCapacity(0, watches.sourceStart(0))
+        watches.append(0, packNativeWatch(2, 6))
+        watches.append(2, packNativeWatch(3, 6))
+        val firstTail = assertNotNull(watches.borrowOverflow(0))
+        val secondTail = assertNotNull(watches.borrowOverflow(2))
+
+        watches.swapRemoveScanned(0, capacity, capacity + 1, capacity, watches.borrowContiguous(0))
+        watches.removeLast(2)
+        assertNull(watches.borrowOverflow(0))
+        assertNull(watches.borrowOverflow(2))
+
+        val reopenedZero = packNativeWatch(4, 6)
+        val reopenedTwo = packNativeWatch(5, 6)
+        watches.append(0, reopenedZero)
+        watches.append(2, reopenedTwo)
+
+        assertSame(secondTail, watches.borrowOverflow(0))
+        assertSame(firstTail, watches.borrowOverflow(2))
+        assertEquals(reopenedZero, watches[0, capacity])
+        assertEquals(reopenedTwo, watches[2, 1])
+    }
+
+    @Test
+    fun `growing a short overflow tail should recycle its initial backing array`() {
+        val watches = NativeWatchLists(emptyArray(), 8)
+        watches.append(0, packNativeWatch(0, 4))
+        val initialTail = assertNotNull(watches.borrowOverflow(0))
+        for (i in 1..NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE) {
+            watches.append(0, packNativeWatch(i, 4))
+        }
+        assertNotSame(initialTail, watches.borrowOverflow(0))
+
+        val entry = packNativeWatch(99, 6)
+        watches.append(2, entry)
+
+        assertSame(initialTail, watches.borrowOverflow(2))
+        assertEquals(entry, watches[2, 0])
+    }
+
+    @Test
+    fun `spare overflow tail pool should stay bounded at its limit`() {
+        val extra = 4
+        val litCount = (NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) * 2
+        val watches = NativeWatchLists(emptyArray(), litCount)
+        val released = ArrayList<LongArray>()
+        for (i in 0 until NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) {
+            watches.append(i, packNativeWatch(i, 0))
+            released.add(assertNotNull(watches.borrowOverflow(i)))
+        }
+        for (i in 0 until NATIVE_WATCH_SPARE_TAIL_LIMIT + extra) {
+            watches.removeLast(i)
+            assertNull(watches.borrowOverflow(i))
+        }
+
+        for (i in NATIVE_WATCH_SPARE_TAIL_LIMIT - 1 downTo 0) {
+            watches.append(i, packNativeWatch(i + 100, 0))
+            assertSame(released[i], watches.borrowOverflow(i))
+        }
+        watches.append(NATIVE_WATCH_SPARE_TAIL_LIMIT, packNativeWatch(999, 0))
+        val fresh = assertNotNull(watches.borrowOverflow(NATIVE_WATCH_SPARE_TAIL_LIMIT))
+        for (dropped in NATIVE_WATCH_SPARE_TAIL_LIMIT until released.size) {
+            assertNotSame(released[dropped], fresh)
+        }
+    }
+
+    @Test
+    fun `releasing an oversized overflow tail should not pool it`() {
+        val watches = NativeWatchLists(emptyArray(), 8)
+        val count = NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE + 1
+        for (i in 0 until count) watches.append(0, packNativeWatch(i, 0))
+        val oversized = assertNotNull(watches.borrowOverflow(0))
+        assertTrue(oversized.size > NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
+        watches.append(2, packNativeWatch(count, 0))
+
+        for (i in count downTo 1) {
+            watches.swapRemoveScanned(0, 0, i, 0, oversized)
+        }
+        assertNull(watches.borrowOverflow(0))
+
+        watches.append(4, packNativeWatch(count + 1, 0))
+        val reopened = assertNotNull(watches.borrowOverflow(4))
+        assertNotSame(oversized, reopened)
+        assertEquals(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE, reopened.size)
     }
 }

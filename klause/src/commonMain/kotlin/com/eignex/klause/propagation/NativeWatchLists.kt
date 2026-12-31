@@ -44,6 +44,8 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     // Direct per-literal overflow arrays eliminate multi-level page indirections during split scans.
     private var overflow: Array<LongArray?> = emptyArray()
+    private val spareTails = arrayOfNulls<LongArray>(NATIVE_WATCH_SPARE_TAIL_LIMIT)
+    private var spareTailCount = 0
     private var tailRetired = LongArray(holderCount)
 
     // Tracks live tail holders per 64-literal page so overflow setup work stays invariant to the flat layout.
@@ -477,16 +479,53 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         return work
     }
 
+    private fun recycleTail(entries: LongArray) {
+        val count = spareTailCount
+        if (entries.size == NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE && count < spareTails.size) {
+            spareTails[count] = entries
+            spareTailCount = count + 1
+        }
+    }
+
+    private fun releaseOverflow(lit: Int) {
+        val entries = overflow[lit]
+        overflow[lit] = null
+        if (entries != null) recycleTail(entries)
+    }
+
+    private fun initOverflowTable(): Array<LongArray?> =
+        arrayOfNulls<LongArray>(literalCount).also { overflow = it }
+
     private fun ensureOverflowSlot(lit: Int, overflowIndex: Int): LongArray {
-        val table = if (overflow.isNotEmpty()) overflow else arrayOfNulls<LongArray>(literalCount).also {
-            overflow = it
-        }
+        val table = if (overflow.isNotEmpty()) overflow else initOverflowTable()
         val current = table[lit]
-        if (current == null) {
-            return LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE).also { table[lit] = it }
+        return when {
+            current == null -> openOverflow(table, lit)
+            overflowIndex < current.size -> current
+            else -> growOverflow(table, lit, current)
         }
-        if (overflowIndex < current.size) return current
-        return current.copyOf(current.size * 2).also { table[lit] = it }
+    }
+
+    private fun openOverflow(table: Array<LongArray?>, lit: Int): LongArray {
+        val count = spareTailCount
+        val entries = if (count > 0) {
+            val next = count - 1
+            spareTailCount = next
+            val reused = spareTails[next]
+            spareTails[next] = null
+            reused ?: LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
+        } else {
+            LongArray(NATIVE_WATCH_FIRST_PAGE_INITIAL_SIZE)
+        }
+        table[lit] = entries
+        return entries
+    }
+
+    private fun growOverflow(table: Array<LongArray?>, lit: Int, current: LongArray): LongArray {
+        val grown = current.copyOf(current.size * 2)
+        table[lit] = grown
+        recycleTail(current)
+        return grown
     }
 
     private fun updatePromotedTailCredit(flatWords: Int, oldOverflow: Int, newOverflow: Int) {
@@ -610,7 +649,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         var removedLearned = false
         if (size > capacity) {
             if (flat != null) updatePromotedTailCredit(flat.size, size - capacity, nextSize - capacity)
-            else if (nextSize == capacity) overflow[lit] = null
+            else if (nextSize == capacity) releaseOverflow(lit)
         } else {
             val removed = if (flat != null) flat[nextSize] else initialAt(lit, seed.start(lit) + nextSize)
             if (isLearned(removed)) {
@@ -673,7 +712,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         }
         if (size > capacity) {
             if (flat != null && capacity > 0) updatePromotedTailCredit(flat.size, size - capacity, last - capacity)
-            else if (last == capacity) overflow[lit] = null
+            else if (last == capacity) releaseOverflow(lit)
         }
         if (last <= capacity && learnedPrefixSize(lit) == 0) {
             if (size > capacity || removedLearned) noteTailRemoved(lit)
