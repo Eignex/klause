@@ -172,24 +172,19 @@ internal class CongruenceClosure {
                 steps++
                 val a = pendingA[pendingHead]
                 val b = pendingB[pendingHead]
-                val lit = pendingLit[pendingHead]
-                var repA = rep[a]
-                var repB = rep[b]
-                if (repA == repB) {
+                val leftRep = rep[a]
+                val rightRep = rep[b]
+                if (leftRep == rightRep) {
                     pendingHead++
                     continue
                 }
-                var u = a
-                var v = b
-                if (classMembers[repA].size > classMembers[repB].size) {
-                    val tmpRep = repA
-                    repA = repB
-                    repB = tmpRep
-                    val tmpNode = u
-                    u = v
-                    v = tmpNode
-                }
-                val membersA = classMembers[repA]
+                val leftMembers = classMembers[leftRep]
+                val rightMembers = classMembers[rightRep]
+                val swap = leftMembers.size > rightMembers.size
+                val repA = if (swap) rightRep else leftRep
+                val repB = if (swap) leftRep else rightRep
+                val membersA = if (swap) rightMembers else leftMembers
+                val membersB = if (swap) leftMembers else rightMembers
                 val usesA = useList[repA]
                 // Representatives must change together. Fund the union and only the uses that
                 // fit its first batch, retaining the head's share of a flush across pauses.
@@ -205,10 +200,10 @@ internal class CongruenceClosure {
                 }
                 pendingCharge += work - fundedAtHead
                 fundedAtHead = 0L
-                pendingHead++
+                val lit = pendingLit[pendingHead++]
                 // Congruence explanations need the applications in queue order, independent of union by size.
-                reverseProofPath(u, repA, v, lit, a, b)
-                val membersB = classMembers[repB]
+                val u = if (swap) b else a
+                reverseProofPath(u, repA, if (swap) a else b, lit, a, b)
                 for (i in 0 until membersA.size) {
                     val member = membersA[i]
                     rep[member] = repB
