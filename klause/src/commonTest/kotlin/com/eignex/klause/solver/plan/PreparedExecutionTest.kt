@@ -64,19 +64,16 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `an empty model should reject stray ownership or participation`() {
+    fun `an empty model should reject stray ownership`() {
         val model = boolProblem(1)
         val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, listOf(0), emptyList(), emptyList(),
+            participatingFactorIndices = emptyList(),
+        )
 
-        val none = emptyList<Int>()
-        for ((owned, participating) in listOf(listOf(0) to none, none to listOf(0))) {
-            val invalid = ExecutionComponentDescriptor(
-                "finite", ComponentResponsibility.FINITE, owned, emptyList(), emptyList(),
-                participatingFactorIndices = participating,
-            )
-            assertFailsWith<IllegalArgumentException> {
-                PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
-            }
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
         }
         val empty = ExecutionComponentDescriptor(
             "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
@@ -85,44 +82,144 @@ class PreparedExecutionTest {
     }
 
     @Test
-    fun `a factor should not be owned twice`() {
-        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+    fun `an empty model should reject stray participation`() {
+        val model = boolProblem(1)
         val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
+            participatingFactorIndices = listOf(0),
+        )
 
-        for ((first, second, duplicate) in listOf(
-            Triple(listOf(0, 1, 2), listOf(2, 3), 2),
-            Triple(listOf(0, 1, 1, 2), listOf(3), 1),
-            Triple(listOf(0, 2, 3), listOf(1, 3), 3),
-        )) {
-            val owners = listOf(
-                ExecutionComponentDescriptor(
-                    "first", ComponentResponsibility.FINITE, first, emptyList(), emptyList(),
-                ),
-                ExecutionComponentDescriptor(
-                    "second", ComponentResponsibility.BOOLEAN, second, emptyList(), emptyList(),
-                ),
-            )
-
-            val failure = assertFailsWith<IllegalArgumentException> {
-                PreparedSourcePlan(model, execution, owners, model.numBoolVars, 0, 0)
-            }
-
-            assertTrue(duplicate.toString() in failure.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
         }
+        val empty = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
+        )
+        PreparedSourcePlan(model, execution, listOf(empty), model.numBoolVars, 0, 0)
     }
 
     @Test
-    fun `a sole owner should cover exactly the model factors`() {
+    fun `ownership validation should reject overlapping contiguous primary owners`() {
         val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
         val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val owners = listOf(
+            ExecutionComponentDescriptor(
+                "first", ComponentResponsibility.FINITE, listOf(0, 1, 2), emptyList(), emptyList(),
+            ),
+            ExecutionComponentDescriptor(
+                "second", ComponentResponsibility.BOOLEAN, listOf(2, 3), emptyList(), emptyList(),
+            ),
+        )
 
-        for (indices in listOf(emptyList(), listOf(0, 1, 2), listOf(0, 1, 2, 4), listOf(-1, 0, 1, 2))) {
-            val invalid = ExecutionComponentDescriptor(
-                "finite", ComponentResponsibility.FINITE, indices, emptyList(), emptyList(),
-            )
-            assertFailsWith<IllegalArgumentException>("indices=$indices") {
-                PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
-            }
+        val failure = assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, owners, model.numBoolVars, 0, 0)
+        }
+
+        assertTrue("2" in failure.message.orEmpty())
+    }
+
+    @Test
+    fun `ownership validation should reject duplicate indices within a component`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val owners = listOf(
+            ExecutionComponentDescriptor(
+                "first", ComponentResponsibility.FINITE, listOf(0, 1, 1, 2), emptyList(), emptyList(),
+            ),
+            ExecutionComponentDescriptor(
+                "second", ComponentResponsibility.BOOLEAN, listOf(3), emptyList(), emptyList(),
+            ),
+        )
+
+        val failure = assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, owners, model.numBoolVars, 0, 0)
+        }
+
+        assertTrue("1" in failure.message.orEmpty())
+    }
+
+    @Test
+    fun `ownership validation should reject overlapping sparse primary owners`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val owners = listOf(
+            ExecutionComponentDescriptor(
+                "first", ComponentResponsibility.FINITE, listOf(0, 2, 3), emptyList(), emptyList(),
+            ),
+            ExecutionComponentDescriptor(
+                "second", ComponentResponsibility.BOOLEAN, listOf(1, 3), emptyList(), emptyList(),
+            ),
+        )
+
+        val failure = assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, owners, model.numBoolVars, 0, 0)
+        }
+
+        assertTrue("3" in failure.message.orEmpty())
+    }
+
+    @Test
+    fun `a model should reject a missing primary owner`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, emptyList(), emptyList(), emptyList(),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
+        }
+        val owner = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, CompactIntList.range(4), emptyList(), emptyList(),
+        )
+        PreparedSourcePlan(model, execution, listOf(owner), model.numBoolVars, 0, 0)
+    }
+
+    @Test
+    fun `a model should reject partial primary coverage`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, listOf(0, 1, 2), emptyList(), emptyList(),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
+        }
+        val owner = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, CompactIntList.range(4), emptyList(), emptyList(),
+        )
+        PreparedSourcePlan(model, execution, listOf(owner), model.numBoolVars, 0, 0)
+    }
+
+    @Test
+    fun `a model should reject an index beyond the model`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, listOf(0, 1, 2, 4), emptyList(), emptyList(),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
+        }
+        val owner = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, CompactIntList.range(4), emptyList(), emptyList(),
+        )
+        PreparedSourcePlan(model, execution, listOf(owner), model.numBoolVars, 0, 0)
+    }
+
+    @Test
+    fun `a model should reject a negative primary index`() {
+        val model = boolProblem(4, *Array(4) { Clause(intArrayOf(Lit.make(it, true))) })
+        val execution = PreparedExecution.FiniteLinear(model, model.componentPlan(preferFinite = true))
+        val invalid = ExecutionComponentDescriptor(
+            "finite", ComponentResponsibility.FINITE, listOf(-1, 0, 1, 2), emptyList(), emptyList(),
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            PreparedSourcePlan(model, execution, listOf(invalid), model.numBoolVars, 0, 0)
         }
         val owner = ExecutionComponentDescriptor(
             "finite", ComponentResponsibility.FINITE, CompactIntList.range(4), emptyList(), emptyList(),

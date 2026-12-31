@@ -238,15 +238,54 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `single cell sampling should find an integer in the feasible region`() {
-        for (formula in listOf(
-            "(and (= (* x1 x1) 2) (>= x0 32768) (<= x0 32769))",
-            "(and (> x0 0) (distinct x0 1) (<= x0 10))",
-            "(and (> (* 10 x0) 1) (>= (* (- (* 5 x0) 1) (- x0 2)) 0) (< x0 5))",
-        )) {
-            val sat = unprobedSource("(assert $formula)").satisfyingAssignment()
-            assertNotNull(algebraic.exactInteger(sat.realValue(0)), formula)
+    fun `shared subresultant cache retains single cell projections across repeated queries`() {
+        val source = unprobedSource("(assert (and (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)))")
+        val cache = ProjectionSubresultantCache()
+        fun runOnce(): QfNraResult = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            PolynomialCondition(),
+            sharedSubresultantCache = cache,
+        ).use { q ->
+            var r: QfNraResult? = null
+            while (r == null) r = q.next()
+            r
         }
+
+        assertIs<QfNraResult.Unsatisfiable>(runOnce())
+        val cachedAfterFirst = cache.size
+        assertTrue(cachedAfterFirst > 0)
+        assertIs<QfNraResult.Unsatisfiable>(runOnce())
+        assertEquals(cachedAfterFirst, cache.size)
+    }
+
+    @Test
+    fun `single cell sampling picks an integer endpoint on a closed unit interval`() {
+        val sat = unprobedSource(
+            "(assert (and (= (* x1 x1) 2) (>= x0 32768) (<= x0 32769)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
+    }
+
+    @Test
+    fun `single cell sampling avoids premature half when integers are feasible`() {
+        val sat = unprobedSource(
+            "(assert (and (> x0 0) (distinct x0 1) (<= x0 10)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
+    }
+
+    @Test
+    fun `single cell sampling prefers an integer gap over an earlier fractional gap`() {
+        val sat = unprobedSource(
+            "(assert (and (> (* 10 x0) 1) (>= (* (- (* 5 x0) 1) (- x0 2)) 0) (< x0 5)))",
+        ).satisfyingAssignment()
+
+        assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
 
     @Test
@@ -543,24 +582,43 @@ class PolynomialSingleCellSearchTest {
     }
 
     @Test
-    fun `real guard sections should preserve vanishing leading coefficients across degree drops`() {
-        for (terms in listOf("(* a b b)", "(* a b b b) (* a b b)")) {
-            val source = SmtLibPolynomial.parse(
-                "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
-                    "(assert (>= (+ (- (+ c $terms) (* a a a)) b) 0)) " +
-                    "(assert (< (+ (* (- (* a a a) b) d) c) 0)) " +
-                    "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
-                    "(assert (<= (* c c) 9)) " +
-                    "(assert (<= (* a a) 4))",
-            )
-            val assignment = source.satisfyingAssignment(QfNraParams(witnessWork = 0L))
-            val a = assignment.realValue(0)
-            val b = assignment.realValue(1)
-            val c = assignment.realValue(2)
-            val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
-            assertEquals(0, algebraic.compare(a3, b), terms)
-            assertTrue(algebraic.sign(c) < 0, terms)
-        }
+    fun `guard section retains vanishing leading coefficients of matching reductum in real search`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
+                "(assert (>= (+ (- (+ c (* a b b)) (* a a a)) b) 0)) " +
+                "(assert (< (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
+                "(assert (<= (* c c) 9)) " +
+                "(assert (<= (* a a) 4))",
+        )
+
+        val assignment = source.satisfyingAssignment(QfNraParams(witnessWork = 0L))
+        val a = assignment.realValue(0)
+        val b = assignment.realValue(1)
+        val c = assignment.realValue(2)
+        val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
+        assertEquals(0, algebraic.compare(a3, b))
+        assertTrue(algebraic.sign(c) < 0)
+    }
+
+    @Test
+    fun `guard section retains multiple vanishing leading coefficients on cubic degree drop`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const a Real) (declare-const b Real) (declare-const c Real) (declare-const d Real) " +
+                "(assert (>= (+ (- (+ c (* a b b b) (* a b b)) (* a a a)) b) 0)) " +
+                "(assert (< (+ (* (- (* a a a) b) d) c) 0)) " +
+                "(assert (<= (* (- (* a a a) b) (- (* a a a) b)) 0)) " +
+                "(assert (<= (* c c) 9)) " +
+                "(assert (<= (* a a) 4))",
+        )
+
+        val assignment = source.satisfyingAssignment(QfNraParams(witnessWork = 0L))
+        val a = assignment.realValue(0)
+        val b = assignment.realValue(1)
+        val c = assignment.realValue(2)
+        val a3 = algebraic.multiply(algebraic.multiply(a, a), a)
+        assertEquals(0, algebraic.compare(a3, b))
+        assertTrue(algebraic.sign(c) < 0)
     }
 
     @Test

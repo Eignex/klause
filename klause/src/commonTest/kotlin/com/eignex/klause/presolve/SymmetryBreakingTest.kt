@@ -309,13 +309,20 @@ class SymmetryBreakingTest {
     }
 
     @Test
-    fun `symmetry should respect distinct declared domains`() {
-        val problems = listOf(
+    fun `source symmetry breaking should keep columns with different open declarations apart`() {
+        listOf(
             openSum(openX = true, openY = false),
             openSum(openX = true, openY = true, yLow = 1),
-            boundedSum(longArrayOf(4, 0, 0), longArrayOf(5, 1, 5)),
-        )
-        for (problem in problems) assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
+        ).forEach { problem ->
+            assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
+        }
+    }
+
+    @Test
+    fun `source symmetry breaking should distinguish model bounds on equal value sets`() {
+        val problem = boundedSum(longArrayOf(4, 0, 0), longArrayOf(5, 1, 5))
+
+        assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
     }
 
     @Test

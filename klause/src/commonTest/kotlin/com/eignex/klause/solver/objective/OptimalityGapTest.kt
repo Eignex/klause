@@ -37,15 +37,19 @@ class OptimalityGapTest {
     )
 
     @Test
-    fun `gap closure should use the larger of the absolute floor and relative tolerance`() {
+    fun `a zero incumbent should close only within the absolute floor`() {
         val gap = OptimalityGap(mps)
-        for ((incumbent, near, far) in listOf(
-            Triple(0.0, -0.9e-7, -1.1e-7),
-            Triple(-1000.0, -1000.09, -1000.11),
-        )) {
-            assertTrue(gap.closes(incumbent, near))
-            assertFalse(gap.closes(incumbent, far))
-        }
+
+        assertTrue(gap.closes(0.0, -0.9e-7))
+        assertFalse(gap.closes(0.0, -1.1e-7))
+    }
+
+    @Test
+    fun `a negative incumbent should be measured by its magnitude`() {
+        val gap = OptimalityGap(mps)
+
+        assertTrue(gap.closes(-1000.0, -1000.09))
+        assertFalse(gap.closes(-1000.0, -1000.11))
     }
 
     @Test

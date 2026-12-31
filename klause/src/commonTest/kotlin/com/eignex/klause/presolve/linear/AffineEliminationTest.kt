@@ -484,13 +484,14 @@ class AffineEliminationTest {
     }
 
     @Test
-    fun `affine elimination should preserve the tolerance scale in source and finite models`() {
+    fun `source affine elimination should skip a fold that widens row tolerance scale`() {
         val problem = wideToleranceFoldProblem()
-        for (reduced in listOf(
-            Presolver.runSource(problem, affineOnce).problem,
-            Presolver.run(problem.bake(), affineOnce).problem,
-        )) {
-            assertWideToleranceFoldRejected(problem, reduced)
-        }
+        assertWideToleranceFoldRejected(problem, Presolver.runSource(problem, affineOnce).problem)
+    }
+
+    @Test
+    fun `finite affine elimination should skip a fold that widens row tolerance scale`() {
+        val problem = wideToleranceFoldProblem()
+        assertWideToleranceFoldRejected(problem, Presolver.run(problem.bake(), affineOnce).problem)
     }
 }

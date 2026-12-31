@@ -22,17 +22,21 @@ class RetainedFactorsTest {
     }
 
     @Test
-    fun `retained factors should require unchanged domains and original rows`() {
+    fun `changed declarations should decline retained factor mapping`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
         val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf<Factor>(row, row))
-        val targets = listOf(
-            source.withFactors(arrayOf(row)).withIntDomains(arrayOf(IntDomain(0, 2))),
-            source.withFactors(arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2))),
-        )
+        val target = source.withFactors(arrayOf(row)).withIntDomains(arrayOf(IntDomain(0, 2)))
 
-        for (target in targets) {
-            assertNull(RetainedFactors.between(source, target, ExecutionControl.Never))
-        }
+        assertNull(RetainedFactors.between(source, target, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `replaced factors should decline retained factor mapping`() {
+        val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
+        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf<Factor>(row, row))
+        val target = source.withFactors(arrayOf(Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)))
+
+        assertNull(RetainedFactors.between(source, target, ExecutionControl.Never))
     }
 
     @Test

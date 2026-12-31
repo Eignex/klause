@@ -6,6 +6,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.ExactWitness
 import com.eignex.klause.ir.Factor
@@ -427,15 +428,34 @@ class RedundantConstraintsTest {
     }
 
     @Test
-    fun `a clique should subsume a knapsack only when its heaviest allowed sum fits`() {
-        for ((bound, redundant) in listOf(7L to true, 6L to false)) {
-            val problem = boolProblem(
-                3,
-                Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
-                PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, bound),
-            )
-            checkPreserved("clique-bound-$bound", problem, expectDrop = redundant)
-        }
+    fun `a weighted knapsack implied by a partial clique cover should be dropped`() {
+        // Clique-aware activity is 5 + max(2, 2) = 7.
+        val problem = boolProblem(
+            3,
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7L),
+        )
+        checkPreserved("clique-partial-cover", problem, expectDrop = true)
+    }
+
+    @Test
+    fun `a knapsack not implied by the clique should be kept`() {
+        // Clique-aware activity is 5 + 2 = 7 > 6.
+        val problem = boolProblem(
+            3,
+            Cardinality(intArrayOf(pos(1), pos(2)), min = 0, max = 1),
+            PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 6L),
+        )
+        checkPreserved("clique-not-implied", problem, expectDrop = false)
+    }
+
+    @Test
+    fun `an all-different over overlapping domains should be kept`() {
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1)),
+            IntDomain(0, 1), IntDomain(0, 1),
+        )
+        checkPreserved("real-alldiff", problem, expectDrop = false)
     }
 
     private fun cliqueImpliedKnapsack(): Problem {

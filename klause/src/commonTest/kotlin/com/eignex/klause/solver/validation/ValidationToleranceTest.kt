@@ -98,11 +98,17 @@ class ValidationToleranceTest {
     }
 
     @Test
-    fun `exact measured values should be distinct only without duplicates`() {
-        for ((last, expected) in listOf(3.0 to true, 1.0 to false)) {
-            val values = listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(2.0), MeasuredReal.exact(last))
-            assertEquals(expected, measuredDistinct(values))
-        }
+    fun `measured distinct should accept separated values`() {
+        val values = listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(3.0), MeasuredReal.exact(2.0))
+
+        assertEquals(true, measuredDistinct(values))
+    }
+
+    @Test
+    fun `measured distinct should reject duplicate values`() {
+        val values = listOf(MeasuredReal.exact(1.0), MeasuredReal.exact(2.0), MeasuredReal.exact(1.0))
+
+        assertEquals(false, measuredDistinct(values))
     }
 
     @Test

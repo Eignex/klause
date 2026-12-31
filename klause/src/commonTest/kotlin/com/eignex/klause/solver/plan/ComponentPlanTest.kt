@@ -2,6 +2,7 @@ package com.eignex.klause.solver.plan
 
 import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.global.Increasing
@@ -59,13 +60,26 @@ class ComponentPlanTest {
     private fun specOf(vararg factors: Factor) = Problem(0, boundsUpTo(9), arrayOf(*factors))
 
     @Test
-    fun `only a complete theory declaration should transfer factor ownership`() {
-        for (complete in listOf(false, true)) {
-            val plan = specOf(factorDeclaring(complete = complete)).componentPlan()
+    fun `declared complete relation should keep finite variable ownership with CP`() {
+        val plan = specOf(factorDeclaring(complete = true)).componentPlan()
 
-            assertEquals(if (complete) FactorOwner.THEORY else FactorOwner.CP, plan.factorOwner(0))
-            assertEquals(IntVariableOwner.CP, plan.intOwner(0))
-        }
+        assertEquals(FactorOwner.THEORY, plan.factorOwner(0))
+        assertEquals(IntVariableOwner.CP, plan.intOwner(0))
+    }
+
+    @Test
+    fun `unknown factor kind declaring nothing should be held by CP`() {
+        val plan = specOf(factorDeclaring(complete = false)).componentPlan()
+
+        assertEquals(FactorOwner.CP, plan.factorOwner(0))
+        assertEquals(IntVariableOwner.CP, plan.intOwner(0))
+    }
+
+    @Test
+    fun `cardinality should be exact theory ownable`() {
+        val cardinality = Cardinality.atMostOne(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
+
+        assertEquals(true, cardinality.exactTheoryOwnable)
     }
 
     @Test

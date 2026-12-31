@@ -40,11 +40,24 @@ class LpHintsTest {
     }
 
     @Test
-    fun `LP hints should try the lower integer first`() {
-        for ((point, first) in listOf(3.7 to 3L, 4.0 to 4L)) {
-            val ordered = recordedHints(point).order(VarRef.IntVar(0), (0L..10L).asSequence())
-            assertEquals(first, ordered.first())
-        }
+    fun `a fractional lp value should put the floor split first`() {
+        val ordered = recordedHints(3.7).order(VarRef.IntVar(0), (0L..10L).asSequence())
+        assertEquals(3L, ordered.first())
+    }
+
+    @Test
+    fun `an integral lp value should put the nearest value first`() {
+        val ordered = recordedHints(4.0).order(VarRef.IntVar(0), (0L..10L).asSequence())
+        assertEquals(4L, ordered.first())
+    }
+
+    @Test
+    fun `clearing hints should restore the configured value order`() {
+        val hints = recordedHints(3.7)
+
+        hints.clear()
+
+        assertEquals(listOf(5L, 6L, 7L), hints.order(VarRef.IntVar(0), sequenceOf(5L, 6L, 7L)).toList())
     }
 
     @Test

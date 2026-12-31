@@ -150,14 +150,8 @@ class StripEnergyMakespanBoundTest {
     }
 
     @Test
-    fun `the energy bound should require a finite upper limit on capacity`() {
-        val cases = listOf(
-            additions(32, lanes = 1L, openLanes = true) to objectiveOf(32),
-            cumulative(6, capacity = 2L, openCapacityAbove = true) to 6,
-        )
-        for ((problem, objective) in cases) {
-            assertFalse(StripEnergyMakespanBound(problem, objective).applicable)
-        }
+    fun `bound should not apply when the lanes are open above`() {
+        assertFalse(StripEnergyMakespanBound(additions(32, lanes = 1L, openLanes = true), objectiveOf(32)).applicable)
     }
 
     @Test
@@ -176,6 +170,11 @@ class StripEnergyMakespanBoundTest {
     @Test
     fun `floor should divide cumulative energy by the declared capacity`() {
         assertEquals(3L, floorValue(cumulative(6, capacity = 2L), objective = 6))
+    }
+
+    @Test
+    fun `bound should not apply when the cumulative capacity is open above`() {
+        assertFalse(StripEnergyMakespanBound(cumulative(6, capacity = 2L, openCapacityAbove = true), 6).applicable)
     }
 
     @Test

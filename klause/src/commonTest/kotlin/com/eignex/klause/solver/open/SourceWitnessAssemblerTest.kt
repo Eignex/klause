@@ -163,11 +163,17 @@ class SourceWitnessAssemblerTest {
     }
 
     @Test
-    fun `rational ray conversion should decline coordinates without exact rational values`() {
+    fun `symbolic real contributions should decline rational ray conversion`() {
+        val point = piWitness().exactWitness(1)
+
+        assertNull(point)
+    }
+
+    @Test
+    fun `approximate compatibility coordinates should decline rational ray conversion`() {
         val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0))
-        for (point in listOf<OpenTheoryAssignment>(piWitness(), OpenTheoryAssignment.Sampled(sample))) {
-            assertNull(point.exactWitness(1))
-        }
+
+        assertNull(OpenTheoryAssignment.Sampled(sample).exactWitness(1))
     }
 
     @Test

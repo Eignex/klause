@@ -341,18 +341,13 @@ class MpsTest {
     }
 
     @Test
-    fun `numeric fields must be finite in binary64`() {
-        val valid = """
-            ROWS
-             L C1
-            COLUMNS
-             X1 C1 1e40
-            ENDATA
-        """.trimIndent()
-        Mps.parse(valid)
-        for (value in listOf("NaN", "1e400")) {
-            assertFailsWith<MpsFormatException>(value) { Mps.parse(valid.replace("1e40", value)) }
-        }
+    fun `non-finite numeric fields should be rejected`() {
+        assertFailsWith<MpsFormatException> { Mps.parse("ROWS\n L C1\nCOLUMNS\n X1 C1 NaN\nENDATA") }
+    }
+
+    @Test
+    fun `a coefficient beyond binary64 should be rejected`() {
+        assertFailsWith<MpsFormatException> { Mps.parse("ROWS\n L C1\nCOLUMNS\n X1 C1 1e400\nENDATA") }
     }
 
     @Test

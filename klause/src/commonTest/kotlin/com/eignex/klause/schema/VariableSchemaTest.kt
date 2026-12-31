@@ -34,12 +34,22 @@ class IntSetSchema : VariableSchema() {
 
 class VariableSchemaTest {
     @Test
-    fun `schema definitions should round trip through json`() {
+    fun `a definition should round trip through json`() {
+        val schema = CampaignSchema()
+        val def = schema.definition()
         val serializer = SchemaDef.serializer(SchemaEntry.serializer())
-        for (definition in listOf(CampaignSchema().definition(), IntSetSchema().definition())) {
-            val encoded = SchemaJson.encodeToString(serializer, definition)
-            assertEquals(definition, SchemaJson.decodeFromString(serializer, encoded))
-        }
+        val encoded = SchemaJson.encodeToString(serializer, def)
+        val decoded = SchemaJson.decodeFromString(serializer, encoded)
+        assertEquals(def, decoded)
+    }
+
+    @Test
+    fun `int and set constraints should round trip through json`() {
+        val def = IntSetSchema().definition()
+        val serializer = SchemaDef.serializer(SchemaEntry.serializer())
+        val encoded = SchemaJson.encodeToString(serializer, def)
+        val decoded = SchemaJson.decodeFromString(serializer, encoded)
+        assertEquals(def, decoded)
     }
 
     private class OptSchema : VariableSchema() {

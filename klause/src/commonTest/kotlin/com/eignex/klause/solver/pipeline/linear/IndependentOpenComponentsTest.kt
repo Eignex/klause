@@ -58,6 +58,7 @@ import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -416,10 +417,13 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `only presolve time spent on a block should reduce the next block budget`() {
-        for ((spent, expected) in listOf(0.seconds to true, 2.seconds to false)) {
-            assertEquals(expected, presolvesSecondBlock(presolve = spent), spent.toString())
-        }
+    fun `solving one block should leave the presolve time of the next`() {
+        assertTrue(presolvesSecondBlock(presolve = 0.seconds))
+    }
+
+    @Test
+    fun `the presolve of one block should count against the next`() {
+        assertFalse(presolvesSecondBlock(presolve = 2.seconds))
     }
 
     @Test

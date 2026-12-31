@@ -83,11 +83,14 @@ class FloatEvidenceTest {
     }
 
     @Test
-    fun `a Farkas ray must account for small terms between large ones`() {
-        for ((small, upper) in listOf(1L to 2L, 33L to 1L)) {
-            val model = cancellingModel(small = small, xUpper = upper)
-            assertNull(floatFarkasRay(model, doubleArrayOf(1.0, 1.0, 1.0)))
-        }
+    fun `a farkas ray should not refute uncited through a term lost between two large ones`() {
+        assertNull(floatFarkasRay(cancellingModel(small = 1L, xUpper = 2L), doubleArrayOf(1.0, 1.0, 1.0)))
+    }
+
+    @Test
+    fun `a farkas ray should not be citable through a term rounded between two large ones`() {
+        // The column sum rounds from 33 to 32.
+        assertNull(floatFarkasRay(cancellingModel(small = 33L, xUpper = 1L), doubleArrayOf(1.0, 1.0, 1.0)))
     }
 
     @Test

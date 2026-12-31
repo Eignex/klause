@@ -596,14 +596,21 @@ class LinearSubSumAggregationTest {
     }
 
     @Test
-    fun `a sub-sum should require all terms with the same multiplier`() {
-        for (row in listOf(
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 5),
-            Linear(intArrayOf(2, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 9),
-        )) {
-            val p = intProblem(Array(4) { IntDomain(0, 8) }, sumDef(), row)
-            assertTrue(aggregate(p).isEmpty)
-        }
+    fun `a partial sub-sum should be left untouched`() {
+        val p = intProblem(
+            Array(4) { IntDomain(0, 8) },
+            sumDef(), Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 5),
+        )
+        assertTrue(aggregate(p).isEmpty)
+    }
+
+    @Test
+    fun `an unevenly scaled sub-sum should be left untouched`() {
+        val p = intProblem(
+            Array(4) { IntDomain(0, 8) },
+            sumDef(), Linear(intArrayOf(2, 1, 1), intArrayOf(1, 2, 3), LinearOp.LE, 9),
+        )
+        assertTrue(aggregate(p).isEmpty)
     }
 
     @Test

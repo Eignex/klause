@@ -238,13 +238,19 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `finite membership should admit only points within slack of a member`() {
+    fun `a finite membership should admit a value within the slack of a member`() {
         val domain = RealFiniteDomain(0, doubleArrayOf(0.25, 0.75))
         val accepts = assertNotNull(capturedRealAcceptance(source(domain), ExecutionControl.Never))
 
-        for ((value, expected) in listOf(0.8 to true, 0.5 to false)) {
-            assertEquals(expected, accepts(point(value)), value.toString())
-        }
+        assertTrue(accepts(point(0.8)))
+    }
+
+    @Test
+    fun `a finite membership should refuse a value between its members`() {
+        val domain = RealFiniteDomain(0, doubleArrayOf(0.25, 0.75))
+        val accepts = assertNotNull(capturedRealAcceptance(source(domain), ExecutionControl.Never))
+
+        assertFalse(accepts(point(0.5)))
     }
 
     private val residuals = mapOf(
@@ -273,12 +279,19 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a nonlinear relation should accept residuals up to its slack`() {
-        for ((name, relation) in residuals) {
-            val values = relation.second
-            assertEquals(true, residualAccepted(relation, values[values.size - 2]), name.toString())
-            assertEquals(false, residualAccepted(relation, values.last()), name.toString())
+    fun `a nonlinear relation should accept a result within the slack of its residual`() {
+        val accepted = residuals.mapValues { (_, relation) ->
+            residualAccepted(relation, relation.second[relation.second.size - 2])
         }
+
+        assertEquals(residuals.mapValues { true }, accepted)
+    }
+
+    @Test
+    fun `a nonlinear relation should refuse a result beyond the slack of its residual`() {
+        val accepted = residuals.mapValues { (_, relation) -> residualAccepted(relation, relation.second.last()) }
+
+        assertEquals(residuals.mapValues { false }, accepted)
     }
 
     @Test
@@ -302,13 +315,19 @@ class CapturedRealToleranceTest {
         intArrayOf(Lit.make(0, true), Lit.make(0, false)))
 
     @Test
-    fun `choice product slack should apply only to the member selected by the guard`() {
-        val model = source(guardedProduct, reals = 3, bools = 1)
-        val accepts = assertNotNull(capturedRealAcceptance(model, ExecutionControl.Never))
+    fun `a guarded choice product should accept an operand within the slack of the member its guards name`() {
+        val accepts = assertNotNull(capturedRealAcceptance(source(guardedProduct, reals = 3, bools = 1),
+            ExecutionControl.Never))
 
-        for (selected in listOf(false, true)) {
-            assertEquals(selected, accepts(point(0.55, 0.5, 0.25, bools = booleanArrayOf(selected))))
-        }
+        assertTrue(accepts(point(0.55, 0.5, 0.25, bools = booleanArrayOf(true))))
+    }
+
+    @Test
+    fun `a guarded choice product should refuse an operand beyond the slack of the member its guards name`() {
+        val accepts = assertNotNull(capturedRealAcceptance(source(guardedProduct, reals = 3, bools = 1),
+            ExecutionControl.Never))
+
+        assertFalse(accepts(point(0.55, 0.5, 0.25, bools = booleanArrayOf(false))))
     }
 
     @Test

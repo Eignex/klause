@@ -202,24 +202,37 @@ class CompilerNativeFactorsTest {
     }
 
     @Test
-    fun `an absent integer should be pinned to a declared value in wide and sparse domains`() {
-        val cases = listOf(
-            """{"lower":5000000000,"upper":5000000000}""" to 5_000_000_000L,
-            """{"lower":-2,"upper":3,"values":[[-2,-2],[3,3]]}""" to 3L,
+    fun `an absent wide integer should retain its declared value`() {
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "x":{"intDomain":{"lower":5000000000,"upper":5000000000}},
+                "p":{"presence":"x"},
+                "absent":{"constraint":{"notRef":"p"}}
+            }}""",
         )
-        for ((domain, expected) in cases) {
-            val compiled = JsonSchema.parse(
-                """{"entries":{
-                    "x":{"intDomain":$domain},
-                    "p":{"presence":"x"},
-                    "absent":{"constraint":{"notRef":"p"}}
-                }}""",
-            ).compile()
-            val sample = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+        val compiled = definition.compile()
 
-            assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("p")))
-            assertEquals(expected, sample.intValue(compiled.intVarIdByName.getValue("x")), domain)
-        }
+        val sample = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+
+        assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("p")))
+        assertEquals(5_000_000_000L, sample.intValue(compiled.intVarIdByName.getValue("x")))
+    }
+
+    @Test
+    fun `an absent sparse integer should pin to a declared value`() {
+        val definition = JsonSchema.parse(
+            """{"entries":{
+                "x":{"intDomain":{"lower":-2,"upper":3,"values":[[-2,-2],[3,3]]}},
+                "p":{"presence":"x"},
+                "absent":{"constraint":{"notRef":"p"}}
+            }}""",
+        )
+        val compiled = definition.compile()
+
+        val sample = BacktrackSolver(compiled.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+
+        assertFalse(sample.boolValue(compiled.boolVarIdByName.getValue("p")))
+        assertEquals(3L, sample.intValue(compiled.intVarIdByName.getValue("x")))
     }
 
     @Test
