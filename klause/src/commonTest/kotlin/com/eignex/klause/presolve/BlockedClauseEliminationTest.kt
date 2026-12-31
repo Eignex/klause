@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.withBoundedPolling
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -18,6 +19,43 @@ class BlockedClauseEliminationTest {
         checkClauseElimination("bce", numBool, clauses, objectiveBoolVars)
 
     private fun clauseCount(problem: Problem) = problem.factors.filterIsInstance<Clause>().size
+
+    @Test
+    fun `bounded visits should stop at the innermost slice before the next deadline poll`() {
+        val budget = PresolveBudget(1000)
+        val stop = ExecutionControl { false }.withBoundedPolling()
+        val token = budget.orSpent(stop) or budget.slice(2 * DEFAULT_PASS_WORK_WEIGHT)
+        val work = ClauseWork(token, pollEveryMeteredVisit = true)
+
+        assertTrue(work.visit())
+        assertFalse(work.visit())
+        assertFalse(work.canCommit())
+        assertEquals(2 * DEFAULT_PASS_WORK_WEIGHT, budget.spent())
+    }
+
+    @Test
+    fun `bounded visits should recheck a live stop before publishing a repair`() {
+        var cancelled = false
+        val stop = ExecutionControl { cancelled }.withBoundedPolling()
+        val work = ClauseWork(PresolveBudget(1000).orSpent(stop), pollEveryMeteredVisit = true)
+
+        assertTrue(work.visit())
+        cancelled = true
+        assertTrue(work.visit())
+        assertFalse(work.canCommit())
+        assertTrue(work.stopped)
+    }
+
+    @Test
+    fun `work scheduled visits should observe each stop even on a bounded worker`() {
+        var cancelled = false
+        val stop = ExecutionControl.workScheduled(ExecutionControl { cancelled }.withBoundedPolling())
+        val work = ClauseWork(PresolveBudget(1000).orSpent(stop), pollEveryMeteredVisit = true)
+
+        assertTrue(work.visit())
+        cancelled = true
+        assertFalse(work.visit())
+    }
 
     @Test
     fun `interrupted candidate and opposite scans should retain only completed repairs`() {
@@ -143,6 +181,21 @@ class BlockedClauseEliminationTest {
             }
         }
         assertTrue(sawPartial)
+    }
+
+    @Test
+    fun `a deletion can enable the next blocked clause and both repairs run in reverse order`() {
+        val problem = Problem(3, 0, emptyArray(), listOf(clause(pos(0), pos(1)), clause(neg(0), pos(2))))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val result = BlockedClauseElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(2))
+
+        assertFalse(result.interrupted)
+        assertEquals(0, matrix.liveSlotCount)
+        val assignment = booleanArrayOf(true, false, false)
+        matrix.composedRebuilds().rebuildInto(assignment)
+        assertTrue(clausesHold(problem.factors, assignment))
+        assertFalse(assignment[2])
     }
 
     @Test

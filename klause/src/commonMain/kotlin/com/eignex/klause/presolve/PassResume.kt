@@ -87,17 +87,23 @@ internal class CandidateSweep(val order: IntArray, private val start: Int, wrap:
     }
 
     // Returns false once `visit` declines a candidate, which the next slice starts from.
-    inline fun visitAll(visit: (Int) -> Boolean): Boolean {
+    inline fun visitAll(visit: (Int) -> Boolean): Boolean = visitRanges { first, end ->
+        var next = first
+        while (next < end && visit(order[next])) next++
+        next
+    }
+
+    inline fun visitRanges(visit: (Int, Int) -> Int): Boolean {
         var position = start
         var end = order.size
         var wrapped = false
         while (true) {
-            while (position < end) {
-                if (!visit(order[position])) {
-                    resumeAt = position
+            if (position < end) {
+                val next = visit(position, end)
+                if (next < end) {
+                    resumeAt = next
                     return false
                 }
-                position++
             }
             if (wrapped || !wrap) return true
             wrapped = true

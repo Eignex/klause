@@ -238,9 +238,14 @@ private fun PresolveMatrix.verifyPinnedUnitClauses(
     return true
 }
 
-// Meters clause elimination and polls its stop every `CLAUSE_SCAN_POLL_MASK + 1` visits. With `pollEveryMeteredVisit`
-// a metered control is polled at each visit, so a pass overspends its slice by at most one visit.
-internal class ClauseWork(private val control: ExecutionControl, private val pollEveryMeteredVisit: Boolean) {
+// BCE checks its slice after every charge. Only a worker with bounded polling may defer a live
+// deadline check, and only until the next checkpoint or the publication of a repair.
+internal class ClauseWork(private val control: ExecutionControl, pollEveryMeteredVisit: Boolean) {
+    private val metered = pollEveryMeteredVisit && control.accounting != null
+    private val scan = if (metered && control.stopPolling != null && !control.workScheduled &&
+        control.admission?.quotaOwner is PresolveBudget
+    ) PresolveScan(control) else null
+    private val meter = scan ?: control
     private var visits = 0
     var stopped = false
         private set
@@ -248,9 +253,13 @@ internal class ClauseWork(private val control: ExecutionControl, private val pol
     fun visit(): Boolean {
         if (stopped) return false
         visits++
-        control.charge(DEFAULT_PASS_WORK_WEIGHT)
-        val due = (visits and CLAUSE_SCAN_POLL_MASK) == 0 || (pollEveryMeteredVisit && control.accounting != null)
-        if (due && control()) stopped = true
+        meter.charge(DEFAULT_PASS_WORK_WEIGHT)
+        if (metered || (visits and CLAUSE_SCAN_POLL_MASK) == 0) stopped = scan?.poll() ?: control()
+        return !stopped
+    }
+
+    fun canCommit(): Boolean {
+        if (scan != null) stopped = scan.isCancelled()
         return !stopped
     }
 }
