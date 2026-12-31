@@ -34,15 +34,7 @@ internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint, reified: Boolean) {
 
 // A non-null reifyLit's variable channels the relation's truth.
 internal fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: LinearOp, bound: Long, reifyLit: Int?) {
-    if (vars.isEmpty()) {
-        val holds = op.holds(0L.compareTo(bound))
-        if (reifyLit != null) {
-            factors.add(Clause(intArrayOf(if (holds) reifyLit else Lit.negate(reifyLit))))
-        } else if (!holds) {
-            postFalseFactor()
-        }
-        return
-    }
+    if (vars.isEmpty()) return postKnownResult(op.holds(0L.compareTo(bound)), reifyLit)
     factors.add(
         if (reifyLit != null) {
             Linear.reified(Lit.make(Lit.variable(reifyLit), true), coeffs, vars, op, bound)

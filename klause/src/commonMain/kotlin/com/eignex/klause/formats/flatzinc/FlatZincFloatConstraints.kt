@@ -2,10 +2,8 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.*
 import com.eignex.klause.factor.arithmetic.*
-import com.eignex.klause.factor.bool.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.FloatCoordinate
@@ -96,14 +94,7 @@ internal fun FlatZincCompiler.emitFloatBinaryCmp(c: FznConstraint, op: LinearOp,
     if (a is FloatRef.Const && b is FloatRef.Const) {
         // Adding zero drops the sign that orders -0.0 below 0.0.
         val holds = op.holds((a.value + 0.0).compareTo(b.value + 0.0), strict)
-        if (reified) {
-            val r = resolveBoolLit(c.args[2])
-            factors.add(Clause(intArrayOf(if (holds) r else Lit.negate(r))))
-        } else if (!holds) {
-            // Two exact float constants that violate their relation: an exact contradiction.
-            postFalseFactor()
-        }
-        return
+        return postKnownResult(holds, if (reified) resolveBoolLit(c.args[2]) else null)
     }
 
     // `a OP b` ⟺ `(a − b) OP 0`: real coefficients on the var operands, constants moved to the bound.
