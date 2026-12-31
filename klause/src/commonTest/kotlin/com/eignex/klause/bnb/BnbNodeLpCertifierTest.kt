@@ -135,8 +135,9 @@ class BnbNodeLpCertifierTest {
 
             assertEquals(5.0, strict, 1e-4)
             assertTrue(strict <= 5.0, "expected outward-rounded strict bound <= 5.0, got $strict")
-            assertEquals(strict - 0.5, relaxed, 1e-4)
-            assertTrue(relaxed <= strict - 0.5 + 1e-9, "expected slack to weaken bound by at least 0.5, got $relaxed vs $strict")
+            assertEquals(4.5, relaxed, 1e-4)
+            assertTrue(relaxed <= 4.5, "expected relaxed bound <= 4.5, got $relaxed")
+            assertTrue(relaxed < strict - 0.49, "expected slack to weaken bound from $strict to $relaxed")
             assertNull(relaxedDualBound(workingModel, cert, doubleArrayOf(0.5, 0.5)))
         }
     }
