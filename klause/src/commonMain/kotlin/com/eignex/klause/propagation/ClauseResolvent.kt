@@ -237,6 +237,10 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned? {
         val denseLevels = graph.denseLevels
+        fun levelOf(lit: Int): Int {
+            val v = Lit.variable(lit)
+            return if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+        }
         val subsumed = if (state.problem.numIntVars > 0 && clause.size > 0) {
             intSubsumer.subsume(clause, state, graph) ?: return null
         } else {
@@ -245,16 +249,9 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         // Protect the clause's own highest level rather than only `currentLevel`: when every literal sits below
         // `currentLevel`, that highest literal is the asserting one and must survive minimization.
         var highest = 0
-        for (i in 0 until subsumed.size) {
-            val v = Lit.variable(subsumed[i])
-            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-            if (lvl > highest) highest = lvl
-        }
+        subsumed.forEach { highest = maxOf(highest, levelOf(it)) }
         val minimized = minimizer.reduce(subsumed, if (highest > 0) highest else currentLevel)
-        val levels = levelScratch.distinctSortedLevels(minimized.size) { i ->
-            val v = Lit.variable(minimized[i])
-            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-        }
+        val levels = levelScratch.distinctSortedLevels(minimized.size) { levelOf(minimized[it]) }
         // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
         // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level
         // was already false lower down, where propagation missed it; it asserts in the same way from its own
@@ -263,16 +260,13 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         var top = 0
         var atTop = 0
         var backjump = 0
-        ClauseLevelScratch.summarizeLevels(minimized.size, { i ->
-            val v = Lit.variable(minimized[i])
-            if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
-        }) { t, count, bj ->
+        ClauseLevelScratch.summarizeLevels(minimized.size, { levelOf(minimized[it]) }) { t, count, bj ->
             top = t
             atTop = count
             backjump = bj
         }
         return ConflictAnalyzer.AnalysisResult.Learned(
-            minimized.toIntArray(),
+            minimized,
             backjump,
             levels.size,
             levels,

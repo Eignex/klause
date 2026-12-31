@@ -37,13 +37,13 @@ class ClauseMinimizerTest {
             it.add(Lit.make(0, false))
             it.add(Lit.make(1, false))
         }
-        assertContentEquals(intArrayOf(Lit.make(1, false)), minimizer.reduce(learned, 2).toIntArray())
+        assertContentEquals(intArrayOf(Lit.make(1, false)), minimizer.reduce(learned, 2))
 
         reason = null
 
-        assertContentEquals(learned.toIntArray(), minimizer.reduce(learned, 2).toIntArray())
+        assertContentEquals(learned.toIntArray(), minimizer.reduce(learned, 2))
         reason = intArrayOf(Lit.make(2, false))
-        assertContentEquals(intArrayOf(Lit.make(1, false)), minimizer.reduce(learned, 2).toIntArray())
+        assertContentEquals(intArrayOf(Lit.make(1, false)), minimizer.reduce(learned, 2))
     }
 
     @Test
@@ -74,7 +74,7 @@ class ClauseMinimizerTest {
             it.add(Lit.make(1, false))
         }
 
-        val reduced = minimizer.reduce(learned, 3).toIntArray()
+        val reduced = minimizer.reduce(learned, 3)
 
         assertContentEquals(intArrayOf(Lit.make(0, false), Lit.make(1, false)), reduced)
     }
@@ -107,10 +107,10 @@ class ClauseMinimizerTest {
 
         assertContentEquals(
             intArrayOf(Lit.make(0, false), Lit.make(2, false)),
-            minimizer.reduce(learned, 2).toIntArray(),
+            minimizer.reduce(learned, 2),
         )
         cyclic = false
-        assertContentEquals(intArrayOf(Lit.make(2, false)), minimizer.reduce(learned, 2).toIntArray())
+        assertContentEquals(intArrayOf(Lit.make(2, false)), minimizer.reduce(learned, 2))
     }
 
     @Test
@@ -133,7 +133,7 @@ class ClauseMinimizerTest {
             add(uip)
         }
 
-        val reduced = minimizer.reduce(learned, 2).toIntArray()
+        val reduced = minimizer.reduce(learned, 2)
 
         assertContentEquals(intArrayOf(negGe5, uip), reduced)
     }
@@ -161,7 +161,7 @@ class ClauseMinimizerTest {
             add(xLe10)
         }
 
-        val reduced = minimizer.reduce(learned, 2).toIntArray()
+        val reduced = minimizer.reduce(learned, 2)
 
         assertContentEquals(intArrayOf(xLe10), reduced)
     }
@@ -187,7 +187,7 @@ class ClauseMinimizerTest {
             add(uip)
         }
 
-        val reduced = minimizer.reduce(learned, 2).toIntArray()
+        val reduced = minimizer.reduce(learned, 2)
 
         assertContentEquals(intArrayOf(xLe5, uip), reduced)
     }
@@ -210,7 +210,7 @@ class ClauseMinimizerTest {
             }
         }
 
-        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2)
 
         assertEquals(2, reduced.size)
         assertTrue(uip in reduced)
@@ -238,7 +238,7 @@ class ClauseMinimizerTest {
             }
         }
 
-        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2)
 
         assertEquals(2, reduced.size)
         assertTrue(uip in reduced)
@@ -267,7 +267,7 @@ class ClauseMinimizerTest {
             }
         }
 
-        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2).toIntArray()
+        val reduced = ClauseMinimizer(state, graph).reduce(litsOf(a, b, uip), 2)
 
         assertEquals(setOf(a, b, uip), reduced.toSet())
     }
@@ -302,7 +302,7 @@ class ClauseMinimizerTest {
             add(uip)
         }
 
-        val reduced = minimizer.reduce(learned, 2).toIntArray()
+        val reduced = minimizer.reduce(learned, 2)
 
         assertEquals(setOf(yLe5, uip), reduced.toSet())
     }
@@ -327,7 +327,7 @@ class ClauseMinimizerTest {
             add(uip)
         }
 
-        val reduced = minimizer.reduce(learned, 2).toIntArray()
+        val reduced = minimizer.reduce(learned, 2)
 
         assertEquals(setOf(yLe5, uip), reduced.toSet())
     }

@@ -42,6 +42,8 @@ internal interface ReasonGraph {
 internal class ClauseMinimizer(private val state: PropagationState, private val graph: ReasonGraph) {
     // Shared iterative DFS scratchpad (per-variable byte marks, touched list, explicit stacks, and reason slice).
     private val scratch = RecursiveMinimizationScratch()
+    private val recursiveResult = IntArrayList()
+    private val binaryResult = IntArrayList()
 
     private val redundantVars = GenerationMarks(0)
     private val intClauseGroupHead = MutableIntIntMap()
@@ -50,8 +52,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     private var clauseIntBound = LongArray(0)
     private var binDropped = BooleanArray(0)
 
-    fun reduce(learned: IntArrayList, currentLevel: Int): IntArrayList =
-        binaryMinimize(minimize(learned, currentLevel), currentLevel)
+    fun reduce(learned: IntArrayList, currentLevel: Int): IntArray =
+        binaryMinimize(minimize(learned, currentLevel), currentLevel).toIntArray()
 
     private fun ensureIntClauseScratch(size: Int) {
         if (clauseIntNext.size >= size) return
@@ -112,7 +114,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 if (lvl > bindingTop) abstractLevels = abstractLevels or (1L shl (lvl and 63))
             }
         }
-        var dropped = 0
+        var dropped = false
         try {
             for (i in 0 until learned.size) {
                 val lit = learned[i]
@@ -129,17 +131,16 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     // Clearing MARK_IN_CLAUSE ensures subsequent roots cannot rely on a literal already dropped.
                     val base = if (hasIntVars) m[v].toInt() and MARK_IN_CLAUSE.inv() else m[v].toInt()
                     m[v] = (base or MARK_DROP).toByte()
-                    dropped++
+                    dropped = true
                 }
             }
-            if (dropped == 0) return learned
-            val out = IntArrayList(learned.size - dropped)
-            for (i in 0 until learned.size) {
-                val lit = learned[i]
+            if (!dropped) return learned
+            recursiveResult.clear()
+            learned.forEach { lit ->
                 val v = Lit.variable(lit)
-                if (v >= universeSize || (m[v].toInt() and MARK_DROP) == 0) out.add(lit)
+                if (v >= universeSize || (m[v].toInt() and MARK_DROP) == 0) recursiveResult.add(lit)
             }
-            return out
+            return recursiveResult
         } finally {
             scratch.clearMarks()
             if (!intClauseGroupHead.isEmpty()) intClauseGroupHead.clear()
@@ -177,7 +178,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             val v = Lit.variable(lit)
             if (v < numBoolVars && v < universeSize) m[v] = if (Lit.isPositive(lit)) BIN_POS else BIN_NEG
         }
-        var dropped = 0
+        var dropped = false
         fun applyPartner(x: Int) {
             val neg = x xor 1 // ¬x
             if (neg == uip) return
@@ -187,7 +188,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     val expected = if (Lit.isPositive(neg)) BIN_POS else BIN_NEG
                     if (m[v] == expected) {
                         m[v] = BIN_DROP
-                        dropped++
+                        dropped = true
                     }
                 }
                 return
@@ -207,7 +208,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     intLitImplies(clauseIntKind[idx], clauseIntBound[idx], negKind, negBound)
                 ) {
                     binDropped[idx] = true
-                    dropped++
+                    dropped = true
                 }
                 idx = clauseIntNext[idx]
             }
@@ -218,8 +219,8 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 val dual = state.findDualBoundAtomLit(uip)
                 if (dual != Lit.NONE) state.forEachBinaryPartner(dual, ::applyPartner)
             }
-            if (dropped == 0) return clause
-            val out = IntArrayList(clause.size - dropped)
+            if (!dropped) return clause
+            binaryResult.clear()
             for (i in 0 until clause.size) {
                 val lit = clause[i]
                 val v = Lit.variable(lit)
@@ -228,9 +229,9 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                     v < numBoolVars -> v >= universeSize || m[v] != BIN_DROP
                     else -> !binDropped[i]
                 }
-                if (kept) out.add(lit)
+                if (kept) binaryResult.add(lit)
             }
-            return out
+            return binaryResult
         } finally {
             for (i in 0 until clause.size) {
                 val v = Lit.variable(clause[i])
