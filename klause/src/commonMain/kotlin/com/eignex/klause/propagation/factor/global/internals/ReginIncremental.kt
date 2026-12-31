@@ -237,13 +237,13 @@ private fun tryFastFreeReachable(
     }
     val reached = scratch?.visited ?: GenerationMarks(n)
     reached.clear()
-    var lastUnknown = -1
+    val pending = scratch?.nodes?.also { it.clear() } ?: IntArrayList()
     for (i in 0 until n) {
         if (state.intDomains[vars[i]].isFixed) continue
-        if (state.reachesFreeDirect(cache, inc, i, reached, overlay)) reached.add(i) else lastUnknown = i
+        if (state.reachesFreeDirect(cache, inc, i, reached, overlay)) reached.add(i) else pending.add(i)
     }
-    for (i in lastUnknown downTo 0) {
-        if (state.intDomains[vars[i]].isFixed || i in reached) continue
+    for (k in pending.size - 1 downTo 0) {
+        val i = pending[k]
         if (!state.reachesFreeDirect(cache, inc, i, reached, overlay)) return false
         reached.add(i)
     }
