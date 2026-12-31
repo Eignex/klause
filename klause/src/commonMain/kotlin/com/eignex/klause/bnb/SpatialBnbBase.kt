@@ -12,6 +12,8 @@ import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCut
+import com.eignex.klause.lp.cut.RltLane
+import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.lp.cut.perRoundCutWorkLimit
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -124,12 +126,11 @@ internal abstract class SpatialBnbAdapterBase(
     protected val quadraticCuts by lazy(LazyThreadSafetyMode.NONE) {
         SpatialQuadraticCuts.build(graph, hasOperatorResidualSlack)
     }
-    protected val rootBqpSeen = HashSet<String>()
-    protected val rootRltSeen = HashSet<String>()
-    protected val boxUndoDepths = IntArrayList()
-    protected val boxUndoCols = IntArrayList()
-    protected val opRefreshScratch = BooleanArray(graph.ops.size)
+    private val rootBqpSeen = HashSet<String>()
+    private val rootRltSeen = HashSet<String>()
+    private val opRefreshScratch = BooleanArray(graph.ops.size)
     protected var emittedRootEstimators: Boolean = false
+        private set
     protected var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
     protected var globalTangentsAdded: Long = 0L
 
@@ -214,15 +215,7 @@ internal abstract class SpatialBnbAdapterBase(
         stop: ExecutionControl,
     ): List<BnbLocalRow>
 
-    protected abstract fun separateQuadraticCutRows(
-        primal: DoubleArray,
-        globalCut: Boolean,
-        maxCuts: Int,
-        workLimit: Long,
-        stop: ExecutionControl,
-        bqpSeen: MutableSet<String>?,
-        rltSeen: MutableSet<String>?,
-    ): List<BnbLocalRow>
+    protected abstract fun rltTarget(primal: DoubleArray, stop: ExecutionControl): Pair<RltSystem, RltLane>?
 
     protected abstract fun tryIntegralPrimalCandidates(
         node: BnbNode,
@@ -327,8 +320,6 @@ internal abstract class SpatialBnbAdapterBase(
                         maxCuts = quadBudget,
                         workLimit = roundWorkLimit,
                         stop = stop,
-                        bqpSeen = rootBqpSeen,
-                        rltSeen = rootRltSeen,
                     )
                 } else {
                     emptyList()
@@ -410,8 +401,6 @@ internal abstract class SpatialBnbAdapterBase(
                     maxCuts = tuning.spatialNodeBqpRltMaxCuts,
                     workLimit = cutTuning.rootCutRoundWorkLimit,
                     stop = stop,
-                    bqpSeen = null,
-                    rltSeen = null,
                 )
             } else {
                 emptyList()
@@ -964,13 +953,45 @@ internal abstract class SpatialBnbAdapterBase(
         }
     }
 
-    protected inline fun popBoxUndoAbove(lcaDepth: Int, restore: (col: Int, index: Int) -> Unit) {
-        while (boxUndoDepths.size > 0 && boxUndoDepths[boxUndoDepths.size - 1] > lcaDepth) {
-            val last = boxUndoDepths.size - 1
-            boxUndoDepths.removeAtSwap(last)
-            val col = boxUndoCols[last]
-            boxUndoCols.removeAtSwap(last)
-            restore(col, last)
+    protected inner class EstimatorBoxes<B : Any>(private val current: Array<B>) {
+        private val synced = current.copyOf()
+        private val depths = IntArrayList()
+        private val columns = IntArrayList()
+        private val previous = ArrayList<B>()
+
+        fun popAbove(lcaDepth: Int) {
+            while (depths.size > 0 && depths[depths.size - 1] > lcaDepth) {
+                val last = depths.size - 1
+                depths.removeAtSwap(last)
+                synced[columns[last]] = previous.removeAt(last)
+                columns.removeAtSwap(last)
+            }
+        }
+
+        inline fun refreshedColumns(changed: (B, B) -> Boolean): IntArrayList {
+            val cols = IntArrayList()
+            if (!emittedRootEstimators || graph.ops.isEmpty()) return cols
+            for (c in current.indices) {
+                if (graph.opsByColumn[c].isNotEmpty() && changed(synced[c], current[c])) cols.add(c)
+            }
+            return cols
+        }
+
+        fun commit(depth: Int, refreshedCols: IntArrayList) {
+            if (!emittedRootEstimators) {
+                emittedRootEstimators = true
+                current.copyInto(synced)
+                return
+            }
+            for (k in 0 until refreshedCols.size) {
+                val c = refreshedCols[k]
+                if (depth > 0) {
+                    depths.add(depth)
+                    columns.add(c)
+                    previous.add(synced[c])
+                }
+                synced[c] = current[c]
+            }
         }
     }
 
@@ -1114,7 +1135,30 @@ internal abstract class SpatialBnbAdapterBase(
         )
     }
 
-    protected fun bqpCutToLocalRow(cut: BqpCut): BnbLocalRow? {
+    private fun separateQuadraticCutRows(
+        primal: DoubleArray,
+        globalCut: Boolean,
+        maxCuts: Int,
+        workLimit: Long,
+        stop: ExecutionControl,
+    ): List<BnbLocalRow> {
+        val rows = ArrayList<BnbLocalRow>(maxCuts)
+        quadraticCuts.separate(
+            primal = primal,
+            feasibilityTolerance = solveContext.feasibilityTolerance,
+            maxCuts = maxCuts,
+            workLimit = workLimit,
+            stop = stop,
+            tuning = cutTuning,
+            bqpSeenKeys = if (globalCut) rootBqpSeen else null,
+            rltSeenKeys = if (globalCut) rootRltSeen else null,
+            onBqpCut = { cut -> bqpCutToLocalRow(cut)?.let(rows::add) },
+            onRltCut = { cut -> rltCutToLocalRow(cut, globalCut)?.let(rows::add) },
+        ) { rltTarget(primal, stop) }
+        return rows
+    }
+
+    private fun bqpCutToLocalRow(cut: BqpCut): BnbLocalRow? {
         if (cut.columns.isEmpty()) return null
         val terms = List(cut.columns.size) { i -> cut.columns[i] to ExactLpNumber.of(cut.coefficients[i]) }
         val lpRow = scopedRow(terms, ExactLpNumber.of(cut.rhs), strict = false, global = true)
@@ -1123,7 +1167,7 @@ internal abstract class SpatialBnbAdapterBase(
         return BnbLocalRow(lpRow, origin = null, permanent = perm)
     }
 
-    protected fun rltCutToLocalRow(cut: RltCut, globalCut: Boolean): BnbLocalRow? {
+    private fun rltCutToLocalRow(cut: RltCut, globalCut: Boolean): BnbLocalRow? {
         if (cut.columns.isEmpty()) return null
         val exactCoeffs = cut.exactCoefficients.takeIf { cut.exactRhs != null }
         fun number(exact: BigFraction?, value: Double): ExactLpNumber? =
