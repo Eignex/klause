@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class InstanceClassifierTest {
+internal class InstanceClassifierTest {
     companion object {
         @JvmStatic
         fun linearMpsModels(): List<Arguments> {

@@ -13,7 +13,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-class SolveEvidenceTest {
+internal class SolveEvidenceTest {
     companion object {
         @JvmStatic
         fun incompleteResponses(): List<Arguments> = listOf(
