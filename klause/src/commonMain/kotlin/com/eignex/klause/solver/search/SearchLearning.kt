@@ -356,15 +356,9 @@ internal class SearchLearning(
     }
 
     fun implied(index: Int, literal: Int) {
-        val variable = literal ushr 1
-        val previous = reasonClauseOf(variable)
-        if (previous >= 0) {
-            store.decrementReasonCount(previous)
-            activeReasonCount--
-        }
+        val previous = replaceReasonClause(literal ushr 1, index)
+        if (previous >= 0) store.decrementReasonCount(previous) else activeReasonCount++
         store.incrementReasonCount(index)
-        setReasonClause(variable, index)
-        activeReasonCount++
         consumed(index)
     }
 
@@ -393,18 +387,21 @@ internal class SearchLearning(
         return sparseReasons?.getOrDefault(variable, -1) ?: -1
     }
 
-    private fun setReasonClause(variable: Int, clauseId: Int) {
+    private fun replaceReasonClause(variable: Int, clauseId: Int): Int {
         if (variable in 0 until TRAIL_DENSE_BOOL_LIMIT) {
             if (variable >= denseReasons.size) {
                 val old = denseReasons.size
                 val grown = maxOf(variable + 1, old + (old ushr 1) + 16).coerceAtMost(TRAIL_DENSE_BOOL_LIMIT)
                 denseReasons = denseReasons.copyOf(grown).also { it.fill(-1, old, grown) }
             }
+            val previous = denseReasons[variable]
             denseReasons[variable] = clauseId
-            return
+            return previous
         }
         val sparse = sparseReasons ?: MutableIntIntMap().also { sparseReasons = it }
+        val previous = sparse.getOrDefault(variable, -1)
         sparse.put(variable, clauseId)
+        return previous
     }
 
     private fun clearReasonClause(variable: Int): Int {
