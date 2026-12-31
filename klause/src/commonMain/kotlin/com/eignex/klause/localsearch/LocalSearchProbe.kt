@@ -141,33 +141,28 @@ internal class LocalSearchProbe(
         get() = phase.checksWork &&
             (scoringWork != null || scoringCancellation !== ExecutionControl.Never)
 
-    fun checkScoringWork() = chargeAndPollScoring()
+    fun checkScoringWork() = chargeAndPollScoring(batched = true)
+
+    fun checkWork() {
+        if (phase.checksWork) chargeAndPollScoring(batched = false)
+    }
 
     @Suppress("NOTHING_TO_INLINE")
-    private inline fun chargeAndPollScoring() {
+    private inline fun chargeAndPollScoring(batched: Boolean) {
         scoringWork?.charge(1L)
         if (scoringCancellation === ExecutionControl.Never) return
         val polling = scoringPolling
         if (polling != null) {
             if (!polling.due(1)) return
-        } else if (scoringCountdown-- > 0) {
-            return
+        } else if (batched) {
+            if (scoringCountdown-- > 0) return
+            scoringCountdown = LOCAL_SEARCH_OPERATION_BATCH - 1
         }
-        scoringCountdown = LOCAL_SEARCH_OPERATION_BATCH - 1
         if (scoringCancellation()) throw LocalSearchScoringInterrupted
     }
 
-    fun checkWork() {
-        if (phase.checksWork) {
-            scoringWork?.charge(1L)
-            if (scoringCancellation === ExecutionControl.Never) return
-            if (scoringPolling?.due(1) == false) return
-            if (scoringCancellation()) throw LocalSearchScoringInterrupted
-        }
-    }
-
     private fun checkObjectiveProbeWork() {
-        if (phase.checksObjective) chargeAndPollScoring()
+        if (phase.checksObjective) checkScoringWork()
     }
 
     // One objective call can outlast the stride between ordinary scoring polls.
