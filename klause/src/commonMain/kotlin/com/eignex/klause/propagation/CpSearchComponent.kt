@@ -757,12 +757,12 @@ class CpSearchComponent(
 
     private fun blockNogood(sample: Sample): IntArray {
         val unread = leafColumns ?: return session.assignmentNogood(sample.bools, sample.ints)
-        val out = IntArrayList(sample.bools.size + sample.ints.size)
-        for (v in sample.bools.indices) {
-            if (!unread.bool(v)) out.add(Lit.make(v, !sample.bools[v]))
+        val out = IntArrayList(sample.numBoolVars + sample.numIntVars)
+        for (v in 0 until sample.numBoolVars) {
+            if (!unread.bool(v)) out.add(Lit.make(v, !sample.boolValue(v)))
         }
-        for (v in sample.ints.indices) {
-            if (!unread.int(v)) out.add(session.equalityLit(v, sample.ints[v], positive = false))
+        for (v in 0 until sample.numIntVars) {
+            if (!unread.int(v)) out.add(session.equalityLit(v, sample.intValue(v), positive = false))
         }
         return out.toIntArray()
     }
