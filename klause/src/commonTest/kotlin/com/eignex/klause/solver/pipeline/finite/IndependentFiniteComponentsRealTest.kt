@@ -135,7 +135,7 @@ class IndependentFiniteComponentsRealTest {
 
     private fun assertValidSourceWitness(program: FlatZincProgram, witness: Sample) {
         val policy = assertNotNull(program.problem.semantics.effective.feasibilityTolerance)
-        assertIs<Verification.Accepted<*>>(
+        assertIs<Verification.Accepted<*, *>>(
             verifyCapturedRealTolerance(
                 program.problem,
                 witness,
