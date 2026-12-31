@@ -18,7 +18,7 @@ import kotlin.random.Random
 /**
  * [VariableBranching] over finite domains, plus the hooks only that substrate delivers: a witness at a
  * solution, the reason set at a conflict, and the singletons a fixpoint forced. Heuristics that need none
- * of them are written against [com.eignex.klause.solver.search.BranchingState] and bound via [asSelector].
+ * of them are written against `BranchingState` and bound via [asSelector].
  */
 interface VariableSelector : VariableBranching<PropagationSession> {
     /** Pick the next variable to branch on, or null when none still needs a decision. */

@@ -16,7 +16,7 @@ import com.eignex.klause.solver.search.Vsids as NeutralVsids
 fun VariableBranching<BranchingState>.asSelector(): VariableSelector = NeutralVariableSelector(this)
 
 /**
- * [com.eignex.klause.solver.search.Vsids] bound to the finite lane.
+ * `Vsids` bound to the finite lane.
  *
  * @param decay Per-conflict multiplicative decay of every prior activity.
  * @param rescaleThreshold Increment at which every activity is scaled back down.

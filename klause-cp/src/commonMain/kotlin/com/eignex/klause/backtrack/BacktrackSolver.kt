@@ -523,8 +523,8 @@ class BacktrackSolver @InternalKlauseApi constructor(
      * An [objective] other than a [LinearObjective] is known only by its score, and the result is the lowest-scoring
      * assignment it admits. The search decides every discrete variable, scores each feasible assignment it completes
      * and reports [MinimizeResult.Optimal] once it has covered the space. A
-     * [com.eignex.klause.solver.objective.ScopedObjective] lets one assignment stand for every other that agrees on
-     * its support, and a [com.eignex.klause.solver.objective.BoundedObjective] prunes against the incumbent.
+     * `ScopedObjective` lets one assignment stand for every other that agrees on
+     * its support, and a `BoundedObjective` prunes against the incumbent.
      *
      * Real variables take one feasible completion per discrete assignment, so a score that may read them ends
      * [MinimizeResult.BestFound]. A space whose feasible points are all rejected ends [MinimizeResult.Unknown]
