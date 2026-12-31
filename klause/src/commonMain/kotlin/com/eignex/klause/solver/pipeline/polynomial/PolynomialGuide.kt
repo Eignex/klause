@@ -21,12 +21,12 @@ import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.postOrder
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 

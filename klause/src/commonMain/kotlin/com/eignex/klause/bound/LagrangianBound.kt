@@ -10,7 +10,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.MinCostAssignment
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionIntArray
 import com.eignex.klause.util.constructionLongArray
@@ -20,6 +19,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.graph.MinCostAssignment
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact

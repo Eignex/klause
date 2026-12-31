@@ -12,13 +12,13 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.forEachPropagatedImplication
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
-import com.eignex.klause.util.StrongComponentScratch
-import com.eignex.klause.util.resumeStrongComponents
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.graph.StrongComponentScratch
+import com.eignex.util.graph.resumeStrongComponents
 
 // The resume point of the implication harvest, with the edges found so far for as long as the matrix stays unchanged.
 internal class ImplicationResume : PassResume() {

@@ -3,10 +3,10 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.util.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.heapInsert
-import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.heapInsert
+import com.eignex.util.collections.heapRemoveLeast
 import com.eignex.util.numbers.BigFraction
 
 // Positive multipliers over input rows whose sum has no terms left and states a false constant inequality.

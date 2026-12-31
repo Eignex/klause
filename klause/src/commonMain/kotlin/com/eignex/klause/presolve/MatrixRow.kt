@@ -14,8 +14,8 @@ import com.eignex.klause.util.floorDivOrNull
 import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.isPowerOfTwo
-import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.scaledRowCoefficient
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction

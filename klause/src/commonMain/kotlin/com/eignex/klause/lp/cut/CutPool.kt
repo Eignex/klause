@@ -15,9 +15,9 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.layoutFor
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
-import com.eignex.klause.util.SparseSlices
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.linalg.SparseSlices
 import kotlin.math.abs
 import kotlin.math.sqrt
 

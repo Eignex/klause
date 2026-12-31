@@ -4,11 +4,11 @@ import com.eignex.klause.lowering.IntBitSlice
 import com.eignex.klause.theory.euf.CongruenceModel
 import com.eignex.klause.theory.euf.DatatypeModelSnapshot
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt

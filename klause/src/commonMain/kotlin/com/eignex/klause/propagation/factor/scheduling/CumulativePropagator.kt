@@ -19,9 +19,9 @@ import com.eignex.klause.propagation.factor.scheduling.internals.SchedulingSortS
 import com.eignex.klause.propagation.funded
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.packed
-import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.siftHeapDown
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact

@@ -1,8 +1,8 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.paused
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList

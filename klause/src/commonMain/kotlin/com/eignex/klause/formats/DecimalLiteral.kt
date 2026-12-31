@@ -4,7 +4,6 @@ import com.eignex.klause.util.EXACT_DECIMAL_POWERS_OF_TEN
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_DECIMAL_DIGITS
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TEN
@@ -16,6 +15,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact

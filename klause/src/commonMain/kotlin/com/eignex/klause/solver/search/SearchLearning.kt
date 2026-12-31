@@ -3,10 +3,10 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.stats.GLUE_LBD
 import com.eignex.klause.stats.OpenTheoryClauseStats
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import kotlin.time.TimeSource
 
 internal class SearchLearning(

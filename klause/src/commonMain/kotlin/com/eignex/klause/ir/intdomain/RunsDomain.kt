@@ -5,7 +5,7 @@ import com.eignex.klause.ir.IntConsumer
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.defaultDomainStorageSettings
-import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
 // Flattened sorted disjoint present runs [lo0,hi0, lo1,hi1, …]: at least two runs, strict gaps between them,

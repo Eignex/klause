@@ -38,8 +38,8 @@ import com.eignex.klause.solver.validation.isDeclaredInteger
 import com.eignex.klause.solver.validation.kleeneNot
 import com.eignex.klause.solver.validation.truthOfEnclosed
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldTree
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.graph.foldTree
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.BigFraction
 import kotlin.coroutines.cancellation.CancellationException

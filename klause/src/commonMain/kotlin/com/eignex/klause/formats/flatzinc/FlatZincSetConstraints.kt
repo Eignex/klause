@@ -19,8 +19,8 @@ import com.eignex.klause.lowering.reifyOrOfLits
 import com.eignex.klause.lowering.reifySetEquality
 import com.eignex.klause.lowering.reifySubset
 import com.eignex.klause.lowering.tseitinOr
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongArrayList
 
 internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetLayout = when (e) {

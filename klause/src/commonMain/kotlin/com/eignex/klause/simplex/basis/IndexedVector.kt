@@ -1,8 +1,8 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.SparseSlices
-import com.eignex.klause.util.euclideanNorm
 import com.eignex.util.linalg.SparseMatrix
+import com.eignex.util.linalg.SparseSlices
+import com.eignex.util.linalg.euclideanNorm
 
 // From this share of stored positions, one contiguous pass over the whole array costs less than the indexed
 // loads, and reaches the vectorised kernel. Positions outside the support hold zero, so the norm is the same.

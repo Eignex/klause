@@ -9,7 +9,7 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.transcendentalDistinctEncoding
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.postOrder
 
 internal enum class SourceTruth { TRUE, FALSE, UNKNOWN, DOMAIN_INVALID, DOMAIN_UNKNOWN }
 
