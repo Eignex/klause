@@ -14,12 +14,9 @@ private const val TERNARY_ODD_MASK = 0x96
 
 // Truth-table masks for up to 6 variables in one 64-bit word (2^6 = 64 assignments).
 internal val PARITY_VAR_MASKS: LongArray = longArrayOf(
-    0xAAAA_AAAA_AAAA_AAAAu.toLong(),
-    0xCCCC_CCCC_CCCC_CCCCu.toLong(),
-    0xF0F0_F0F0_F0F0_F0F0u.toLong(),
-    0xFF00_FF00_FF00_FF00u.toLong(),
-    0xFFFF_0000_FFFF_0000u.toLong(),
-    0xFFFF_FFFF_0000_0000u.toLong(),
+    0xAAAA_AAAA_AAAA_AAAAu.toLong(), 0xCCCC_CCCC_CCCC_CCCCu.toLong(),
+    0xF0F0_F0F0_F0F0_F0F0u.toLong(), 0xFF00_FF00_FF00_FF00u.toLong(),
+    0xFFFF_0000_FFFF_0000u.toLong(), 0xFFFF_FFFF_0000_0000u.toLong(),
 )
 
 // Collects the clauses over each pair and triple of variables. A slot holds one bit per forbidden assignment, so a
@@ -31,13 +28,10 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     private var col2 = IntArray(initialCapacity)
     private var masks = ByteArray(initialCapacity)
     private var size = 0
-    var hasCompleteCube: Boolean = false
-        private set
+    private var hasCompleteCube = false
 
     fun record(c0: Int, c1: Int, c2: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
-        if (size * 2 >= capacity && capacity < maxCapacity) {
-            if (!grow(budget)) return false
-        }
+        if (size * 2 >= capacity && capacity < maxCapacity && !grow(budget)) return false
         val mask = capacity - 1
         var slot = hash(c0, c1, c2) and mask
         var probes = 0
@@ -93,9 +87,8 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     }
 
     private fun grow(budget: InprocessingBudget): Boolean {
-        if (capacity.toLong() > budget.remaining) return false
+        if (capacity.toLong() > budget.remaining || !budget.visit(capacity)) return false
         val newCapacity = capacity * 2
-        if (!budget.visit(capacity)) return false
         val old0 = col0
         val old1 = col1
         val old2 = col2
@@ -108,13 +101,11 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
         for (i in old0.indices) {
             val c0 = old0[i]
             if (c0 == PARITY_EMPTY_COL) continue
-            val c1 = old1[i]
-            val c2 = old2[i]
-            var slot = hash(c0, c1, c2) and mask
+            var slot = hash(c0, old1[i], old2[i]) and mask
             while (new0[slot] != PARITY_EMPTY_COL) slot = (slot + 1) and mask
             new0[slot] = c0
-            new1[slot] = c1
-            new2[slot] = c2
+            new1[slot] = old1[i]
+            new2[slot] = old2[i]
             newMasks[slot] = oldMasks[i]
         }
         col0 = new0
@@ -127,8 +118,8 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
 
     private fun hash(c0: Int, c1: Int, c2: Int): Int {
         var h = c0 * -1640531527
-        h = (h xor (c1 * -2048144777))
-        h = (h xor (c2 * -1028477379))
+        h = h xor (c1 * -2048144777)
+        h = h xor (c2 * -1028477379)
         return h xor (h ushr 16)
     }
 }

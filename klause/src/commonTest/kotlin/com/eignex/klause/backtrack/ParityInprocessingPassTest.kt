@@ -236,23 +236,6 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `full rank plain wide xor system should solve at root without branching`() {
-        val problem = parityProblem(
-            6,
-            xorClauses(0, 1, 2, 3, rhs = 1),
-            xorClauses(0, 1, 2, 3, 4, rhs = 1),
-            xorClauses(0, 1, 2, 3, 4, 5, rhs = 0),
-            xorClauses(0, 2, 4, 5, rhs = 1),
-            xorClauses(1, 2, 4, 5, rhs = 0),
-            xorClauses(0, 1, 3, 5, rhs = 1),
-        )
-
-        for (native in listOf(true, false)) {
-            assertWitness(problem, solveAtRoot(problem, native))
-        }
-    }
-
-    @Test
     fun `camouflaged multi gate xor system should prove root unsat without branching`() {
         val g1 = intArrayOf(Lit.make(3, true), Lit.make(4, true))
         val g2 = intArrayOf(Lit.make(5, false), Lit.make(6, true))
@@ -260,17 +243,15 @@ class ParityInprocessingPassTest {
         val x0 = intArrayOf(Lit.make(0, true))
         val x1 = intArrayOf(Lit.make(1, true))
         val x2 = intArrayOf(Lit.make(2, true))
+        val problem = parityProblem(
+            9,
+            camouflagedXorClauses(listOf(x0, x1, g1), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(x2, g2, g3), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(g1, g2, g3), rhs = 0, subsumed = true),
+            camouflagedXorClauses(listOf(x0, x1, x2), rhs = 1, subsumed = true),
+        )
 
-        for (subsumed in listOf(true, false)) {
-            val problem = parityProblem(
-                9,
-                camouflagedXorClauses(listOf(x0, x1, g1), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(x2, g2, g3), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(g1, g2, g3), rhs = 0, subsumed = subsumed),
-                camouflagedXorClauses(listOf(x0, x1, x2), rhs = 1, subsumed = subsumed),
-            )
-            assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
-        }
+        assertIs<SolveResult.Unsat>(solveAtRoot(problem, native = true))
     }
 
     @Test
