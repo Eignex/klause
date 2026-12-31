@@ -50,9 +50,10 @@ internal class CongruenceClosure {
     private val undoRepA = IntArrayList()
     private val undoRepB = IntArrayList()
     private val undoInsertedStart = IntArrayList()
-    private val undoProofLink = IntArrayList()
-    private val undoColumns = arrayOf(undoLevel, undoRepA, undoRepB, undoInsertedStart, undoProofLink)
+    private val undoProofStart = IntArrayList()
+    private val undoColumns = arrayOf(undoLevel, undoRepA, undoRepB, undoInsertedStart, undoProofStart)
     private val trailInsertedSigKeys = LongArrayList()
+    private val trailProofNodes = IntArrayList()
     private val lateApps = ArrayList<LateApp>()
 
     var currentLevel: Int = 0
@@ -213,15 +214,16 @@ internal class CongruenceClosure {
                 pendingCharge += work - fundedAtHead
                 fundedAtHead = 0L
                 pendingHead++
+                val proofStart = trailProofNodes.size
                 // Congruence explanations need the applications in queue order, independent of union by size.
-                reverseProofPath(u, repA, v, lit, a, b)
+                addProofEdge(u, v, lit, a, b)
                 val membersB = classMembers[repB]
                 for (i in 0 until membersA.size) {
                     val member = membersA[i]
                     rep[member] = repB
                     membersB.add(member)
                 }
-                trailMerge(repA, repB, u)
+                trailMerge(repA, repB, proofStart)
                 pendingNotification = undoLevel.size - 1
                 nextUse = 0
                 if (firstUses > 0) transferUses(usesA, repB, firstUses)
@@ -259,17 +261,17 @@ internal class CongruenceClosure {
         return true
     }
 
-    private fun trailMerge(absorbed: Int, survivor: Int, proofLink: Int) {
+    private fun trailMerge(absorbed: Int, survivor: Int, proofStart: Int) {
         undoLevel.add(currentLevel)
         undoRepA.add(absorbed)
         undoRepB.add(survivor)
         undoInsertedStart.add(trailInsertedSigKeys.size)
-        undoProofLink.add(proofLink)
+        undoProofStart.add(proofStart)
     }
 
     private fun transferUses(uses: IntArrayList, survivor: Int, end: Int) {
         // A late application has its own undo entry. Keep subsequent insertions above it.
-        if (undoProofLink[undoProofLink.size - 1] == NO_PROOF_EDGE) {
+        if (undoProofStart[undoProofStart.size - 1] == NO_PROOF_EDGE) {
             trailMerge(undoRepA[pendingNotification], survivor, USES_ONLY)
         }
         val destination = useList[survivor]
@@ -293,7 +295,7 @@ internal class CongruenceClosure {
         if (targetLevel == currentLevel) return
         var top = undoLevel.size - 1
         while (top >= 0 && undoLevel[top] > targetLevel) {
-            if (undoProofLink[top] == NO_PROOF_EDGE) {
+            if (undoProofStart[top] == NO_PROOF_EDGE) {
                 undoAppIndex(top)
             } else {
                 undoMerge(top)
@@ -365,7 +367,7 @@ internal class CongruenceClosure {
             undoRepA.add(rl)
             undoRepB.add(if (rr != rl) rr else -1)
             undoInsertedStart.add(insertedStart)
-            undoProofLink.add(NO_PROOF_EDGE)
+            undoProofStart.add(NO_PROOF_EDGE)
         }
     }
 
@@ -397,37 +399,29 @@ internal class CongruenceClosure {
         val repB = undoRepB[index]
         val usesB = useList[repB]
         usesB.truncateTo(usesB.size - inserted)
-        if (undoProofLink[index] == USES_ONLY) return
+        if (undoProofStart[index] == USES_ONLY) return
         val membersB = classMembers[repB]
         val membersA = classMembers[repA]
         membersB.truncateTo(membersB.size - membersA.size)
         for (i in 0 until membersA.size) {
             rep[membersA[i]] = repA
         }
-        reverseProofPath(repA, undoProofLink[index], -1, -1, -1, -1)
+        undoProofEdge(undoProofStart[index])
     }
 
-    // Each representative is the root of its proof tree. The absorbed root and the link
-    // endpoint delimit the same path in reverse when later merges have unwound.
-    private fun reverseProofPath(from: Int, to: Int, parent: Int, literal: Int, p: Int, q: Int) {
-        var node = from
-        var nextParent = parent
-        var nextLiteral = literal
-        var nextP = p
-        var nextQ = q
-        while (node != to) {
-            val oldParent = proofParent[node]
-            val oldLiteral = proofEdgeLiteral[node]
-            val oldP = proofEdgeP[node]
-            val oldQ = proofEdgeQ[node]
-            setProofEdge(node, nextParent, nextLiteral, nextP, nextQ)
-            nextParent = node
-            nextLiteral = oldLiteral
-            nextP = oldP
-            nextQ = oldQ
-            node = oldParent
+    private fun addProofEdge(u: Int, v: Int, literal: Int, p: Int, q: Int) {
+        val start = trailProofNodes.size
+        var cursor = u
+        while (cursor >= 0) {
+            trailProofNodes.add(cursor)
+            cursor = proofParent[cursor]
         }
-        setProofEdge(node, nextParent, nextLiteral, nextP, nextQ)
+        for (i in trailProofNodes.size - 1 downTo start + 1) {
+            val child = trailProofNodes[i]
+            val prev = trailProofNodes[i - 1]
+            setProofEdge(child, prev, proofEdgeLiteral[prev], proofEdgeP[prev], proofEdgeQ[prev])
+        }
+        setProofEdge(u, v, literal, p, q)
     }
 
     private fun setProofEdge(node: Int, parent: Int, literal: Int, p: Int, q: Int) {
@@ -435,6 +429,18 @@ internal class CongruenceClosure {
         proofEdgeLiteral[node] = literal
         proofEdgeP[node] = p
         proofEdgeQ[node] = q
+    }
+
+    private fun undoProofEdge(start: Int) {
+        val end = trailProofNodes.size
+        for (i in start until end - 1) {
+            val prev = trailProofNodes[i]
+            val child = trailProofNodes[i + 1]
+            setProofEdge(prev, child, proofEdgeLiteral[child], proofEdgeP[child], proofEdgeQ[child])
+        }
+        val oldRoot = trailProofNodes[end - 1]
+        setProofEdge(oldRoot, -1, -1, -1, -1)
+        trailProofNodes.truncateTo(start)
     }
 
     private fun acquireExplainFrame(): ExplainFrame {

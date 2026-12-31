@@ -11,8 +11,7 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
     private val marked = Bits(network.size)
 
     // Each level indexes the nonempty words below it, so even sparse cones can be ordered in bounded steps.
-    private val levels = generateSequence(marked) { if (it.wordCount > 1) Bits(it.wordCount) else null }
-        .toList().toTypedArray()
+    private val levels = generateSequence(marked) { if (it.wordCount > 1) Bits(it.wordCount) else null }.toList()
     val nodes = IntArrayList()
     private var seedInt = -1
     private var seedBool = -1
@@ -50,16 +49,17 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
     }
 
     fun add(node: Int) {
+        if (marked.get(node)) return
+        nodes.add(node)
         var bit = node
-        for (bits in levels) {
+        for (level in levels.indices) {
+            val bits = levels[level]
             val word = bit ushr 6
-            val previous = bits.getWord(word)
-            if (previous and (1L shl (bit and 63)) != 0L) return
+            val empty = bits.getWord(word) == 0L
             bits.set(bit)
-            if (previous != 0L) break
+            if (!empty) break
             bit = word
         }
-        nodes.add(node)
     }
 
     fun orderNodes(probe: LocalSearchProbe?) {
