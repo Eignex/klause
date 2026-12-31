@@ -71,50 +71,13 @@ fun LinearRow.exactComparison(
     booleanValue: (Int) -> Boolean,
 ): ExactComparison = exactForm(realColumns).comparison(truth, booleanValue)
 
-// Flat open-addressing intern table so identical ordered row terms share one allocation without boxed maps.
 // Thresholds, relation signs and Boolean terms remain with each row.
 @InternalKlauseApi
 class ExactRowTermPool {
-    private var table = arrayOfNulls<ExactOrderedTerms>(16)
-    private var count = 0
+    private val terms = HashMap<ExactOrderedTerms, ExactOrderedTerms>()
 
-    fun intern(candidate: ExactOrderedTerms): ExactOrderedTerms {
-        if (candidate.isEmpty()) return ExactOrderedTerms.EMPTY
-        if ((count + 1) * 3 >= table.size * 2) grow()
-        return insert(table, candidate)
-    }
-
-    private fun grow() {
-        val next = arrayOfNulls<ExactOrderedTerms>(table.size * 2)
-        for (entry in table) {
-            if (entry != null) placeUnique(next, entry)
-        }
-        table = next
-    }
-
-    private fun insert(slots: Array<ExactOrderedTerms?>, candidate: ExactOrderedTerms): ExactOrderedTerms {
-        val mask = slots.size - 1
-        var index = mix(candidate.hashCode()) and mask
-        while (true) {
-            val existing = slots[index]
-            if (existing == null) {
-                slots[index] = candidate
-                count++
-                return candidate
-            }
-            if (existing == candidate) return existing
-            index = (index + 1) and mask
-        }
-    }
-
-    private fun placeUnique(slots: Array<ExactOrderedTerms?>, entry: ExactOrderedTerms) {
-        val mask = slots.size - 1
-        var index = mix(entry.hashCode()) and mask
-        while (slots[index] != null) index = (index + 1) and mask
-        slots[index] = entry
-    }
-
-    private fun mix(hash: Int): Int = hash xor (hash ushr 16)
+    fun intern(candidate: ExactOrderedTerms): ExactOrderedTerms =
+        if (candidate.isEmpty()) ExactOrderedTerms.EMPTY else terms.getOrPut(candidate) { candidate }
 }
 
 // Booleans are left open: a Boolean term only moves the right-hand side and the activator only picks the

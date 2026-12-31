@@ -15,7 +15,7 @@ import kotlin.test.assertNotNull
 class MpsTest {
 
     @Test
-    fun `parsing should read rows columns rhs and bounds into a model`() {
+    fun `parsing should read rows columns rhs and bounds with colliding column names`() {
         val text = """
             NAME          TEST
             ROWS
@@ -25,17 +25,17 @@ class MpsTest {
              E  C3
             COLUMNS
                 M1        'MARKER'                 'INTORG'
-                X1        COST           1.0   C1             1.0
-                X1        C2             1.0
+                Aa        COST           1.0   C1             1.0
+                Aa        C2             1.0
                 M2        'MARKER'                 'INTEND'
-                X2        COST           2.0   C1             1.0
-                X2        C3             1.0
+                BB        COST           2.0   C1             1.0
+                BB        C3             1.0
             RHS
                 RHS       C1             4.0   C2             1.0
                 RHS       C3             2.0
             BOUNDS
-             UP BND       X1            10.0
-             FR BND       X2
+             UP BND       Aa            10.0
+             FR BND       BB
             ENDATA
         """.trimIndent()
 
@@ -43,9 +43,9 @@ class MpsTest {
 
         assertEquals("TEST", model.name)
         assertEquals(ObjectiveSense.MINIMIZE, model.sense)
-        assertEquals(listOf("X1", "X2"), model.variables.map { it.name })
-        assertEquals(MpsVar("X1", integer = true, lower = 0.0, upper = 10.0), model.variables[0])
-        assertEquals(MpsVar("X2", integer = false, lower = null, upper = null), model.variables[1])
+        assertEquals(listOf("Aa", "BB"), model.variables.map { it.name })
+        assertEquals(MpsVar("Aa", integer = true, lower = 0.0, upper = 10.0), model.variables[0])
+        assertEquals(MpsVar("BB", integer = false, lower = null, upper = null), model.variables[1])
         assertEquals(listOf(0, 1), model.objective.indices.toList())
         assertEquals(listOf(1.0, 2.0), model.objective.coeffs.toList())
 

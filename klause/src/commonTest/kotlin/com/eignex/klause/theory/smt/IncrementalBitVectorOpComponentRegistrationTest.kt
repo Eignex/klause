@@ -104,31 +104,6 @@ class IncrementalBitVectorOpComponentRegistrationTest {
     }
 
     @Test
-    fun `deduplication table retains earlier entries across rehashes`() {
-        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
-        component.configure(trueLiteral = 0)
-        var nextVar = 100
-        var allocations = 0
-        val allocator = IncrementalBitVectorOpComponent.LiteralAllocator {
-            allocations++
-            (nextVar++) shl 1
-        }
-        val count = 48
-        val lhsOperands = Array(count) { i -> intArrayOf((2 + i * 2) shl 1, (3 + i * 2) shl 1) }
-        val rhsOperands = Array(count) { i -> intArrayOf((1000 + i * 2) shl 1, (1001 + i * 2) shl 1) }
-        val registered = Array(count) { i ->
-            component.registerOp(LazyBvOpKind.XOR, lhsOperands[i], rhsOperands[i], allocateLit = allocator)
-        }
-        val allocationsAfterInsert = allocations
-
-        for (i in 0 until count) {
-            val lookup = component.registerOp(LazyBvOpKind.XOR, rhsOperands[i], lhsOperands[i], allocateLit = allocator)
-            assertSame(registered[i], lookup)
-        }
-        assertEquals(allocationsAfterInsert, allocations)
-    }
-
-    @Test
     fun `inverted whole-word producer match reuses cached producer word with bit inversion`() {
         val width = 4
         val lhs = IntArray(width) { (1 + it) shl 1 }

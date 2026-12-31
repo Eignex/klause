@@ -17,12 +17,11 @@ import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.GenerationMarks
+import com.eignex.util.collections.IndexedMaxHeap
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.siftHeapDown
-import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -348,12 +347,20 @@ internal class BqpProductGraph(
             minIncident[activeVerts[a]].compareTo(minIncident[activeVerts[b]])
         }
         val totalNodes = 2 * n
-        val dist = DoubleArray(totalNodes)
         val prevNode = IntArray(totalNodes)
         val prevEdge = IntArray(totalNodes)
         val prevCross = BooleanArray(totalNodes)
         val visited = GenerationMarks(totalNodes)
-        val heap = BqpMinHeap(totalNodes.coerceAtLeast(16))
+        val heap = IndexedMaxHeap(totalNodes)
+
+        // Negated distances turn the max heap into a shortest-path queue. A better path updates
+        // the queued node in place. Entries left by an earlier source are stale until rediscovered.
+        fun improve(node: Int, distance: Double): Boolean {
+            if (!visited.add(node) && distance >= -heap.keyOf(node)) return false
+            heap.updateKey(node, -distance)
+            heap.restore(node)
+            return true
+        }
 
         for (sIdx in order.indices) {
             if (candidatesSize() >= maxCandidates || !charge(1L)) break
@@ -361,18 +368,17 @@ internal class BqpProductGraph(
             val startNode = src shl 1
             val targetNode = startNode or 1
             visited.clear()
-            heap.clear()
-            visited.add(startNode)
-            dist[startNode] = 0.0
+            improve(startNode, 0.0)
             prevNode[startNode] = -1
-            heap.push(startNode, 0.0)
 
             var found = false
-            while (!heap.isEmpty) {
-                val uDist = heap.peekKey()
-                val uState = heap.pop()
-                if (uDist >= cutoff) break
-                if (uDist > dist[uState]) continue
+            while (heap.size > 0) {
+                val uState = heap.extractMax()
+                if (uState !in visited) {
+                    if (!charge(1L)) return
+                    continue
+                }
+                val uDist = -heap.keyOf(uState)
                 if (uState == targetNode) {
                     found = true
                     break
@@ -390,24 +396,20 @@ internal class BqpProductGraph(
                     val d0 = uDist + w0[eid]
                     if (d0 < cutoff) {
                         val vSame = (v shl 1) or parity
-                        if (visited.add(vSame) || d0 < dist[vSame]) {
-                            dist[vSame] = d0
+                        if (improve(vSame, d0)) {
                             prevNode[vSame] = uState
                             prevEdge[vSame] = eid
                             prevCross[vSame] = false
-                            heap.push(vSame, d0)
                         }
                     }
                     // Cross-side transition (e in F, weight w1)
                     val d1 = uDist + w1[eid]
                     if (d1 < cutoff) {
                         val vCross = (v shl 1) or (parity xor 1)
-                        if (visited.add(vCross) || d1 < dist[vCross]) {
-                            dist[vCross] = d1
+                        if (improve(vCross, d1)) {
                             prevNode[vCross] = uState
                             prevEdge[vCross] = eid
                             prevCross[vCross] = true
-                            heap.push(vCross, d1)
                         }
                     }
                 }
@@ -488,49 +490,6 @@ internal class BqpProductGraph(
             }
         }
         if (len >= 3) onCycle(verts, edgeArr, crossArr, len)
-    }
-}
-
-private class BqpMinHeap(initialCapacity: Int) {
-    private var nodes = IntArray(initialCapacity)
-    private var keys = DoubleArray(initialCapacity)
-    private var size = 0
-
-    val isEmpty: Boolean get() = size == 0
-
-    fun clear() {
-        size = 0
-    }
-
-    fun peekKey(): Double = keys[0]
-
-    fun push(node: Int, key: Double) {
-        if (size == nodes.size) {
-            val next = nodes.size * 2
-            nodes = nodes.copyOf(next)
-            keys = keys.copyOf(next)
-        }
-        nodes[size] = node
-        keys[size] = key
-        siftHeapUp(size++, ::precedes, ::swap)
-    }
-
-    fun pop(): Int {
-        val top = nodes[0]
-        swap(0, --size)
-        siftHeapDown(0, size, ::precedes, ::swap)
-        return top
-    }
-
-    private fun precedes(a: Int, b: Int): Boolean = keys[a] < keys[b]
-
-    private fun swap(a: Int, b: Int) {
-        val node = nodes[a]
-        nodes[a] = nodes[b]
-        nodes[b] = node
-        val key = keys[a]
-        keys[a] = keys[b]
-        keys[b] = key
     }
 }
 

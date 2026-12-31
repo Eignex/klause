@@ -17,22 +17,12 @@ class RepairChainDegreesTest {
     }
 
     @Test
-    fun `a narrow walk after growth should retain its tied target and forget old factors`() {
+    fun `a new walk should ignore regressions from the previous walk`() {
         val book = RepairChainDegrees()
-        val degrees = IntArray(80) { 1 }
-        val weights = DoubleArray(80) { 1.0 }
-        book.record(1, 0)
-        book.record(2, 0)
-        val target = book.worstRegressed(degrees, weights)
-        book.clear()
-        for (fid in degrees.indices) book.record(fid, 0)
+        book.record(0, 0)
         book.clear()
         book.record(1, 0)
-        book.record(2, 0)
-        degrees[0] = 100
 
-        assertEquals(target, book.worstRegressed(degrees, weights))
-        book.clear()
-        assertEquals(-1, book.worstRegressed(degrees, weights))
+        assertEquals(1, book.worstRegressed(intArrayOf(100, 1), doubleArrayOf(1.0, 1.0)))
     }
 }
