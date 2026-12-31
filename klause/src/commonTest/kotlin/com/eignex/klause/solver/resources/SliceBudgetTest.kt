@@ -1,10 +1,18 @@
 package com.eignex.klause.solver.resources
 
 import com.eignex.klause.stats.SearchStatsSink
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.withLifetime
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SliceBudgetTest {
 
@@ -228,5 +236,150 @@ class SliceBudgetTest {
         work = THEORY_WORK_PER_NODE
 
         assertTrue(slice.expired())
+    }
+
+    @Test
+    fun `slice control should separate run end from slice pause and expiry across turns`() {
+        var nodes = 0L
+        var paused = false
+        var globalStopped = false
+        val budget = SliceBudget({ nodes }, { 0L })
+        val control = SliceControl(ExecutionControl.Never, budget)
+
+        assertTrue(
+            control.beginSlice(
+                ExecutionControl { globalStopped },
+                Long.MAX_VALUE,
+                2L,
+                pause = Cancellation { paused },
+            ),
+        )
+        assertFalse(control.runEnd())
+        assertFalse(control.sliceEnd())
+
+        paused = true
+        assertFalse(control.runEnd())
+        assertTrue(control.sliceEnd())
+        assertTrue(control.workOrPauseExpired())
+
+        control.clearPause()
+        assertFalse(control.sliceEnd())
+
+        nodes = 2L
+        assertFalse(control.runEnd())
+        assertTrue(control.sliceEnd())
+
+        globalStopped = true
+        assertTrue(control.runEnd())
+        assertTrue(control.sliceEnd())
+    }
+
+    @Test
+    fun `slice control should preserve lifetime cancellation and work debt repayment across slices`() {
+        var nodes = 0L
+        var lifetimeStopped = false
+        val base = ExecutionControl.Never.withLifetime(ExecutionControl { lifetimeStopped })
+        val budget = SliceBudget({ nodes }, { 0L })
+        val control = SliceControl(base, budget)
+
+        assertTrue(control.beginSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
+        nodes = 4L
+        budget.noteOverspend()
+
+        assertFalse(control.beginSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L))
+        val firstRepaid = control.repaidWork
+        assertTrue(firstRepaid > 0L)
+
+        assertFalse(control.beginSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L, pause = Cancellation { true }))
+        assertEquals(0L, control.repaidWork)
+
+        assertTrue(control.beginSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L))
+        assertTrue(control.repaidWork > 0L && control.repaidWork < firstRepaid)
+        assertFalse(control.runEnd())
+
+        lifetimeStopped = true
+        assertTrue(control.runEnd())
+        assertTrue(control.sliceEnd())
+    }
+
+    @Test
+    fun `slice control should combine turn and containing deadlines while respecting slice deadline policy`() {
+        val clock = TestTimeSource()
+        val globalEnd = clock.markNow() + 10.seconds
+        val turnEnd = clock.markNow() + 3.seconds
+        val containingEnd = clock.markNow() + 5.seconds
+        val withSliceDeadlines = SliceControl(
+            ExecutionControl.Never,
+            SliceBudget({ 0L }, { 0L }),
+            containingSlice = ExecutionControl.until(containingEnd),
+        )
+        val withoutSliceDeadlines = SliceControl(
+            ExecutionControl.Never,
+            SliceBudget({ 0L }, { 0L }),
+            includeSliceDeadline = false,
+            containingSlice = ExecutionControl.until(containingEnd),
+        )
+
+        assertTrue(
+            withSliceDeadlines.beginTurn(
+                ExecutionControl.until(globalEnd), Long.MAX_VALUE, -1L, ExecutionControl.until(turnEnd),
+            ),
+        )
+        assertTrue(
+            withoutSliceDeadlines.beginTurn(
+                ExecutionControl.until(globalEnd), Long.MAX_VALUE, -1L, ExecutionControl.until(turnEnd),
+            ),
+        )
+
+        assertEquals(globalEnd, withSliceDeadlines.runEnd.deadline())
+        assertEquals(turnEnd, withSliceDeadlines.sliceEnd.deadline())
+        assertEquals(globalEnd, withoutSliceDeadlines.sliceEnd.deadline())
+
+        withSliceDeadlines.clearPause()
+        assertEquals(containingEnd, withSliceDeadlines.sliceEnd.deadline())
+    }
+
+    @Test
+    fun `slice control should forward accounting only when enabled`() {
+        var charged = 0L
+        val metered = ExecutionControl(accounting = WorkMeter { charged += it })
+        val forwarding = SliceControl(
+            metered, SliceBudget({ 0L }, { 0L }), lifetime = metered, forwardAccounting = true, bindGlobal = false,
+        )
+        val isolated = SliceControl(
+            metered, SliceBudget({ 0L }, { 0L }), lifetime = metered, forwardAccounting = false, bindGlobal = false,
+        )
+
+        assertNotNull(forwarding.runEnd.accounting)
+        assertNotNull(forwarding.sliceEnd.accounting)
+        assertNull(isolated.runEnd.accounting)
+        assertNull(isolated.sliceEnd.accounting)
+
+        forwarding.sliceEnd.charge(7L)
+        assertTrue(charged > 0L)
+        val afterForward = charged
+        isolated.sliceEnd.charge(5L)
+        assertEquals(afterForward, charged)
+    }
+
+    @Test
+    fun `decision pacing should allow one decision before pausing on exhausted slice work`() {
+        var work = 0L
+        var stopped = false
+        val control = SliceControl(
+            ExecutionControl.Never,
+            SliceBudget({ work }, { 0L }, ownsWorkDebt = false),
+            lifetime = ExecutionControl.Never,
+        )
+
+        control.beginSlice(ExecutionControl { stopped }, Long.MAX_VALUE, 1L)
+        assertFalse(control.pausesBeforeDecision())
+        assertFalse(control.pausesBeforeDecision())
+
+        work = 1L
+        assertTrue(control.pausesBeforeDecision())
+
+        stopped = true
+        assertFalse(control.pausesBeforeDecision())
     }
 }

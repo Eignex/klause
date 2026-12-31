@@ -5,6 +5,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
 import com.eignex.util.collections.IntArrayList
 
 // The Booleans clause elimination may remove: objective-free, occurring only in clean all-Boolean clauses, and not
@@ -18,68 +19,58 @@ internal class CleanClauseColumns(
 
 // Resumable eligibility scan shared by blocked-clause elimination and bounded variable elimination.
 internal class CleanClauseScanState {
-    internal val stop = MatrixChangeCursor()
+    private val work = ResumablePassWork<Pair<BooleanArray, IntArray>>()
     private var objectiveBoolVars: Set<Int> = emptySet()
-    private var numBoolVars: Int = -1
-    internal var slotCount: Int = -1
-    private var initialized: Boolean = false
+    private var cachedEligible: BooleanArray = BooleanArray(0)
+    private var cachedClauseSlots: IntArray = EMPTY_SLOTS
+    private var done: Boolean = false
+    internal var sliceChanged: Boolean = false
 
-    internal var eligible: BooleanArray = BooleanArray(0)
-    internal val clauseSlots = IntArrayList()
-    internal var clauseSlotsArray: IntArray = EMPTY_SLOTS
-
-    internal var nextSlot: Int = 0
-    internal var nextPinVar: Int = 0
-    internal var nextPinOccIdx: Int = 0
-    internal var pinOccListSize: Int = 0
-    internal var done: Boolean = false
-
-    val hasPending: Boolean get() = initialized && !done
+    val hasPending: Boolean get() = work.hasPending
 
     fun matches(matrix: PresolveMatrix, protectedBools: Set<Int>): Boolean =
-        initialized &&
-            numBoolVars == matrix.numBoolVars &&
-            objectiveBoolVars == protectedBools &&
-            matrix.changeLog.unchangedSince(stop, bools = true)
+        objectiveBoolVars == protectedBools && work.unchangedSinceStop(matrix, bools = true)
 
-    fun resetFor(matrix: PresolveMatrix, protectedBools: Set<Int>) {
-        clear()
-        numBoolVars = matrix.numBoolVars
-        slotCount = matrix.slotCount
-        objectiveBoolVars = if (protectedBools.isEmpty()) emptySet() else protectedBools.toSet()
-        eligible = BooleanArray(numBoolVars) { v -> v !in objectiveBoolVars && matrix.occurrences.boolDegree(v) > 0 }
-        initialized = true
-        matrix.syncCursor(stop)
-    }
+    fun cachedIfReady(matrix: PresolveMatrix, protectedBools: Set<Int>): CleanClauseColumns? =
+        if (done && matches(matrix, protectedBools)) {
+            CleanClauseColumns(cachedEligible, cachedClauseSlots, changed = false, interrupted = false)
+        } else null
 
-    fun finish(matrix: PresolveMatrix) {
-        clauseSlotsArray = clauseSlots.toIntArray()
+    fun advance(
+        matrix: PresolveMatrix,
+        protectedBools: Set<Int>,
+        control: ExecutionControl,
+        operation: suspend WorkCursor<Pair<BooleanArray, IntArray>>.(
+            () -> ExecutionControl,
+        ) -> Pair<BooleanArray, IntArray>,
+    ): Pair<BooleanArray, IntArray>? {
+        if (!matches(matrix, protectedBools)) {
+            clear()
+            objectiveBoolVars = if (protectedBools.isEmpty()) emptySet() else protectedBools.toSet()
+        }
+        sliceChanged = false
+        val result = work.advance(matrix, control, bools = true, operation = operation) ?: return null
+        cachedEligible = result.first
+        cachedClauseSlots = result.second
         done = true
-        matrix.syncCursor(stop)
+        return result
     }
 
     fun acknowledgeOwnEdits(matrix: PresolveMatrix) {
-        if (done) matrix.syncCursor(stop)
+        if (done) work.sync(matrix)
     }
 
     fun markIneligible(v: Int) {
-        if (v in eligible.indices) eligible[v] = false
+        if (v in cachedEligible.indices) cachedEligible[v] = false
     }
 
     fun clear() {
-        stop.reset()
+        work.clear()
         objectiveBoolVars = emptySet()
-        numBoolVars = -1
-        slotCount = -1
-        initialized = false
-        eligible = BooleanArray(0)
-        clauseSlots.clear()
-        clauseSlotsArray = EMPTY_SLOTS
-        nextSlot = 0
-        nextPinVar = 0
-        nextPinOccIdx = 0
-        pinOccListSize = 0
+        cachedEligible = BooleanArray(0)
+        cachedClauseSlots = EMPTY_SLOTS
         done = false
+        sliceChanged = false
     }
 
     companion object {
@@ -106,46 +97,38 @@ internal fun PresolveMatrix.cleanClauseColumns(
     control: ExecutionControl,
     state: CleanClauseScanState = CleanClauseScanState(),
 ): CleanClauseColumns {
-    if (state.matches(this, objectiveBoolVars)) {
-        if (state.done) {
-            return CleanClauseColumns(state.eligible, state.clauseSlotsArray, changed = false, interrupted = false)
+    state.cachedIfReady(this, objectiveBoolVars)?.let { return it }
+    val result = state.advance(this, objectiveBoolVars, control) { currentControl ->
+        val nb = numBoolVars
+        val eligible = BooleanArray(nb) { v -> v !in objectiveBoolVars && occurrences.boolDegree(v) > 0 }
+        val clauseSlots = IntArrayList()
+        var processed = 0
+        for (slot in 0 until slotCount) {
+            val active = currentControl()
+            active.charge(workWeight)
+            if (isLive(slot) && visitClauseScopeSlot(slot, nb, eligible, clauseSlots, active)) {
+                state.sliceChanged = true
+            }
+            processed++
+            val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || active.accounting != null
+            if (pollDue && active()) {
+                processed = 0
+                pauseAt(0L)
+            }
         }
-    } else {
-        state.resetFor(this, objectiveBoolVars)
+        if (processed > 0 && currentControl()()) pauseAt(0L)
+        verifyPinnedUnitClauses(this@cleanClauseColumns, nb, eligible, currentControl)
+        eligible to clauseSlots.toIntArray()
     }
-
-    val nb = numBoolVars
-    val eligible = state.eligible
-    var changed = false
-    var processed = 0
-    while (state.nextSlot < state.slotCount) {
-        val slot = state.nextSlot
-        control.charge(workWeight)
-        if (isLive(slot) && visitClauseScopeSlot(slot, nb, eligible, state.clauseSlots, control)) {
-            changed = true
-        }
-        state.nextSlot = slot + 1
-        processed++
-        val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || control.accounting != null
-        if (pollDue && control()) {
-            syncCursor(state.stop)
-            return CleanClauseColumns(eligible, CleanClauseScanState.EMPTY_SLOTS, changed, interrupted = true)
-        }
+    if (result == null || control()) {
+        return CleanClauseColumns(
+            BooleanArray(0),
+            CleanClauseScanState.EMPTY_SLOTS,
+            state.sliceChanged,
+            interrupted = true,
+        )
     }
-    if (processed > 0 && control()) {
-        syncCursor(state.stop)
-        return CleanClauseColumns(eligible, CleanClauseScanState.EMPTY_SLOTS, changed, interrupted = true)
-    }
-
-    if (!verifyPinnedUnitClauses(nb, eligible, state, control)) {
-        syncCursor(state.stop)
-        return CleanClauseColumns(eligible, CleanClauseScanState.EMPTY_SLOTS, changed, interrupted = true)
-    }
-    state.finish(this)
-    if (control()) {
-        return CleanClauseColumns(eligible, CleanClauseScanState.EMPTY_SLOTS, changed, interrupted = true)
-    }
-    return CleanClauseColumns(eligible, state.clauseSlotsArray, changed, interrupted = false)
+    return CleanClauseColumns(result.first, result.second, state.sliceChanged, interrupted = false)
 }
 
 private fun PresolveMatrix.visitClauseScopeSlot(
@@ -182,60 +165,47 @@ private fun PresolveMatrix.visitClauseScopeSlot(
     return false
 }
 
-private fun PresolveMatrix.verifyPinnedUnitClauses(
+private suspend fun WorkCursor<*>.verifyPinnedUnitClauses(
+    matrix: PresolveMatrix,
     nb: Int,
     eligible: BooleanArray,
-    state: CleanClauseScanState,
-    control: ExecutionControl,
-): Boolean {
+    currentControl: () -> ExecutionControl,
+) {
     var processed = 0
-    while (state.nextPinVar < nb) {
-        val v = state.nextPinVar
-        if (!eligible[v]) {
-            state.nextPinVar = v + 1
-            state.nextPinOccIdx = 0
-            continue
-        }
-        val pin = columns.boolValueOrNull(v)
-        if (pin == null) {
-            state.nextPinVar = v + 1
-            state.nextPinOccIdx = 0
-            continue
-        }
+    for (v in 0 until nb) {
+        if (!eligible[v]) continue
+        val pin = matrix.columns.boolValueOrNull(v) ?: continue
         val expectedLit = Lit.make(v, pin)
-        val raw = occurrences.rawBoolSlotList(v)
-        val list = if (state.nextPinOccIdx > 0 && raw != null && raw.size == state.pinOccListSize) {
-            raw
-        } else {
-            state.nextPinOccIdx = 0
-            val prepared = occurrences.prepareBoolSlotList(v, this)
-            state.pinOccListSize = prepared?.size ?: 0
-            if (prepared != null) control.charge(1L)
-            prepared
-        }
+        val list = matrix.occurrences.prepareBoolSlotList(v, matrix)
+        if (list != null) currentControl().charge(1L)
         var hasUnit = false
         if (list != null) {
-            while (state.nextPinOccIdx < list.size) {
-                control.charge(1L)
-                val s = list[state.nextPinOccIdx++]
-                if (isLive(s)) {
-                    val c = factorOrNull(s) as? Clause
+            for (i in 0 until list.size) {
+                val active = currentControl()
+                active.charge(1L)
+                val s = list[i]
+                if (matrix.isLive(s)) {
+                    val c = matrix.factorOrNull(s) as? Clause
                     if (c != null && c.literals.size == 1 && c.literals[0] == expectedLit) {
                         hasUnit = true
                         break
                     }
                 }
                 processed++
-                val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || control.accounting != null
-                if (pollDue && control()) return false
+                val pollDue = (processed and CLAUSE_SCAN_POLL_MASK) == 0 || active.accounting != null
+                if (pollDue && active()) {
+                    processed = 0
+                    pauseAt(0L)
+                }
             }
         }
         if (!hasUnit) eligible[v] = false
-        state.nextPinVar = v + 1
-        state.nextPinOccIdx = 0
-        if (control.accounting != null && control()) return false
+        val active = currentControl()
+        if (active.accounting != null && active()) {
+            processed = 0
+            pauseAt(0L)
+        }
     }
-    return true
 }
 
 // BCE checks its slice after every charge. Only a worker with bounded polling may defer a live

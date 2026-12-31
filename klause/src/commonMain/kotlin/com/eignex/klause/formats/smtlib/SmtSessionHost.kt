@@ -2,7 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.engine.LEADING_SEARCH_SHARE
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.search.DecisionSlice
+import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.source.SourceCompletion
 import com.eignex.klause.solver.source.SourcePoint
 import com.eignex.klause.solver.source.SourcePointCompletion
@@ -10,7 +11,6 @@ import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.smt.SmtCheckCounts
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.followStopControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
@@ -27,8 +27,13 @@ internal class SmtSessionHost(
     // A session that ran before this worker brings its own counts, which are reported there.
     private val countsBefore = live.counts
     private val workBefore = live.nodeWork
-    private var global: ExecutionControl = ExecutionControl.Never
-    val stop: ExecutionControl = params.cancellation or params.timeout or followStopControl { global }
+    private val decisions = SliceControl(
+        ExecutionControl.Never,
+        SliceBudget({ live.nodeWork }, { 0L }, ownsWorkDebt = false),
+        lifetime = ExecutionControl.Never,
+        bindGlobal = false,
+    )
+    val stop: ExecutionControl = params.cancellation or params.timeout or decisions.runEnd
 
     // The end of the share of a session that had no opening turn. Its steps end there, as those of an opening turn do.
     // A slice that starts later runs its steps to their end, so a long one is finished all the same.
@@ -37,7 +42,6 @@ internal class SmtSessionHost(
     private var cut = ExecutionControl.Never
     private val limited = if (params.openWorkLimit == Long.MAX_VALUE) stop
     else stop or ExecutionControl { live.nodeWork >= params.openWorkLimit }
-    private val decisions = DecisionSlice { live.nodeWork }
     private val pause: () -> Boolean = { decisions.pausesBeforeDecision() || (live.isLowered && outOfDecisions) }
     private var began: ComparableTimeMark = TimeSource.Monotonic.markNow()
     private var sliceMillis = Long.MAX_VALUE
@@ -52,12 +56,11 @@ internal class SmtSessionHost(
     val stats: SolveStats get() = (live.counts - countsBefore).solveStats
 
     fun beginSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long) {
-        this.global = global
         cut = shareEnd?.takeUnless { it() } ?: ExecutionControl.Never
         began = TimeSource.Monotonic.markNow()
         this.sliceMillis = sliceMillis
         this.sliceNodes = sliceNodes
-        decisions.begin(global, sliceMillis, sliceNodes)
+        decisions.beginSlice(global, sliceMillis, sliceNodes)
     }
 
     fun advance(): SmtLiveState = live.advance(limited, cut, pause)

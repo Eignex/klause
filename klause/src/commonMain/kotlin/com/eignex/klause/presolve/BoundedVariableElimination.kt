@@ -3,68 +3,13 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stableMergeSort
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
-// Resumable degree-ordered candidate collection and bottom-up stable merge sort for bounded variable elimination.
-internal class BveCandidateOrderState {
-    internal val stop = MatrixChangeCursor()
-    private var initialized: Boolean = false
-    private var numBoolVars: Int = -1
-
-    internal var nextVar: Int = 0
-    internal val candidates = IntArrayList()
-    internal var degrees: IntArray = IntArray(0)
-    internal var collectDone: Boolean = false
-
-    internal var sortSrc: IntArray = IntArray(0)
-    internal var sortDst: IntArray = IntArray(0)
-    internal var sortWidth: Int = 1
-    internal var sortLeft: Int = 0
-    internal var sortMid: Int = 0
-    internal var sortRight: Int = 0
-    internal var sortI: Int = 0
-    internal var sortJ: Int = 0
-    internal var sortK: Int = 0
-    internal var sortInRun: Boolean = false
-
-    val hasPending: Boolean get() = initialized
-
-    fun matches(matrix: PresolveMatrix): Boolean =
-        initialized && numBoolVars == matrix.numBoolVars && matrix.changeLog.unchangedSince(stop, bools = true)
-
-    fun resetFor(matrix: PresolveMatrix) {
-        clear()
-        initialized = true
-        numBoolVars = matrix.numBoolVars
-        degrees = IntArray(numBoolVars)
-        matrix.syncCursor(stop)
-    }
-
-    fun clear() {
-        stop.reset()
-        initialized = false
-        numBoolVars = -1
-        nextVar = 0
-        candidates.clear()
-        degrees = IntArray(0)
-        collectDone = false
-        sortSrc = IntArray(0)
-        sortDst = IntArray(0)
-        sortWidth = 1
-        sortLeft = 0
-        sortMid = 0
-        sortRight = 0
-        sortI = 0
-        sortJ = 0
-        sortK = 0
-        sortInRun = false
-    }
-}
-
 internal class BveResume : ClauseSweepResume() {
-    val candidateOrder = BveCandidateOrderState()
+    val candidateOrder = ResumablePassWork<IntArray>()
 
     override val hasPending: Boolean
         get() = super.hasPending || candidateOrder.hasPending
@@ -143,111 +88,35 @@ internal object BoundedVariableElimination {
         return result
     }
 
-    @Suppress("ReturnCount")
     private fun candidateOrderOnMatrix(
         matrix: PresolveMatrix,
         eligible: BooleanArray,
         control: ExecutionControl,
-        state: BveCandidateOrderState,
+        work: ResumablePassWork<IntArray>,
     ): IntArray? {
-        if (!state.matches(matrix)) state.resetFor(matrix)
-        val nb = matrix.numBoolVars
-        if (!state.collectDone) {
+        val order = work.advance(matrix, control, bools = true) { currentControl ->
+            val nb = matrix.numBoolVars
             val occ = matrix.occurrences
-            while (state.nextVar < nb) {
-                val v = state.nextVar
+            val candidates = IntArrayList()
+            val degrees = IntArray(nb)
+            for (v in 0 until nb) {
                 if (eligible[v]) {
                     val deg = occ.boolDegree(v)
                     if (deg > 0) {
-                        state.candidates.add(v)
-                        state.degrees[v] = deg
+                        candidates.add(v)
+                        degrees[v] = deg
                     }
                 }
-                state.nextVar = v + 1
-                if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) {
-                    matrix.syncCursor(state.stop)
-                    return null
-                }
+                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
-            state.collectDone = true
-            state.sortSrc = state.candidates.toIntArray()
-            state.sortDst = IntArray(state.sortSrc.size)
-            state.sortWidth = 1
-            state.sortLeft = 0
-            state.sortInRun = false
-            if (control()) {
-                matrix.syncCursor(state.stop)
-                return null
+            val src = candidates.toIntArray()
+            if (currentControl()()) pauseAt(0L)
+            if (src.size <= 1) return@advance src
+            stableMergeSort(src, IntArray(src.size), { a, b -> degrees[a] <= degrees[b] }) {
+                if (currentControl().stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) pauseAt(0L)
             }
-        }
-        val order = resumeStableMergeSort(matrix, state, control) ?: return null
-        state.clear()
+        } ?: return null
         return if (control()) null else order
-    }
-
-    @Suppress("ReturnCount")
-    private fun resumeStableMergeSort(
-        matrix: PresolveMatrix,
-        state: BveCandidateOrderState,
-        control: ExecutionControl,
-    ): IntArray? {
-        val n = state.sortSrc.size
-        if (n <= 1) return state.sortSrc
-        val degrees = state.degrees
-        while (state.sortWidth < n) {
-            val width = state.sortWidth
-            while (state.sortLeft < n) {
-                if (!state.sortInRun) {
-                    val left = state.sortLeft
-                    state.sortMid = minOf(left + width, n)
-                    state.sortRight = minOf(left + width * 2, n)
-                    state.sortI = left
-                    state.sortJ = state.sortMid
-                    state.sortK = left
-                    state.sortInRun = true
-                }
-                if (!mergeSortRun(matrix, state, degrees, control)) return null
-                state.sortInRun = false
-                state.sortLeft += width * 2
-            }
-            val tmp = state.sortSrc
-            state.sortSrc = state.sortDst
-            state.sortDst = tmp
-            state.sortWidth = width * 2
-            state.sortLeft = 0
-        }
-        return state.sortSrc
-    }
-
-    @Suppress("ReturnCount")
-    private fun mergeSortRun(
-        matrix: PresolveMatrix,
-        state: BveCandidateOrderState,
-        degrees: IntArray,
-        control: ExecutionControl,
-    ): Boolean {
-        val src = state.sortSrc
-        val dst = state.sortDst
-        val mid = state.sortMid
-        val right = state.sortRight
-        var i = state.sortI
-        var j = state.sortJ
-        var k = state.sortK
-        while (k < right) {
-            val takeLeft = j == right || (i < mid && degrees[src[i]] <= degrees[src[j]])
-            dst[k++] = if (takeLeft) src[i++] else src[j++]
-            if (control.stoppedAfter(DEFAULT_PASS_WORK_WEIGHT)) {
-                state.sortI = i
-                state.sortJ = j
-                state.sortK = k
-                matrix.syncCursor(state.stop)
-                return false
-            }
-        }
-        state.sortI = i
-        state.sortJ = j
-        state.sortK = k
-        return true
     }
 
     private enum class Outcome { KEPT, ELIMINATED, STOPPED, REFUTED }
