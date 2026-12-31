@@ -4,11 +4,12 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.source.SourceProblemRoute
+import com.eignex.klause.solver.source.prepareSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -68,11 +69,11 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `bounded powers should retain one native relation`() {
+    fun `bounded powers should preserve exact roots`() {
         val parsed = admitSmt("(declare-const x Int) (assert (and (<= 0 x 2) (= (^ x 4) 16)))")
 
-        assertEquals(4, parsed.model.factors.filterIsInstance<Power>().single().exponent)
-        assertTrue(parsed.model.factors.none { it is Product })
+        val witness = parsed.satisfyingAssignment()
+        assertEquals("2", witness.intValue(parsed.intVarNames.getValue("x")))
     }
 
     @Test
@@ -95,7 +96,7 @@ class SmtLibProductsTest {
     }
 
     @Test
-    fun `word overflowing products should retain exact source coordinates`() {
+    fun `word overflowing products should route to exact integer polynomial solving`() {
         val sources = listOf(
             "(declare-const x Int) (assert (and (<= 3037000500 x 3037000501) (= (* x x) 1)))",
             "(declare-const x Int) (declare-const y Real) (assert (= x 9007199254740993)) " +
@@ -105,7 +106,10 @@ class SmtLibProductsTest {
         for (source in sources) {
             val captured = admitSmt(source)
 
-            assertIs<NonlinearIntegerProblem>(captured.source.originalSource)
+            assertIs<SourceProblemRoute.IntegerPolynomial>(prepareSource(captured.source).route)
         }
+        assertIs<OpenTheoryResult.Unsat>(admitSmt(sources[0]).solveSource())
+        val witness = admitSmt(sources[1]).satisfyingAssignment()
+        assertEquals("1/9007199254740993", witness.realValue(0))
     }
 }

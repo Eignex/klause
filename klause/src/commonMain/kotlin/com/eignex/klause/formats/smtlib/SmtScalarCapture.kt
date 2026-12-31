@@ -3,44 +3,6 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
-// A reduction owns both the declarations used for encoding and the checks that read them.
-// Arithmetic reduction can add private coordinates even when the declared names stay identical.
-internal class SmtScalarCapture(
-    private val reduction: SmtReduction,
-    private val cancellation: ExecutionControl,
-) {
-    private val spellings = HashMap<String, String>()
-    val commands = reduction.commands.map { expression ->
-        cancellation.polynomialSourceCheckpoint(1)
-        val command = scalarCommand(expression)
-        if (command is SmtScalarCommand.Declaration) {
-            spellings[smtSymbol(command.spelling)] = command.spelling
-        }
-        command
-    }
-
-    val semanticDeclarations =
-        reduction.constantNames(SmtSort.Int, cancellation) + reduction.constantNames(SmtSort.Real, cancellation)
-
-    fun bind(source: SmtLibProblem): SmtLibProblem {
-        cancellation.polynomialSourceCheckpoint()
-        return source.boundTo(
-            reduction,
-            integers = restoreSpellings(source.intVarNames),
-            booleans = restoreSpellings(source.boolVarNames),
-            reals = restoreSpellings(source.realVarNames),
-            cancellation = cancellation,
-        )
-    }
-
-    private fun restoreSpellings(names: Map<String, Int>): Map<String, Int> = buildMap {
-        for ((name, id) in names) {
-            cancellation.polynomialSourceCheckpoint()
-            put(spellings.getValue(smtSymbol(name)), id)
-        }
-    }
-}
-
 // Ties a lowered problem to the source [reduction] holds. The columns are named as the lowering spells them, its own
 // among them.
 internal fun SmtLibProblem.boundTo(
@@ -66,6 +28,16 @@ internal fun SmtLibProblem.boundTo(
         encodingBoolVarNames = booleans,
         encodingRealVarNames = reals,
     ).withSourceWitnessValidation()
+}
+
+private fun defaultSmtArithmeticInterpretations(): Map<String, SmtReconstruction> {
+    val intDefault = SmtValue.Function(listOf(SmtSort.Int, SmtSort.Int), emptyList(), SmtValue.Integer("0"))
+    val realDefault = SmtValue.Function(listOf(SmtSort.Real, SmtSort.Real), emptyList(), SmtValue.Real("0.0"))
+    return mapOf(
+        "@operation:div" to SmtReconstruction { intDefault },
+        "@operation:mod" to SmtReconstruction { intDefault },
+        "@operation:/" to SmtReconstruction { realDefault },
+    )
 }
 
 internal fun SmtReduction.constantNames(sort: SmtSort, cancellation: ExecutionControl): Set<String> = buildSet {

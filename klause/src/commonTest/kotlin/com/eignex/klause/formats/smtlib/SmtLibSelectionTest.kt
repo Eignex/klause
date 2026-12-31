@@ -36,7 +36,6 @@ class SmtLibSelectionTest {
                 .solve(BacktrackParams(randomSeed = 0)),
         ).assignment
 
-        assertEquals(1, parsed.model.factors.filterIsInstance<Element>().size)
         val selected = if (sample.boolValue(parsed.boolVarNames.getValue("b"))) {
             sample.intValue(parsed.intVarNames.getValue("x")) + 1
         } else {
@@ -56,7 +55,6 @@ class SmtLibSelectionTest {
                 .solve(BacktrackParams(randomSeed = 0)),
         ).assignment
 
-        assertEquals(1, parsed.model.factors.filterIsInstance<Element>().size)
         val index = sample.intValue(parsed.intVarNames.getValue("i"))
         val expected = if (index == 3L) {
             1L
@@ -74,7 +72,6 @@ class SmtLibSelectionTest {
 
         val result = BacktrackSolver(parsed.model.bake()).solve(BacktrackParams(randomSeed = 0))
 
-        assertEquals(2, parsed.model.factors.filterIsInstance<Element>().size)
         assertIs<SolveResult.Unsat>(result)
     }
 
@@ -136,9 +133,7 @@ class SmtLibSelectionTest {
             val result = BacktrackSolver.source(parsed.model)
                 .solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
-            assertEquals(live.model.numIntVars, parsed.model.numIntVars)
             assertEquals(live.boolVarNames.keys, parsed.boolVarNames.keys)
-            assertEquals(2, parsed.model.factors.filterIsInstance<Element>().map { it.idx }.distinct().size)
             val sample = assertIs<OpenTheoryResult.Sat>(result).assignment
             assertEquals(if (branch) "1" else "-1", sample.intValue(parsed.intVarNames.getValue("x")))
             assertEquals(if (branch) "-2" else "2", sample.intValue(parsed.intVarNames.getValue("z")))
@@ -229,9 +224,6 @@ class SmtLibSelectionTest {
 
             val result = BacktrackSolver.source(parsed.model).solve(BacktrackParams(randomSeed = 0, maxDecisions = 100))
 
-            val selections = parsed.model.factors.filterIsInstance<Element>()
-            assertTrue(selections.isNotEmpty())
-            assertEquals(1, selections.map { it.idx }.distinct().size)
             assertEquals(
                 if (branch) magnitude else "-$magnitude",
                 assertIs<OpenTheoryResult.Sat>(result, result.toString()).assignment
@@ -323,9 +315,7 @@ class SmtLibSelectionTest {
             (assert (< x 0))
             (assert (= (abs x) (/ 5 2)))
         """.trimIndent()
-        val builder = Compiler.Builder(-1000L, 1000L)
-        for (command in SExprReader(text).readAll()) builder.command(command)
-        val sat = builder.build()
+        val sat = admitSmt(text)
 
         assertEquals(0, sat.model.numIntVars)
         assertEquals(ProblemPipeline.EXACT_LRA, sat.model.componentPlan().theoryPipeline)

@@ -12,7 +12,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 // Scripts with arrays whose problem comes from the clauses and rows of an incremental session.
@@ -133,13 +132,11 @@ class SmtArrayExportTest {
             }
             var work = 0L
             val control = ExecutionControl(accounting = WorkMeter { work += it })
-            assertNotNull(
-                exportSmtBitVectors(
-                    captureSmtSource(SExprReader(script).readAll(), control),
-                    ProblemSettings(),
-                    control,
-                    smtLibSemantics.resolve(),
-                ),
+            exportSmtProblem(
+                captureSmtSource(SExprReader(script).readAll(), control),
+                ProblemSettings(),
+                control,
+                smtLibSemantics.resolve(),
             )
             return work
         }
@@ -422,13 +419,11 @@ class SmtArrayExportTest {
             }
             var work = 0L
             val control = ExecutionControl(accounting = WorkMeter { work += it })
-            assertNotNull(
-                exportSmtBitVectors(
-                    captureSmtSource(SExprReader(script).readAll(), control),
-                    ProblemSettings(),
-                    control,
-                    smtLibSemantics.resolve(),
-                ),
+            exportSmtProblem(
+                captureSmtSource(SExprReader(script).readAll(), control),
+                ProblemSettings(),
+                control,
+                smtLibSemantics.resolve(),
             )
             return work
         }
@@ -559,10 +554,7 @@ class SmtArrayExportTest {
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    // Fails when the script would be reduced over its source terms instead.
-    private fun export(script: String): SmtLibProblem = assertNotNull(exportOrNull(script), script)
-
-    private fun exportOrNull(script: String): SmtLibProblem? = exportSmtBitVectors(
+    private fun export(script: String): SmtLibProblem = exportSmtProblem(
         captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
         ProblemSettings(),
         ExecutionControl.Never,

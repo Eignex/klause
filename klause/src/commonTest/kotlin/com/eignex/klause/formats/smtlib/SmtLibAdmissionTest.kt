@@ -50,7 +50,7 @@ class SmtLibAdmissionTest {
 
             assertEquals(setOf("|x 1|", "y"), source.intVarNames.keys, expression)
             assertEquals(source.intVarNames, source.encodingIntVarNames.filterKeys { it in source.intVarNames })
-            assertTrue(source.encodingIntVarNames.size > source.intVarNames.size, expression)
+            assertTrue(source.model.numIntVars > source.intVarNames.size, expression)
             assertTrue(source.sourceChecks.isNotEmpty(), expression)
             assertEquals(setOf("|x 1|", "y"), source.sourceBindings.map { it.declaration.name }.toSet())
         }
@@ -399,8 +399,10 @@ class SmtLibAdmissionTest {
 
         val source = assertIs<TranscendentalProblem>((input).source.originalSource)
 
-        assertEquals(mapOf("i" to 0), source.intVarNames)
-        assertEquals(mapOf("y" to 0), source.realVarNames)
+        assertEquals(mapOf("i" to 0), input.intVarNames)
+        assertEquals(mapOf("y" to 0), input.realVarNames)
+        assertEquals(0, source.intVarNames["i"])
+        assertEquals(0, source.realVarNames["y"])
     }
 
     @Test

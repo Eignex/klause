@@ -55,8 +55,7 @@ class SmtSourceModelTest {
                 checked = true
                 values.value("word") == SmtValue.BitVector("10")
             }))
-        val source = lowerSmtReduction(reduction, Long.MIN_VALUE, Long.MAX_VALUE, ProblemSettings(),
-            ExecutionControl.Never, smtLibSemantics.resolve())
+        val source = exportSmtProblem(reduction, ProblemSettings(), ExecutionControl.Never, smtLibSemantics.resolve())
         val assignment = source.satisfyingAssignment()
 
         val model = source.reconstructModel(assignment::boolValue, assignment::intValue, assignment::realValue)
@@ -81,7 +80,7 @@ class SmtSourceModelTest {
         val original = captureSmtSource(SExprReader("(declare-const x Int)").readAll(), ExecutionControl.Never)
         val reduction = original.copy(commands = SExprReader("(declare-const x Int) " +
             "(declare-const private Int) (assert (= x 1)) (assert (= private 100))").readAll())
-        val source = lowerSmtReduction(reduction, 0, 2, ProblemSettings(), ExecutionControl.Never,
+        val source = exportSmtProblem(reduction, ProblemSettings(), ExecutionControl.Never,
             resolveSmtLibSemantics(0, 2))
 
         val assignment = source.satisfyingAssignment()

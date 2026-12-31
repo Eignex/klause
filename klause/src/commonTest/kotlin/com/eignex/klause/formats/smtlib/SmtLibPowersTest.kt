@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -18,7 +17,6 @@ class SmtLibPowersTest {
             "(declare-const x Int) (define-fun fourth ((y Int)) Int (^ y 4)) " +
                 "(assert (and (<= (- 3) x 3) (= (fourth x) 16)))",
         )
-        assertEquals(4, bounded.model.factors.filterIsInstance<Power>().single().exponent)
         val finite = BacktrackSolver(bounded.model.bake()).enumerate(BacktrackParams(
             randomSeed = 0L,
             maxDecisions = 50,

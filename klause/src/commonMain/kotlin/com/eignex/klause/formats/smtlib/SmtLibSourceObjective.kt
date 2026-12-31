@@ -24,18 +24,9 @@ internal fun SmtLibPolynomialProblem.bindObjective(
             cancellation.polynomialSourceCheckpoint(1)
         }
     }
-    return source.copy(objective = affine, quadraticObjective = if (affine == null) original else null)
-}
-
-internal fun SmtLibProblem.hasDeclaredAffineObjective(): Boolean {
-    val objective = objective ?: return false
-    fun declared(values: LongArray, names: Map<String, Int>): Boolean {
-        val ids = names.values.toSet()
-        return values.indices.all { values[it] == 0L || it in ids }
-    }
-    val reals = realVarNames.values.toSet()
-    return declared(objective.intCoefficientValues, intVarNames) &&
-        declared(objective.boolWeightValues, boolVarNames) && objective.realCoefficientValues.indices.all {
-            objective.realCoefficientValues[it] == 0.0 || it in reals
-        }
+    return source.copy(
+        objective = affine,
+        quadraticObjective = if (affine == null) original else null,
+        sense = objectiveSense,
+    )
 }

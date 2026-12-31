@@ -10,10 +10,11 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.io.CharSource
 import kotlin.coroutines.cancellation.CancellationException
+
+internal fun smtUnsupported(msg: String): Nothing = throw UnsupportedSmtException(msg)
 
 internal fun readSmtCommands(source: CharSource): List<SExpr> = try {
     SExprReader(source).readAll()
@@ -36,8 +37,6 @@ internal fun embeddedSmtObjectiveSense(commands: List<SExpr>): ObjectiveSense? {
 
 internal fun prepareSmtDocument(
     commands: List<SExpr>,
-    unboundedIntLo: Long,
-    unboundedIntHi: Long,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     boundCancellation: ExecutionControl,
@@ -51,17 +50,14 @@ internal fun prepareSmtDocument(
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
         cancellation.polynomialSourceCheckpoint(1)
         val lowered = try {
-            exportSmtBitVectors(polymorphic, settings, cancellation, semantics)
+            exportSmtProblem(polymorphic, settings, cancellation, boundCancellation, semantics)
         } catch (exceeded: RecordedClauseLimitExceeded) {
             if (session != null || semantics.hasOverrides) {
                 return DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, exceeded.message)
             }
             val deferred = deferredSmtSessionProblem(polymorphic, settings, semantics, cancellation)
             return DeferredSourceOutcome.Ready(attachment = deferred.source, metadata = deferred)
-        } ?: lowerSmtReduction(
-            expandSmtScalars(polymorphic, cancellation), unboundedIntLo, unboundedIntHi, settings, cancellation,
-            semantics, boundCancellation,
-        )
+        }
         val problem = lowered.withSessionArm(commands, session)
         val linearObjective = problem.objective?.toLinearObjective()
         val hasObjective = linearObjective != null || problem.quadraticObjective != null
@@ -79,88 +75,4 @@ internal fun prepareSmtDocument(
     } catch (declined: PolynomialSourceRepresentationDeclined) {
         DeferredSourceOutcome.Declined(TerminationReason.RepresentationDeclined, declined.message)
     }
-}
-
-internal fun lowerSmtReduction(
-    reduction: SmtReduction,
-    unboundedIntLo: Long,
-    unboundedIntHi: Long,
-    settings: ProblemSettings,
-    cancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-    boundCancellation: ExecutionControl = cancellation,
-    arithmeticReduced: Boolean = false,
-): SmtLibProblem {
-    cancellation.polynomialSourceCheckpoint(1)
-    val capture = SmtScalarCapture(reduction, cancellation)
-    val result = try {
-        if (reduction.original?.hasRealFunction == true) {
-            smtUnsupported("real functions require their original source domains")
-        }
-        captureFactors(capture.commands, unboundedIntLo, unboundedIntHi, settings, cancellation, boundCancellation,
-            semantics, capture.semanticDeclarations)
-    } catch (factorFailure: UnsupportedSmtException) {
-        if (cancellation()) throw PolynomialSourceInterrupted()
-        try {
-            captureSmtFormula(capture.commands, cancellation, semantics, capture.semanticDeclarations)
-                .sourceProblem(semantics, settings)
-        } catch (_: UnsupportedSmtException) {
-            if (arithmeticReduced) throw factorFailure
-            cancellation.polynomialSourceCheckpoint(1)
-            val arithmetic = reduceSmtArithmetic(reduction, cancellation)
-            return lowerSmtReduction(arithmetic, unboundedIntLo, unboundedIntHi, settings,
-                cancellation, semantics, boundCancellation, arithmeticReduced = true)
-        }
-    }
-    return capture.bind(result)
-}
-
-private fun SmtLibPolynomialProblem.sourceProblem(
-    semantics: EffectiveSourceSemantics,
-    settings: ProblemSettings,
-): SmtLibProblem {
-    transcendental?.let { functions ->
-        return SmtLibProblem(SourceAttachment(functions, settings), null, functions.intVarNames,
-            functions.boolVarNames, functions.realVarNames, functions.objectiveSense)
-    }
-    if (intVarNames.isNotEmpty()) {
-        val source = integerSource(semantics)
-        return SmtLibProblem(SourceAttachment(source, settings), null, source.intVarNames,
-            source.boolVarNames, source.realVarNames, objectiveSense, objective)
-    }
-    val source = realSource(semantics)
-    return SmtLibProblem(SourceAttachment(source, settings), null,
-        emptyMap(), source.boolVarNames, source.realVarNames, objectiveSense, objective)
-}
-
-private fun captureFactors(
-    commands: List<SmtScalarCommand>,
-    unboundedIntLo: Long,
-    unboundedIntHi: Long,
-    settings: ProblemSettings,
-    cancellation: ExecutionControl,
-    boundCancellation: ExecutionControl,
-    semantics: EffectiveSourceSemantics,
-    semanticDeclarations: Set<String>,
-): SmtLibProblem {
-    val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, settings = settings,
-        sourceCancellation = cancellation, boundCancellation = boundCancellation,
-        semantics = semantics, semanticDeclarations = semanticDeclarations)
-    for (command in commands) {
-        cancellation.polynomialSourceCheckpoint(1)
-        builder.accept(command)
-    }
-    cancellation.polynomialSourceCheckpoint(1)
-    if (builder.objectiveSpec == null) return builder.build()
-    val objective = try {
-        captureSmtFormula(commands, cancellation, semantics, semanticDeclarations, objectiveOnly = true).also {
-            if (it.transcendental != null) smtUnsupported("function objective requires its source expression")
-            if (it.objective == null) smtUnsupported("objective requires an exact source expression")
-        }
-    } catch (unsupported: UnsupportedSmtException) {
-        val source = builder.build()
-        if (!source.hasDeclaredAffineObjective()) throw unsupported
-        return source
-    }
-    return objective.bindObjective(builder.buildSource(), cancellation)
 }

@@ -3,6 +3,7 @@ package com.eignex.klause.lowering
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -16,11 +17,14 @@ import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
 
 // Keeps what a lowering states as the factors of a problem: clauses, linear rows, distinct columns and products, over
@@ -64,6 +68,7 @@ internal class ProblemRecorder(
 
     private val distinctColumns = ArrayList<IntArray>()
     private val reifiedDistincts = ArrayList<ReifiedDistinct>()
+    private val xors = ArrayList<Xor>()
 
     private val lowerBounds = LongArrayList()
     private val upperBounds = LongArrayList()
@@ -133,13 +138,24 @@ internal class ProblemRecorder(
     fun product(left: Int, right: Int, real: Boolean): Int {
         val first = minOf(left, right)
         val second = maxOf(left, right)
-        val kind = if (real) 1 else 0
-        val key = (first.toLong() shl Int.SIZE_BITS) or (second.toLong() shl 1) or kind.toLong()
+        val kind = if (real) PRODUCT_REAL else PRODUCT_INT
+        val key = (first.toLong() shl Int.SIZE_BITS) or (second.toLong() shl 2) or kind.toLong()
         val known = productColumns.getOrDefault(key, -1)
         if (known >= 0) return known
         val result = if (real) real() else integer()
         productColumns.put(key, result)
         products.addAll(intArrayOf(first, second, result, kind))
+        return result
+    }
+
+    // The real column of the product of an integer column and a real column.
+    fun mixedProduct(intColumn: Int, realColumn: Int): Int {
+        val key = (intColumn.toLong() shl Int.SIZE_BITS) or (realColumn.toLong() shl 2) or PRODUCT_MIXED.toLong()
+        val known = productColumns.getOrDefault(key, -1)
+        if (known >= 0) return known
+        val result = real()
+        productColumns.put(key, result)
+        products.addAll(intArrayOf(intColumn, realColumn, result, PRODUCT_MIXED))
         return result
     }
 
@@ -183,6 +199,12 @@ internal class ProblemRecorder(
     fun distinct(columns: IntArray) {
         control.polynomialSourceCheckpoint(columns.size.toLong())
         distinctColumns.add(columns)
+    }
+
+    // States a parity constraint over Boolean [literals].
+    fun xor(literals: IntArray, targetParity: Int) {
+        control.polynomialSourceCheckpoint(literals.size.toLong())
+        xors.add(Xor(literals, targetParity))
     }
 
     // Reifies pairwise distinctness of [columns] over `[domainMin, domainMin + domainSize - 1]`, returning the
@@ -235,9 +257,83 @@ internal class ProblemRecorder(
         return true
     }
 
-    fun integerBounds(): IntBounds = IntBounds.fromModelBounds(
-        lowerBounds.toLongArray(), upperBounds.toLongArray(), openIntegerBits(), openIntegerBits(),
-    )
+    fun integerBounds(boundCancellation: ExecutionControl = ExecutionControl.Never): IntBounds {
+        val lo = lowerBounds.toLongArray()
+        val hi = upperBounds.toLongArray()
+        val openLo = openIntegerBits()
+        val openHi = openIntegerBits()
+        if (lo.isNotEmpty() && !boundCancellation()) {
+            tightenIntegerBounds(lo, hi, openLo, openHi, boundCancellation)
+        }
+        return IntBounds.fromModelBounds(
+            lo, hi, openLo?.takeIf { it.cardinality() > 0 }, openHi?.takeIf { it.cardinality() > 0 },
+        )
+    }
+
+    private fun tightenIntegerBounds(
+        lo: LongArray,
+        hi: LongArray,
+        openLo: Bits?,
+        openHi: Bits?,
+        boundCancellation: ExecutionControl,
+    ) {
+        fun tightenLower(col: Int, value: Long) {
+            if (openLo?.get(col) == true) {
+                lo[col] = value
+                openLo.clear(col)
+            } else if (value > lo[col]) {
+                lo[col] = value
+            }
+        }
+        fun tightenUpper(col: Int, value: Long) {
+            if (openHi?.get(col) == true) {
+                hi[col] = value
+                openHi.clear(col)
+            } else if (value < hi[col]) {
+                hi[col] = value
+            }
+        }
+        forEachRow { row, guard, relation, strict ->
+            if (boundCancellation()) return
+            if (guard != Lit.NONE || row.columns.size != 1 || !Term.isInt(row.columns[0])) return@forEachRow
+            if (relation == LinearOp.NE) return@forEachRow
+            val c = row.coefficients[0]
+            if (c.isZero) return@forEachRow
+            val col = Term.intVar(row.columns[0])
+            val rhs = row.bound / c
+            val effectiveOp = if (c.signum() < 0) {
+                when (relation) {
+                    LinearOp.LE -> LinearOp.GE
+                    LinearOp.GE -> LinearOp.LE
+                    else -> relation
+                }
+            } else relation
+            if (effectiveOp == LinearOp.LE || effectiveOp == LinearOp.EQ) {
+                val bound = if (strict) rhs.ceilInteger() - BIG_ONE else rhs.floorInteger()
+                if (bound.fitsLong()) tightenUpper(col, bound.toLongExact())
+            }
+            if (effectiveOp == LinearOp.GE || effectiveOp == LinearOp.EQ) {
+                val bound = if (strict) rhs.floorInteger() + BIG_ONE else rhs.ceilInteger()
+                if (bound.fitsLong()) tightenLower(col, bound.toLongExact())
+            }
+        }
+        for (start in 0 until products.size step PRODUCT_SIZE) {
+            if (boundCancellation()) return
+            if (products[start + 3] != PRODUCT_INT) continue
+            val left = products[start]
+            val right = products[start + 1]
+            val result = products[start + 2]
+            if (openLo?.get(left) == true || openHi?.get(left) == true ||
+                openLo?.get(right) == true || openHi?.get(right) == true
+            ) continue
+            if (lo[left] > hi[left] || lo[right] > hi[right]) continue
+            val range = productBounds(lo[left], hi[left], lo[right], hi[right]) ?: continue
+            if (range.first != Long.MIN_VALUE) {
+                tightenLower(result, range.first)
+                tightenUpper(result, range.last)
+            }
+        }
+    }
 
     // Pairs of literals that are equal in every model because an equality of theirs was stated.
     fun forEachEqualLiterals(action: (left: Int, right: Int) -> Unit) {
@@ -254,11 +350,18 @@ internal class ProblemRecorder(
         }
     }
 
-    // The products as the columns of both operands and of the result, numbered among the reals or the integers.
-    fun forEachProduct(action: (left: Int, right: Int, result: Int, isReal: Boolean) -> Unit) {
+    // The products as the tagged columns of both operands and of the result.
+    fun forEachProduct(action: (left: Int, right: Int, result: Int) -> Unit) {
         for (start in 0 until products.size step PRODUCT_SIZE) {
             control.polynomialSourceCheckpoint(1)
-            action(products[start], products[start + 1], products[start + 2], products[start + 3] == 1)
+            val left = products[start]
+            val right = products[start + 1]
+            val result = products[start + 2]
+            when (products[start + 3]) {
+                PRODUCT_REAL -> action(Term.ofRealVar(left), Term.ofRealVar(right), Term.ofRealVar(result))
+                PRODUCT_MIXED -> action(Term.ofIntVar(left), Term.ofRealVar(right), Term.ofRealVar(result))
+                else -> action(Term.ofIntVar(left), Term.ofIntVar(right), Term.ofIntVar(result))
+            }
         }
     }
 
@@ -270,6 +373,7 @@ internal class ProblemRecorder(
         addDistinctTo(arithmetic)
         addReifiedDistinctsTo(arithmetic)
         addProductsTo(arithmetic)
+        arithmetic.addAll(xors)
         val factors = arrayOfNulls<Factor>(clauseCount + arithmetic.size)
         var size = 0
         forEachClause { factors[size++] = Clause(it) }
@@ -290,6 +394,7 @@ internal class ProblemRecorder(
         clauseCount = 0
         atoms.clear()
         reifiedDistincts.clear()
+        xors.clear()
     }
 
     // The rows with the guard that decides them, or [Lit.NONE] for one that holds in every model. A guard that is fixed
@@ -325,7 +430,7 @@ internal class ProblemRecorder(
             val (atMost, atLeast) = addSides(row, factors)
             factors += Clause(intArrayOf(Lit.negate(guard), atMost))
             factors += Clause(intArrayOf(Lit.negate(guard), atLeast))
-            factors += Clause(intArrayOf(guard, Lit.negate(atMost), Lit.negate(atLeast)))
+            factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast), guard))
         } else if (guard == Lit.NONE && relation == LinearOp.NE && row.excludesBySide) {
             val (atMost, atLeast) = addSides(row, factors)
             factors += Clause(intArrayOf(Lit.negate(atMost), Lit.negate(atLeast)))
@@ -383,8 +488,18 @@ internal class ProblemRecorder(
         return atMost to atLeast
     }
 
-    private fun addProductsTo(factors: MutableList<Factor>) = forEachProduct { left, right, result, isReal ->
-        factors += if (isReal) Product.real(left, right, result) else Product(left, right, result)
+    private fun addProductsTo(factors: MutableList<Factor>) {
+        for (start in 0 until products.size step PRODUCT_SIZE) {
+            control.polynomialSourceCheckpoint(1)
+            val left = products[start]
+            val right = products[start + 1]
+            val result = products[start + 2]
+            factors += when (products[start + 3]) {
+                PRODUCT_REAL -> Product.real(left, right, result)
+                PRODUCT_MIXED -> Product.mixed(left, right, result)
+                else -> Product(left, right, result)
+            }
+        }
     }
 
     private fun bodyOf(
@@ -470,5 +585,8 @@ internal class ProblemRecorder(
         const val FALSE: Byte = -1
         const val ROW_HEADER = 4
         const val PRODUCT_SIZE = 4
+        const val PRODUCT_INT = 0
+        const val PRODUCT_REAL = 1
+        const val PRODUCT_MIXED = 2
     }
 }

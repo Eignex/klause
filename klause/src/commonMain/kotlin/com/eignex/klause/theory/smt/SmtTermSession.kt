@@ -718,6 +718,36 @@ class SmtTermSession internal constructor(
         }
     }
 
+    /** Asserts a root-level Boolean parity relation over [terms]. */
+    fun assertRootXor(terms: List<SmtTerm>, targetParity: Int) {
+        checkOpen()
+        require(terms.isNotEmpty()) { "xor requires at least one operand" }
+        for (term in terms) require(term.sort == SmtTermSort.Bool) { "xor expects Bool" }
+        val rec = recorder
+        if (rec == null) {
+            var parity = terms[0]
+            for (i in 1 until terms.size) parity = xor(parity, terms[i])
+            assertFormula(if (targetParity == 1) parity else not(parity))
+            return
+        }
+        var target = targetParity and 1
+        val kept = IntArrayList(terms.size)
+        val falseLit = trueLit xor 1
+        for (term in terms) {
+            val lit = resolveRootLiteral(termBoolLit[term.id])
+            when (lit) {
+                trueLit -> target = target xor 1
+                falseLit -> Unit
+                else -> kept.add(lit)
+            }
+        }
+        when (kept.size) {
+            0 -> if (target == 1) rootUnsat = true
+            1 -> addPermanentClause(intArrayOf(if (target == 1) kept[0] else kept[0] xor 1))
+            else -> rec.xor(kept.toIntArray(), target)
+        }
+    }
+
     // Whether some terms of [args], which have one sort, are the same or there are more than the sort has values.
     private fun neverDistinct(args: List<SmtTerm>): Boolean {
         val sort = args[0].sort
@@ -857,13 +887,12 @@ class SmtTermSession internal constructor(
         if (affB.terms.isEmpty()) return linearTerm(lhs.sort, affA.scale(affB.constant))
         val canExpand = affA.terms.size.toLong() * affB.terms.size.toLong() <=
             SmtTuning.MAX_AFFINE_PRODUCT_EXPANSION_TERMS.toLong() &&
-            (!isReal || (affA.terms.keys.all { it.isReal } && affB.terms.keys.all { it.isReal }))
+            (recorder != null || !isReal || (affA.terms.keys.all { it.isReal } && affB.terms.keys.all { it.isReal }))
         if (canExpand) {
             val merged = LinkedHashMap<VarKey, BigFraction>()
             for ((ka, ca) in affA.terms) {
                 for ((kb, cb) in affB.terms) {
-                    val prodVar = productColumn(ka.varId, kb.varId, isReal)
-                    merged.addTerm(VarKey(prodVar, isReal), ca * cb)
+                    merged.addTerm(productKey(ka, kb, isReal), ca * cb)
                 }
             }
             if (affA.constant != BigFraction.ZERO) {
@@ -2261,6 +2290,16 @@ class SmtTermSession internal constructor(
         if (recorder != null) recorder.integer(lower, upper) else lira.addIntVariable(lower, upper)
 
     private fun addRealColumn(): Int = if (recorder != null) recorder.real() else lira.addRealVariable()
+
+    private fun productKey(ka: VarKey, kb: VarKey, isReal: Boolean): VarKey {
+        val rec = recorder ?: return VarKey(nonlinear.registerProduct(ka.varId, kb.varId, isReal), isReal)
+        return when {
+            !ka.isReal && !kb.isReal -> VarKey(rec.product(ka.varId, kb.varId, real = false), isReal = false)
+            ka.isReal && kb.isReal -> VarKey(rec.product(ka.varId, kb.varId, real = true), isReal = true)
+            !ka.isReal -> VarKey(rec.mixedProduct(ka.varId, kb.varId), isReal = true)
+            else -> VarKey(rec.mixedProduct(kb.varId, ka.varId), isReal = true)
+        }
+    }
 
     private fun productColumn(left: Int, right: Int, isReal: Boolean): Int =
         if (recorder != null) recorder.product(left, right, isReal) else nonlinear.registerProduct(left, right, isReal)

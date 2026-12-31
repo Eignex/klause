@@ -170,9 +170,8 @@ internal class SmtRootFacts(
             recorder.forEachRow { row, guard, relation, _ ->
                 if (guard == Lit.NONE && relation == LinearOp.EQ && equateZero(formOf(row))) changed = true
             }
-            recorder.forEachProduct { left, right, result, isReal ->
-                fun column(id: Int): Int = if (isReal) Term.ofRealVar(id) else Term.ofIntVar(id)
-                if (equateProduct(columnForm(column(left)), columnForm(column(right)), column(result))) changed = true
+            recorder.forEachProduct { left, right, result ->
+                if (equateProduct(columnForm(left), columnForm(right), result)) changed = true
             }
             if (equateBounds()) changed = true
             if (equateDivisions()) changed = true

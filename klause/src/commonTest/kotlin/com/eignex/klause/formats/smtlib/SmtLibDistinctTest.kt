@@ -2,7 +2,6 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.propagation.bake
@@ -17,20 +16,17 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SmtLibDistinctTest {
     @Test
-    fun `open distinct integer positions should retain one source global`() {
+    fun `open distinct integer positions should refute a repeated variable without closing bounds`() {
         val source = admitSmt("(declare-const x Int) (declare-const y Int) (assert (distinct x y x))")
 
-        val relation = assertIs<AllDifferent>(source.model.factors.single())
-
-        assertEquals(listOf(0, 1, 0), relation.vars.toList())
         assertEquals(null, source.model.intDomainOrNull(0))
+        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test
@@ -51,7 +47,6 @@ class SmtLibDistinctTest {
         }.toSet()
 
         assertEquals(0, source.model.numIntVars)
-        assertEquals(1, source.model.factors.filterIsInstance<AllDifferent>().count { it.isAffine })
         assertEquals(setOf(false to false, true to true), points)
     }
 
@@ -64,7 +59,6 @@ class SmtLibDistinctTest {
         }.toSet()
 
         assertEquals(setOf(0L to 1L), points)
-        assertEquals(1, source.model.factors.filterIsInstance<AllDifferent>().count { it.isAffine })
     }
 
     @Test
@@ -101,11 +95,11 @@ class SmtLibDistinctTest {
         val coefficient = "100000000000000000000000000000000000001"
         val source = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", ints = "x y")
 
-        val relation = source.model.factors.filterIsInstance<AllDifferent>().single { it.isAffine }
-
         assertEquals(2, source.model.numIntVars)
-        assertEquals(List(2) { listOf(BigFraction.ofInteger(parseBigInt(coefficient))) },
-            relation.operands.map { it.coefficients })
+        val unsat = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", "(= x y)", ints = "x y")
+        assertIs<OpenTheoryResult.Unsat>(unsat.solveSource())
+        val sat = admitAssertions("(distinct (* $coefficient x) (* $coefficient y))", "(= x 0)", "(= y 1)", ints = "x y")
+        assertIs<OpenTheoryResult.Sat>(sat.solveSource())
     }
 
     @Test

@@ -55,22 +55,6 @@ class SmtLibIteChainTest {
     }
 
     @Test
-    fun `fixed entry variables should be reused for zero and signed endpoint constants`() {
-        val table = IteChainTable()
-        val constants = longArrayOf(0L, Long.MIN_VALUE, Long.MAX_VALUE, -1L)
-        var created = 0
-        for (i in constants.indices) {
-            assertEquals(i, table.fixedVar(constants[i]) { created++ })
-        }
-
-        for (i in constants.indices) {
-            assertEquals(i, table.fixedVar(constants[i]) { error("constant already has a variable") })
-        }
-
-        assertEquals(constants.size, created)
-    }
-
-    @Test
     fun `a chain on an unbounded selector should keep source bounds open`() {
         val text = """
             (declare-const s Int) (declare-const r Int)

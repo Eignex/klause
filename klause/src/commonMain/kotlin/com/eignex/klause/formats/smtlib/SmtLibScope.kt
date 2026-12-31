@@ -4,7 +4,6 @@ import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.IdentityKey
-import com.eignex.klause.util.foldTree
 
 internal typealias SmtExpressionIdentity = IdentityKey
 
@@ -924,76 +923,3 @@ private val smtBitVectorTheoryFunctions = setOf(
 private val smtBitVectorIntTheoryFunctions = setOf(
     "ubv_to_int", "sbv_to_int",
 )
-
-internal fun factorSourceSymbol(text: String): String {
-    val name = smtSymbol(text)
-    if (name == text) return text
-    return if (isSmtSimpleSymbol(name)) name else text
-}
-
-internal fun SExpr.factorSourceSymbols(cancellation: ExecutionControl): SExpr {
-    if (!containsQuotedSymbol(this, cancellation)) return this
-    val step = { cancellation.polynomialSourceCheckpoint(1) }
-    return foldTree(this, step, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
-        when (node) {
-            is SExpr.Atom -> {
-                val name = factorSourceSymbol(node.text)
-                if (name != node.text) SExpr.Atom(name) else node
-            }
-            is SExpr.SList -> {
-                val unchanged = operands.indices.all { operands[it] === node.items[it] }
-                if (unchanged) node else SExpr.SList(operands)
-            }
-        }
-    }
-}
-
-private fun isQuotedSymbol(text: String): Boolean =
-    text.length >= 2 && text[0] == '|' && text[text.lastIndex] == '|'
-
-private fun containsQuotedSymbol(root: SExpr, cancellation: ExecutionControl): Boolean {
-    var visited = 0L
-    fun flush() {
-        if (visited > 0L) {
-            cancellation.polynomialSourceCheckpoint(visited)
-            visited = 0L
-        }
-    }
-    fun scanShallow(node: SExpr, depth: Int): Int {
-        visited++
-        if (visited >= QUOTED_SYMBOL_SCAN_POLL_CADENCE) flush()
-        return when (node) {
-            is SExpr.Atom -> if (isQuotedSymbol(node.text)) 1 else 0
-            is SExpr.SList -> {
-                if (depth >= QUOTED_SYMBOL_SHALLOW_SCAN_DEPTH) return -1
-                val items = node.items
-                for (index in items.indices) {
-                    val found = scanShallow(items[index], depth + 1)
-                    if (found != 0) return found
-                }
-                0
-            }
-        }
-    }
-    val shallow = scanShallow(root, 0)
-    flush()
-    if (shallow >= 0) return shallow == 1
-    val pending = ArrayDeque<SExpr>()
-    pending.addLast(root)
-    while (pending.isNotEmpty()) {
-        visited++
-        if (visited >= QUOTED_SYMBOL_SCAN_POLL_CADENCE) flush()
-        when (val node = pending.removeLast()) {
-            is SExpr.Atom -> if (isQuotedSymbol(node.text)) {
-                flush()
-                return true
-            }
-            is SExpr.SList -> {
-                val items = node.items
-                for (index in items.indices) pending.addLast(items[index])
-            }
-        }
-    }
-    flush()
-    return false
-}

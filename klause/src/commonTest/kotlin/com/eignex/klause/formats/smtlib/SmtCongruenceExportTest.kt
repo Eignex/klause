@@ -10,7 +10,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 // Scripts with functions and free sorts whose problem comes from the clauses and rows of an incremental session.
@@ -234,15 +233,11 @@ class SmtCongruenceExportTest {
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    // Fails when the script would be reduced over its source terms instead.
-    private fun export(script: String): SmtLibProblem = assertNotNull(
-        exportSmtBitVectors(
-            captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
-            ProblemSettings(),
-            ExecutionControl.Never,
-            smtLibSemantics.resolve(),
-        ),
-        script,
+    private fun export(script: String): SmtLibProblem = exportSmtProblem(
+        captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
+        ProblemSettings(),
+        ExecutionControl.Never,
+        smtLibSemantics.resolve(),
     )
 
     private companion object {

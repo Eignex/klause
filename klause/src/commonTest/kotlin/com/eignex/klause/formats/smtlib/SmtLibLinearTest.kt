@@ -2,14 +2,14 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.linearRows
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.open.OpenTheoryResult
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SmtLibLinearTest {
@@ -108,7 +108,7 @@ class SmtLibLinearTest {
     }
 
     @Test
-    fun `an open order chain should retain its increasing declaration`() {
+    fun `an open order chain should preserve strict ordering without closing bounds`() {
         val parsed = admitSmt(
             """
             (declare-const x Int)
@@ -119,7 +119,17 @@ class SmtLibLinearTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, parsed.model.factors.filterIsInstance<Increasing>().size)
-        assertEquals(2, parsed.model.factors.filterIsInstance<Increasing>().single().linearRows.size)
+        assertTrue(parsed.model.intBounds.isOpenUpper(parsed.intVarNames.getValue("x")))
+        val witness = parsed.satisfyingAssignment()
+        val x = witness.intValue(parsed.intVarNames.getValue("x")).toLong()
+        val y = witness.intValue(parsed.intVarNames.getValue("y")).toLong()
+        val z = witness.intValue(parsed.intVarNames.getValue("z")).toLong()
+        assertTrue(x < y && y < z)
+
+        val contradictory = admitSmt(
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
+                "(assert (< x y z)) (assert (>= x z))",
+        )
+        assertIs<OpenTheoryResult.Unsat>(contradictory.solveSource())
     }
 }

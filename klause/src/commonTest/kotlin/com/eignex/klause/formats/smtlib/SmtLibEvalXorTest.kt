@@ -34,7 +34,7 @@ class SmtLibEvalXorTest {
 
         val parity = source.model.factors.filterIsInstance<Xor>().single()
         assertEquals(0, parity.targetParity)
-        assertEquals(4, parity.literals.size)
+        assertEquals(3, parity.literals.size)
         assertEquals(true, source.satisfyingAssignment().boolValue(source.boolVarNames.getValue("c")))
     }
 }

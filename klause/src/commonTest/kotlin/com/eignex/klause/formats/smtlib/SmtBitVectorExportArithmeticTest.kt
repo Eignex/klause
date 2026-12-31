@@ -12,7 +12,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class SmtBitVectorExportArithmeticTest {
     @Test
@@ -81,11 +80,6 @@ class SmtBitVectorExportArithmeticTest {
 
             assertEquals(listOf("sat"), nativeReplies(script))
         }
-    }
-
-    @Test
-    fun `a pure integer script should not trigger bitvector export`() {
-        assertNull(exportOrNull("(declare-const x Int) (assert (= x 1)) (check-sat)"))
     }
 
     @Test
@@ -257,12 +251,8 @@ class SmtBitVectorExportArithmeticTest {
     private fun SmtLibProblem.modelValues(): Map<String, SmtValue> =
         reconstructModel(satisfyingAssignment()).values.associate { it.first.name to it.second }
 
-    // Fails when the script would be lowered over its source terms instead.
     private fun export(script: String, unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI): SmtLibProblem =
-        assertNotNull(exportOrNull(script, unboundedIntHi))
-
-    private fun exportOrNull(script: String, unboundedIntHi: Long = DEFAULT_UNBOUNDED_INT_HI): SmtLibProblem? =
-        exportSmtBitVectors(
+        exportSmtProblem(
             captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never),
             ProblemSettings(),
             ExecutionControl.Never,

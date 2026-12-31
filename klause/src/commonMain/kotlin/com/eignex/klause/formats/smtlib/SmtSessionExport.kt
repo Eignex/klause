@@ -45,33 +45,42 @@ private val SORT_DECLARATIONS = setOf("declare-sort", "declare-datatype", "decla
 
 private val PARTIAL_OPERATIONS = listOf("@operation:div", "@operation:mod", "@operation:/")
 
-// The problem of a script that holds words, functions, arrays, datatypes or free sorts: what an incremental session
-// states for it, with every word operation taken down to its bits, every comparison of numbers to a linear row, and the
-// theories of its functions, arrays and datatypes stated by [SmtCongruenceExport]. The real functions, which no factor
-// of a problem states exactly, stand in a formula beside it. Null when the script holds none of the first.
-internal fun exportSmtBitVectors(
+// Lowers an SMT-LIB script through a recording [SmtTermSession]: every word operation becomes its bit circuit,
+// every comparison of numbers a linear row, every nonlinear multiplication a product, and the theories of
+// functions, arrays and datatypes are stated by [SmtCongruenceExport]. Real functions stand in a formula beside it.
+internal fun exportSmtProblem(
     script: SmtReduction,
     settings: ProblemSettings,
     cancellation: ExecutionControl,
     semantics: EffectiveSourceSemantics,
-): SmtLibProblem? {
+    boundCancellation: ExecutionControl = cancellation,
+): SmtLibProblem {
     val holdsTheories = holdsSmtDeclarations(script.commands) || holdsSmtArrays(script.commands, cancellation)
-    if (!holdsTheories && script.original?.hasBitVector != true) return null
+    val hasBitVector = script.original?.hasBitVector == true
+    val hasRealFunction = script.original?.hasRealFunction == true
     val commands = withAssumptionsAsserted(script.commands)
+    val scalarObjective = if (!holdsTheories && !hasBitVector && !hasRealFunction) {
+        captureScalarObjective(script, commands, cancellation, semantics)
+    } else null
     val recorder = ProblemRecorder(cancellation)
     val constants = ExportedConstants(cancellation)
     var refuted = false
+    var usedOpenPowers = false
     var sessionValues: SessionValues? = null
     var objective: QuadraticObjectiveSpec? = null
-    var maximize = false
+    var maximize = scalarObjective?.objectiveSense == ObjectiveSense.MAXIMIZE
     var functions: TranscendentalFormula? = null
     var functionCost: TranscendentalExpression? = null
     val guardsDomains = script.original?.hasPartialLog == true
     SmtLibIncrementalBackend(cancellation, recorder = recorder, guardsDomains = guardsDomains).use { backend ->
         for (command in commands) {
-            if (!backend.onSourceCommand(command)) smtUnsupported("unsupported command '${titleOf(command)}'")
+            if (scalarObjective != null && (command.headText == "minimize" || command.headText == "maximize")) continue
+            if (!backend.onSourceCommand(command)) {
+                smtUnsupported(backend.lastBailoutReason ?: "unsupported command '${titleOf(command)}'")
+            }
         }
         val session = checkNotNull(backend.activeSession)
+        usedOpenPowers = backend.hasOpenPowers
         // Any assertion can fix an exponent, and a power with a value can be the exponent of another. So only the
         // powers left at the end count as unknown.
         while (backend.hasOpenPowers && !session.isRootUnsat()) {
@@ -110,9 +119,12 @@ internal fun exportSmtBitVectors(
             sessionValues = SessionValues(backend, recorder, constants, applicationColumns(applications, session))
         }
         val cost = backend.objective
-        maximize = cost?.maximize == true
+        if (cost != null) maximize = cost.maximize
         refuted = session.isRootUnsat()
-        functions = if (refuted) null else backend.realFunctions.formula(recorder.integerCount)
+        val rawFunctions = if (refuted && !hasRealFunction) null else backend.realFunctions.formula(recorder.integerCount)
+        functions = rawFunctions ?: if (hasRealFunction && !holdsTheories && !hasBitVector) {
+            TranscendentalFormula.Constant(true)
+        } else null
         if (cost != null && functions == null) {
             objective = exactObjective(session.recordedForm(cost.cost), maximize)
         } else if (cost != null) {
@@ -126,7 +138,7 @@ internal fun exportSmtBitVectors(
     } else {
         recorder.factors()
     }
-    val integers = SourceIntDomains.ofBounds(recorder.integerBounds())
+    val integers = SourceIntDomains.ofBounds(recorder.integerBounds(boundCancellation))
     val problem = Problem(
         numBoolVars = recorder.variableCount,
         numIntVars = integers.size,
@@ -141,23 +153,52 @@ internal fun exportSmtBitVectors(
     )
     val affine = objective?.affineObjectiveOrNull(0, recorder.integerCount, recorder.realCount)
     val attachment = functions?.let {
-        val source = functionProblem(it, functionCost, senseOf(maximize), problem)
+        val source = functionProblem(it, functionCost, senseOf(maximize), problem, constants)
         SourceAttachment(source.withFactors(problem), settings)
     } ?: SourceAttachment(problem)
     recorder.release()
-    val reduction = script.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
-    val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
-    val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
+    var reduction = script.withWordRecipes(constants.bitNames).withRecipes(sessionValues?.recipes.orEmpty())
+    if (holdsTheories || hasBitVector || sessionValues != null || usedOpenPowers) {
+        val truths = SmtAssertionTruths(commands, constants.recipes + sessionValues?.declared.orEmpty())
+        val check = SmtSourceCheck { values -> truths.on(values).all { it ?: throw SmtSourceCheckingUnavailable() } }
+        reduction = reduction.copy(checks = reduction.checks + check)
+    }
     val source = SmtLibProblem(
         attachment, affine, sense = senseOf(maximize), quadraticObjective = objective.takeIf { affine == null },
     )
-    return source.boundTo(
-        reduction.copy(checks = reduction.checks + check),
+    val bound = source.boundTo(
+        reduction,
         integers = constants.integers,
         booleans = constants.booleans,
         reals = constants.reals,
         cancellation = cancellation,
     )
+    return scalarObjective?.bindObjective(bound, cancellation) ?: bound
+}
+
+// Captures a polynomial or quadratic scalar objective over declared coordinates so quadratic optimization sees the
+// original variables directly without auxiliary objective product factors.
+private fun captureScalarObjective(
+    script: SmtReduction,
+    commands: List<SExpr>,
+    cancellation: ExecutionControl,
+    semantics: EffectiveSourceSemantics,
+): SmtLibPolynomialProblem? {
+    if (commands.none { it.headText == "minimize" || it.headText == "maximize" }) return null
+    val scalarCommands = try {
+        commands.map(::scalarCommand)
+    } catch (_: UnsupportedSmtException) {
+        return null
+    }
+    val declared = script.constantNames(SmtSort.Int, cancellation) + script.constantNames(SmtSort.Real, cancellation)
+    return try {
+        captureSmtFormula(scalarCommands, cancellation, semantics, declared, objectiveOnly = true).takeIf {
+            it.transcendental == null && it.objective != null
+        }
+    } catch (unsupported: UnsupportedSmtException) {
+        if (unsupported.message == "objective must be quadratic over original source coordinates") throw unsupported
+        null
+    }
 }
 
 private fun senseOf(maximize: Boolean): ObjectiveSense =
@@ -169,15 +210,35 @@ private fun functionProblem(
     objective: TranscendentalExpression?,
     sense: ObjectiveSense,
     problem: Problem,
-): TranscendentalProblem = TranscendentalProblem(
-    formula,
-    intVarNames = (0 until problem.numIntVars).associateBy { INTEGER_PREFIX + it },
-    realVarNames = (0 until problem.numRealVars).associate { REAL_PREFIX + it to problem.numIntVars + it },
-    boolVarNames = (0 until problem.numBoolVars).associateBy { BIT_PREFIX + it },
-    objective = objective,
-    objectiveSense = sense,
-    semantics = problem.semantics,
-)
+    constants: ExportedConstants,
+): TranscendentalProblem {
+    val intByCol = HashMap<Int, String>()
+    for ((name, col) in constants.integers) intByCol.putIfAbsent(col, name)
+    val intNames = LinkedHashMap<String, Int>(problem.numIntVars)
+    for (col in 0 until problem.numIntVars) intNames[intByCol[col] ?: (INTEGER_PREFIX + col)] = col
+
+    val realByCol = HashMap<Int, String>()
+    for ((name, col) in constants.reals) realByCol.putIfAbsent(col, name)
+    val realNames = LinkedHashMap<String, Int>(problem.numRealVars)
+    for (col in 0 until problem.numRealVars) {
+        realNames[realByCol[col] ?: (REAL_PREFIX + col)] = problem.numIntVars + col
+    }
+
+    val boolByCol = HashMap<Int, String>()
+    for ((name, col) in constants.booleans) boolByCol.putIfAbsent(col, name)
+    val boolNames = LinkedHashMap<String, Int>(problem.numBoolVars)
+    for (col in 0 until problem.numBoolVars) boolNames[boolByCol[col] ?: (BIT_PREFIX + col)] = col
+
+    return TranscendentalProblem(
+        formula,
+        intVarNames = intNames,
+        realVarNames = realNames,
+        boolVarNames = boolNames,
+        objective = objective,
+        objectiveSense = sense,
+        semantics = problem.semantics,
+    )
+}
 
 // Every free sort and datatype is declared, and so is every function without a definition.
 private fun holdsSmtDeclarations(commands: List<SExpr>): Boolean = commands.any {
