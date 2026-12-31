@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch.movesource
 
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 
@@ -42,13 +43,13 @@ class Frontier(
                     if (budget <= 0) return
                 }
             }
-            for (v in f.boolVars) {
+            f.forEachVariable(onBool = { v ->
                 for (nf in state.projection.boolOccurrences[v]) {
                     if (nf == fid) continue
                     budget = addNeighbourMoves(state, sink, nf, budget)
                     if (budget <= 0) return
                 }
-            }
+            })
         }
     }
 
@@ -56,24 +57,21 @@ class Frontier(
         var b = budget
         val nfac = state.problem.factors[nf]
         for (u in nfac.intVars) {
-            if (b <= 0) return b
             val cur = state.assignment.intValue(u)
             val d = state.rootDomains[u]
             if (cur < d.max) {
                 sink.addChannelingIntSet(state, u, d.higher(cur))
-                b--
+                if (--b == 0) return 0
             }
-            if (b <= 0) return b
             if (cur > d.min) {
                 sink.addChannelingIntSet(state, u, d.lower(cur))
-                b--
+                if (--b == 0) return 0
             }
         }
-        for (u in nfac.boolVars) {
-            if (b <= 0) return b
+        nfac.forEachVariable(onBool = { u ->
             sink.addChannelingBoolFlip(state, u)
-            b--
-        }
+            if (--b == 0) return 0
+        })
         return b
     }
 
