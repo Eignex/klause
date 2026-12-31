@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.factor.forEachVariable
 import com.eignex.klause.localsearch.LocalSearchOccurrences
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.propagation.BakedProblem
@@ -228,10 +229,9 @@ internal fun DestroyRequest.expandCluster(seed: () -> Int): FreedVars {
     }
     val initialSeed = seed()
     val k = freedCount()
-    val remaining = IntArray(total)
-    for (v in remaining.indices) {
+    val remaining = IntArray(total) { v ->
         if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-        remaining[v] = v
+        v
     }
     var left = total
     val queued = BooleanArray(total)
@@ -272,15 +272,16 @@ internal fun DestroyRequest.expandCluster(seed: () -> Int): FreedVars {
             if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
             if (visitedFactors[fid]) continue
             visitedFactors[fid] = true
-            val factor = problem.factors[fid]
-            for (b in factor.boolVars) {
-                if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-                enqueue(b)
-            }
-            for (i in factor.intVars) {
-                if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-                enqueue(boolCount + i)
-            }
+            problem.factors[fid].forEachVariable(
+                onBool = {
+                    if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
+                    enqueue(it)
+                },
+                onInt = {
+                    if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
+                    enqueue(boolCount + it)
+                },
+            )
         }
     }
     val bools = IntArray(freedBools)
@@ -289,9 +290,8 @@ internal fun DestroyRequest.expandCluster(seed: () -> Int): FreedVars {
     var i = 0
     for (v in freed.indices) {
         if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
-        if (freed[v]) {
-            if (v < boolCount) bools[b++] = v else ints[i++] = v - boolCount
-        }
+        if (!freed[v]) continue
+        if (v < boolCount) bools[b++] = v else ints[i++] = v - boolCount
     }
     return if (cancellation()) FreedVars.NONE else FreedVars(bools, ints)
 }
