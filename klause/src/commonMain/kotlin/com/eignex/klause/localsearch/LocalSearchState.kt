@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.ALL_DIFFERENT_REPAIR_TARGETS
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
@@ -238,12 +239,16 @@ class LocalSearchState private constructor(
     internal val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
     internal val moveIntSeeds = IntArrayList(2)
     internal val moveBoolSeeds = IntArrayList(2)
+    internal val duplicateValues = LongArrayList()
+    private val repairTargets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, rng)
     internal var definitionTraversal: DefinitionTraversal? = null
     internal var extremumEvaluation: ExtremumEvaluation? = null
     internal var definitionValues: DefinitionValues? = null
     internal var moveActive = false
     internal var repairInitializing = false
     internal var trackedMoveStarted = false
+
+    internal fun distinctRepairTargets(): ValueSample = repairTargets.apply { clear() }
 
     internal fun scoringPick(cancellation: ExecutionControl, pick: () -> Move?): Move? =
         probe.scoringPick(cancellation, pick)
