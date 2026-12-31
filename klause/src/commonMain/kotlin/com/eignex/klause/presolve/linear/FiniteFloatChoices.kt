@@ -339,7 +339,7 @@ private class FiniteFloatChoices(
     private fun upgradeProduct(factor: Product): Product {
         if (relaxesFeasibility) {
             val first = integerFloatSources[factor.a]
-            val integer = first ?: integerFloatSources[factor.b]
+            val integer = first ?: if (factor.quotientTolerance) null else integerFloatSources[factor.b]
             if (integer != null) {
                 val real = if (first != null) factor.b else factor.a
                 return Product.mixed(integer, real, factor.result)
@@ -351,11 +351,11 @@ private class FiniteFloatChoices(
         val values = if (selectA) aValues else bValues ?: return factor
         val selected = if (selectA) factor.a else factor.b
         val cached = productChoices[selected]
-        if (cached != null) return Product.real(factor.a, factor.b, factor.result, cached)
+        if (cached != null) return Product.real(factor.a, factor.b, factor.result, cached, factor.quotientTolerance)
         checkBudget(values.size.toLong())
         val created = ProductChoices.fromSortedDistinct(selected, values)
         productChoices[selected] = created
-        return Product.real(factor.a, factor.b, factor.result, created)
+        return Product.real(factor.a, factor.b, factor.result, created, factor.quotientTolerance)
     }
 
     private fun canonicalDouble(value: Double): Double = if (value == 0.0) 0.0 else value

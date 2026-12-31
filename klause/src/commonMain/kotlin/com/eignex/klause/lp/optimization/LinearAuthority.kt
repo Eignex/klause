@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.evidence.SourceDerivation
@@ -12,7 +13,6 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SparseSourceLpPolicy
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpSolvePhase

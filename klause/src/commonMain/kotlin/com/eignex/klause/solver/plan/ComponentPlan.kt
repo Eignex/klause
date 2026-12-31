@@ -37,6 +37,7 @@ import com.eignex.klause.theory.requestEncoders
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.encodingPreparationScope
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.CompactIntList
 import com.eignex.util.collections.IntArrayList
 
 /** Ownership of an integer column selected once before a search begins. */
@@ -100,7 +101,7 @@ class ComponentPlan internal constructor(
     }
 
     internal val encodedFactorIndices: List<Int>
-        get() = encodingFactors?.let { mask -> ComponentIndices.select(mask.size) { mask[it] } }.orEmpty()
+        get() = encodingFactors?.let { mask -> CompactIntList.select(mask.size) { mask[it] } }.orEmpty()
 
     /** Source integer ids requiring finite domains. */
     val cpIntVars: IntArray get() = intOwners.indices.filter { intOwners[it] == IntVariableOwner.CP }.toIntArray()
@@ -110,11 +111,11 @@ class ComponentPlan internal constructor(
         intOwners[it] == IntVariableOwner.THEORY
     }.toIntArray()
 
-    internal val cpIntIndices: ComponentIndices
-        get() = ComponentIndices.select(intOwners.size) { intOwners[it] == IntVariableOwner.CP }
+    internal val cpIntIndices: CompactIntList
+        get() = CompactIntList.select(intOwners.size) { intOwners[it] == IntVariableOwner.CP }
 
-    internal val theoryIntIndices: ComponentIndices
-        get() = ComponentIndices.select(intOwners.size) { intOwners[it] == IntVariableOwner.THEORY }
+    internal val theoryIntIndices: CompactIntList
+        get() = CompactIntList.select(intOwners.size) { intOwners[it] == IntVariableOwner.THEORY }
 
     /** Whether the composition has finite-domain state. */
     val hasCpComponent: Boolean get() = intOwners.any { it == IntVariableOwner.CP } ||
@@ -177,7 +178,7 @@ class ComponentPlan internal constructor(
         }
         val boolMap = IntArray(spec.numBoolVars) { it }
         val mapping = VarRemap(boolMap, sourceToCp)
-        val factorIds = ComponentIndices.select(source.numFactors) { factorOwner(it) == FactorOwner.CP }
+        val factorIds = CompactIntList.select(source.numFactors) { factorOwner(it) == FactorOwner.CP }
         val factors = factorIds.map { factor ->
             if (cancellation()) return null
             val sourceFactor = spec.factors[factor]
@@ -227,7 +228,7 @@ class ComponentPlan internal constructor(
         return spec.withFactors(spec.factorsAt(kept), spec.impliedMaskAt(kept))
     }
 
-    private fun selectedTheoryFactorIndices(): List<Int> = ComponentIndices.select(source.numFactors) {
+    private fun selectedTheoryFactorIndices(): List<Int> = CompactIntList.select(source.numFactors) {
         factorEncoded(it) || (theoryPipeline != ProblemPipeline.FINITE_CP &&
             installedTarget != EncodingTarget.DIFFERENCE &&
             factorOwner(it) == FactorOwner.SHARED)

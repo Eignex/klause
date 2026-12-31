@@ -2,7 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.util.PagedByteColumn
+import com.eignex.util.collections.PagedByteColumn
 
 internal class NativeBaseWatchPositions private constructor(
     factorCount: Int,

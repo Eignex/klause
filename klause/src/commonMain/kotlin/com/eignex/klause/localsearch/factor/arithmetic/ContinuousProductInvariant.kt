@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 internal class ContinuousProductInvariant(
@@ -17,9 +18,14 @@ internal class ContinuousProductInvariant(
 
     private fun score(state: LocalSearchState, changed: Int, value: Double, flipped: Int): Int {
         fun read(id: Int): Double = if (id == changed) value else state.assignment.realValue(id)
-        val product = numericalEqualityDegree(
-            read(a) * read(b), read(result), state.violationSoftCap, state.realSolveTolerance,
-        )
+        val left = read(a)
+        val right = read(b)
+        val output = read(result)
+        val product = if (factor.quotientTolerance && left != 0.0 && abs(left) < 1.0) {
+            numericalEqualityDegree(output / left, right, state.violationSoftCap, state.realSolveTolerance)
+        } else {
+            numericalEqualityDegree(left * right, output, state.violationSoftCap, state.realSolveTolerance)
+        }
         val choices = factor.finiteChoices ?: return product
         val operand = read(choices.operand)
         val selectedValue = choices.nearest(operand)

@@ -624,59 +624,15 @@ class SearchRun internal constructor(
         if (!session.owesPropagation && session.isFalseLiteral(literal)) return null
         if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
         branchObserver?.onAttemptBoolean(literal, session)
-        when (val result = session.pushBooleanAlternative(literal)) {
-            ComponentResult.Consistent -> {
-                if (!session.lastPushCreatedLevel()) return null
-                if (!session.executionControls.recordBooleanDecision(literal)) return TrailAdvance.Budget
-                decisions++
-                decisionsSinceRestart++
+        return finishDecision(
+            frame, index, level, session.pushBooleanAlternative(literal),
+            record = { session.executionControls.recordBooleanDecision(literal) },
+            commit = {
                 observer.onCommitBoolean(literal, session.decisionLevel)
-                if (!consumeBooleanDecision(literal)) {
-                    session.markDecisionBudgetExhausted()
-                    return TrailAdvance.Budget
-                }
-                frame.markCompleted(index)
-                return TrailAdvance.Expanded
-            }
-
-            ComponentResult.Indeterminate -> {
-                val interrupted = session.cancelled()
-                session.popTo(level)
-                if (interrupted) {
-                    // Retraction restores the completed parent; the unrefuted alternative must be retried.
-                    pendingAdvance = true
-                    pendingCancellation = true
-                    retryingAssertion = true
-                    return TrailAdvance.Cancelled
-                }
-                rememberIndeterminate()
-            }
-
-            is ComponentResult.Conflict -> {
-                if (session.consumeCancellationPollRequest() && session.cancelled()) {
-                    return cancelAssertion(level)
-                }
-                val resolution = if (session.hasNativeConflictResolver) {
-                    null
-                } else {
-                    session.explainedConflict(result.explanation)
-                }
-                if (resolution == null && session.consumeCancellationPollRequest() && session.cancelled()) {
-                    return cancelAssertion(level)
-                }
-                observer.onConflictBoolean(literal)
-                val outcome = applyExplainedResolution(resolution)
-                if (outcome == LearnedOutcome.RESUMED) return TrailAdvance.Expanded
-                if (session.decisionLevel < level) return TrailAdvance.Exhausted
-                // Only an unapplied learned conflict leaves the original conflict for chronological resolvers.
-                val unapplied = outcome == LearnedOutcome.UNAPPLIED
-                if (unapplied) retainExplanation(result.explanation)
-                session.popTo(level)
-                if (unapplied && resolveConflict()) return TrailAdvance.Expanded
-                frame.markCompleted(index)
-            }
-        }
-        return null
+                consumeBooleanDecision(literal)
+            },
+            onConflict = { observer.onConflictBoolean(literal) },
+        )
     }
 
     private fun enterDecision(
@@ -692,14 +648,33 @@ class SearchRun internal constructor(
         }
         if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
         branchObserver?.onAttempt(decision, session)
-        when (val result = session.pushAlternative(decision)) {
+        return finishDecision(
+            frame, index, level, session.pushAlternative(decision),
+            record = { session.executionControls.recordDecision(decision) },
+            commit = {
+                observer.onCommit(decision, session.decisionLevel)
+                consumeDecision(decision)
+            },
+            onConflict = { observer.onConflict(decision) },
+        )
+    }
+
+    private inline fun finishDecision(
+        frame: TrailedFrontier.Frame,
+        index: Int,
+        level: Int,
+        result: ComponentResult,
+        record: () -> Boolean,
+        commit: () -> Boolean,
+        onConflict: () -> Unit,
+    ): TrailAdvance? {
+        when (result) {
             ComponentResult.Consistent -> {
                 if (!session.lastPushCreatedLevel()) return null
-                if (!session.executionControls.recordDecision(decision)) return TrailAdvance.Budget
+                if (!record()) return TrailAdvance.Budget
                 decisions++
                 decisionsSinceRestart++
-                observer.onCommit(decision, session.decisionLevel)
-                if (!consumeDecision(decision)) {
+                if (!commit()) {
                     session.markDecisionBudgetExhausted()
                     return TrailAdvance.Budget
                 }
@@ -708,15 +683,8 @@ class SearchRun internal constructor(
             }
 
             ComponentResult.Indeterminate -> {
-                val interrupted = session.cancelled()
+                if (session.cancelled()) return cancelAssertion(level)
                 session.popTo(level)
-                if (interrupted) {
-                    // Retraction restores the completed parent; the unrefuted alternative must be retried.
-                    pendingAdvance = true
-                    pendingCancellation = true
-                    retryingAssertion = true
-                    return TrailAdvance.Cancelled
-                }
                 rememberIndeterminate()
             }
 
@@ -734,7 +702,7 @@ class SearchRun internal constructor(
                 if (resolution == null && session.consumeCancellationPollRequest() && session.cancelled()) {
                     return cancelAssertion(level)
                 }
-                observer.onConflict(decision)
+                onConflict()
                 val outcome = applyExplainedResolution(resolution)
                 if (outcome == LearnedOutcome.RESUMED) return TrailAdvance.Expanded
                 if (session.decisionLevel < level) return TrailAdvance.Exhausted

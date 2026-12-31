@@ -167,7 +167,9 @@ internal fun capturedRealAcceptance(source: Problem, cancellation: ExecutionCont
 // admits a value within the slack of a member, measured as a declaration bound.
 // Absolute value, minimum and maximum, selection over variables, an integer times a real, a real product and a
 // power state `r = f(x)` and read the slack as the row `r - f(x) = 0`: the residual `abs(r - f(x))` must stay
-// within `max(absolute, relative * (abs(r) + abs(f(x))))`. Selection from constants reads it as the row `r = c`.
+// within `max(absolute, relative * (abs(r) + abs(f(x))))`. A division posted as the product `b * t = a` scales its
+// absolute slack by `min(1, abs(b))` so that tiny divisors keep the quotient `t` within tolerance. Selection from
+// constants reads it as the row `r = c`.
 // A product whose operand has finite choices selects one member: the operand lies within the slack of that member
 // `v` and `r - v * y = 0` holds within the slack, where choice guards name the selected member. A real
 // disequality holds exactly. A disjunction that states more than one equality, and any other relation, has no

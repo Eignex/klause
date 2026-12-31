@@ -2,8 +2,8 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 
 // Blocked-clause elimination over the pure-SAT part of the model. A clause `C` is blocked on its literal `ℓ`

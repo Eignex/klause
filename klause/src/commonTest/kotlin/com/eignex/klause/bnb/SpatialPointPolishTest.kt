@@ -150,4 +150,26 @@ class SpatialPointPolishTest {
         polish.polish(doubleArrayOf(0.5, 1.5, 0.75), counting)
         assertTrue(polls > 0)
     }
+
+    @Test
+    fun `polishes a tiny divisor quotient to unity instead of drifting down the objective`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                column(BnbColumnKind.REAL, -5.0, -1e-6),
+                column(BnbColumnKind.REAL, -20.0, 20.0),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(
+                SpatialOpNode(
+                    0, NonlinearOperator.Product, intArrayOf(0, 1), 0, readsSlack = true, quotientDivisorArg = 0,
+                ),
+            ),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val polish = SpatialPointPolish(graph, 1e-7, BnbTuning.DEFAULT)
+
+        val point = assertNotNull(polish.polish(doubleArrayOf(-1e-6, 0.889), ExecutionControl.Never))
+
+        assertEquals(1.0, point[1], 1e-12)
+    }
 }

@@ -1,0 +1,487 @@
+name	format	category	expected	model	data	tags	license
+# dimacs-core	Curated small DIMACS CNF (SAT + UNSAT)
+php4	DIMACS	UNSAT	Unsat	dimacs/php4.cnf			SATLIB-style (public benchmarks)
+php3	DIMACS	UNSAT	Unsat	dimacs/php3.cnf			SATLIB-style (public benchmarks)
+implication-chain	DIMACS	SAT	Sat	dimacs/implication-chain.cnf			SATLIB-style (public benchmarks)
+bipartite-2col	DIMACS	SAT	Sat	dimacs/bipartite-2col.cnf			SATLIB-style (public benchmarks)
+random3sat-20-80	DIMACS	SAT	Sat	dimacs/random3sat-20-80.cnf			SATLIB-style (public benchmarks)
+random3sat-50-200	DIMACS	SAT	Sat	dimacs/random3sat-50-200.cnf			SATLIB-style (public benchmarks)
+# wcnf-core	Curated DIMACS WCNF (MaxSAT)
+conditional-cost	WCNF	OPTIMIZATION	1	conditional-symmetry/conditional-cost.wcnf			internal
+maxsat-tiny	WCNF	OPTIMIZATION	1	dimacs/maxsat-tiny.wcnf			internal
+cover-dominated	WCNF	OPTIMIZATION	1	dimacs/cover-dominated.wcnf			internal
+cover-tied	WCNF	OPTIMIZATION	1	dimacs/cover-tied.wcnf			internal
+cover-other-reader	WCNF	OPTIMIZATION	1	dimacs/cover-other-reader.wcnf			internal
+weighted-penalty-complements	WCNF	OPTIMIZATION	5	dimacs/weighted-penalty-complements.wcnf			internal
+signed-cost-symmetry	WCNF	OPTIMIZATION	2	cost-symmetry/signed-cost.wcnf			Apache-2.0
+# opb-core	Curated pseudo-Boolean OPB
+setcover-tiny	OPB	PACKING	Sat	opb/setcover-tiny.opb			internal
+pb-cardinality	OPB	SAT	Sat	opb/pb-cardinality.opb			internal
+sporttournament06	OPB	OPTIMIZATION	-6	opb/sporttournament06.opb			PB Competition (academic benchmarks)
+queens4-soft	OPB	OPTIMIZATION	0	opb/queens4-soft.wbo			PB Competition (academic benchmarks)
+# schema-core	klause JSON schema instances
+campaign	JSON_SCHEMA	ASSIGNMENT	Sat	schema/campaign.json			internal
+roster	JSON_SCHEMA	ASSIGNMENT	Sat	schema/roster.json			internal
+# smtlib-core	Curated quantifier-free SMT-LIB instances
+lia-basic	SMTLIB	CSP	Sat	smtlib/lia-basic.smt2			internal
+lia-opt	SMTLIB	OPTIMIZATION	7	smtlib/lia-opt.smt2			internal
+lia-big-min	SMTLIB	OPTIMIZATION	Sat	smtlib/lia-big-min.smt2			internal
+lia-big-max	SMTLIB	OPTIMIZATION	Sat	smtlib/lia-big-max.smt2			internal
+lia-adjacent-min	SMTLIB	OPTIMIZATION	Sat	smtlib/lia-adjacent-min.smt2			internal
+lia-adjacent-max	SMTLIB	OPTIMIZATION	Sat	smtlib/lia-adjacent-max.smt2			internal
+lira-rational-min	SMTLIB	OPTIMIZATION	Sat	smtlib/lira-rational-min.smt2			internal
+lira-rational-max	SMTLIB	OPTIMIZATION	Sat	smtlib/lira-rational-max.smt2			internal
+lira-wide-rational	SMTLIB	CSP	Sat	smtlib/lira-wide-rational.smt2			internal
+lira-strict-chain	SMTLIB	CSP	Sat	smtlib/lira-strict-chain.smt2			Apache-2.0
+lia-unbounded	SMTLIB	OPTIMIZATION	Sat	smtlib/lia-unbounded.smt2			internal
+lia-parity-unsat	SMTLIB	CSP	Unsat	smtlib/lia-parity-unsat.smt2			internal
+lia-unsat	SMTLIB	UNSAT	Unsat	smtlib/lia-unsat.smt2			internal
+lia-disjunction	SMTLIB	CSP	Sat	smtlib/lia-disjunction.smt2			internal
+lia-tableau-guarded	SMTLIB	CSP	Sat	smtlib/lia-tableau-guarded.smt2			internal
+lia-tableau-open-conflict	SMTLIB	UNSAT	Unsat	smtlib/lia-tableau-open-conflict.smt2			internal
+lira-tableau-strict	SMTLIB	CSP	Sat	smtlib/lira-tableau-strict.smt2			internal
+lra-rational	SMTLIB	CSP	Sat	smtlib/lra-rational.smt2			internal
+lira-scoped-near-parallel	SMTLIB	CSP	Sat	smtlib/lira-scoped-near-parallel.smt2			internal
+lra-scoped-near-parallel	SMTLIB	CSP	Sat	smtlib/lra-scoped-near-parallel.smt2			internal
+lra-scoped-near-parallel-unsat	SMTLIB	UNSAT	Unsat	smtlib/lra-scoped-near-parallel-unsat.smt2			internal
+lia-wide-span	SMTLIB	CSP	Sat	smtlib/lia-wide-span.smt2			internal
+idl-relative-cycle	SMTLIB	CSP	Sat	smtlib/idl-relative-cycle.smt2			internal
+idl-relative-wheel	SMTLIB	UNSAT	Unsat	smtlib/idl-relative-wheel.smt2			internal
+idl-relative-min	SMTLIB	OPTIMIZATION	3	smtlib/idl-relative-min.smt2			internal
+packet-array	SMTLIB	CSP	Sat	smtlib/packet-array.smt2			Apache-2.0
+wide-array-function	SMTLIB	CSP	Sat	smtlib/wide-array-function.smt2			Apache-2.0
+euclidean-negative	SMTLIB	CSP	Sat	smtlib/euclidean-negative.smt2			Apache-2.0
+mixed-floor	SMTLIB	CSP	Sat	smtlib/mixed-floor.smt2			Apache-2.0
+zero-division	SMTLIB	CSP	Sat	smtlib/zero-division.smt2			Apache-2.0
+wide-divisibility	SMTLIB	CSP	Sat	smtlib/wide-divisibility.smt2			Apache-2.0
+integer-powers	SMTLIB	CSP	Sat	smtlib/integer-powers.smt2			Apache-2.0
+real-function-congruence	SMTLIB	UNSAT	Unsat	smtlib/real-function-congruence.smt2			Apache-2.0
+datatype-cycle	SMTLIB	UNSAT	Unsat	smtlib/datatype-cycle.smt2			Apache-2.0
+euclidean-conflict	SMTLIB	UNSAT	Unsat	smtlib/euclidean-conflict.smt2			Apache-2.0
+# xcsp3-core	Curated XCSP3 integer CSP/COP instances
+magic-series-tiny	XCSP3	CSP	Sat	xcsp3/magic-series-tiny.xml			internal
+sum-opt-tiny	XCSP3	OPTIMIZATION	Unknown	xcsp3/sum-opt-tiny.xml			internal
+pair-cover-costs	XCSP3	OPTIMIZATION	Unknown	xcsp3/pair-cover-costs.xml			internal
+pair-cover-alias-costs	XCSP3	OPTIMIZATION	Unknown	xcsp3/pair-cover-alias-costs.xml			internal
+pair-cover-alias-replaced	XCSP3	OPTIMIZATION	Unknown	xcsp3/pair-cover-alias-replaced.xml			internal
+evidence-latin4	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/latin4.xml			internal
+equality-cost-symmetry	XCSP3	OPTIMIZATION	90	cost-symmetry/equality-cost.xml			Apache-2.0
+evidence-linear-exchange	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-exchange.xml			internal
+evidence-linear-three-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-three-cycle.xml			internal
+evidence-linear-four-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-four-cycle.xml			internal
+evidence-linear-knapsack	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-knapsack.xml			internal
+evidence-linear-transport	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-transport.xml			internal
+evidence-linear-kernel-weighted	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-kernel-weighted.xml			internal
+evidence-linear-kernel-ring33	XCSP3	OPTIMIZATION	Unknown	finite-repair-evidence/linear-kernel-ring33.xml			internal
+magic-square-3	XCSP3	CSP	Sat	xcsp3/magic-square-3.xml			internal
+graph-coloring-tiny	XCSP3	CSP	Sat	xcsp3/graph-coloring-tiny.xml			internal
+coupled-cost-k4	XCSP3	OPTIMIZATION	136	coupled-cost/k4.xml			internal
+assignment-exchange	XCSP3	OPTIMIZATION	Unknown	finite-repair/assignment-exchange.xml			internal
+resource-exchange	XCSP3	OPTIMIZATION	Unknown	finite-repair/resource-exchange.xml			internal
+placement-exchange	XCSP3	OPTIMIZATION	Unknown	finite-repair/placement-exchange.xml			internal
+assignment-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair/assignment-cycle.xml			internal
+resource-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair/resource-cycle.xml			internal
+placement-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair/placement-cycle.xml			internal
+assignment-four-cycle	XCSP3	OPTIMIZATION	Unknown	finite-repair/assignment-four-cycle.xml			internal
+assignment-unused	XCSP3	OPTIMIZATION	Unknown	finite-repair/assignment-unused.xml			internal
+overlap-tables-unsat	XCSP3	CSP	Unsat	extensional-overlap/overlap-tables-unsat.xml			internal
+overlap-mdd-unsat	XCSP3	CSP	Unsat	extensional-overlap/overlap-mdd-unsat.xml			internal
+overlap-mdd-sat	XCSP3	CSP	Sat	extensional-overlap/overlap-mdd-sat.xml			internal
+cyclic-mod3-unsat	XCSP3	OPTIMIZATION	Unsat	extensional-overlap/cyclic-mod3-unsat.xml			Apache-2.0
+cyclic-mod3-sat	XCSP3	OPTIMIZATION	4	extensional-overlap/cyclic-mod3-sat.xml			Apache-2.0
+table-substitution-interior	XCSP3	OPTIMIZATION	35	table-substitution/interior.xml			Apache-2.0
+table-substitution-hole	XCSP3	OPTIMIZATION	36	table-substitution/hole.xml			Apache-2.0
+table-substitution-outside-reader	XCSP3	OPTIMIZATION	35	table-substitution/outside-reader.xml			Apache-2.0
+golomb-6-17	XCSP3	CSP	Sat	xcsp3/golomb-6-17.xml		all-different	Apache-2.0
+# mps-core	Curated MPS (MIP) integer + bounded-float instances
+blend-tiny	MPS	OPTIMIZATION	9	mps/blend-tiny.mps			internal
+feasible-tiny	MPS	CSP	Sat	mps/feasible-tiny.mps			internal
+float-tiny	MPS	CSP	Sat	mps/float-tiny.mps			internal
+infeasible-tiny	MPS	UNSAT	Unsat	mps/infeasible-tiny.mps			internal
+pure-real-min	MPS	OPTIMIZATION	Sat	mps/pure-real-min.mps			internal
+pure-real-max	MPS	OPTIMIZATION	Sat	mps/pure-real-max.mps			internal
+pure-real-unsat	MPS	UNSAT	Unsat	mps/pure-real-unsat.mps			internal
+pure-real-unbounded	MPS	OPTIMIZATION	Sat	mps/pure-real-unbounded.mps			internal
+open-real-min	MPS	OPTIMIZATION	Sat	mps/open-real-min.mps			internal
+open-real-max	MPS	OPTIMIZATION	Sat	mps/open-real-max.mps			internal
+open-rounded-objective	MPS	OPTIMIZATION	Sat	mps/open-rounded-objective.mps			internal
+open-rounded-sat	MPS	CSP	Sat	mps/open-rounded-sat.mps			internal
+# mzn-smoke	Mandatory MiniZinc smoke models (CI parity)
+argmax	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-argmax.mzn			internal
+bin_packing	MINIZINC	PACKING	Sat	klause-mzn-lib/test-models/klause-test-bin_packing.mzn			internal
+connected	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-connected.mzn			internal
+diffn_nonstrict_k	MINIZINC	PACKING	Sat	klause-mzn-lib/test-models/klause-test-diffn_nonstrict_k.mzn			internal
+graph_coloring	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-graph_coloring.mzn			internal
+latin_square	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-latin_square.mzn			internal
+magic_square	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-magic_square.mzn			internal
+queens	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-queens.mzn			internal
+send_more_money	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-send_more_money.mzn			internal
+sudoku	MINIZINC	CSP	Sat	klause-mzn-lib/test-models/klause-test-sudoku.mzn			internal
+zero_one_knapsack	MINIZINC	PACKING	Unknown	klause-mzn-lib/test-models/klause-test-zero_one_knapsack.mzn			internal
+# lp-component-split	Targeted separable and linked dense LP models
+mps-cover-2x3	MPS	OPTIMIZATION	4	lp-component-split/cover-2x3.mps			internal
+mps-cover-3x3	MPS	OPTIMIZATION	6	lp-component-split/cover-3x3.mps			internal
+mzn-dense-2x12	MINIZINC	OPTIMIZATION	1	lp-component-split/dense-2x12.mzn			internal
+mzn-dense-8x24	MINIZINC	OPTIMIZATION	1	lp-component-split/dense-8x24.mzn			internal
+mzn-linked-8x24	MINIZINC	OPTIMIZATION	1	lp-component-split/linked-8x24.mzn			internal
+mps-dense-2x12	MPS	CSP	Sat	lp-component-split/dense-2x12.mps			internal
+mps-dense-8x24	MPS	CSP	Sat	lp-component-split/dense-8x24.mps			internal
+# product-aliases	Repeated product roles and fixed-power chains
+square	MINIZINC	CSP	Sat	product-aliases/square.mzn			internal
+power-chain	MINIZINC	CSP	Sat	product-aliases/power-chain.mzn			internal
+result-aliases	MINIZINC	CSP	Sat	product-aliases/result-aliases.mzn			internal
+power-scopes	MINIZINC	CSP	Sat	product-aliases/power-scopes.mzn			internal
+# smtlib-qfnra-core-v1	Frozen polynomial real core
+algebraic/cubic-positive	SMTLIB	CSP	Sat	qfnra-v1/core/algebraic/cubic-positive.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+algebraic/irrational-positive-section	SMTLIB	CSP	Sat	qfnra-v1/core/algebraic/irrational-positive-section.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+algebraic/irrational-shared-embedding	SMTLIB	CSP	Unsat	qfnra-v1/core/algebraic/irrational-shared-embedding.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+algebraic/irrational-tower	SMTLIB	CSP	Sat	qfnra-v1/core/algebraic/irrational-tower.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+algebraic/quartic-no-real-root	SMTLIB	CSP	Unsat	qfnra-v1/core/algebraic/quartic-no-real-root.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/equivalence-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/boolean/equivalence-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/negated-equality	SMTLIB	CSP	Sat	qfnra-v1/core/boolean/negated-equality.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/nontrivial-boolean-alternative	SMTLIB	CSP	Sat	qfnra-v1/core/boolean/nontrivial-boolean-alternative.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/xor-sat	SMTLIB	CSP	Sat	qfnra-v1/core/boolean/xor-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+constants/constant-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/constants/constant-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+constants/zero-sat	SMTLIB	CSP	Sat	qfnra-v1/core/constants/zero-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/degree-drop	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/degree-drop.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/equal-degree-common-root	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/equal-degree-common-root.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/irrational-degree-drop	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/irrational-degree-drop.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/nonzero-leading-zero-discriminant	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/nonzero-leading-zero-discriminant.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/positive-dimensional-nullification	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/positive-dimensional-nullification.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/repeated-section	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/repeated-section.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/shared-section	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/shared-section.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/zero-specialization	SMTLIB	CSP	Sat	qfnra-v1/core/degeneracy/zero-specialization.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/zero-specialization-contradiction	SMTLIB	CSP	Unsat	qfnra-v1/core/degeneracy/zero-specialization-contradiction.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+exact/huge-decimal-sat	SMTLIB	CSP	Sat	qfnra-v1/core/exact/huge-decimal-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+exact/huge-decimal-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/exact/huge-decimal-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+exact/wide-exact-rational	SMTLIB	CSP	Sat	qfnra-v1/core/exact/wide-exact-rational.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+multivariate/elimination-contradiction	SMTLIB	CSP	Unsat	qfnra-v1/core/multivariate/elimination-contradiction.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+multivariate/lower-dimensional-intersection	SMTLIB	CSP	Sat	qfnra-v1/core/multivariate/lower-dimensional-intersection.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+multivariate/singular-repeated-curve	SMTLIB	CSP	Sat	qfnra-v1/core/multivariate/singular-repeated-curve.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict/irrational-boundary-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/strict/irrational-boundary-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict/strict-between-roots	SMTLIB	CSP	Sat	qfnra-v1/core/strict/strict-between-roots.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict/strict-root-contradiction	SMTLIB	CSP	Unsat	qfnra-v1/core/strict/strict-root-contradiction.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict/strict-shared-boundary	SMTLIB	CSP	Unsat	qfnra-v1/core/strict/strict-shared-boundary.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/assumption-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/syntax/assumption-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/chained-comparison-unsat	SMTLIB	CSP	Unsat	qfnra-v1/core/syntax/chained-comparison-unsat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/constant-division-sat	SMTLIB	CSP	Sat	qfnra-v1/core/syntax/constant-division-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/lexical-define-fun	SMTLIB	CSP	Sat	qfnra-v1/core/syntax/lexical-define-fun.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/parallel-let-sat	SMTLIB	CSP	Sat	qfnra-v1/core/syntax/parallel-let-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/power-sat	SMTLIB	CSP	Sat	qfnra-v1/core/syntax/power-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+syntax/real-ite-sat	SMTLIB	CSP	Sat	qfnra-v1/core/syntax/real-ite-sat.smt2		polynomial-real,qfnra-core-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-holdout-v1	Frozen polynomial real holdout
+boolean/branch-3-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/boolean/branch-3-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/branch-3-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/boolean/branch-3-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/branch-5-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/boolean/branch-5-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/branch-5-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/boolean/branch-5-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/branch-7-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/boolean/branch-7-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/branch-7-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/boolean/branch-7-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/intersection-3-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/circle/intersection-3-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/intersection-5-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/circle/intersection-5-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/intersection-7-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/circle/intersection-7-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/outside-3-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/circle/outside-3-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/outside-5-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/circle/outside-5-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+circle/outside-7-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/circle/outside-7-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-3-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/singular/nullified-3-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-3-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/singular/nullified-3-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-5-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/singular/nullified-5-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-5-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/singular/nullified-5-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-7-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/singular/nullified-7-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+singular/nullified-7-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/singular/nullified-7-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-3-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/tower/tower-3-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-3-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/tower/tower-3-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-5-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/tower/tower-5-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-5-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/tower/tower-5-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-7-sat	SMTLIB	CSP	Sat	qfnra-v1/holdout/tower/tower-7-sat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+tower/tower-7-unsat	SMTLIB	CSP	Unsat	qfnra-v1/holdout/tower/tower-7-unsat.smt2		polynomial-real,qfnra-holdout-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-extensions-v1	Explicit nonpolynomial, mixed-sort and session controls
+division/symbolic-divisor	SMTLIB	CSP	Unknown	qfnra-v1/extensions/division/symbolic-divisor.smt2		division-by-variable,qfnra-extensions-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+mixed/integer-real	SMTLIB	CSP	Unknown	qfnra-v1/extensions/mixed/integer-real.smt2		mixed-integer,qfnra-extensions-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+nonpolynomial/negative-power	SMTLIB	CSP	Unknown	qfnra-v1/extensions/nonpolynomial/negative-power.smt2		negative-power,qfnra-extensions-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+nonpolynomial/transcendental	SMTLIB	CSP	Unknown	qfnra-v1/extensions/nonpolynomial/transcendental.smt2		transcendental,qfnra-extensions-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+session/multiple-queries	SMTLIB	CSP	Unknown	qfnra-v1/extensions/session/multiple-queries.smt2		multiple-queries,qfnra-extensions-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-source-canonical-v1	Canonical negative constants in polynomial-real sources
+degeneracy/degree-drop	SMTLIB	CSP	Sat	qfnra-source-canonical-v1/degeneracy/degree-drop.smt2		polynomial-real,qfnra-source-canonical-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degeneracy/equal-degree-common-root	SMTLIB	CSP	Sat	qfnra-source-canonical-v1/degeneracy/equal-degree-common-root.smt2		polynomial-real,qfnra-source-canonical-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-partial-conflicts-v1	Partial numeric conflicts under Boolean guards
+early-1-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/early-1-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+early-1-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/early-1-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+early-2-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/early-2-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+early-2-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/early-2-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+early-4-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/early-4-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+early-4-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/early-4-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-1-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/late-1-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-1-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/late-1-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-2-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/late-2-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-2-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/late-2-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-4-sat	SMTLIB	CSP	Sat	qfnra-partial-conflicts-v1/late-4-sat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+late-4-unsat	SMTLIB	CSP	Unsat	qfnra-partial-conflicts-v1/late-4-unsat.smt2		polynomial-real,qfnra-partial-conflicts-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-coupled-v1	Coupled exact sections and connected conjunctions
+cycle-unsat	SMTLIB	CSP	Unsat	qfnra-coupled-v1/cycle-unsat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+cycle-sat	SMTLIB	CSP	Sat	qfnra-coupled-v1/cycle-sat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+cycle-alternative	SMTLIB	CSP	Sat	qfnra-coupled-v1/cycle-alternative.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+shifted-unsat	SMTLIB	CSP	Unsat	qfnra-coupled-v1/shifted-unsat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+shifted-sat	SMTLIB	CSP	Sat	qfnra-coupled-v1/shifted-sat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+shifted-alternative	SMTLIB	CSP	Sat	qfnra-coupled-v1/shifted-alternative.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+repeated-unsat	SMTLIB	CSP	Unsat	qfnra-coupled-v1/repeated-unsat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+repeated-sat	SMTLIB	CSP	Sat	qfnra-coupled-v1/repeated-sat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+repeated-alternative	SMTLIB	CSP	Sat	qfnra-coupled-v1/repeated-alternative.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict-cycle-unsat	SMTLIB	CSP	Unsat	qfnra-coupled-v1/strict-cycle-unsat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+weak-cycle-sat	SMTLIB	CSP	Sat	qfnra-coupled-v1/weak-cycle-sat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+uncovered-singular-sat	SMTLIB	CSP	Sat	qfnra-coupled-v1/uncovered-singular-sat.smt2		polynomial-real,qfnra-coupled-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-qfnra-prepared-support-v1	Frozen prepared coupled-support branches
+degree-2-pairs-1-sat	SMTLIB	CSP	Sat	qfnra-prepared-support-v1/degree-2-pairs-1-sat.smt2		polynomial-real,qfnra-prepared-support-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degree-8-pairs-1-sat	SMTLIB	CSP	Sat	qfnra-prepared-support-v1/degree-8-pairs-1-sat.smt2		polynomial-real,qfnra-prepared-support-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+strict-alternative	SMTLIB	CSP	Sat	qfnra-prepared-support-v1/strict-alternative.smt2		polynomial-real,qfnra-prepared-support-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-transcendental-linearization-v1	Transcendental linearization source controls
+algebraic-function-input	SMTLIB	CSP	Sat	transcendental-linearization-v1/algebraic-function-input.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+bounded-integer-gap	SMTLIB	CSP	Unsat	transcendental-linearization-v1/bounded-integer-gap.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+cosine-coupled-argument	SMTLIB	CSP	Unsat	transcendental-linearization-v1/cosine-coupled-argument.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+exp-inverse-witness	SMTLIB	CSP	Sat	transcendental-linearization-v1/exp-inverse-witness.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+exp-support	SMTLIB	CSP	Unsat	transcendental-linearization-v1/exp-support.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+inactive-log	SMTLIB	CSP	Sat	transcendental-linearization-v1/inactive-log.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+log-guard-support	SMTLIB	CSP	Unsat	transcendental-linearization-v1/log-guard-support.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+sine-cosine-witness	SMTLIB	CSP	Sat	transcendental-linearization-v1/sine-cosine-witness.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+sine-window-conflict	SMTLIB	CSP	Unsat	transcendental-linearization-v1/sine-window-conflict.smt2		transcendental,transcendental-linearization-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-transcendental-confirmation-v1	Transcendental confirmation sources
+algebraic-inverse-loop	SMTLIB	CSP	Sat	transcendental-confirmation-v1/algebraic-inverse-loop.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+complementary-phases	SMTLIB	CSP	Unsat	transcendental-confirmation-v1/complementary-phases.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+guarded-mixture-conflict	SMTLIB	CSP	Unsat	transcendental-confirmation-v1/guarded-mixture-conflict.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+integer-exponential-gap	SMTLIB	CSP	Unsat	transcendental-confirmation-v1/integer-exponential-gap.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+integer-log-sum	SMTLIB	CSP	Sat	transcendental-confirmation-v1/integer-log-sum.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+inverse-loop-gap	SMTLIB	CSP	Unsat	transcendental-confirmation-v1/inverse-loop-gap.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+selected-temperature	SMTLIB	CSP	Sat	transcendental-confirmation-v1/selected-temperature.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+shifted-oscillator	SMTLIB	CSP	Sat	transcendental-confirmation-v1/shifted-oscillator.smt2		transcendental,transcendental-confirmation-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-nonlinear-integer-v1	Polynomial integer and mixed source regressions
+bounded-product-sat	SMTLIB	CSP	Sat	nonlinear-integer-v1/bounded-product-sat.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+bounded-product-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-v1/bounded-product-unsat.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+bounded-power-chain	SMTLIB	CSP	Sat	nonlinear-integer-v1/bounded-power-chain.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+product-divmod	SMTLIB	CSP	Sat	nonlinear-integer-v1/product-divmod.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+mixed-finite-product	SMTLIB	CSP	Sat	nonlinear-integer-v1/mixed-finite-product.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+mixed-product-power	SMTLIB	CSP	Sat	nonlinear-integer-v1/mixed-product-power.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean-product-conditional	SMTLIB	CSP	Sat	nonlinear-integer-v1/boolean-product-conditional.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+lexical-integer-helper	SMTLIB	CSP	Sat	nonlinear-integer-v1/lexical-integer-helper.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+wide-integer-square	SMTLIB	CSP	Sat	nonlinear-integer-v1/wide-integer-square.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+overflow-cancellation	SMTLIB	CSP	Sat	nonlinear-integer-v1/overflow-cancellation.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+open-integer-product	SMTLIB	CSP	Sat	nonlinear-integer-v1/open-integer-product.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+open-no-integer-root	SMTLIB	CSP	Unsat	nonlinear-integer-v1/open-no-integer-root.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+whole-real-refutation	SMTLIB	CSP	Unsat	nonlinear-integer-v1/whole-real-refutation.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+square-bound-sat	SMTLIB	CSP	Sat	nonlinear-integer-v1/square-bound-sat.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+square-bound-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-v1/square-bound-unsat.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+square-band-sat	SMTLIB	CSP	Sat	nonlinear-integer-v1/square-band-sat.smt2		nonlinear-integer	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-nonlinear-integer-cells-v1	Guarded univariate cells in integer completion
+powers/square-1	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/powers/square-1.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+powers/square-2	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/powers/square-2.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+powers/square-4	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/powers/square-4.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+powers/square-8	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/powers/square-8.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degree/power-4	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/degree/power-4.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degree/power-8	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/degree/power-8.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degree/power-16	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/degree/power-16.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+degree/power-17	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/degree/power-17.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+cubic/root-neighbor	SMTLIB	CSP	Sat	nonlinear-integer-cells-v1/cubic/root-neighbor.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+repeated/root-neighbor	SMTLIB	CSP	Sat	nonlinear-integer-cells-v1/repeated/root-neighbor.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+rational/positive-empty	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/rational/positive-empty.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+rational/negative-empty	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/rational/negative-empty.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+annulus/strict-empty	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/annulus/strict-empty.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+annulus/closed-neighbor	SMTLIB	CSP	Sat	nonlinear-integer-cells-v1/annulus/closed-neighbor.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+boolean/conditional-neighbor	SMTLIB	CSP	Sat	nonlinear-integer-cells-v1/boolean/conditional-neighbor.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+mixed/singular-empty	SMTLIB	CSP	Unsat	nonlinear-integer-cells-v1/mixed/singular-empty.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+wide/integer-neighbor	SMTLIB	CSP	Sat	nonlinear-integer-cells-v1/wide/integer-neighbor.smt2		nonlinear-integer,nonlinear-integer-cells-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-nonlinear-integer-residues-v1	Mandatory multivariate integer residue controls
+squares-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/squares-unsat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+unbounded-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/unbounded-unsat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+shared-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/shared-unsat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+rational-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/rational-unsat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+wide-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/wide-unsat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+squares-sat	SMTLIB	CSP	Sat	nonlinear-integer-residues-v1/squares-sat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+zero-divisors-sat	SMTLIB	CSP	Sat	nonlinear-integer-residues-v1/zero-divisors-sat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+guarded-sat	SMTLIB	CSP	Sat	nonlinear-integer-residues-v1/guarded-sat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+support-inconclusive	SMTLIB	CSP	Unsat	nonlinear-integer-residues-v1/support-inconclusive.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+real-sat	SMTLIB	CSP	Sat	nonlinear-integer-residues-v1/real-sat.smt2		nonlinear-integer,nonlinear-integer-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-nonlinear-integer-images-v1	Compositional integer residue image controls
+powers-seven	SMTLIB	CSP	Unsat	nonlinear-integer-images-v1/powers-seven.smt2		nonlinear-integer,nonlinear-integer-images-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+powers-three	SMTLIB	CSP	Sat	nonlinear-integer-images-v1/powers-three.smt2		nonlinear-integer,nonlinear-integer-images-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+powers-four	SMTLIB	CSP	Sat	nonlinear-integer-images-v1/powers-four.smt2		nonlinear-integer,nonlinear-integer-images-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-nonlinear-integer-boolean-residues-v1	Boolean integer residue consumption controls
+covered-unsat	SMTLIB	CSP	Unsat	nonlinear-integer-boolean-residues-v1/covered-unsat.smt2		nonlinear-integer,nonlinear-integer-boolean-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+negated-support-sat	SMTLIB	CSP	Sat	nonlinear-integer-boolean-residues-v1/negated-support-sat.smt2		nonlinear-integer,nonlinear-integer-boolean-residues-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+# divmod	Integer quotient and remainder source relations
+euclidean	SMTLIB	CSP	Sat	divmod/euclidean.smt2			internal
+euclidean-linear	SMTLIB	CSP	Sat	divmod/euclidean-linear.smt2			internal
+wide	SMTLIB	CSP	Sat	divmod/wide.smt2			internal
+joint-conflict	SMTLIB	UNSAT	Unsat	divmod/joint-conflict.smt2			internal
+truncating-xcsp3	XCSP3	CSP	Sat	divmod/truncating.xml			internal
+truncating-minizinc	MINIZINC	OPTIMIZATION	-7	klause-mzn-lib/test-models/klause-test-divmod.mzn			internal
+# abs-relations	Integer and real absolute value source relations
+magnitude	MINIZINC	CSP	Sat	abs-relations/magnitude.mzn			internal
+aliases	MINIZINC	CSP	Sat	abs-relations/aliases.mzn			internal
+scopes	MINIZINC	CSP	Sat	abs-relations/scopes.mzn			internal
+optional	MINIZINC	CSP	Sat	abs-relations/optional.mzn			internal
+real	MINIZINC	CSP	Sat	abs-relations/real.mzn			internal
+real-alias	MINIZINC	CSP	Sat	abs-relations/real-alias.mzn			internal
+distance	XCSP3	CSP	Sat	abs-relations/distance.xml			internal
+boolean-scopes	XCSP3	CSP	Sat	abs-relations/boolean-scopes.xml			internal
+# scheduling-completion	Long-horizon scheduling completion objectives
+unary-precedence	MINIZINC	SCHEDULING	1015000	scheduling-completion/unary-precedence.mzn			internal
+cumulative-completion	XCSP3	SCHEDULING	953000	scheduling-completion/cumulative-completion.xml			internal
+# continuous-arithmetic	Continuous product source and grid execution controls
+square	MINIZINC	OPTIMIZATION	1	continuous-arithmetic/square.mzn			internal
+product	MINIZINC	OPTIMIZATION	0	continuous-arithmetic/product.mzn			internal
+chain	MINIZINC	OPTIMIZATION	0	continuous-arithmetic/chain.mzn			internal
+power	MINIZINC	OPTIMIZATION	4	continuous-arithmetic/power.mzn			internal
+power-sat	MINIZINC	CSP	Sat	continuous-arithmetic/power-sat.mzn			internal
+# mps-linear-source-v1	Exact decimal MPS source and execution controls
+bounded-mixed-decimal	MPS	CSP	Sat	mps-linear-source-v1/bounded-mixed-decimal.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+indicator-shared-contradiction	MPS	CSP	Unsat	mps-linear-source-v1/indicator-shared-contradiction.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+indicator-disabled	MPS	CSP	Sat	mps-linear-source-v1/indicator-disabled.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+bounded-decimal-constant	MPS	CSP	Sat	mps-linear-source-v1/bounded-decimal-constant.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+continuous-decimal	MPS	CSP	Sat	mps-linear-source-v1/continuous-decimal.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+fixed-indicator-bound-closure	MPS	CSP	Sat	mps-linear-source-v1/fixed-indicator-bound-closure.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+wide-bounded-mixed	MPS	CSP	Sat	mps-linear-source-v1/wide-bounded-mixed.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+original-decimal-cancellation	MPS	CSP	Sat	mps-linear-source-v1/original-decimal-cancellation.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+zero-row-disabled	MPS	CSP	Sat	mps-linear-source-v1/zero-row-disabled.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+primal-point-min	MPS	CSP	Sat	mps-linear-source-v1/primal-point-min.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+primal-point-max	MPS	CSP	Sat	mps-linear-source-v1/primal-point-max.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+primal-point-wide	MPS	CSP	Sat	mps-linear-source-v1/primal-point-wide.mps		linear-source	Apache-2.0 (self-authored Eignex Klause fixtures)
+# lp-producer-v1	Producer LP input controls
+semi-continuous	LP	OPTIMIZATION	Sat	lp/semi-continuous.lp			MIT
+# mip-power-operands-v1	MIP power operand declarations
+lp-integer-exponent	LP	OPTIMIZATION	Sat	mip-power-operands-v1/integer-exponent.lp			Apache-2.0 (self-authored Eignex Klause fixtures)
+lp-integer-base	LP	OPTIMIZATION	1	mip-power-operands-v1/integer-base.lp			Apache-2.0 (self-authored Eignex Klause fixtures)
+mps-integer-exponent	MPS	OPTIMIZATION	Sat	mip-power-operands-v1/integer-exponent.mps			Apache-2.0 (self-authored Eignex Klause fixtures)
+mps-semiinteger-exponent	MPS	OPTIMIZATION	1	mip-power-operands-v1/semiinteger-exponent.mps			Apache-2.0 (self-authored Eignex Klause fixtures)
+# mip-decimal-power-v1	MIP power with a wide binary64 exponent
+lp-decimal-power	LP	OPTIMIZATION	Sat	mip-power-operands-v1/decimal-power.lp			Apache-2.0 (self-authored Eignex Klause fixtures)
+mps-decimal-power	MPS	OPTIMIZATION	Sat	mip-power-operands-v1/decimal-power.mps			Apache-2.0 (self-authored Eignex Klause fixtures)
+lp-bounded-base	LP	OPTIMIZATION	Sat	mip-power-operands-v1/bounded-base.lp			Apache-2.0 (self-authored Eignex Klause fixtures)
+mps-bounded-base	MPS	OPTIMIZATION	Sat	mip-power-operands-v1/bounded-base.mps			Apache-2.0 (self-authored Eignex Klause fixtures)
+# ampl-nl-complementarity-v1	AMPL NL complementarity controls
+upper	AMPL_NL	CSP	Sat	nl/complementarity/upper.nl			internal
+upper-only	AMPL_NL	CSP	Sat	nl/complementarity/upper-only.nl			internal
+fixed	AMPL_NL	CSP	Sat	nl/complementarity/fixed.nl			internal
+# ampl-nl-producer-v1	Producer AMPL NL input controls
+simple	AMPL_NL	OPTIMIZATION	Sat	nl/simple.nl			AMPL MP license
+unbounded	AMPL_NL	OPTIMIZATION	Sat	nl/unbounded.nl			AMPL MP license
+feasible	AMPL_NL	CSP	Sat	nl/feasible.nl			AMPL MP license
+infeasible	AMPL_NL	CSP	Unsat	nl/infeasible.nl			AMPL MP license
+numberof	AMPL_NL	CSP	Sat	nl/numberof.nl			AMPL MP license
+# source-ownership	Bounded mixed arithmetic beside finite source constraints
+mixed	MINIZINC	CSP	Sat	source-ownership/mixed.mzn			Apache-2.0
+mixed-global	MINIZINC	CSP	Sat	source-ownership/mixed-global.mzn			Apache-2.0
+# rewrite-structure-v1	Affine Table and Element representation controls
+affine-table	XCSP3	OPTIMIZATION	0	rewrite-structure-v1/affine-table.xml		presolve-structure	Apache-2.0
+element-cone	XCSP3	OPTIMIZATION	2	rewrite-structure-v1/element-cone.xml		presolve-structure	Apache-2.0
+# rewrite-structure-canonical-v1	Canonical XCSP3 Element rewrite control
+element-cone	XCSP3	OPTIMIZATION	2	rewrite-structure-canonical-v1/element-cone.xml		presolve-structure	Apache-2.0
+# exact-globals	Advertised MiniZinc global wrapper compositions
+bin-packing-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/0-0.dzn		internal
+bin-packing-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing.mzn	exact-globals/0-1.dzn		internal
+bin-packing-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/0-2.dzn		internal
+bin-packing-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/1-0.dzn		internal
+bin-packing-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing.mzn	exact-globals/1-1.dzn		internal
+bin-packing-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/1-2.dzn		internal
+bin-packing-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/2-0.dzn		internal
+bin-packing-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing.mzn	exact-globals/2-1.dzn		internal
+bin-packing-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing.mzn	exact-globals/2-2.dzn		internal
+bin-packing-capa-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/0-0.dzn		internal
+bin-packing-capa-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-capa.mzn	exact-globals/0-1.dzn		internal
+bin-packing-capa-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/0-2.dzn		internal
+bin-packing-capa-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/1-0.dzn		internal
+bin-packing-capa-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-capa.mzn	exact-globals/1-1.dzn		internal
+bin-packing-capa-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/1-2.dzn		internal
+bin-packing-capa-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/2-0.dzn		internal
+bin-packing-capa-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-capa.mzn	exact-globals/2-1.dzn		internal
+bin-packing-capa-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-capa.mzn	exact-globals/2-2.dzn		internal
+bin-packing-load-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/0-0.dzn		internal
+bin-packing-load-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-load.mzn	exact-globals/0-1.dzn		internal
+bin-packing-load-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/0-2.dzn		internal
+bin-packing-load-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/1-0.dzn		internal
+bin-packing-load-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-load.mzn	exact-globals/1-1.dzn		internal
+bin-packing-load-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/1-2.dzn		internal
+bin-packing-load-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/2-0.dzn		internal
+bin-packing-load-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/bin-packing-load.mzn	exact-globals/2-1.dzn		internal
+bin-packing-load-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/bin-packing-load.mzn	exact-globals/2-2.dzn		internal
+count-variable-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/0-0.dzn		internal
+count-variable-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/count-variable.mzn	exact-globals/0-1.dzn		internal
+count-variable-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/0-2.dzn		internal
+count-variable-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/1-0.dzn		internal
+count-variable-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/count-variable.mzn	exact-globals/1-1.dzn		internal
+count-variable-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/1-2.dzn		internal
+count-variable-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/2-0.dzn		internal
+count-variable-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/count-variable.mzn	exact-globals/2-1.dzn		internal
+count-variable-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/count-variable.mzn	exact-globals/2-2.dzn		internal
+circuit-offset-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/0-0.dzn		internal
+circuit-offset-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/circuit-offset.mzn	exact-globals/0-1.dzn		internal
+circuit-offset-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/0-2.dzn		internal
+circuit-offset-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/1-0.dzn		internal
+circuit-offset-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/circuit-offset.mzn	exact-globals/1-1.dzn		internal
+circuit-offset-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/1-2.dzn		internal
+circuit-offset-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/2-0.dzn		internal
+circuit-offset-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/circuit-offset.mzn	exact-globals/2-1.dzn		internal
+circuit-offset-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/circuit-offset.mzn	exact-globals/2-2.dzn		internal
+subcircuit-offset-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/0-0.dzn		internal
+subcircuit-offset-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/subcircuit-offset.mzn	exact-globals/0-1.dzn		internal
+subcircuit-offset-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/0-2.dzn		internal
+subcircuit-offset-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/1-0.dzn		internal
+subcircuit-offset-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/subcircuit-offset.mzn	exact-globals/1-1.dzn		internal
+subcircuit-offset-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/1-2.dzn		internal
+subcircuit-offset-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/2-0.dzn		internal
+subcircuit-offset-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/subcircuit-offset.mzn	exact-globals/2-1.dzn		internal
+subcircuit-offset-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/subcircuit-offset.mzn	exact-globals/2-2.dzn		internal
+symmetric-offset-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/0-0.dzn		internal
+symmetric-offset-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/symmetric-offset.mzn	exact-globals/0-1.dzn		internal
+symmetric-offset-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/0-2.dzn		internal
+symmetric-offset-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/1-0.dzn		internal
+symmetric-offset-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/symmetric-offset.mzn	exact-globals/1-1.dzn		internal
+symmetric-offset-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/1-2.dzn		internal
+symmetric-offset-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/2-0.dzn		internal
+symmetric-offset-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/symmetric-offset.mzn	exact-globals/2-1.dzn		internal
+symmetric-offset-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/symmetric-offset.mzn	exact-globals/2-2.dzn		internal
+inverse-offset-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/0-0.dzn		internal
+inverse-offset-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/inverse-offset.mzn	exact-globals/0-1.dzn		internal
+inverse-offset-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/0-2.dzn		internal
+inverse-offset-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/1-0.dzn		internal
+inverse-offset-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/inverse-offset.mzn	exact-globals/1-1.dzn		internal
+inverse-offset-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/1-2.dzn		internal
+inverse-offset-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/2-0.dzn		internal
+inverse-offset-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/inverse-offset.mzn	exact-globals/2-1.dzn		internal
+inverse-offset-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/inverse-offset.mzn	exact-globals/2-2.dzn		internal
+float-array-maximum-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/0-0.dzn		internal
+float-array-maximum-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-maximum.mzn	exact-globals/0-1.dzn		internal
+float-array-maximum-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/0-2.dzn		internal
+float-array-maximum-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/1-0.dzn		internal
+float-array-maximum-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-maximum.mzn	exact-globals/1-1.dzn		internal
+float-array-maximum-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/1-2.dzn		internal
+float-array-maximum-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/2-0.dzn		internal
+float-array-maximum-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-maximum.mzn	exact-globals/2-1.dzn		internal
+float-array-maximum-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-maximum.mzn	exact-globals/2-2.dzn		internal
+float-array-minimum-0-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/0-0.dzn		internal
+float-array-minimum-0-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-minimum.mzn	exact-globals/0-1.dzn		internal
+float-array-minimum-0-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/0-2.dzn		internal
+float-array-minimum-1-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/1-0.dzn		internal
+float-array-minimum-1-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-minimum.mzn	exact-globals/1-1.dzn		internal
+float-array-minimum-1-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/1-2.dzn		internal
+float-array-minimum-2-0	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/2-0.dzn		internal
+float-array-minimum-2-1	MINIZINC	OPTIMIZATION	Unsat	exact-globals/float-array-minimum.mzn	exact-globals/2-1.dzn		internal
+float-array-minimum-2-2	MINIZINC	OPTIMIZATION	1	exact-globals/float-array-minimum.mzn	exact-globals/2-2.dzn		internal
+# source-equalities-v1	Exact real, mixed and wide equality blocks
+real-dependent	SMTLIB	CSP	Sat	source-equalities-v1/real-dependent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+fractional-dependent	SMTLIB	CSP	Sat	source-equalities-v1/fractional-dependent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+mixed-dependent	SMTLIB	CSP	Sat	source-equalities-v1/mixed-dependent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+wide-dependent	SMTLIB	CSP	Sat	source-equalities-v1/wide-dependent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+polynomial-dependent	SMTLIB	CSP	Sat	source-equalities-v1/polynomial-dependent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+guarded-alternative	SMTLIB	CSP	Sat	source-equalities-v1/guarded-alternative.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+real-inconsistent	SMTLIB	CSP	Unsat	source-equalities-v1/real-inconsistent.smt2		source-equalities	Apache-2.0 (self-authored Eignex Klause fixtures)
+# integer-aggregate-v1	Thin primitive integer aggregate controls
+finite-gap	SMTLIB	CSP	Unsat	integer-aggregate-v1/finite-gap.smt2		integer-aggregate	Apache-2.0 (self-authored Eignex Klause fixtures)
+open-gap	SMTLIB	CSP	Unsat	integer-aggregate-v1/open-gap.smt2		integer-aggregate	Apache-2.0 (self-authored Eignex Klause fixtures)
+gcd-gap	SMTLIB	CSP	Unsat	integer-aggregate-v1/gcd-gap.smt2		integer-aggregate	Apache-2.0 (self-authored Eignex Klause fixtures)
+# smtlib-quadratic-proposals-v1	Quadratic active-row proposal source controls
+interior-1	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/interior-1.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+coupled-interior-2	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/coupled-interior-2.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+active-boundary-2	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/active-boundary-2.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+integer-interior-2	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/integer-interior-2.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+diagonal-16-rows-128	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/diagonal-16-rows-128.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+diagonal-32-rows-256	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/diagonal-32-rows-256.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+coupled-32-rows-256	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/coupled-32-rows-256.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)
+diagonal-64-rows-512	SMTLIB	OPTIMIZATION	0	quadratic-proposals-v1/diagonal-64-rows-512.smt2		quadratic-objective,quadratic-proposals-v1	Apache-2.0 (self-authored Eignex Klause fixtures)

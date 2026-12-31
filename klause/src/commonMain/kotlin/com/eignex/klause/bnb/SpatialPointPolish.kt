@@ -56,6 +56,7 @@ internal class SpatialPointPolish(
         for (op in graph.ops) {
             val result = op.result
             if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) continue
+            if (op.quotientDivisorArg >= 0) continue
             if (!movable[result] || graph.isNonlinearArgument[result] || graph.opsByColumn[result].size != 1) continue
             if (graph.rowsByColumn[result].isEmpty()) continue
             if ((graph.objective?.coefficients?.getOrNull(result) ?: 0.0) != 0.0) continue
@@ -185,7 +186,14 @@ internal class SpatialPointPolish(
                 }
             }
             if (expanded) system.mergeRepeatedColumns()
-            finish(system, target - sum)
+            val gap = target - sum
+            val reportedGap = if (row.quotientDivisorCol >= 0) {
+                val div = abs(point[row.quotientDivisorCol])
+                if (div > 0.0 && div < 1.0) gap / div else gap
+            } else {
+                gap
+            }
+            finish(system, gap, reportedGap)
         }
 
         private fun addProduct(system: LinearizedSystem, op: SpatialOpNode, weight: Double) {
@@ -195,7 +203,27 @@ internal class SpatialPointPolish(
             system.entry(right, weight * system.point[left])
         }
 
+        private fun addQuotientOperator(system: LinearizedSystem, op: SpatialOpNode): Boolean? {
+            val point = system.point
+            val divCol = op.quotientDivisorColumn
+            val div = point[divCol]
+            if (div == 0.0 || abs(div) >= 1.0) return null
+            val numCol = op.result
+            val quotCol = op.quotientResultColumn
+            val here = point[numCol] / div
+            val dNum = 1.0 / div
+            val dDiv = -here / div
+            if (!here.isFinite() || !dNum.isFinite() || !dDiv.isFinite()) return false
+            if (movable[numCol]) system.entry(numCol, dNum)
+            if (movable[divCol]) system.entry(divCol, dDiv)
+            if (movable[quotCol]) system.entry(quotCol, -1.0)
+            system.mergeRepeatedColumns()
+            finish(system, point[quotCol] - here)
+            return true
+        }
+
         private fun addOperator(system: LinearizedSystem, op: SpatialOpNode): Boolean {
+            if (op.isQuotientProduct) addQuotientOperator(system, op)?.let { return it }
             val point = system.point
             val arguments = DoubleArray(op.arguments.size) { point[op.arguments[it]] }
             fun value(): Double {
@@ -230,9 +258,9 @@ internal class SpatialPointPolish(
         }
 
         // Entries on a repeated column, such as both arguments of `max(x, x)`, are weighed apart in the norm.
-        private fun finish(system: LinearizedSystem, gap: Double) {
+        private fun finish(system: LinearizedSystem, gap: Double, reportedGap: Double = gap) {
             // A repaired start must also satisfy rows with no movable derivative, such as x^2 = -1 at zero.
-            largestGap = max(largestGap, abs(gap))
+            largestGap = max(largestGap, abs(reportedGap))
             val norm = system.rowNorm()
             // Without a movable column that weighs anything the row is for the caller's check to judge.
             if (norm == 0.0) system.dropRow() else system.closeRow(gap, norm)

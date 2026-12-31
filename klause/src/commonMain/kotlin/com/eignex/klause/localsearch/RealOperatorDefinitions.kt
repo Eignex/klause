@@ -12,11 +12,11 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.factor.arithmetic.FloatLinearInvariant
 import com.eignex.klause.localsearch.factor.arithmetic.proposeRealFunctionInverseTargets
 import com.eignex.klause.solution.Move
-import com.eignex.klause.util.heapInsert
-import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.heapInsert
+import com.eignex.util.collections.heapRemoveLeast
 import com.eignex.util.numbers.CompensatedDoubleSum
 import kotlin.math.abs
 import kotlin.math.pow
@@ -232,7 +232,12 @@ internal class RealOperatorDefinitions private constructor(
             Product.Kind.REAL -> {
                 val a = factor.a
                 val b = factor.b
-                if (a == b) {
+                if (factor.quotientTolerance && a != b) {
+                    val va = state.assignment.realValue(a)
+                    val vr = state.assignment.realValue(factor.result)
+                    offerReal(factor.result, targetValue * va)
+                    if (targetValue != 0.0) offerReal(a, vr / targetValue)
+                } else if (a == b) {
                     if (targetValue >= 0.0) {
                         val root = sqrt(targetValue)
                         offerReal(a, root)

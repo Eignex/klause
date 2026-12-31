@@ -72,8 +72,8 @@ class ComponentSignaturesTest {
             SolverInvocation.Dialect.MINIZINC,
         )
         val ref = ProblemRef("sig", Format.DIMACS, corpus("dimacs/php4.cnf"), Category.CSP, Expected.Unknown)
-        val (record, _) = SolveMetric.solve(
-            ResolvedProblem(ref, lazy { error("subprocess input stays lazy") }),
+        val record = SolveMetric.solve(
+            ResolvedProblem(ref),
             SolverInvocation.Settings(engine = "fixed"),
             Budget(1000),
             "time",

@@ -1,11 +1,11 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.util.SparseSlices
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.linalg.SparseSlices
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
@@ -17,8 +17,7 @@ internal class DualSimplexPhase(
     private val costPerturbation: SimplexCostPerturbation,
     private val control: SimplexSolveControl,
     private val observations: SimplexObservations,
-    private val operations: DualBasisOperations,
-    private val monitor: SimplexPhaseMonitor,
+    private val kernel: SimplexBasisKernel,
     private val pricing: LpPricingOptions,
     private val tolerance: Double = SIMPLEX_TOLERANCE,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
@@ -38,14 +37,14 @@ internal class DualSimplexPhase(
     private val columnEpochs = workspace.columnEpochs
     private val work = control.work
     private val cancellation = control.cancellation
-    private val progressTrace: SimplexProgressTrace? get() = monitor.trace
+    private val progressTrace: SimplexProgressTrace? get() = kernel.progressTrace
     private val recoveryViolationLimit = simplexRecoveryViolationLimit(feasibilityTolerance)
     private val theoryPivotFloor = theoryPivotMagnitudeFloor(tolerance)
     private val leavingPricing = DualLeavingPricing(
         basicVar, gamma, artificialBounds, observations, feasibilityTolerance, tuning.minIndexedLeavingRows,
     )
     private val reducedPricing = DualReducedCostPricing(
-        basis, workspace, costPerturbation, operations, observations, work, tolerance,
+        basis, workspace, costPerturbation, kernel, observations, work, tolerance,
     )
     private val harrisTolerance: Double get() = 0.5 * tolerance
     private val minimumDelta: Double get() = 0.01 * tolerance
@@ -77,8 +76,6 @@ internal class DualSimplexPhase(
         private set
     var termination: LpFloatTermination? = null
         private set
-
-    private inline fun <T> profiled(phase: SimplexProfilePhase, block: () -> T): T = monitor.profiled(phase, block)
 
     private fun stop(reason: LpFloatTermination, publishBound: Boolean = false): DualPhaseResult {
         termination = reason
@@ -133,7 +130,7 @@ internal class DualSimplexPhase(
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
         iterations@ while (control.iterationsRemain(progress)) {
-            monitor.checkpoint(progress)
+            kernel.checkpoint(progress)
             progress.dualEpochSteps++
             val iteration = progress.dualIterations++
             // Cooperative deadline, phased off the first iteration so a spent budget never starts.
@@ -150,27 +147,19 @@ internal class DualSimplexPhase(
             // β = B⁻¹ (b − Σ_{j nonbasic at upper} A_j·u_j)
             var refreshLeaving = !useCached || valueUpdates == 0
             if (!useCached) {
-                operations.basicValues(beta)
+                kernel.basicValues(beta)
                 valueUpdates = 0
                 valueDrift = 0.0
             }
             useCached = false
-            when (operations.refactorAtSafePoint()) {
-                null -> Unit
-
-                SimplexBasisRefactor.UNCHANGED -> {
-                    reducedPricing.clear()
-                    progress.dualIterations--
-                    continue
-                }
-
-                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
-
-                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
+            val valueRefactor = kernel.refactorAtQualitySafePoint()
+            if (valueRefactor != null) {
+                afterRefactor(valueRefactor, progress)?.let { return it }
+                continue
             }
             haveBeta = true
             betaCurrent = true
-            monitor.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
+            kernel.sample(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL, beta)
             // Leaving: the most infeasible basic bound, scored by Devex/DSE — violation² / γ_i. Verify the
             // chosen weight against the pivotal row which this iteration needs anyway, bounding retries per
             // iteration so underestimated rows never stall the solve in a BTRAN storm.
@@ -182,7 +171,7 @@ internal class DualSimplexPhase(
             var trueWeight: Double
             var weightCorrections = 0
             while (true) {
-                r = profiled(SimplexProfilePhase.PRICING) {
+                r = kernel.profiled(SimplexProfilePhase.PRICING) {
                     leavingPricing.select(numerical, beta, enforced, finiteLower, finiteUpper, refreshLeaving)
                 }
                 refreshLeaving = false
@@ -202,7 +191,7 @@ internal class DualSimplexPhase(
 
                         // The dual never moves a dual-degenerate nonbasic, so widening could not clear such a seat.
                         artificialBounds.releaseDegenerate(
-                            model, numerical, costPerturbation, operations, tolerance,
+                            model, numerical, costPerturbation, kernel, tolerance,
                         ) > 0 -> {
                             invalidateColumnEligibility()
                             reducedPricing.clear()
@@ -224,7 +213,7 @@ internal class DualSimplexPhase(
                 }
                 // Pivot row ρ = e_r^T B⁻¹ = B⁻ᵀ e_r, kept indexed: it is the hypersparse vector of a
                 // simplex iteration, and its true norm verifies the maintained edge weight.
-                pivotRow = operations.pivotalRow(r)
+                pivotRow = kernel.pivotalRow(r)
                 pivotRowNorm = pivotRow.nrm2()
                 trueWeight = pivotRowNorm * pivotRowNorm
                 if (!(gamma[r] < tuning.devexWeightThreshold * trueWeight) ||
@@ -234,7 +223,7 @@ internal class DualSimplexPhase(
                     break
                 }
                 pricingState.correctWeight(r, trueWeight)
-                profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
+                kernel.profiled(SimplexProfilePhase.PRICING) { leavingPricing.correctWeight(r) }
                 observations.lastDevexWeightCorrections++
                 weightCorrections++
                 if (cancellation()) {
@@ -261,10 +250,10 @@ internal class DualSimplexPhase(
                 progress.dualEpochSteps = 0L
                 progress.dualEscalations++
                 if (progress.dualEscalations <= tuning.perturbationMaxRounds &&
-                    costPerturbation.install(model, numerical, operations, work)
+                    costPerturbation.install(model, numerical, kernel, work)
                 ) {
                     reducedPricing.clear()
-                    monitor.checkpoint(progress)
+                    kernel.checkpoint(progress)
                     if (cancellation()) return stop(LpFloatTermination.CANCELLED, false)
                     if (control.workExhausted()) return stop(LpFloatTermination.WORK, false)
                 } else if (tuning.perturbationMaxRounds > 0) {
@@ -272,18 +261,10 @@ internal class DualSimplexPhase(
                 }
             }
             if (!feasibilityOnly) reducedPricing.prepare(carryPricing)
-            when (operations.refactorAtSafePoint()) {
-                null -> Unit
-
-                SimplexBasisRefactor.UNCHANGED -> {
-                    reducedPricing.clear()
-                    progress.dualIterations--
-                    continue
-                }
-
-                SimplexBasisRefactor.BASIS_CHANGED -> return DualPhaseResult.RESTART
-
-                SimplexBasisRefactor.FAILED -> return DualPhaseResult.FAILED
+            val pricingRefactor = kernel.refactorAtQualitySafePoint()
+            if (pricingRefactor != null) {
+                afterRefactor(pricingRefactor, progress)?.let { return it }
+                continue
             }
             val touchedCount = formPivotRow(
                 epoch + 1, pivotRow, rowPtr, rowCols, rowVals, rowMaxAbs, maxColNnz, model.numVars, feasibilityOnly,
@@ -294,8 +275,7 @@ internal class DualSimplexPhase(
                 )
             ) {
                 if (!reducedPricing.carried) return DualPhaseResult.NUMERICAL_FAILURE
-                reducedPricing.clear()
-                progress.dualIterations--
+                retryPricing(progress)
                 continue
             }
             val entering = if (eligibleCount == 0) {
@@ -324,48 +304,30 @@ internal class DualSimplexPhase(
             val choice = entering as EnteringChoice.Selected
             val q = choice.column
             if ((valueUpdates > 0 || reducedPricing.carried) && q == null) {
-                reducedPricing.clear()
-                progress.dualIterations--
+                retryPricing(progress)
                 continue
             }
             if (q == null) {
                 // An update chain can produce an inaccurate pivotal row or a tiny violation that turns into a
                 // false infeasibility candidate. Rebuild the factors once per solve when the violation is near
                 // tolerance or the pivotal-row residual fails the refactorization threshold.
-                val needsRecovery = !progress.dualNumericalRecoveryTried && operations.updateCount > 0 &&
-                    (worst <= recoveryViolationLimit || !operations.pivotalRowResidualAcceptable(r))
+                val needsRecovery = !progress.dualNumericalRecoveryTried && kernel.updateCount > 0 &&
+                    (worst <= recoveryViolationLimit || !kernel.pivotalRowResidualAcceptable(r))
                 if (needsRecovery) {
                     tryNumericalRecovery(model, progress)?.let { return it }
-                    reducedPricing.clear()
-                    progress.dualIterations-- // recovery is not a pivot and consumes no iteration allowance
                     continue
                 }
                 if (artificialBounds.active) {
                     // The ray proves only the boxed LP infeasible: an artificial seat or range may be what
                     // blocks every entering column. With no artificial seat the basis is dual feasible for the
                     // real bounds, so the iteration is re-derived on them; otherwise the primal decides.
-                    if (artificialBounds.seats() > 0) {
-                        if (artificialBounds.releaseDegenerate(
-                                model, numerical, costPerturbation, operations, tolerance,
-                            ) > 0
-                        ) {
-                            invalidateColumnEligibility()
-                            continue
-                        }
-                        return DualPhaseResult.PRIMAL_HANDOFF
-                    }
-                    artificialBounds.drop(model, finiteLower, finiteUpper)
-                    reducedPricing.clear()
-                    progress.dualIterations--
+                    retryBoxedPricing(model, numerical, finiteLower, finiteUpper, progress)?.let { return it }
                     continue
                 }
                 // A coefficient can be unsafe to pivot on yet still repair the violation.
                 if (smallPivotSeen && smallPivotCanRepair(model, numerical, elig, eligibleCount, worst)) {
-                    if (operations.updateCount > 0) {
-                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
+                    if (kernel.updateCount > 0) {
                         tryNumericalRecovery(model, progress)?.let { return it }
-                        reducedPricing.clear()
-                        progress.dualIterations--
                         continue
                     }
                     when (verifySmallPivotRepair(
@@ -387,31 +349,15 @@ internal class DualSimplexPhase(
             if (smallPivotSeen && !feasibilityOnly) {
                 if (dualStep > smallPivotDualStepCeiling) {
                     if (valueUpdates > 0 || reducedPricing.carried) {
-                        reducedPricing.clear()
-                        progress.dualIterations--
+                        retryPricing(progress)
                         continue
                     }
                     if (artificialBounds.active) {
-                        if (artificialBounds.seats() > 0) {
-                            if (artificialBounds.releaseDegenerate(
-                                    model, numerical, costPerturbation, operations, tolerance,
-                                ) > 0
-                            ) {
-                                invalidateColumnEligibility()
-                                continue
-                            }
-                            return DualPhaseResult.PRIMAL_HANDOFF
-                        }
-                        artificialBounds.drop(model, finiteLower, finiteUpper)
-                        reducedPricing.clear()
-                        progress.dualIterations--
+                        retryBoxedPricing(model, numerical, finiteLower, finiteUpper, progress)?.let { return it }
                         continue
                     }
-                    if (operations.updateCount > 0) {
-                        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
+                    if (kernel.updateCount > 0) {
                         tryNumericalRecovery(model, progress)?.let { return it }
-                        reducedPricing.clear()
-                        progress.dualIterations--
                         continue
                     }
                     when (verifySmallPivotDualStep(numerical, pivotRow, pivotRowNorm, rowMaxAbs, r, dualStep)) {
@@ -428,12 +374,11 @@ internal class DualSimplexPhase(
                 }
             }
 
-            val spike = operations.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
+            val spike = kernel.spike(q) // spike η = B⁻¹ A_q in the pre-pivot factorization
             val spikePivot = spike[r]
             if (!spikePivot.isFinite() || abs(spikePivot) < tolerance) {
                 if (valueUpdates > 0 || reducedPricing.carried) {
-                    reducedPricing.clear()
-                    progress.dualIterations--
+                    retryPricing(progress)
                     continue
                 }
                 // Numerically singular pivot. Counted before giving up: a solve lost here leaves no
@@ -445,7 +390,7 @@ internal class DualSimplexPhase(
             val flipDelta = if (choice.flipCount > 0) {
                 eligibleColumns.clear()
                 eligibleColumns.addAll(elig, 0, choice.flipCount)
-                operations.flipDelta(eligibleColumns, choice.flipCount)
+                kernel.flipDelta(eligibleColumns, choice.flipCount)
             } else {
                 null
             }
@@ -455,7 +400,7 @@ internal class DualSimplexPhase(
                 0.0
             }
             if (reducedPricing.carried) progress.dualCarriedPricingUsed = true
-            profiled(SimplexProfilePhase.PRICING) {
+            kernel.profiled(SimplexProfilePhase.PRICING) {
                 reducedPricing.advance(
                     pivotRow, pivotRowNorm, pivotRowEntryBound, epoch, touchedCount, q, r, leaving, spikePivot,
                 )
@@ -463,7 +408,7 @@ internal class DualSimplexPhase(
             flipPassedBreakpoints(elig, choice.flipCount)
             if (choice.ministep) observations.lastHarrisMinistepSelections++
             if (pricingState.steepestEdge) {
-                val tau = if (spike.count > 1) operations.weightFtran(pivotRow) else null
+                val tau = if (spike.count > 1) kernel.weightFtran(pivotRow) else null
                 if (pricingState.updateDse(spike, tau, r, trueWeight, pivotRowNorm)) {
                     leavingPricing.begin(carryValues = true)
                     devexPivotsSinceReset = 0
@@ -510,7 +455,7 @@ internal class DualSimplexPhase(
             betaCurrent = false
             if (carried) {
                 valueDrift = nextDrift
-                profiled(SimplexProfilePhase.PRICING) {
+                kernel.profiled(SimplexProfilePhase.PRICING) {
                     if (flipDelta != null) {
                         leavingPricing.update(flipDelta, numerical, beta, enforced, finiteLower, finiteUpper)
                     }
@@ -521,7 +466,7 @@ internal class DualSimplexPhase(
             // Hand the solver back the spike and the pivotal row it just produced, so folding the pivot
             // in costs one FTRAN rather than a recomputation. Basis refactorization leaves B unchanged, so
             // Devex weights stay valid across rebuilds.
-            when (operations.foldPivot(r, q, leaving)) {
+            when (kernel.foldPivot(r, q, leaving, withPivotEta = true)) {
                 PivotFold.UPDATED -> {
                     if (carried) {
                         useCached = true
@@ -662,7 +607,7 @@ internal class DualSimplexPhase(
         maxColNnz: Int,
         numVars: Int,
         feasibilityOnly: Boolean,
-    ): Int = profiled(SimplexProfilePhase.PRICING) {
+    ): Int = kernel.profiled(SimplexProfilePhase.PRICING) {
         var maxContribution = 0.0
         var sumContribution = 0.0
         var hasNonFinite = false
@@ -790,7 +735,7 @@ internal class DualSimplexPhase(
         enforced: BooleanArray?,
         feasibilityOnly: Boolean,
         fixedColumns: BooleanArray?,
-    ): Boolean = profiled(SimplexProfilePhase.PRICING) {
+    ): Boolean = kernel.profiled(SimplexProfilePhase.PRICING) {
         eligibleCount = 0
         smallPivotCols.clear()
         smallPivotSeen = false
@@ -813,18 +758,12 @@ internal class DualSimplexPhase(
         if (colStateReady && freeColumnCount == 0 && pivotRowEntryBound.isFinite() &&
             !feasibilityOnly && progressTrace == null
         ) {
-            val rawCount = if (touchedCount < 0) {
-                if (belowLower) {
-                    filterDenseBelowLower(numVars, pivotRowEntries, colState, elig)
-                } else {
-                    filterDenseAboveUpper(numVars, pivotRowEntries, colState, elig)
-                }
-            } else {
-                if (belowLower) {
-                    filterSparseBelowLower(touchedColumns, touchedCount, pivotRowEntries, colState, elig)
-                } else {
-                    filterSparseAboveUpper(touchedColumns, touchedCount, pivotRowEntries, colState, elig)
-                }
+            val touched = touchedColumns
+            val rawCount = when {
+                touchedCount < 0 && belowLower -> filterEligible(numVars, { it }, Long::inv)
+                touchedCount < 0 -> filterEligible(numVars, { it }) { it }
+                belowLower -> filterEligible(touchedCount, { touched[it] }, Long::inv)
+                else -> filterEligible(touchedCount, { touched[it] }) { it }
             }
             val count = priceFilteredCandidates(
                 model, numerical, elig, rawCount, pivotRowEntries, colState, enteringRatios,
@@ -842,66 +781,23 @@ internal class DualSimplexPhase(
         }
     }
 
-    // Zero-branch integer eligibility filters for finite pivot rows: `states[j]` is a 2-bit mask
-    // (`0b00` blocked, `0b01` AT_LOWER, `0b10` AT_UPPER, `0b11` FREE) matching the positive/negative
-    // repairing-entry bit selected by `shift`, while `nonZero` masks out ±0.0 without FP comparisons.
-    // `out` has capacity `numVars + 1` so every speculative store stays in bounds.
-    private fun filterDenseBelowLower(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
-        var count = 0
-        for (j in 0 until numVars) {
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterDenseAboveUpper(numVars: Int, entries: DoubleArray, states: ByteArray, out: IntArray): Int {
-        var count = 0
-        for (j in 0 until numVars) {
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterSparseBelowLower(
-        touched: IntArray,
-        touchedCount: Int,
-        entries: DoubleArray,
-        states: ByteArray,
-        out: IntArray,
+    // Inline column lookup and sign choice to keep the scan branchless. The oriented sign selects
+    // the AT_LOWER or AT_UPPER bit of the state (blocked has neither, free has both). Mask out ±0.0
+    // separately. An extra output slot keeps every speculative store in bounds.
+    private inline fun filterEligible(
+        size: Int,
+        columnAt: (Int) -> Int,
+        orient: (Long) -> Long,
     ): Int {
+        val entries = pivotRowEntries
+        val states = colState
+        val out = eligibleBuf
         var count = 0
-        for (t in 0 until touchedCount) {
-            val j = touched[t]
+        for (i in 0 until size) {
+            val j = columnAt(i)
             val bits = entries[j].toRawBits()
             val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits.inv() ushr SIGN_BIT_SHIFT).toInt()
-            out[count] = j
-            count += (states[j].toInt() ushr shift) and nonZero
-        }
-        return count
-    }
-
-    private fun filterSparseAboveUpper(
-        touched: IntArray,
-        touchedCount: Int,
-        entries: DoubleArray,
-        states: ByteArray,
-        out: IntArray,
-    ): Int {
-        var count = 0
-        for (t in 0 until touchedCount) {
-            val j = touched[t]
-            val bits = entries[j].toRawBits()
-            val nonZero = (-(bits and Long.MAX_VALUE) ushr SIGN_BIT_SHIFT).toInt()
-            val shift = (bits ushr SIGN_BIT_SHIFT).toInt()
+            val shift = (orient(bits) ushr SIGN_BIT_SHIFT).toInt()
             out[count] = j
             count += (states[j].toInt() ushr shift) and nonZero
         }
@@ -1055,8 +951,32 @@ internal class DualSimplexPhase(
         return count + 1
     }
 
+    private fun retryPricing(progress: SolveProgress) {
+        reducedPricing.clear()
+        progress.dualIterations-- // Repricing without a pivot consumes no iteration allowance.
+    }
+
+    private fun retryBoxedPricing(
+        model: LpModel,
+        numerical: LpScalingView,
+        finiteLower: BooleanArray?,
+        finiteUpper: BooleanArray?,
+        progress: SolveProgress,
+    ): DualPhaseResult? {
+        if (artificialBounds.seats() == 0) {
+            artificialBounds.drop(model, finiteLower, finiteUpper)
+            retryPricing(progress)
+        } else if (artificialBounds.releaseDegenerate(model, numerical, costPerturbation, kernel, tolerance) > 0) {
+            invalidateColumnEligibility()
+        } else {
+            return DualPhaseResult.PRIMAL_HANDOFF
+        }
+        return null
+    }
+
     @Suppress("ReturnCount")
     private fun tryNumericalRecovery(model: LpModel, progress: SolveProgress): DualPhaseResult? {
+        if (progress.dualNumericalRecoveryTried) return DualPhaseResult.NUMERICAL_FAILURE
         progress.dualNumericalRecoveryTried = true
         if (cancellation()) {
             return stop(
@@ -1067,12 +987,18 @@ internal class DualSimplexPhase(
         if (control.workExhausted()) {
             return stop(LpFloatTermination.WORK, true)
         }
-        return when (operations.recoverNumerically()) {
-            SimplexBasisRefactor.UNCHANGED -> null
+        return afterRefactor(kernel.refactorize(LpRefactorReason.NUMERICAL_RECOVERY), progress)
+    }
+
+    private fun afterRefactor(refactor: SimplexBasisRefactor, progress: SolveProgress): DualPhaseResult? =
+        when (refactor) {
+            SimplexBasisRefactor.UNCHANGED -> {
+                retryPricing(progress)
+                null
+            }
             SimplexBasisRefactor.BASIS_CHANGED -> DualPhaseResult.RESTART
             SimplexBasisRefactor.FAILED -> DualPhaseResult.FAILED
         }
-    }
 
     // Returns the verified small-pivot magnitude for `a = ρ·A_j` on fresh LU factors, or `0.0` when both BTRAN and
     // an independent FTRAN `(B⁻¹A_j)[r]` fall within the BTRAN/cancellation noise floor and either disagree on sign
@@ -1094,7 +1020,7 @@ internal class DualSimplexPhase(
         if (column >= numerical.n) {
             return confirmSmallPivot(numerical, pivotRow, column, row, a, magnitude, btranEntryNoise)
         }
-        operations.chargeColumn(column)
+        kernel.chargeColumn(column)
         var sumAbs = 0.0
         var touchedCoeffAbs = 0.0
         var terms = 0
@@ -1142,7 +1068,7 @@ internal class DualSimplexPhase(
         noiseLimit: Double,
     ): Double {
         if (magnitude > noiseLimit) return magnitude
-        val spike = operations.spike(column)
+        val spike = kernel.spike(column)
         val spikePivot = spike[row]
         if (!spikePivot.isFinite()) return Double.POSITIVE_INFINITY
         val spikeMagnitude = abs(spikePivot)
@@ -1183,7 +1109,7 @@ internal class DualSimplexPhase(
         }
         spike.forEachStored { k, xk ->
             val bCol = basicVar[k]
-            operations.chargeColumn(bCol)
+            kernel.chargeColumn(bCol)
             if (bCol >= numerical.n) {
                 touchedCount = addResidualTerm(epoch, touchedCount, bCol - numerical.n, -xk, 0.0)
                 if (touchedCount < 0) return Double.NaN
@@ -1451,7 +1377,7 @@ internal class DualSimplexPhase(
         model: LpModel,
         numerical: LpScalingView,
         zeroObjective: Boolean,
-    ): EnteringChoice = profiled(SimplexProfilePhase.PRICING) {
+    ): EnteringChoice = kernel.profiled(SimplexProfilePhase.PRICING) {
         var leadingCol = elig[0]
         var leadingRatio = ratioBuf[leadingCol]
         var secondRatio = Double.POSITIVE_INFINITY
@@ -1815,7 +1741,7 @@ internal class DualSimplexPhase(
         val order = argsortBy(candidates.size, pricingOrder, pricingScratch) { a, b ->
             val left = candidates[a]
             val right = candidates[b]
-            val sparsity = operations.columnNnz(left).compareTo(operations.columnNnz(right))
+            val sparsity = kernel.columnNnz(left).compareTo(kernel.columnNnz(right))
             if (sparsity != 0) sparsity else theoryTieRank(left).compareTo(theoryTieRank(right))
         }
         var best = -1
@@ -1826,7 +1752,7 @@ internal class DualSimplexPhase(
         for (position in 0 until samples) {
             if (pricingResourceStopped()) return EnteringChoice.ResourceStopped
             val candidate = candidates[order[position]]
-            val support = operations.sampleBoundSupport(candidate, leavingRow, enforced)
+            val support = kernel.probeTheorySupport(candidate, leavingRow, enforced)
             when (support) {
                 TheoryProbe.ArithmeticDeclined -> {
                     observations.lastTheoryPricingDeclines++
@@ -1836,7 +1762,7 @@ internal class DualSimplexPhase(
                 TheoryProbe.ResourceStopped -> return EnteringChoice.ResourceStopped
 
                 is TheoryProbe.Success -> {
-                    val nnz = operations.columnNnz(candidate)
+                    val nnz = kernel.columnNnz(candidate)
                     val tie = theoryTieRank(candidate)
                     if (support.nonFreeBasics < bestSupport ||
                         (support.nonFreeBasics == bestSupport && nnz < bestNnz) ||

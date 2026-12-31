@@ -170,30 +170,47 @@ internal fun continueRetainedExactLp(
     }
     val admissionMetrics = cache.settleAdmission(admission, declined)
     if (declined != null) return LpContinuationVerification(null, null, null, admissionMetrics)
-    return continueRetainedBounds(
-        state,
-        session,
-        cache,
-        cancellation,
-        limits,
-        shortPivots,
-        fullEffort,
-        admissionMetrics,
-        allowStrict,
-    )
+    return runContinuation(cache, cancellation, limits, shortPivots, fullEffort, admissionMetrics) { budget ->
+        captureBoundUpdate(state, session, budget, allowStrict)
+    }
+}
+
+internal fun continueExactLp(
+    model: LpModel,
+    basis: Basis?,
+    cache: LpExactContinuationCache = LpExactContinuationCache(),
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    limits: ExactContinuationLimits = ExactContinuationLimits(),
+    shortPivots: Int = EXACT_CONTINUATION_SHORT_PIVOTS,
+    fullEffort: Boolean = true,
+    targetMetrics: ExactContinuationMetrics = ExactContinuationMetrics(),
+    allowStrict: Boolean = false,
+): LpContinuationVerification {
+    require(shortPivots >= 0)
+    if (targetMetrics.decline != null) return LpContinuationVerification(null, null, null, targetMetrics)
+    val selection = selectContinuation(model, basis, cache, limits, cancellation, targetMetrics, allowStrict)
+    if (selection.decline != null) return LpContinuationVerification(null, null, null, selection)
+    val retainedState = model.exactState
+    val retainedSession = cache.continuation
+    if (retainedState != null && retainedSession != null && retainedSession.canRebind && !selection.invalidated) {
+        return runContinuation(cache, cancellation, limits, shortPivots, fullEffort, selection) { budget ->
+            captureBoundUpdate(retainedState, retainedSession, budget, allowStrict)
+        }
+    }
+    return runContinuation(cache, cancellation, limits, shortPivots, fullEffort, selection) { budget ->
+        captureContinuation(model, requireNotNull(basis), cache, budget, allowStrict)
+    }
 }
 
 @Suppress("LongParameterList", "CyclomaticComplexMethod", "LongMethod")
-private fun continueRetainedBounds(
-    state: LpExactState,
-    session: ExactContinuation,
+private fun runContinuation(
     cache: LpExactContinuationCache,
     cancellation: ExecutionControl,
     limits: ExactContinuationLimits,
     shortPivots: Int,
     fullEffort: Boolean,
     selection: ExactContinuationMetrics,
-    allowStrict: Boolean,
+    captureAuthority: (ContinuationBudget) -> ContinuationAuthority,
 ): LpContinuationVerification {
     val capture = ContinuationBudget(cache.remaining(limits), cancellation)
     var metrics = ExactContinuationMetrics(invalidated = selection.invalidated)
@@ -205,18 +222,20 @@ private fun continueRetainedBounds(
     var captureNs: Long? = null
     try {
         capture.step()
-        val authority = captureBoundUpdate(state.model, capture, allowStrict)
+        val authority = captureAuthority(capture)
+        val session = authority.session
         captureNs = capture.elapsedNs
         session.account(capture.work, capture.allocation, captureNs)
         captureCharged = true
-        var result = session.resumeBounds(
-            authority.update,
-            limits.copy(maxPivots = minOf(shortPivots, limits.maxPivots)),
-            cancellation,
-        )
-        if (result.metrics.decline != ContinuationDecline.CANCELLED) {
-            cache.state = state
-            cache.allowStrict = allowStrict
+        val initial = limits.copy(maxPivots = minOf(shortPivots, limits.maxPivots))
+        var result = when (authority) {
+            is FullContinuation -> session.resume(initial, cancellation, replacement = authority.input)
+            is BoundContinuation -> session.resumeBounds(authority.update, initial, cancellation).also {
+                if (it.metrics.decline != ContinuationDecline.CANCELLED) {
+                    cache.state = authority.state
+                    cache.allowStrict = authority.allowStrict
+                }
+            }
         }
         metrics = result.metrics
         if (fullEffort && result.metrics.decline == ContinuationDecline.PIVOTS && limits.maxPivots > shortPivots) {
@@ -231,31 +250,36 @@ private fun continueRetainedBounds(
             var checked: ReconstructedCertificate? = null
             try {
                 verification.step()
-                val source = result.values?.take(state.model.n)?.mapIndexed { j, value ->
+                val source = result.values?.take(authority.origins.size)?.mapIndexed { j, value ->
                     verification.preflight(value, authority.origins[j])
                     verification.fraction(value + authority.origins[j])
                 }
-                checked = verifyRationalCertificate(
-                    state,
-                    sourcePrimal = source,
-                    ray = result.ray,
-                    cancellation = if (cancellation.workScheduled()) {
-                        cancellation
-                    } else {
-                        remaining.maxTimeNs?.let { cap ->
-                            cancellation or ExecutionControl.until(
-                                TimeSource.Monotonic.markNow() + (cap - verification.elapsedNs).nanoseconds,
-                            )
-                        } ?: cancellation
-                    },
-                    limits = ReconstructionLimits(
-                        maxCoordinates = remaining.maxColumns,
-                        maxEntries = remaining.maxCells,
-                        maxWork = (remaining.maxWork - verification.work).coerceAtLeast(0),
-                        maxAllocation = (remaining.maxAllocation - verification.allocation).coerceAtLeast(0),
-                        maxBits = remaining.maxBits,
-                    ),
+                val token = if (cancellation.workScheduled()) {
+                    cancellation
+                } else {
+                    remaining.maxTimeNs?.let { cap ->
+                        // A deadline lets the verifier budget a share of the remaining time.
+                        cancellation or ExecutionControl.until(
+                            TimeSource.Monotonic.markNow() + (cap - verification.elapsedNs).nanoseconds,
+                        )
+                    } ?: cancellation
+                }
+                val reconstruction = ReconstructionLimits(
+                    maxCoordinates = remaining.maxColumns,
+                    maxEntries = remaining.maxCells,
+                    maxWork = (remaining.maxWork - verification.work).coerceAtLeast(0),
+                    maxAllocation = (remaining.maxAllocation - verification.allocation).coerceAtLeast(0),
+                    maxBits = remaining.maxBits,
                 )
+                checked = when (authority) {
+                    is FullContinuation -> verifyRationalCertificate(
+                        authority.model, source, ray = result.ray, cancellation = token, limits = reconstruction,
+                    )
+                    is BoundContinuation -> verifyRationalCertificate(
+                        authority.state, source, result.ray, token, reconstruction,
+                    )
+                }
+                // Complete proof packages survive a later decline. Scoped publication still checks cancellation.
                 pointRejection = checked.pointRejection
                 point = checked.witness
                 conflict = checked.conflict
@@ -307,160 +331,6 @@ private fun continueRetainedBounds(
         allocation = metrics.allocation + capture.allocation,
         elapsedNs = metrics.elapsedNs + requireNotNull(captureNs),
         invalidated = selection.invalidated,
-        success = point != null || conflict != null,
-        workByPhase = addContinuationCosts(metrics.workByPhase, capture.workByPhase),
-        allocationByPhase = addContinuationCosts(metrics.allocationByPhase, capture.allocationByPhase),
-    )
-    return LpContinuationVerification(
-        point, conflict, support, combineContinuationMetrics(selection, metrics),
-        pointRejection.takeIf {
-            metrics.phase == ContinuationPhase.VERIFY && metrics.decline == ContinuationDecline.CANDIDATE
-        },
-    )
-}
-
-internal fun continueExactLp(
-    model: LpModel,
-    basis: Basis?,
-    cache: LpExactContinuationCache = LpExactContinuationCache(),
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    limits: ExactContinuationLimits = ExactContinuationLimits(),
-    shortPivots: Int = EXACT_CONTINUATION_SHORT_PIVOTS,
-    fullEffort: Boolean = true,
-    targetMetrics: ExactContinuationMetrics = ExactContinuationMetrics(),
-    allowStrict: Boolean = false,
-): LpContinuationVerification {
-    require(shortPivots >= 0)
-    if (targetMetrics.decline != null) return LpContinuationVerification(null, null, null, targetMetrics)
-    val selection = selectContinuation(model, basis, cache, limits, cancellation, targetMetrics, allowStrict)
-    if (selection.decline != null) return LpContinuationVerification(null, null, null, selection)
-    val retainedState = model.exactState
-    val retainedSession = cache.continuation
-    if (retainedState != null && retainedSession != null && retainedSession.canRebind && !selection.invalidated) {
-        return continueRetainedBounds(
-            retainedState,
-            retainedSession,
-            cache,
-            cancellation,
-            limits,
-            shortPivots,
-            fullEffort,
-            selection,
-            allowStrict,
-        )
-    }
-    val invalidated = selection.invalidated
-    val capture = ContinuationBudget(cache.remaining(limits), cancellation)
-    var metrics = ExactContinuationMetrics(invalidated = invalidated)
-    var pointRejection: LpPointRejection? = null
-    var point: ExactLpWitness? = null
-    var conflict: BigRationalConflict? = null
-    var support: LpExactSupport? = null
-    var captureCharged = false
-    var captureNs: Long? = null
-    try {
-        capture.step()
-        val authority = captureContinuation(model, requireNotNull(basis), capture, allowStrict)
-        val session = cache.initialize(authority.input)
-        captureNs = capture.elapsedNs
-        session.account(capture.work, capture.allocation, captureNs)
-        captureCharged = true
-        var result = session.resume(
-            limits.copy(maxPivots = minOf(shortPivots, limits.maxPivots)),
-            cancellation,
-            replacement = authority.input,
-        )
-        metrics = result.metrics
-        if (fullEffort && result.metrics.decline == ContinuationDecline.PIVOTS && limits.maxPivots > shortPivots) {
-            val next = session.resumeBounds(null, limits, cancellation)
-            metrics = combineContinuationMetrics(metrics, next.metrics)
-            result = next
-        }
-        if (result.values != null || result.ray != null) {
-            val remaining = cache.remaining(limits)
-            val verification = ContinuationBudget(remaining, cancellation)
-            verification.phase = ContinuationPhase.VERIFY
-            var checked: ReconstructedCertificate? = null
-            try {
-                verification.step()
-                val source = result.values?.take(model.n)?.mapIndexed { j, value ->
-                    verification.preflight(value, authority.origins[j])
-                    verification.fraction(value + authority.origins[j])
-                }
-                checked = verifyRationalCertificate(
-                    model,
-                    sourcePrimal = source,
-                    ray = result.ray,
-                    cancellation = if (cancellation.workScheduled()) {
-                        cancellation
-                    } else {
-                        remaining.maxTimeNs?.let { cap ->
-                            // The cap's remainder is a deadline, so a phase handed this token can budget a share of it.
-                            cancellation or ExecutionControl.until(
-                                TimeSource.Monotonic.markNow() + (cap - verification.elapsedNs).nanoseconds,
-                            )
-                        } ?: cancellation
-                    },
-                    limits = ReconstructionLimits(
-                        maxCoordinates = remaining.maxColumns,
-                        maxEntries = remaining.maxCells,
-                        maxWork = (remaining.maxWork - verification.work).coerceAtLeast(0),
-                        maxAllocation = (remaining.maxAllocation - verification.allocation).coerceAtLeast(0),
-                        maxBits = remaining.maxBits,
-                    ),
-                )
-                // Complete proof packages survive a later decline; scoped publication still checks cancellation.
-                pointRejection = checked.pointRejection
-                point = checked.witness
-                conflict = checked.conflict
-                support = checked.conflictSupport
-                metrics = metrics.copy(
-                    phase = ContinuationPhase.VERIFY,
-                    checks = 1,
-                    restarts = metrics.restarts + checked.metrics.vectorRestarts,
-                    decline = if (point == null && conflict == null) {
-                        if (checked.metrics.decline == ReconstructionDecline.CANCELLED && !cancellation()) {
-                            ContinuationDecline.TIME
-                        } else {
-                            checked.metrics.decline?.continuationDecline() ?: ContinuationDecline.CANDIDATE
-                        }
-                    } else {
-                        null
-                    },
-                )
-            } finally {
-                val work = verification.work + (checked?.metrics?.work ?: 0L)
-                val bytes = verification.allocation + (checked?.metrics?.allocation ?: 0L)
-                session.account(work, bytes, verification.elapsedNs)
-                metrics = metrics.copy(
-                    work = metrics.work + work,
-                    allocation = metrics.allocation + bytes,
-                    elapsedNs = metrics.elapsedNs + verification.elapsedNs,
-                    workByPhase = addContinuationCosts(
-                        metrics.workByPhase,
-                        mapOf(ContinuationPhase.VERIFY to work),
-                    ),
-                    allocationByPhase = addContinuationCosts(
-                        metrics.allocationByPhase,
-                        mapOf(ContinuationPhase.VERIFY to bytes),
-                    ),
-                )
-            }
-        }
-    } catch (stop: ContinuationStop) {
-        metrics = metrics.copy(
-            phase = if (captureCharged) ContinuationPhase.VERIFY else capture.phase,
-            decline = stop.reason,
-        )
-    } finally {
-        if (captureNs == null) captureNs = capture.elapsedNs
-        if (!captureCharged) cache.accountInput(capture.work, capture.allocation, requireNotNull(captureNs))
-    }
-    metrics = metrics.copy(
-        work = metrics.work + capture.work,
-        allocation = metrics.allocation + capture.allocation,
-        elapsedNs = metrics.elapsedNs + requireNotNull(captureNs),
-        invalidated = invalidated,
         success = point != null || conflict != null,
         workByPhase = addContinuationCosts(metrics.workByPhase, capture.workByPhase),
         allocationByPhase = addContinuationCosts(metrics.allocationByPhase, capture.allocationByPhase),
@@ -589,14 +459,30 @@ private fun selectContinuation(
     return combineContinuationMetrics(exported, cache.settleAdmission(budget, decline, invalidated))
 }
 
-private class ContinuationAuthority(val input: ExactContinuationInput, val origins: List<BigFraction>)
-private class ContinuationBoundAuthority(val update: ExactContinuationBoundUpdate, val origins: List<BigFraction>)
+private sealed class ContinuationAuthority(val session: ExactContinuation, val origins: List<BigFraction>)
+
+private class FullContinuation(
+    val model: LpModel,
+    val input: ExactContinuationInput,
+    session: ExactContinuation,
+    origins: List<BigFraction>,
+) : ContinuationAuthority(session, origins)
+
+private class BoundContinuation(
+    val state: LpExactState,
+    val update: ExactContinuationBoundUpdate,
+    val allowStrict: Boolean,
+    session: ExactContinuation,
+    origins: List<BigFraction>,
+) : ContinuationAuthority(session, origins)
 
 private fun captureBoundUpdate(
-    source: ExactLpModel,
+    state: LpExactState,
+    session: ExactContinuation,
     budget: ContinuationBudget,
     allowStrict: Boolean,
-): ContinuationBoundAuthority {
+): BoundContinuation {
+    val source = state.model
     if (!budget.limits.admitsDimensions(source.m, source.numVars)) {
         throw ContinuationStop(ContinuationDecline.DIMENSION)
     }
@@ -619,15 +505,17 @@ private fun captureBoundUpdate(
         lowerStrict = if (strict) bounds.map { it.lower?.strict == true } else emptyList(),
         upperStrict = if (strict) bounds.map { it.upper?.strict == true } else emptyList(),
     )
-    return ContinuationBoundAuthority(update, List(source.n) { budget.fraction(source.column(it).origin.value) })
+    val origins = List(source.n) { budget.fraction(source.column(it).origin.value) }
+    return BoundContinuation(state, update, allowStrict, session, origins)
 }
 
 private fun captureContinuation(
     model: LpModel,
     basis: Basis,
+    cache: LpExactContinuationCache,
     budget: ContinuationBudget,
-    allowStrict: Boolean = false,
-): ContinuationAuthority {
+    allowStrict: Boolean,
+): FullContinuation {
     if (!budget.limits.admitsDimensions(model)) {
         throw ContinuationStop(ContinuationDecline.DIMENSION)
     }
@@ -675,7 +563,8 @@ private fun captureContinuation(
         lowerStrict = if (strict) bounds.map { it.lower?.strict == true } else emptyList(),
         upperStrict = if (strict) bounds.map { it.upper?.strict == true } else emptyList(),
     )
-    return ContinuationAuthority(input, List(model.n) { budget.fraction(model.exactShift(it)) })
+    val origins = List(model.n) { budget.fraction(model.exactShift(it)) }
+    return FullContinuation(model, input, cache.initialize(input), origins)
 }
 
 private fun combineContinuationMetrics(a: ExactContinuationMetrics, b: ExactContinuationMetrics) = b.copy(

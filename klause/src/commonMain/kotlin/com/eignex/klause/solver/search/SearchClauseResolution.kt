@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap

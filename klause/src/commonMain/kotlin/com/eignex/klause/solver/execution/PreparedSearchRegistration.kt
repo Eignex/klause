@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.solver.plan.ComponentIndices
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.PreparedSourcePlan
@@ -17,6 +16,7 @@ import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.SourceCoordinateAgreementComponent
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.CompactIntList
 
 internal class SearchComponentOpening(
     val cancellation: ExecutionControl,
@@ -143,7 +143,7 @@ internal class PreparedSearchRegistrations(
         descriptors: List<ExecutionComponentDescriptor>,
         size: Int,
         kind: String,
-        indices: (ExecutionComponentDescriptor) -> ComponentIndices,
+        indices: (ExecutionComponentDescriptor) -> CompactIntList,
     ) {
         var nonEmptyCount = 0
         var allContiguousInRange = true
@@ -176,7 +176,7 @@ internal class PreparedSearchRegistrations(
         descriptors: List<ExecutionComponentDescriptor>,
         nonEmptyCount: Int,
         kind: String,
-        indices: (ExecutionComponentDescriptor) -> ComponentIndices,
+        indices: (ExecutionComponentDescriptor) -> CompactIntList,
     ) {
         val ranges = LongArray(nonEmptyCount)
         var count = 0

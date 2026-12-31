@@ -10,8 +10,8 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.children
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.postOrder
+import com.eignex.util.graph.foldGraph
+import com.eignex.util.graph.postOrder
 
 internal fun PolynomialRealFormula.functionFormula(cancellation: ExecutionControl): TranscendentalFormula {
     val step = { cancellation.polynomialSourceCheckpoint(1) }

@@ -153,7 +153,7 @@ The default engine is free to ignore a search annotation; selecting the fixed-se
 engine lets the annotation decide the branching order.
 
 FlatZinc is where tolerance needs the most care, because a model can mix integer logic
-with real arithmetic. Relations over integers and Booleans never read the tolerance. Three
+with real arithmetic. Relations over integers and Booleans never read the tolerance. Four
 real-valued cases show the choices involved.
 
 **Strict inequalities.** The default slack is one ten-millionth. Applied to `x < y`, it
@@ -171,6 +171,13 @@ points the model accepts, and could even make the model look infeasible. Klause 
 product and lets the [nonlinear machinery](11-nonlinear-arithmetic.md) handle it. Local
 search may use the simplified form, because all it does is propose points that are then
 checked against the original.
+
+**Division.** A quotient `t = a / b` is kept as the product `b * t = a` with `b != 0`.
+An ordinary product's residual `r` on `b * t - a` would allow an error of `r / |b|` in `t`,
+which reaches ten percent when `b` sits on the strict-inequality margin near zero. Under
+positive tolerance, division scales its absolute product slack by `min(1, |b|)` across source
+checking, relaxation envelopes, and point repair so the tolerance applies to the quotient the
+model states, while ordinary products keep their unscaled check.
 
 **Exact mode.** Here the literals keep their binary64 values and rounding is not forgiven.
 The number written `0.01` is stored slightly too large, so `r = 0.01 * 200` together with

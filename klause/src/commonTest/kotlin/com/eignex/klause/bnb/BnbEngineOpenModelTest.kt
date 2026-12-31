@@ -14,11 +14,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.atomIdOf
@@ -412,7 +412,8 @@ class BnbEngineOpenModelTest {
         ).use { adapter ->
             engine = BnbEngine(
                 adapter,
-                BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST, boundPruningTolerance = 0.0),
+                BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST)
+                    .withLpTolerances(numericalMode = false),
             )
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Optimal>(terminal)
@@ -461,8 +462,8 @@ class BnbEngineOpenModelTest {
                 parent = root,
                 depth = 1,
                 boundChanges = listOf(
-                    BnbBoundChange(column = 0, upper = true, bound = ExactLpNumber.of(0L)),
-                    BnbBoundChange(column = 1, upper = true, bound = ExactLpNumber.of(0L)),
+                    BnbBoundChange(column = 0, upper = true, bound = 0L),
+                    BnbBoundChange(column = 1, upper = true, bound = 0L),
                 ),
                 localRows = emptyList(),
                 dualBound = Double.NEGATIVE_INFINITY,

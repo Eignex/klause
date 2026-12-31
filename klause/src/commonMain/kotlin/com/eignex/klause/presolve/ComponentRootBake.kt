@@ -17,7 +17,11 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.RootBakeOutcome
 import com.eignex.klause.propagation.RootIntDomainReader
+import com.eignex.klause.propagation.bake
+import com.eignex.klause.propagation.bakeOptimizationRoot
+import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.bakedWithTrustedRoot
+import com.eignex.klause.propagation.nativePropagation
 import com.eignex.klause.propagation.rootBakeOutcome
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.theory.hasEncoderRequirements
@@ -28,12 +32,6 @@ import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedMul
-
-internal sealed interface ComponentBakeResult {
-    class Ready(val baked: BakedProblem) : ComponentBakeResult
-    data object Interrupted : ComponentBakeResult
-    data object Fallback : ComponentBakeResult
-}
 
 internal class ProjectedSubProblem(
     val problem: Problem,
@@ -66,34 +64,48 @@ internal object ComponentRootBake {
     }
 
     // Component-aware initial root bake for `FINITE_ROOT_BAKE`: elides quiescent pure-clausal components and
-    // unread columns, and runs lean one-shot level-0 BCP on multi-component clausal models instead of building
-    // persistent search watchlists across every disconnected component.
+    // unread columns, runs lean one-shot level-0 BCP on multi-component clausal models, and falls back to the
+    // whole-model bake otherwise. Returns null when interrupted or admission fails.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun bakeRoot(
         prebaked: Problem,
         selected: PreparedFactorProjections?,
         budget: PresolveBudget?,
         token: ExecutionControl,
-    ): ComponentBakeResult {
-        if (prebaked.numFactors < 2 || !supportsDefault(selected, prebaked)) return ComponentBakeResult.Fallback
+        optimizationRoot: Boolean = false,
+    ): BakedProblem? {
+        fun fallback(): BakedProblem? {
+            if (budget?.admitsRootConstruction(
+                    prebaked, token, nativeWatches = selected?.nativePropagation != false,
+                ) == false
+            ) {
+                return null
+            }
+            return when {
+                selected == null -> prebaked.bake(token)
+                optimizationRoot -> prebaked.bakeOptimizationRoot(selected, token)
+                else -> prebaked.bake(selected, token)
+            }
+        }
+        if (prebaked.numFactors < 2 || !supportsDefault(selected, prebaked)) return fallback()
         val prior = (prebaked as? BakedProblem)?.rootDeductions
         val reader = RootIntDomainReader(prebaked)
         val domains = Array(prebaked.numIntVars, reader::domain)
+        fun ready(deductions: PropagationResult, complete: Boolean, refuted: Boolean): BakedProblem =
+            prebaked.bakedWithTrustedRoot(
+                domains = domains,
+                deductions = deductions,
+                complete = complete,
+                refuted = refuted,
+                alreadyFolded = false,
+                cancellation = token,
+                selection = selected,
+            )
         val refuted = reader.refuted || prebaked.hasEmptyRealDomain() ||
             (prebaked as? BakedProblem)?.rootDomainsRefuted == true
         if (refuted || prior is PropagationResult.Unsat) {
             val unsat = (prior as? PropagationResult.Unsat) ?: PropagationResult.Unsat()
-            return ComponentBakeResult.Ready(
-                prebaked.bakedWithTrustedRoot(
-                    domains = domains,
-                    deductions = unsat,
-                    complete = true,
-                    refuted = true,
-                    alreadyFolded = false,
-                    cancellation = token,
-                    selection = selected,
-                ),
-            )
+            return ready(unsat, complete = true, refuted = true)
         }
         val priorImplied = prior as? PropagationResult.Implied
         val clausal = prebaked.isClausal()
@@ -102,9 +114,7 @@ internal object ComponentRootBake {
         if (!clausal) {
             var clauseCount = 0
             for (f in prebaked.factors) if (f is Clause) clauseCount++
-            if (exceedsProjectionShare(prebaked.numFactors - clauseCount, prebaked.numFactors)) {
-                return ComponentBakeResult.Fallback
-            }
+            if (exceedsProjectionShare(prebaked.numFactors - clauseCount, prebaked.numFactors)) return fallback()
         }
         val partition = partitionComponents(
             problem = prebaked,
@@ -116,30 +126,23 @@ internal object ComponentRootBake {
                     true
                 }
             },
-        ) ?: return if (token()) ComponentBakeResult.Interrupted else ComponentBakeResult.Fallback
+        ) ?: return if (token()) null else fallback()
 
         // Single-component models keep the ordinary whole-model root bake path unless unread columns are dropped.
         if (partition.componentCount < 2 &&
             partition.activeFactors.size == prebaked.numFactors &&
             partition.usedVars == prebaked.numBoolVars + prebaked.numIntVars + prebaked.numRealVars
         ) {
-            return ComponentBakeResult.Fallback
+            return fallback()
         }
 
         // Every component is pure-clausal with no unit clauses and no seeded pins.
         if (partition.activeFactors.isEmpty()) {
-            if (partition.componentCount < 2) return ComponentBakeResult.Fallback
-            return ComponentBakeResult.Ready(
-                prebaked.bakedWithTrustedRoot(
-                    domains = domains,
-                    deductions = priorImplied ?: PropagationResult.Implied.EMPTY,
-                    complete = true,
-                    refuted = false,
-                    alreadyFolded = false,
-                    cancellation = token,
-                    selection = selected,
-                ),
-            )
+            return if (partition.componentCount < 2) {
+                fallback()
+            } else {
+                ready(priorImplied ?: PropagationResult.Implied.EMPTY, complete = true, refuted = false)
+            }
         }
 
         // Multi-component pure-clausal models run lean one-shot level-0 BCP over active components only.
@@ -149,76 +152,122 @@ internal object ComponentRootBake {
             ) {
                 clausalRootBake(prebaked.factors, prebaked.numBoolVars, priorImplied, token)
             } else {
-                val projected = projectSubset(prebaked, domains, partition.activeFactors, token)
-                    ?: return ComponentBakeResult.Interrupted
+                val projected = projectSubset(prebaked, domains, partition.activeFactors, token) ?: return null
                 val subSeed = projectBoolSeed(priorImplied, projected.bools)
                 val subOutcome = clausalRootBake(projected.problem.factors, projected.bools.size, subSeed, token)
-                if (!subOutcome.complete) return ComponentBakeResult.Interrupted
+                if (!subOutcome.complete) return null
                 liftOutcome(subOutcome, priorImplied, projected.bools, projected.ints)
             }
-            if (!outcome.complete) return ComponentBakeResult.Interrupted
-            return ComponentBakeResult.Ready(
-                prebaked.bakedWithTrustedRoot(
-                    domains = domains,
-                    deductions = outcome.result,
-                    complete = true,
-                    refuted = outcome.result is PropagationResult.Unsat,
-                    alreadyFolded = false,
-                    cancellation = token,
-                    selection = selected,
-                ),
-            )
+            if (!outcome.complete) return null
+            return ready(outcome.result, complete = true, refuted = outcome.result is PropagationResult.Unsat)
         }
 
         val totalVars = prebaked.numBoolVars + prebaked.numIntVars + prebaked.numRealVars
         if (exceedsProjectionShare(partition.activeFactors.size, prebaked.numFactors) &&
             exceedsProjectionShare(partition.usedVars, totalVars)
         ) {
-            return ComponentBakeResult.Fallback
+            return fallback()
         }
 
-        val projected = projectSubset(prebaked, domains, partition.activeFactors, token)
-            ?: return ComponentBakeResult.Interrupted
+        val projected = projectSubset(prebaked, domains, partition.activeFactors, token) ?: return null
         if (budget?.admitsRootConstruction(
                 projected.problem, token, nativeWatches = projected.problem.isClausal(),
             ) == false
         ) {
-            return ComponentBakeResult.Interrupted
+            return null
         }
         val subSeed = projectBoolSeed(priorImplied, projected.bools)
         val subOutcome = rootBakeOutcome(projected.problem, subSeed, token)
         val lifted = liftOutcome(subOutcome, priorImplied, projected.bools, projected.ints)
-        return ComponentBakeResult.Ready(
-            prebaked.bakedWithTrustedRoot(
-                domains = domains,
-                deductions = lifted.result,
-                complete = lifted.complete,
-                refuted = lifted.result is PropagationResult.Unsat,
-                alreadyFolded = false,
-                cancellation = token,
-                selection = selected,
-            ),
-        )
+        return ready(lifted.result, complete = lifted.complete, refuted = lifted.result is PropagationResult.Unsat)
     }
 
-    // Dirty-component post-presolve materialization for `FINITE_MATERIALIZATION`: when `base` already reached
-    // root fixpoint, only components containing an added/modified factor or a variable whose domain/fixing
-    // changed since `base` can derive new deductions. Clean components stay untouched.
+    // Materializes a presolved matrix into a BakedProblem over `base`'s columns: handles refutations,
+    // quiescent root reuse, dirty-component baking, and whole-model fallback in one place.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
-    fun materializeDirtyComponents(
+    fun materializeMatrix(
+        matrix: PresolveMatrix,
         base: BakedProblem,
-        materialized: Problem,
-        sourceIds: IntArrayList,
-        domains: Array<IntDomain>,
-        columns: MatrixColumns,
         budget: PresolveBudget?,
-        token: ExecutionControl,
-        keepProbingEligible: Boolean = false,
-    ): ComponentBakeResult {
-        if (!base.rootBakeComplete || !supportsDefault(base.factorProjections, base)) {
-            return ComponentBakeResult.Fallback
+        control: ExecutionControl,
+        refuted: Boolean,
+        reuseBaseRootFixpoint: Boolean,
+        keepProbingEligible: Boolean,
+        admitMaterialization: Boolean,
+        observation: PresolveInvocation?,
+    ): BakedProblem {
+        val sourceIds = IntArrayList(matrix.liveSlotCount)
+        val materialized = checkNotNull(PresolveMatrixCodec.materialize(matrix, outSourceFactorIds = sourceIds))
+        val columns = matrix.columns
+        val domains = Array(matrix.numIntVars) { v ->
+            columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
         }
-        val priorImplied = base.rootDeductions as? PropagationResult.Implied ?: return ComponentBakeResult.Fallback
+        val admissionBudget = if (admitMaterialization) budget else null
+
+        fun overMaterialized(
+            deductions: PropagationResult,
+            complete: Boolean,
+            alreadyFolded: Boolean = !keepProbingEligible,
+        ): BakedProblem = BakedProblem.overSameColumns(
+            base = base,
+            domains = domains,
+            factors = materialized.factors,
+            trustedRootDeductions = deductions,
+            trustedRootBakeComplete = complete,
+            alreadyFolded = alreadyFolded,
+            numBoolVars = matrix.numBoolVars,
+            hasSymmetryBreaking = false,
+            realLower = materialized.realLower,
+            realUpper = materialized.realUpper,
+            cancellation = control,
+        )
+
+        fun fromPresolved(deductions: PropagationResult, complete: Boolean): BakedProblem =
+            BakedProblem.fromPresolvedRoot(
+                base = base,
+                domains = domains,
+                factors = materialized.factors.asList(),
+                deductions = deductions,
+                cancellation = control,
+                realLower = materialized.realLower,
+                realUpper = materialized.realUpper,
+                numBoolVars = matrix.numBoolVars,
+                rootBakeComplete = complete,
+            )
+
+        fun interrupted(): BakedProblem {
+            observation.preparationInterrupted()
+            return fromPresolved(columns.boolFixings(), complete = false)
+        }
+
+        fun fallback(): BakedProblem {
+            if (admissionBudget?.admitsRootConstruction(materialized, control) == false) return interrupted()
+            return RootBaker.rebuild(
+                problem = base,
+                factors = materialized.factors,
+                intDomains = domains,
+                numBoolVars = matrix.numBoolVars,
+                seedDeductions = columns.boolFixings(),
+                cancellation = control,
+                realLower = materialized.realLower,
+                realUpper = materialized.realUpper,
+            ).also {
+                if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
+            }
+        }
+
+        if (refuted) {
+            observation.preparationRefuted()
+            return fromPresolved(PropagationResult.Unsat(), complete = true)
+        }
+        val rawBoolFixings = columns.boolFixings()
+        if (reuseBaseRootFixpoint) {
+            if (rawBoolFixings is PropagationResult.Implied) return overMaterialized(rawBoolFixings, complete = true)
+            observation.preparationRefuted()
+            return fromPresolved(rawBoolFixings, complete = true)
+        }
+        if (!base.rootBakeComplete || !supportsDefault(base.factorProjections, base)) return fallback()
+        val priorImplied = base.rootDeductions as? PropagationResult.Implied ?: return fallback()
         val numFactors = materialized.numFactors
         val numBools = materialized.numBoolVars
         val numInts = materialized.numIntVars
@@ -226,9 +275,9 @@ internal object ComponentRootBake {
 
         val dirtyBool = BooleanArray(numBools)
         var anyDirtyVar = false
-        ScanMeter(token).use { scan ->
+        ScanMeter(control).use { scan ->
             for (v in 0 until numBools) {
-                if (!scan.visit(1)) return ComponentBakeResult.Interrupted
+                if (!scan.visit(1)) return interrupted()
                 if (v >= base.numBoolVars || columns.boolValueOrNull(v) != priorImplied.boolValueOrNull(v)) {
                     dirtyBool[v] = true
                     anyDirtyVar = true
@@ -236,7 +285,7 @@ internal object ComponentRootBake {
             }
             val dirtyInt = BooleanArray(numInts)
             for (v in 0 until numInts) {
-                if (!scan.visit(1)) return ComponentBakeResult.Interrupted
+                if (!scan.visit(1)) return interrupted()
                 val cur = domains[v]
                 val prev = base.rootIntDomain(v)
                 if (cur !== prev && cur != prev) {
@@ -246,7 +295,7 @@ internal object ComponentRootBake {
             }
             val dirtyReal = BooleanArray(numReals)
             for (r in 0 until numReals) {
-                if (!scan.visit(1)) return ComponentBakeResult.Interrupted
+                if (!scan.visit(1)) return interrupted()
                 if (materialized.realLower[r] != base.realLower[r] || materialized.realUpper[r] != base.realUpper[r]) {
                     dirtyReal[r] = true
                     anyDirtyVar = true
@@ -255,90 +304,32 @@ internal object ComponentRootBake {
             val dirtyFactor = BooleanArray(numFactors)
             var anyDirtyFactor = false
             for (fi in 0 until numFactors) {
-                if (!scan.visit(1)) return ComponentBakeResult.Interrupted
+                if (!scan.visit(1)) return interrupted()
                 val srcId = sourceIds[fi]
                 if (srcId !in base.factors.indices || materialized.factors[fi] !== base.factors[srcId]) {
                     dirtyFactor[fi] = true
                     anyDirtyFactor = true
                 }
             }
-            if (!scan.check()) return ComponentBakeResult.Interrupted
+            if (!scan.check()) return interrupted()
 
-            val rawBoolFixings = columns.boolFixings()
-            val boolFixings = rawBoolFixings as? PropagationResult.Implied ?: return ComponentBakeResult.Ready(
-                BakedProblem.fromPresolvedRoot(
-                    base = base,
-                    domains = domains,
-                    factors = materialized.factors.asList(),
-                    deductions = rawBoolFixings,
-                    cancellation = token,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                    numBoolVars = numBools,
-                    rootBakeComplete = true,
-                ),
-            )
-            if (!anyDirtyFactor && !anyDirtyVar) {
-                return ComponentBakeResult.Ready(
-                    BakedProblem.overSameColumns(
-                        base = base,
-                        domains = domains,
-                        factors = materialized.factors,
-                        trustedRootDeductions = boolFixings,
-                        trustedRootBakeComplete = true,
-                        alreadyFolded = !keepProbingEligible,
-                        numBoolVars = numBools,
-                        hasSymmetryBreaking = false,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        cancellation = token,
-                    ),
-                )
+            val boolFixings = rawBoolFixings as? PropagationResult.Implied ?: run {
+                observation.preparationRefuted()
+                return fromPresolved(rawBoolFixings, complete = true)
             }
-
-            if (numFactors == 0) {
-                return ComponentBakeResult.Ready(
-                    BakedProblem.overSameColumns(
-                        base = base,
-                        domains = domains,
-                        factors = emptyArray(),
-                        trustedRootDeductions = boolFixings,
-                        trustedRootBakeComplete = true,
-                        alreadyFolded = !keepProbingEligible,
-                        numBoolVars = numBools,
-                        hasSymmetryBreaking = false,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        cancellation = token,
-                    ),
-                )
+            if ((!anyDirtyFactor && !anyDirtyVar) || numFactors == 0) {
+                return overMaterialized(boolFixings, complete = true)
             }
 
             val partition = partitionComponents(
                 problem = materialized,
-                token = token,
+                token = control,
                 isFactorActive = { fi, factor ->
                     dirtyFactor[fi] || factorTouchesDirty(factor, dirtyBool, dirtyInt, dirtyReal)
                 },
-            ) ?: return if (token()) ComponentBakeResult.Interrupted else ComponentBakeResult.Fallback
+            ) ?: return if (control()) interrupted() else fallback()
 
-            if (partition.activeFactors.isEmpty()) {
-                return ComponentBakeResult.Ready(
-                    BakedProblem.overSameColumns(
-                        base = base,
-                        domains = domains,
-                        factors = materialized.factors,
-                        trustedRootDeductions = boolFixings,
-                        trustedRootBakeComplete = true,
-                        alreadyFolded = !keepProbingEligible,
-                        numBoolVars = numBools,
-                        hasSymmetryBreaking = false,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        cancellation = token,
-                    ),
-                )
-            }
+            if (partition.activeFactors.isEmpty()) return overMaterialized(boolFixings, complete = true)
 
             val clausalMulti = materialized.isClausal() && partition.componentCount >= 2
             val totalVars = numBools + numInts + numReals
@@ -346,38 +337,29 @@ internal object ComponentRootBake {
                 exceedsProjectionShare(partition.activeFactors.size, numFactors) &&
                 exceedsProjectionShare(partition.usedVars, totalVars)
             ) {
-                return ComponentBakeResult.Fallback
+                return fallback()
             }
 
-            val projected = projectSubset(materialized, domains, partition.activeFactors, token)
-                ?: return ComponentBakeResult.Interrupted
-            val subSeed = projectBoolSeedFromColumns(columns, projected.bools)
+            val projected = projectSubset(materialized, domains, partition.activeFactors, control)
+                ?: return interrupted()
+            val subSeed = projectBoolSeed(boolFixings, projected.bools)
             val subOutcome = if (projected.problem.isClausal() && partition.componentCount >= 2) {
-                clausalRootBake(projected.problem.factors, projected.bools.size, subSeed, token)
+                clausalRootBake(projected.problem.factors, projected.bools.size, subSeed, control)
             } else {
-                if (budget?.admitsRootConstruction(
-                        projected.problem, token, nativeWatches = projected.problem.isClausal(),
+                if (admissionBudget?.admitsRootConstruction(
+                        projected.problem, control, nativeWatches = projected.problem.isClausal(),
                     ) == false
                 ) {
-                    return ComponentBakeResult.Interrupted
+                    return interrupted()
                 }
-                rootBakeOutcome(projected.problem, subSeed, token)
+                rootBakeOutcome(projected.problem, subSeed, control)
             }
             val lifted = liftOutcome(subOutcome, boolFixings, projected.bools, projected.ints)
-            return ComponentBakeResult.Ready(
-                BakedProblem.overSameColumns(
-                    base = base,
-                    domains = domains,
-                    factors = materialized.factors,
-                    trustedRootDeductions = lifted.result,
-                    trustedRootBakeComplete = lifted.complete,
-                    alreadyFolded = lifted.result is PropagationResult.Unsat,
-                    numBoolVars = numBools,
-                    hasSymmetryBreaking = false,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                    cancellation = token,
-                ),
+            if (lifted.result is PropagationResult.Unsat) observation.preparationRefuted()
+            return overMaterialized(
+                deductions = lifted.result,
+                complete = lifted.complete,
+                alreadyFolded = lifted.result is PropagationResult.Unsat,
             )
         }
     }
@@ -448,27 +430,19 @@ internal object ComponentRootBake {
                 bVals.add(base.boolValues[i])
             }
         }
-        val iKeys = IntArrayList()
-        val iVals = LongArrayList()
-        for (i in base.intKeys.indices) {
-            val local = intMap[base.intKeys[i]]
-            if (local >= 0) {
-                iKeys.add(local)
-                iVals.add(base.intValues[i])
-            }
-        }
+        val (iKeys, iVals) = mapIntLongPairs(base.intKeys, base.intValues, intMap)
         return PropagationResult.Implied(
             boolKeys = bKeys.toIntArray(),
             boolValues = BooleanArray(bVals.size) { bVals[it] },
-            intKeys = iKeys.toIntArray(),
-            intValues = iVals.toLongArray(),
+            intKeys = iKeys,
+            intValues = iVals,
             deductions = mapRestrictions(base.deductions, intMap),
         )
     }
 
     fun liftProbeResult(
         subResult: PropagationResult,
-        parentBase: PropagationResult.Implied,
+        parentBase: PropagationResult.Implied?,
         localBools: IntArray,
         localInts: IntArray,
     ): PropagationResult {
@@ -481,7 +455,11 @@ internal object ComponentRootBake {
             intValues = implied.intValues,
             deductions = liftRestrictions(implied.deductions, localInts),
         )
-        return parentBase.merge(lifted)
+        return if (parentBase == null || (parentBase.isEmpty && parentBase.deductions.isEmpty)) {
+            lifted
+        } else {
+            parentBase.merge(lifted)
+        }
     }
 
     private class ComponentPartition(
@@ -860,42 +838,13 @@ internal object ComponentRootBake {
         )
     }
 
-    private fun projectBoolSeedFromColumns(columns: MatrixColumns, localBools: IntArray): PropagationResult.Implied {
-        if (localBools.isEmpty()) return PropagationResult.Implied.EMPTY
-        val keys = IntArrayList()
-        val vals = ArrayList<Boolean>()
-        for (local in localBools.indices) {
-            val value = columns.boolValueOrNull(localBools[local]) ?: continue
-            keys.add(local)
-            vals.add(value)
-        }
-        if (keys.isEmpty()) return PropagationResult.Implied.EMPTY
-        return PropagationResult.Implied(
-            keys.toIntArray(), BooleanArray(vals.size) { vals[it] }, emptyIntArray(), emptyLongArray(),
-        )
-    }
-
     private fun liftOutcome(
         subOutcome: RootBakeOutcome,
         parentBase: PropagationResult.Implied?,
         localBools: IntArray,
         localInts: IntArray,
     ): RootBakeOutcome {
-        val result = subOutcome.result
-        if (result is PropagationResult.Unsat) return RootBakeOutcome(result, complete = true)
-        val implied = result as PropagationResult.Implied
-        val lifted = PropagationResult.Implied(
-            boolKeys = IntArray(implied.boolKeys.size) { localBools[implied.boolKeys[it]] },
-            boolValues = implied.boolValues,
-            intKeys = IntArray(implied.intKeys.size) { localInts[implied.intKeys[it]] },
-            intValues = implied.intValues,
-            deductions = liftRestrictions(implied.deductions, localInts),
-        )
-        val merged = if (parentBase == null || (parentBase.isEmpty && parentBase.deductions.isEmpty)) {
-            lifted
-        } else {
-            parentBase.merge(lifted)
-        }
+        val merged = liftProbeResult(subOutcome.result, parentBase, localBools, localInts)
         return RootBakeOutcome(merged, complete = subOutcome.complete || merged is PropagationResult.Unsat)
     }
 
@@ -914,35 +863,24 @@ internal object ComponentRootBake {
         )
     }
 
+    private fun mapIntLongPairs(keys: IntArray, values: LongArray, map: IntArray): Pair<IntArray, LongArray> {
+        val outKeys = IntArrayList()
+        val outValues = LongArrayList()
+        for (i in keys.indices) {
+            val local = map[keys[i]]
+            if (local >= 0) {
+                outKeys.add(local)
+                outValues.add(values[i])
+            }
+        }
+        return outKeys.toIntArray() to outValues.toLongArray()
+    }
+
     private fun mapRestrictions(deductions: DeducedRestrictions, intMap: IntArray): DeducedRestrictions {
         if (deductions.isEmpty) return DeducedRestrictions()
-        val minK = IntArrayList()
-        val minV = LongArrayList()
-        for (i in deductions.intMinKeys.indices) {
-            val local = intMap[deductions.intMinKeys[i]]
-            if (local >= 0) {
-                minK.add(local)
-                minV.add(deductions.intMinValues[i])
-            }
-        }
-        val maxK = IntArrayList()
-        val maxV = LongArrayList()
-        for (i in deductions.intMaxKeys.indices) {
-            val local = intMap[deductions.intMaxKeys[i]]
-            if (local >= 0) {
-                maxK.add(local)
-                maxV.add(deductions.intMaxValues[i])
-            }
-        }
-        val holeK = IntArrayList()
-        val holeV = LongArrayList()
-        for (i in deductions.intHoleVarIds.indices) {
-            val local = intMap[deductions.intHoleVarIds[i]]
-            if (local >= 0) {
-                holeK.add(local)
-                holeV.add(deductions.intHoleValues[i])
-            }
-        }
+        val (minK, minV) = mapIntLongPairs(deductions.intMinKeys, deductions.intMinValues, intMap)
+        val (maxK, maxV) = mapIntLongPairs(deductions.intMaxKeys, deductions.intMaxValues, intMap)
+        val (holeK, holeV) = mapIntLongPairs(deductions.intHoleVarIds, deductions.intHoleValues, intMap)
         val setK = IntArrayList()
         val setO = IntArrayList().also { it.add(0) }
         val setV = LongArrayList()
@@ -957,12 +895,12 @@ internal object ComponentRootBake {
             }
         }
         return DeducedRestrictions(
-            intMinKeys = minK.toIntArray(),
-            intMinValues = minV.toLongArray(),
-            intMaxKeys = maxK.toIntArray(),
-            intMaxValues = maxV.toLongArray(),
-            intHoleVarIds = holeK.toIntArray(),
-            intHoleValues = holeV.toLongArray(),
+            intMinKeys = minK,
+            intMinValues = minV,
+            intMaxKeys = maxK,
+            intMaxValues = maxV,
+            intHoleVarIds = holeK,
+            intHoleValues = holeV,
             intSetKeys = setK.toIntArray(),
             intSetOffsets = if (setK.isEmpty()) emptyIntArray() else setO.toIntArray(),
             intSetValues = setV.toLongArray(),

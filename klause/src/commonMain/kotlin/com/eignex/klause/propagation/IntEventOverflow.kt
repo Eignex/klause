@@ -1,7 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.ReclamationPreparation
-import com.eignex.klause.util.MutableIntObjectIndex
+import com.eignex.util.collections.cooperative.MutableIntObjectIndex
+import com.eignex.util.collections.storage.primitiveCapacityBytes
+import com.eignex.util.collections.storage.referenceCapacity
 
 internal class IntEventOverflow {
     private val entries = MutableIntObjectIndex<IntEventPosting>()

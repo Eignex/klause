@@ -754,7 +754,7 @@ object Presolver {
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList")
+    @Suppress("LongParameterList")
     private fun materializeFinite(
         problem: BakedProblem,
         m: PresolveMatrix,
@@ -778,118 +778,16 @@ object Presolver {
             materializationStop,
             output = { it },
         ) { token, observation ->
-            val sourceIds = IntArrayList(m.liveSlotCount)
-            val materialized = checkNotNull(PresolveMatrixCodec.materialize(m, outSourceFactorIds = sourceIds))
-            val domains = Array(m.numIntVars) { v ->
-                m.columns.closedIntDomainOrNull(v) ?: problem.rootIntDomain(v)
-            }
-            if (refuted) {
-                observation.preparationRefuted()
-                BakedProblem.fromPresolvedRoot(
-                    base = problem,
-                    domains = domains,
-                    factors = materialized.factors.asList(),
-                    deductions = PropagationResult.Unsat(),
-                    cancellation = token,
-                    realLower = materialized.realLower,
-                    realUpper = materialized.realUpper,
-                    numBoolVars = m.numBoolVars,
-                    rootBakeComplete = true,
-                )
-            } else if (reuseBaseRootFixpoint) {
-                // Every substituted column moved to an unpinned fresh Boolean and every lowered factor is
-                // quiescent at level 0, while untouched factors already reached fixpoint in `problem`.
-                val rawBoolFixings = m.columns.boolFixings()
-                if (rawBoolFixings is PropagationResult.Implied) {
-                    BakedProblem.overSameColumns(
-                        base = problem,
-                        domains = domains,
-                        factors = materialized.factors,
-                        trustedRootDeductions = rawBoolFixings,
-                        trustedRootBakeComplete = true,
-                        alreadyFolded = !ctx.bakeConfig.anyEnabled,
-                        numBoolVars = m.numBoolVars,
-                        hasSymmetryBreaking = false,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        cancellation = token,
-                    )
-                } else {
-                    observation.preparationRefuted()
-                    BakedProblem.fromPresolvedRoot(
-                        base = problem,
-                        domains = domains,
-                        factors = materialized.factors.asList(),
-                        deductions = rawBoolFixings,
-                        cancellation = token,
-                        realLower = materialized.realLower,
-                        realUpper = materialized.realUpper,
-                        numBoolVars = m.numBoolVars,
-                        rootBakeComplete = true,
-                    )
-                }
-            } else {
-                val byComponent = ComponentRootBake.materializeDirtyComponents(
-                    base = problem,
-                    materialized = materialized,
-                    sourceIds = sourceIds,
-                    domains = domains,
-                    columns = m.columns,
-                    budget = if (admitMaterialization) ctx.presolveBudget else null,
-                    token = token,
-                    keepProbingEligible = ctx.bakeConfig.anyEnabled,
-                )
-                when (byComponent) {
-                    is ComponentBakeResult.Ready -> {
-                        if (byComponent.baked.baked is PropagationResult.Unsat) observation.preparationRefuted()
-                        byComponent.baked
-                    }
-                    ComponentBakeResult.Interrupted -> {
-                        observation.preparationInterrupted()
-                        BakedProblem.fromPresolvedRoot(
-                            base = problem,
-                            domains = domains,
-                            factors = materialized.factors.asList(),
-                            deductions = m.columns.boolFixings(),
-                            cancellation = token,
-                            realLower = materialized.realLower,
-                            realUpper = materialized.realUpper,
-                            numBoolVars = m.numBoolVars,
-                            rootBakeComplete = false,
-                        )
-                    }
-                    ComponentBakeResult.Fallback -> if (admitMaterialization &&
-                        ctx.presolveBudget?.admitsRootConstruction(materialized, token) == false
-                    ) {
-                        observation.preparationInterrupted()
-                        BakedProblem.fromPresolvedRoot(
-                            base = problem,
-                            domains = domains,
-                            factors = materialized.factors.asList(),
-                            deductions = m.columns.boolFixings(),
-                            cancellation = token,
-                            realLower = materialized.realLower,
-                            realUpper = materialized.realUpper,
-                            numBoolVars = m.numBoolVars,
-                            rootBakeComplete = false,
-                        )
-                    } else {
-                        PresolveShared.rebuildProblem(
-                            problem = problem,
-                            factors = materialized.factors.asList(),
-                            intDomains = domains,
-                            bakeConfig = BakeConfig.NONE,
-                            numBoolVars = m.numBoolVars,
-                            seedDeductions = m.columns.boolFixings(),
-                            cancellation = token,
-                            realLower = materialized.realLower,
-                            realUpper = materialized.realUpper,
-                        ).also {
-                            if (it.baked is PropagationResult.Unsat) observation.preparationRefuted()
-                        }
-                    }
-                }
-            }
+            m.materializeBaked(
+                base = problem,
+                budget = ctx.presolveBudget,
+                control = token,
+                refuted = refuted,
+                reuseBaseRootFixpoint = reuseBaseRootFixpoint,
+                keepProbingEligible = ctx.bakeConfig.anyEnabled,
+                admitMaterialization = admitMaterialization,
+                observation = observation,
+            )
         }
         return if (!refuted && ctx.bakeConfig.anyEnabled && materializedBaked.rootBakeComplete &&
             materializedBaked.baked !is PropagationResult.Unsat && !stop()

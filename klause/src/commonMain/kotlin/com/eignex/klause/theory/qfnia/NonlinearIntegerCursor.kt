@@ -21,6 +21,8 @@ import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -54,7 +56,6 @@ internal class NonlinearIntegerCursor(
     private val relaxWithoutCandidates: Boolean = false,
     private val sharedState: NonlinearIntegerSharedState? = null,
 ) : AutoCloseable {
-    private enum class Stage { INTEGER_BOUNDS, ENVELOPE_BOUNDS, SEEDS, RELAXATION, SEARCH }
     private class CoordinateStream(
         val lower: BigInt?,
         val upper: BigInt?,
@@ -65,42 +66,33 @@ internal class NonlinearIntegerCursor(
         var radius: BigInt = BIG_ZERO
         var exhausted: Boolean = false
     }
-    private sealed interface QueryStep {
-        data object Paused : QueryStep
-        class Done(val result: QfNraResult) : QueryStep
-    }
 
     private var closed = false
-    private var stage = Stage.INTEGER_BOUNDS
     private var terminal: QfNraResult? = null
     private var activeSlice: ExecutionControl = ExecutionControl.Never
     private val sliceControl = ExecutionControl { activeSlice() }
-    private val work = ArithmeticBudget(params.arithmetic.cancellation, params.arithmetic.maximumWork)
-    private val arithmetic = PolynomialArithmetic(work, params.arithmetic.polynomialLimits).also {
-        work.execution = it.execution
+    private val budget = ArithmeticBudget(params.arithmetic.cancellation, params.arithmetic.maximumWork)
+    private val arithmetic = PolynomialArithmetic(budget, params.arithmetic.polynomialLimits).also {
+        budget.execution = it.execution
     }
     private val invocation = PolynomialTheoryService(problem.formula, problem.boolCount, problem.numericCount)
         .invocation(
-            params.arithmetic.copy(cancellation = work, maximumWork = null),
+            params.arithmetic.copy(cancellation = budget, maximumWork = null),
             sharedSubresultantCache = sharedState?.subresultantCache,
             preparedRoot = sharedState?.preparedRoot,
             onPreparedRoot = sharedState?.let { state -> { root -> state.preparedRoot = root } },
         )
-    private var current = List(coordinates.size) { BIG_ZERO }
     private var candidates = 0L
-    private val visited = HashSet<List<BigInt>>()
-
-    // In-range tuples left to refute, null while a coordinate is unbounded.
-    private var untried: BigInt? = null
-    private var hints = emptyList<BigInt>()
-    private var cursor = IntArray(coordinates.size)
-    private var previousSizes = IntArray(coordinates.size)
-    private var cursorAtEnd = false
-    private var enumExhausted = false
-    private var coordinateStreams: List<CoordinateStream> = emptyList()
     private var representationDecline: QfNraResult.Unknown? = null
-    private var pendingQuery: Iterator<QfNraResult?>? = null
-    private var pendingCandidate: List<BigInt>? = null
+    private val cursor = WorkCursor<QfNraResult> {
+        try {
+            execute()
+        } catch (_: PolynomialInterrupted) {
+            unknown()
+        } catch (stop: PolynomialResourceLimit) {
+            QfNraResult.Unknown(QfNraReason.ResourceLimit, polynomialStats(), stop.resource)
+        }
+    }
 
     val stats: NonlinearIntegerStats get() = NonlinearIntegerStats(
         candidates, invocation.queries, polynomialStats(),
@@ -115,181 +107,142 @@ internal class NonlinearIntegerCursor(
         check(!closed) { "nonlinear integer cursor is closed" }
         terminal?.let { return NonlinearIntegerExecution(withStats(it), stats) }
         if (cancellation() || maximumCandidates == 0L) return null
-        val start = candidates
         activeSlice = cancellation
-        try {
-            var freshSlice = true
-            if (stage != Stage.SEARCH) {
-                val initResult = advanceInitialize()
-                if (initResult != null) {
-                    terminal = initResult
-                } else if (stage != Stage.SEARCH) {
-                    return null
+        val limit = if (maximumCandidates == Long.MAX_VALUE) 0L else maximumCandidates
+        return try {
+            when (val step = cursor.advance(limit) { activeSlice() }) {
+                WorkStep.Paused -> null
+                is WorkStep.Completed -> {
+                    terminal = step.value
+                    NonlinearIntegerExecution(withStats(step.value), stats)
                 }
-                freshSlice = false
             }
-            while (terminal == null && candidates < params.maximumCandidates) {
-                if ((!freshSlice && activeSlice()) || candidates - start >= maximumCandidates) return null
-                freshSlice = false
-                arithmetic.step()
-                if (pendingCandidate != null) {
-                    when (val checked = advanceCandidate()) {
-                        null -> return null
-                        is QfNraResult.Satisfiable, is QfNraResult.Unknown -> terminal = checked
-                        is QfNraResult.Unsatisfiable -> if (untried == BIG_ZERO) {
-                            terminal = representationDecline ?: checked
-                        }
-                    }
-                    continue
-                }
-                val next = nextEnumeration()
-                if (next == null) {
-                    terminal = representationDecline ?: QfNraResult.Unsatisfiable(polynomialStats())
-                    continue
-                }
-                current = next
-                pendingCandidate = current.toList()
-            }
-            if (terminal == null) terminal = unknown()
-        } catch (_: PolynomialInterrupted) {
-            terminal = unknown()
-        } catch (stop: PolynomialResourceLimit) {
-            terminal = QfNraResult.Unknown(QfNraReason.ResourceLimit, polynomialStats(), stop.resource)
         } finally {
             activeSlice = ExecutionControl.Never
         }
-        return NonlinearIntegerExecution(withStats(requireNotNull(terminal)), stats)
     }
 
-    private fun advanceInitialize(): QfNraResult? {
-        var fresh = true
-        if (stage == Stage.INTEGER_BOUNDS) {
-            arithmetic.step()
-            if (params.maximumCandidates == 0L && !relaxWithoutCandidates) return unknown()
-            condition = problem.integerBounds(condition, arithmetic)
-            stage = Stage.ENVELOPE_BOUNDS
-            fresh = false
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private suspend fun WorkCursor<QfNraResult>.execute(): QfNraResult {
+        arithmetic.step()
+        if (params.maximumCandidates == 0L && !relaxWithoutCandidates) return unknown()
+        condition = problem.integerBounds(condition, arithmetic)
+        checkpoint(candidates)
+
+        val deductionWork = params.arithmetic.maximumWork?.let { (it - budget.spent).coerceAtLeast(0L) / 4 }
+        val bounds = arithmetic.execution.handoff {
+            invocation.bounds(
+                condition,
+                coordinates.toSet(),
+                cancellation = sliceControl,
+                workAllowance = deductionWork,
+            )
         }
-        if (stage == Stage.ENVELOPE_BOUNDS) {
-            if (!fresh && activeSlice()) return null
-            fresh = false
-            val deductionWork = params.arithmetic.maximumWork?.let { (it - work.spent).coerceAtLeast(0L) / 4 }
-            val bounds = arithmetic.execution.handoff {
-                invocation.bounds(
-                    condition,
-                    coordinates.toSet(),
-                    cancellation = sliceControl,
-                    workAllowance = deductionWork,
-                )
-            }
-            if (bounds.stopped) {
-                if (work()) return unknown()
-                stage = Stage.SEEDS
-                return null
-            }
+        if (bounds.stopped) {
+            if (budget()) return unknown()
+            pauseAt(candidates)
+        } else {
             if (bounds.infeasible) return QfNraResult.Unsatisfiable(polynomialStats())
             condition = condition.tightenedToIntegers(coordinates, bounds.lower, bounds.upper, arithmetic::step)
             if (condition.lower.any { (id, value) -> condition.upper[id]?.let { it < value } == true }) {
                 return QfNraResult.Unsatisfiable(polynomialStats())
             }
-            stage = Stage.SEEDS
+            checkpoint(candidates)
         }
-        if (stage == Stage.SEEDS) {
-            if (!fresh && activeSlice()) return null
-            fresh = false
-            for (id in coordinates) {
-                val lower = condition.lower[id]?.ceilInteger()
-                val upper = condition.upper[id]?.floorInteger()
-                if (lower != null && upper != null && lower > upper) {
-                    return QfNraResult.Unsatisfiable(polynomialStats())
+
+        for (id in coordinates) {
+            val lower = condition.lower[id]?.ceilInteger()
+            val upper = condition.upper[id]?.floorInteger()
+            if (lower != null && upper != null && lower > upper) {
+                return QfNraResult.Unsatisfiable(polynomialStats())
+            }
+        }
+        var current = List(coordinates.size) { index -> bounded(index, BIG_ZERO) }
+        var untried = coordinates.fold(BIG_ONE as BigInt?) { size, id ->
+            val lower = condition.lower[id]?.ceilInteger()
+            val upper = condition.upper[id]?.floorInteger()
+            if (size == null || lower == null || upper == null) null else size * (upper - lower + BIG_ONE)
+        }
+        val baseHints = sharedState?.sourceHints ?: sourceIntegerHints(problem.formula, arithmetic).also {
+            sharedState?.sourceHints = it
+        }
+        val hints = (baseHints +
+            condition.lower.values.map { it.ceilInteger() } +
+            condition.upper.values.map { it.floorInteger() }).distinct()
+        checkpoint(candidates)
+
+        when (val relaxed = awaitQuery()) {
+            is QfNraResult.Unsatisfiable -> return relaxed
+            is QfNraResult.Unknown -> {
+                if (relaxed.reason != QfNraReason.ResourceLimit || budget()) return relaxed
+                representationDecline = relaxed
+            }
+            is QfNraResult.Satisfiable -> {
+                current = coordinates.mapIndexed { index, id ->
+                    bounded(index, integerNear(relaxed.assignment.realValue(id), arithmetic))
+                }
+                if (integral(relaxed.assignment) && checked(relaxed.assignment)) return relaxed
+            }
+        }
+
+        val visited = HashSet<List<BigInt>>()
+        val enumerator = TupleEnumerator(current, hints, visited)
+        while (candidates < params.maximumCandidates) {
+            checkpoint(candidates)
+            arithmetic.step()
+            val candidate = enumerator.next()
+                ?: return representationDecline ?: QfNraResult.Unsatisfiable(polynomialStats())
+            when (val checked = checkCandidate(candidate, visited)) {
+                is QfNraResult.Satisfiable, is QfNraResult.Unknown -> return checked
+                is QfNraResult.Unsatisfiable -> {
+                    untried = untried?.minus(BIG_ONE)
+                    if (untried == BIG_ZERO) return representationDecline ?: checked
                 }
             }
-            current = current.mapIndexed(::bounded)
-            untried = coordinates.fold(BIG_ONE as BigInt?) { size, id ->
-                val lower = condition.lower[id]?.ceilInteger()
-                val upper = condition.upper[id]?.floorInteger()
-                if (size == null || lower == null || upper == null) null else size * (upper - lower + BIG_ONE)
-            }
-            val baseHints = sharedState?.sourceHints ?: sourceIntegerHints(problem.formula, arithmetic).also {
-                sharedState?.sourceHints = it
-            }
-            hints = (baseHints +
-                condition.lower.values.map { it.ceilInteger() } +
-                condition.upper.values.map { it.floorInteger() }).distinct()
-            stage = Stage.RELAXATION
         }
-        if (stage == Stage.RELAXATION) {
-            if (!fresh && activeSlice()) return null
-            when (val step = advanceQuery()) {
-                QueryStep.Paused -> return null
-                is QueryStep.Done -> when (val relaxed = step.result) {
-                    is QfNraResult.Unsatisfiable -> return relaxed
-                    is QfNraResult.Unknown -> {
-                        if (relaxed.reason != QfNraReason.ResourceLimit || work()) return relaxed
-                        representationDecline = relaxed
-                    }
-                    is QfNraResult.Satisfiable -> {
-                        current = coordinates.mapIndexed { index, id ->
-                            bounded(index, integerNear(relaxed.assignment.realValue(id), arithmetic))
-                        }
-                        if (integral(relaxed.assignment) && checked(relaxed.assignment)) return relaxed
-                    }
-                }
-            }
-            stage = Stage.SEARCH
-        }
-        return null
+        return unknown()
     }
 
     override fun close() {
         if (closed) return
-        invocation.close()
-        pendingQuery = null
-        pendingCandidate = null
-        visited.clear()
-        hints = emptyList()
-        coordinateStreams = emptyList()
-        current = emptyList()
-        cursor = IntArray(0)
-        previousSizes = IntArray(0)
-        cursorAtEnd = false
-        enumExhausted = false
         closed = true
+        try {
+            cursor.close()
+        } finally {
+            invocation.close()
+        }
     }
 
-    private fun advanceCandidate(): QfNraResult? {
-        val candidate = requireNotNull(pendingCandidate)
-        if (pendingQuery == null) {
-            arithmetic.step()
-            val outOfBounds = candidate.indices.any { index -> !inBounds(index, candidate[index]) }
-            if (outOfBounds || candidate in visited) {
-                if (!outOfBounds) candidates++
-                pendingCandidate = null
-                return QfNraResult.Unsatisfiable(polynomialStats())
+    private suspend fun WorkCursor<QfNraResult>.checkCandidate(
+        candidate: List<BigInt>,
+        visited: HashSet<List<BigInt>>,
+    ): QfNraResult {
+        arithmetic.step()
+        val fixed = coordinates.indices.associate { coordinates[it] to BigFraction.ofInteger(candidate[it]) }
+        val result = awaitQuery(fixed)
+        candidates++
+        visited.add(candidate)
+        return when (result) {
+            is QfNraResult.Satisfiable -> {
+                check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }
+                if (checked(result.assignment)) result else error("nonlinear source witness check failed")
             }
+            is QfNraResult.Unknown -> if (result.reason == QfNraReason.ResourceLimit && !budget()) {
+                representationDecline = result
+                QfNraResult.Unsatisfiable(polynomialStats())
+            } else result
+            is QfNraResult.Unsatisfiable -> result
         }
-        val fixed = if (pendingQuery == null) {
-            coordinates.indices.associate { coordinates[it] to BigFraction.ofInteger(candidate[it]) }
-        } else emptyMap()
-        return when (val step = advanceQuery(fixed)) {
-            QueryStep.Paused -> null
-            is QueryStep.Done -> {
-                candidates++
-                visited.add(candidate)
-                pendingCandidate = null
-                untried = untried?.minus(BIG_ONE)
-                when (val result = step.result) {
-                    is QfNraResult.Satisfiable -> {
-                        check(integral(result.assignment)) { "conditioned nonlinear integer witness is fractional" }
-                        if (checked(result.assignment)) result else error("nonlinear source witness check failed")
-                    }
-                    is QfNraResult.Unknown -> if (result.reason == QfNraReason.ResourceLimit && !work()) {
-                        representationDecline = result
-                        QfNraResult.Unsatisfiable(polynomialStats())
-                    } else result
-                    is QfNraResult.Unsatisfiable -> result
-                }
-            }
+    }
+
+    private suspend fun WorkCursor<QfNraResult>.awaitQuery(fixed: Map<Int, BigFraction> = emptyMap()): QfNraResult {
+        val queryCondition = if (fixed.isEmpty()) condition else condition.tightened(fixed, fixed, arithmetic::step)
+        // Keep slice pauses out of the query's own stop token so yield(null) pauses preserve its continuation.
+        val query = arithmetic.execution.handoff { invocation.prepareCheck(queryCondition) }
+        while (true) {
+            val step = arithmetic.execution.handoff { query.next() }
+            if (step != null) return step
+            if (activeSlice() && !budget()) pauseAt(candidates)
         }
     }
 
@@ -304,147 +257,120 @@ internal class NonlinearIntegerCursor(
         }
     }
 
-    private fun inBounds(index: Int, value: BigInt): Boolean {
-        val id = coordinates[index]
-        val lower = condition.lower[id]?.ceilInteger()
-        val upper = condition.upper[id]?.floorInteger()
-        return (lower == null || value >= lower) && (upper == null || value <= upper)
-    }
+    private inner class TupleEnumerator(
+        private val anchor: List<BigInt>,
+        private val hints: List<BigInt>,
+        private val visited: HashSet<List<BigInt>>,
+    ) {
+        private val position = IntArray(coordinates.size)
+        private val previousSizes = IntArray(coordinates.size)
+        private var streams: List<CoordinateStream> = emptyList()
+        private var atEnd = false
+        private var exhausted = false
 
-    private fun initializeEnumeration() {
-        val seedBase = listOf(BIG_ZERO, BIG_ONE, -BIG_ONE) + hints
-        coordinateStreams = coordinates.indices.map { index ->
-            val id = coordinates[index]
-            val lower = condition.lower[id]?.ceilInteger()
-            val upper = condition.upper[id]?.floorInteger()
-            val anchor = bounded(index, current[index])
-            val values = ArrayList<BigInt>()
-            val seen = HashSet<BigInt>()
-            fun admit(v: BigInt) {
-                if ((lower == null || v >= lower) && (upper == null || v <= upper) && seen.add(v)) {
-                    values.add(v)
-                }
-            }
-            admit(anchor)
-            for (v in seedBase) admit(v)
-            lower?.let(::admit)
-            upper?.let(::admit)
-            CoordinateStream(lower, upper, anchor, values, seen)
-        }
-        cursor.fill(0)
-        previousSizes.fill(0)
-        cursorAtEnd = false
-    }
-
-    private fun expandCoordinate(index: Int): Boolean {
-        val stream = coordinateStreams[index]
-        var added = false
-        while (!stream.exhausted && !added) {
-            arithmetic.step()
-            stream.radius += BIG_ONE
-            val high = stream.anchor + stream.radius
-            val low = stream.anchor - stream.radius
-            val highIn = stream.upper == null || high <= stream.upper
-            val lowIn = stream.lower == null || low >= stream.lower
-            if (!highIn && !lowIn) {
-                stream.exhausted = true
-            } else {
-                if (highIn && stream.seen.add(high)) {
-                    stream.values.add(high)
-                    added = true
-                }
-                if (lowIn && stream.seen.add(low)) {
-                    stream.values.add(low)
-                    added = true
-                }
-            }
-        }
-        return added
-    }
-
-    private fun nextEnumeration(): List<BigInt>? {
-        var result: List<BigInt>? = null
-        if (!enumExhausted) {
+        fun next(): List<BigInt>? {
+            if (exhausted) return null
             if (coordinates.isEmpty()) {
-                enumExhausted = true
-                result = emptyList()
-            } else {
-                if (coordinateStreams.isEmpty()) initializeEnumeration()
-                result = nextUnvisitedTuple()
+                exhausted = true
+                return emptyList()
+            }
+            if (streams.isEmpty()) initialize()
+            while (true) {
+                arithmetic.step()
+                if (atEnd && !expand()) return null
+                val candidate = List(coordinates.size) { i -> streams[i].values[position[i]] }
+                advance()
+                if (candidate !in visited) return candidate
             }
         }
-        return result
-    }
 
-    private fun nextUnvisitedTuple(): List<BigInt>? {
-        while (true) {
-            arithmetic.step()
-            if (cursorAtEnd && !expandEnumeration()) return null
-            val candidate = List(coordinates.size) { i -> coordinateStreams[i].values[cursor[i]] }
-            advanceCursor()
-            if (candidate !in visited) return candidate
+        private fun initialize() {
+            val seedBase = listOf(BIG_ZERO, BIG_ONE, -BIG_ONE) + hints
+            streams = coordinates.indices.map { index ->
+                val id = coordinates[index]
+                val lower = condition.lower[id]?.ceilInteger()
+                val upper = condition.upper[id]?.floorInteger()
+                val center = bounded(index, anchor[index])
+                val values = ArrayList<BigInt>()
+                val seen = HashSet<BigInt>()
+                fun admit(v: BigInt) {
+                    if ((lower == null || v >= lower) && (upper == null || v <= upper) && seen.add(v)) {
+                        values.add(v)
+                    }
+                }
+                admit(center)
+                for (v in seedBase) admit(v)
+                lower?.let(::admit)
+                upper?.let(::admit)
+                CoordinateStream(lower, upper, center, values, seen)
+            }
         }
-    }
 
-    private fun expandEnumeration(): Boolean {
-        for (i in coordinateStreams.indices) previousSizes[i] = coordinateStreams[i].values.size
-        var expanded = false
-        for (i in coordinateStreams.indices) {
-            if (expandCoordinate(i)) expanded = true
+        private fun expandCoordinate(index: Int): Boolean {
+            val stream = streams[index]
+            var added = false
+            while (!stream.exhausted && !added) {
+                arithmetic.step()
+                stream.radius += BIG_ONE
+                val high = stream.anchor + stream.radius
+                val low = stream.anchor - stream.radius
+                val highIn = stream.upper == null || high <= stream.upper
+                val lowIn = stream.lower == null || low >= stream.lower
+                if (!highIn && !lowIn) {
+                    stream.exhausted = true
+                } else {
+                    if (highIn && stream.seen.add(high)) {
+                        stream.values.add(high)
+                        added = true
+                    }
+                    if (lowIn && stream.seen.add(low)) {
+                        stream.values.add(low)
+                        added = true
+                    }
+                }
+            }
+            return added
         }
-        if (!expanded) {
-            enumExhausted = true
-            return false
-        }
-        cursor.fill(0)
-        cursorAtEnd = false
-        skipInnerBox()
-        return true
-    }
 
-    private fun advanceCursor() {
-        var index = cursor.lastIndex
-        while (index >= 0) {
-            cursor[index]++
-            if (cursor[index] < coordinateStreams[index].values.size) break
-            cursor[index] = 0
-            index--
-        }
-        if (index < 0) {
-            cursorAtEnd = true
-        } else {
+        private fun expand(): Boolean {
+            for (i in streams.indices) previousSizes[i] = streams[i].values.size
+            var expanded = false
+            for (i in streams.indices) {
+                if (expandCoordinate(i)) expanded = true
+            }
+            if (!expanded) {
+                exhausted = true
+                return false
+            }
+            position.fill(0)
+            atEnd = false
             skipInnerBox()
+            return true
         }
-    }
 
-    private fun skipInnerBox() {
-        if (cursor.indices.any { cursor[it] >= previousSizes[it] }) return
-        var jumped = false
-        for (i in cursor.lastIndex downTo 0) {
-            if (previousSizes[i] < coordinateStreams[i].values.size) {
-                cursor[i] = previousSizes[i]
-                for (j in i + 1 until cursor.size) cursor[j] = 0
-                jumped = true
-                break
+        private fun advance() {
+            var index = position.lastIndex
+            while (index >= 0) {
+                position[index]++
+                if (position[index] < streams[index].values.size) break
+                position[index] = 0
+                index--
             }
+            if (index < 0) atEnd = true else skipInnerBox()
         }
-        if (!jumped) cursorAtEnd = true
-    }
 
-    private fun advanceQuery(fixed: Map<Int, BigFraction> = emptyMap()): QueryStep {
-        val query = pendingQuery ?: run {
-            val queryCondition = if (fixed.isEmpty()) condition else condition.tightened(fixed, fixed, arithmetic::step)
-            arithmetic.execution.handoff {
-                // Keep slice pauses out of the query's own stop token so yield(null) pauses preserve its continuation.
-                invocation.prepareCheck(queryCondition).also { pendingQuery = it }
+        private fun skipInnerBox() {
+            if (position.indices.any { position[it] >= previousSizes[it] }) return
+            var jumped = false
+            for (i in position.lastIndex downTo 0) {
+                if (previousSizes[i] < streams[i].values.size) {
+                    position[i] = previousSizes[i]
+                    for (j in i + 1 until position.size) position[j] = 0
+                    jumped = true
+                    break
+                }
             }
-        }
-        while (true) {
-            val step = arithmetic.execution.handoff {
-                query.next().also { if (it != null) pendingQuery = null }
-            }
-            if (step != null) return QueryStep.Done(step)
-            if (activeSlice() && !work()) return QueryStep.Paused
+            if (!jumped) atEnd = true
         }
     }
 
@@ -455,21 +381,24 @@ internal class NonlinearIntegerCursor(
 
     private fun checked(assignment: QfNraAssignment): Boolean =
         checkNonlinearSource(problem.formula, assignment, arithmetic)
+
     private fun unknown(): QfNraResult.Unknown =
-        representationDecline?.takeIf { !work() }?.copy(stats = polynomialStats()) ?: QfNraResult.Unknown(
-            if (work.limitReached || !params.arithmetic.cancellation())
+        representationDecline?.takeIf { !budget() }?.copy(stats = polynomialStats()) ?: QfNraResult.Unknown(
+            if (budget.limitReached || !params.arithmetic.cancellation())
                 QfNraReason.WorkLimit
             else
                 QfNraReason.Interrupted,
             polynomialStats(),
         )
-    private fun polynomialStats(): QfNraStats = invocation.stats.copy(workSpent = work.spent)
+
+    private fun polynomialStats(): QfNraStats = invocation.stats.copy(workSpent = budget.spent)
+
     private fun withStats(result: QfNraResult): QfNraResult = when (result) {
         is QfNraResult.Satisfiable -> result.copy(stats = polynomialStats())
         is QfNraResult.Unsatisfiable -> result.copy(stats = polynomialStats())
         is QfNraResult.Unknown -> result.copy(
             stats = polynomialStats(),
-            reason = if (work.limitReached) QfNraReason.WorkLimit else result.reason,
+            reason = if (budget.limitReached) QfNraReason.WorkLimit else result.reason,
         )
     }
 }

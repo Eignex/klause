@@ -2,9 +2,9 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 
 // Linear pivots of the equations in one elimination table, ordered by SectionPivot and then by the order in
 // which equations became pivotable.

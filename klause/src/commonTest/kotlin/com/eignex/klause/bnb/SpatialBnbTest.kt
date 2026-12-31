@@ -8,6 +8,7 @@ import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.solution.Assumptions
@@ -57,7 +58,6 @@ class SpatialBnbTest {
             }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = tol,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
         )
@@ -83,7 +83,6 @@ class SpatialBnbTest {
             y.takeIf { x in (-tol)..(4.0 + tol) && abs(y - cos(x)) <= tol }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = tol,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3)),
         )
@@ -110,7 +109,7 @@ class SpatialBnbTest {
         )
         val adapter = openAdapter(graph, SpatialBnbConfig(), rejecting, session = session)
 
-        val terminal = adapter.use { BnbEngine(it, BnbConfig()).run(stop) }
+        val terminal = adapter.use { BnbEngine(it, BnbConfig().withLpTolerances()).run(stop) }
 
         assertIs<BnbTerminal.Stopped>(terminal)
     }
@@ -125,7 +124,7 @@ class SpatialBnbTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         openAdapter(graph, config, rejecting).use {
             val engine = BnbEngine(it)
             val terminal = engine.run(ExecutionControl.Never)
@@ -148,7 +147,6 @@ class SpatialBnbTest {
             (y - 0.1 * x).takeIf { x in (-5.0 - tol)..(5.0 + tol) && abs(y - expected) <= tol }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = tol,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3)),
         )
@@ -206,14 +204,13 @@ class SpatialBnbTest {
         val build = ready.build
         val graph = build.graph
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-7,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-7), SemanticRational.fromDouble(1e-4),
             ),
         )
         val adapter = requireNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = { pt, _, stop ->
@@ -243,7 +240,7 @@ class SpatialBnbTest {
             SpatialBnbGraphBuilder.build(problem, null, false, Assumptions.None, null, null, null),
         )
         val build = ready.build
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-4, satisfactionOnly = true)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-4, satisfactionOnly = true)
         assertTrue(config.integralityTolerance > 1e-5)
 
         val accepted = build.toSample(doubleArrayOf(2.0005), config.integralityTolerance)
@@ -284,7 +281,7 @@ class SpatialBnbTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
         var acceptedSum = Double.NaN
         val checker = SpatialWitnessChecker { pt, _, _ ->
             val sum = pt[0] + pt[1]
@@ -321,16 +318,16 @@ class SpatialBnbTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 3)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 3)
         requireNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = rejecting,
                 externalCutoff = { 0.85 },
             ),
         ).use { adapter ->
-            val engine = BnbEngine(adapter, BnbConfig(boundPruningTolerance = 0.0))
+            val engine = BnbEngine(adapter, BnbConfig().withLpTolerances(numericalMode = false))
             // First slice processes the root and applies tangent cuts; the second finishes empty-tree exhaustion.
             engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             assertTrue(

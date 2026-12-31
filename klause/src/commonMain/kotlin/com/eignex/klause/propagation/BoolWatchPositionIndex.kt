@@ -1,7 +1,9 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.solver.search.ReclamationPreparation
-import com.eignex.klause.util.MutableLongIntIndex
+import com.eignex.util.collections.cooperative.MutableLongIntIndex
+import com.eignex.util.collections.storage.primitiveCapacityBytes
+import com.eignex.util.collections.storage.referenceCapacity
 
 private const val BASE_WATCH_PAGE_SIZE = 1024
 

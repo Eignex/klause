@@ -9,8 +9,8 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.stableMergeSort
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.arrays.stableMergeSort
 import com.eignex.util.numbers.BigFraction
 
 internal val LinearSourceExtension.Piecewise.segmentSelectors: Int get() = if (segments.size == 1) 0 else segments.size

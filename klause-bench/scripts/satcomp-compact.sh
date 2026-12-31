@@ -2,7 +2,7 @@
 # Draw the satcomp-compact selection: SAT Competition main-track CNF instances (2022-2024) the reference entry
 # decided in a minute or two, small enough to keep, at most PER_FAMILY per family, balanced SAT/UNSAT.
 # Prints one TSV row per instance: gbd-hash, family, name, result, reference-seconds, year, xz-bytes, variables,
-# clauses. The rows are what SatCompCompact.instances pins; rerun to redraw the list, then bump the suite version.
+# clauses. Record the selected pins in satcomp.tsv and bump the suite version when redrawing the list.
 # Needs curl, unzip, sqlite3 and awk. Work files go to $WORK (default: a temporary directory).
 # Usage: satcomp-compact.sh [count]
 set -euo pipefail

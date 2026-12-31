@@ -291,6 +291,36 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         limits: ExactContinuationLimits = ExactContinuationLimits(),
         cancellation: ExecutionControl = ExecutionControl.Never,
         replacement: ExactContinuationInput? = null,
+    ): ExactContinuationResult = advance(limits, cancellation) { budget ->
+        val next = replacement ?: input
+        validate(next, budget)
+        rebind(next, budget)
+    }
+
+    // Rebinds only the variable bounds on an existing tableau without re-copying or re-validating the matrix.
+    // A null update continues the already-rebound tableau under a larger limit slice without re-checking bounds.
+    fun resumeBounds(
+        update: ExactContinuationBoundUpdate?,
+        limits: ExactContinuationLimits = ExactContinuationLimits(),
+        cancellation: ExecutionControl = ExecutionControl.Never,
+    ): ExactContinuationResult = advance(limits, cancellation) { budget ->
+        val current = lane ?: throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+        if (update != null) {
+            validateBounds(update, budget)
+            if (boundsChanged(update)) {
+                val next = input.withBounds(update)
+                current.rebind(next, budget)
+                input = next
+            }
+        } else {
+            admitBoundResume(budget)
+        }
+    }
+
+    private inline fun advance(
+        limits: ExactContinuationLimits,
+        cancellation: ExecutionControl,
+        prepare: (ContinuationBudget) -> Unit,
     ): ExactContinuationResult {
         val budget = ContinuationBudget(
             limits.copy(
@@ -307,84 +337,12 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         var stop: ContinuationDecline? = null
         var result: LaneResult? = null
         try {
-            val next = replacement ?: input
-            validate(next, budget)
-            rebind(next, budget)
+            prepare(budget)
             eligible = true
             val current = lane ?: run {
                 builds++
                 RationalContinuationLane(input, budget, ::admitScalarPeak).also { lane = it }
             }
-            result = current.advance(
-                budget,
-                beforeImport = {
-                    if (imports >= limits.maxImportPivots) {
-                        throw ContinuationStop(
-                            ContinuationDecline.IMPORT_LIMIT,
-                        )
-                    }
-                },
-                imported = { imports++ },
-                beforePivot = {
-                    if (pivots >= limits.maxPivots) throw ContinuationStop(ContinuationDecline.PIVOTS)
-                },
-                pivoted = { pivots++ },
-                repaired = { repairs++ },
-            )
-        } catch (declined: ContinuationStop) {
-            result = null
-            stop = declined.reason
-        }
-        try {
-            budget.checkpoint()
-        } catch (declined: ContinuationStop) {
-            result = null
-            stop = declined.reason
-        }
-        account(budget.work, budget.allocation, budget.elapsedNs)
-        val metrics = ExactContinuationMetrics(
-            eligible, builds, imports - oldImports, pivots - oldPivots, repairs, 0,
-            budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
-            lane?.position ?: 0, attempts++ > 0,
-            workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),
-        )
-        return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
-    }
-
-    // Rebinds only the variable bounds on an existing tableau without re-copying or re-validating the matrix.
-    // A null update continues the already-rebound tableau under a larger limit slice without re-checking bounds.
-    @Suppress("ThrowsCount")
-    fun resumeBounds(
-        update: ExactContinuationBoundUpdate?,
-        limits: ExactContinuationLimits = ExactContinuationLimits(),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): ExactContinuationResult {
-        val budget = ContinuationBudget(
-            limits.copy(
-                maxWork = (limits.maxWork - work).coerceAtLeast(0),
-                maxAllocation = (limits.maxAllocation - allocation).coerceAtLeast(0),
-                maxTimeNs = limits.maxTimeNs?.let { (it - elapsed).coerceAtLeast(0) },
-            ),
-            cancellation,
-        )
-        val oldImports = imports
-        val oldPivots = pivots
-        var repairs = 0
-        var stop: ContinuationDecline? = null
-        var result: LaneResult? = null
-        try {
-            val current = lane ?: throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
-            if (update != null) {
-                validateBounds(update, budget)
-                if (boundsChanged(update)) {
-                    val next = input.withBounds(update)
-                    current.rebind(next, budget)
-                    input = next
-                }
-            } else {
-                admitBoundResume(budget)
-            }
-            eligible = true
             result = current.advance(
                 budget,
                 beforeImport = {
@@ -411,7 +369,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         }
         account(budget.work, budget.allocation, budget.elapsedNs)
         val metrics = ExactContinuationMetrics(
-            eligible, 0, imports - oldImports, pivots - oldPivots, repairs, 0,
+            eligible, builds, imports - oldImports, pivots - oldPivots, repairs, 0,
             budget.work, budget.allocation, budget.elapsedNs, budget.phase, stop,
             lane?.position ?: 0, attempts++ > 0,
             workByPhase = budget.workByPhase.toMap(), allocationByPhase = budget.allocationByPhase.toMap(),

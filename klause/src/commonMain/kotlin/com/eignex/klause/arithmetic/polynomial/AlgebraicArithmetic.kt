@@ -13,8 +13,8 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.klause.util.forEachStored
 import com.eignex.klause.util.mapStored
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.powerBySquaring
 
 internal object PolynomialAlgebraicFactory : AlgebraicArithmeticFactory {
     override fun open(cancellation: ExecutionControl): AlgebraicArithmeticSession =

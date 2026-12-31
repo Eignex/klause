@@ -16,8 +16,8 @@ import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.theory.rebindEncoding
 import com.eignex.klause.util.ArithmeticExecution
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.PollStride
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minOf

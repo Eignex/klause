@@ -166,15 +166,15 @@ class LabSelectionsTest {
             assertEquals(1, counts.size, "suite $suite has mismatched shard counts: $counts")
             assertEquals((1..counts.single()).toList(), parsed.map { it.first }.sorted(), "suite $suite shards")
         }
-        val expectedNonDerived = knownSuites - setOf(
-            "mzn-bench-compatible-v1",
-            "miplib2017-csp",
-            "miplib2017-lp",
+        val expectedSuites = knownSuites - setOf(
+            "lp-lifecycle-v1",
+            "lp-lifecycle-heldout-v1",
+            "lp-lifecycle-reuse-v1",
             "dimacs-classic",
             "maxsat-maxcut",
             "maxsat-haplotyping",
         )
-        assertEquals(expectedNonDerived, shardSpecsBySuite.keys)
+        assertEquals(expectedSuites, shardSpecsBySuite.keys)
     }
 
     @Test

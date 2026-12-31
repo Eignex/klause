@@ -1,8 +1,8 @@
 package com.eignex.klause.solver.search
 
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap

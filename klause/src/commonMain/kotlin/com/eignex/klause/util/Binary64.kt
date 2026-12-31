@@ -1,6 +1,8 @@
 package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 
 // Facts of binary64 arithmetic. Margins that depend on a solver's own tolerances live with that solver.
 
@@ -52,3 +54,19 @@ internal fun Double.isPowerOfTwo(): Boolean =
 
 // The binary64 value equal to this fraction, or null when rounding would change it.
 internal fun BigFraction.toDoubleExactOrNull(): Double? = toDouble().takeIf { BigFraction.ofDouble(it) == this }
+
+internal fun outwardAddLower(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.NEGATIVE_INFINITY) { it.nextDown() }
+
+internal fun outwardAddUpper(a: Double, b: Double): Double =
+    outwardSum(a, b, Double.POSITIVE_INFINITY) { it.nextUp() }
+
+// `outward` is the infinity the result rounds toward; it decides every indeterminate form.
+private inline fun outwardSum(a: Double, b: Double, outward: Double, round: (Double) -> Double): Double = when {
+    a == outward || b == outward -> outward
+    a == -outward || b == -outward -> -outward
+    a == 0.0 -> b
+    b == 0.0 -> a
+    a == -b -> 0.0
+    else -> round(a + b)
+}

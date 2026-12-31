@@ -2,7 +2,9 @@ package com.eignex.klause.bench.metric
 
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
+import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.lab.LabInputs
+import com.eignex.klause.bench.source.CommittedCorpusFeatures
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
 import com.eignex.klause.bench.source.mpsFields
@@ -12,20 +14,14 @@ import java.nio.file.Path
 
 // Read from the raw source without compiling, so a whole-corpus pass stays flat in memory.
 internal data class InstanceFeatures(
-    val format: String,
     val structure: String,
-    val numGlobal: Int,
-    val numLinear: Int,
-    val boolHeavy: Boolean,
     // An SMT-LIB `(set-logic …)` or the math-programming class (`LP`/`MIP`/`QP`/`MIQP`/`NLP`/`MINLP`); blank when
     // classified by structure.
     val logic: String = "",
-    // Named problem sets are drawn per theme.
     val themes: Set<String> = emptySet(),
 )
 
-// Approximate by design (regex counts, never a klause `Problem`): it feeds `select features=true`, offline feature
-// indexes and set drawing, not the solver.
+// Regex counts label the corpus without constructing solver models.
 internal object InstanceClassifier {
     private val MZN_SCHEDULING = listOf(
         "cumulative", "cumulative_opt", "disjunctive", "disjunctive_strict", "disjunctive_opt",
@@ -86,8 +82,6 @@ internal object InstanceClassifier {
     private val MZN_BOOL_DECL_REGEX = Regex("""\bvar\s+bool\b""")
     private val MZN_INT_DECL_REGEX = Regex("""\bvar\s+(?:int|\d|-|\{|[a-zA-Z_]+\s*\.\.)""")
 
-    private val XCSP_BOOL_DOMAIN_REGEX = Regex("""\b0\.\.1\b""")
-
     private val SMT_ARITHMETIC_SUFFIXES = listOf("LIRA", "NIRA", "LIA", "LRA", "NIA", "NRA", "IDL", "RDL", "EIA")
     private val SMT_LINEAR_INT_SUFFIXES = setOf("LIA", "IDL", "LIRA")
     private val SMT_LINEAR_REAL_SUFFIXES = setOf("LRA", "RDL", "LIRA")
@@ -101,7 +95,6 @@ internal object InstanceClassifier {
         "FP" to "smt-floating-point", "DT" to "smt-euf", "S" to "smt-strings",
     )
     private val SMT_LOGIC_REGEX = Regex("""\(set-logic\s+([A-Za-z0-9_]+)\)""")
-    private val SMT_ASSERT_REGEX = Regex("""\(assert\b""")
     private val SMT_REAL_SORT_REGEX = Regex("""\bReal\b""")
     private val SMT_INT_SORT_REGEX = Regex("""\bInt\b""")
     private val SMT_BV_REGEX = Regex("""\bBitVec\b""")
@@ -135,30 +128,45 @@ internal object InstanceClassifier {
     private val LP_QUADRATIC_TERM_REGEX = Regex("""\[|\^|\*""")
     private val WHITESPACE_REGEX = Regex("""\s+""")
 
-    // Deterministic features that depend only on format and collection identity, needing no source bytes.
+    // Selection may read indexed metadata and local files, but must never trigger acquisition.
+    fun classify(
+        ref: ProblemRef,
+        collection: String,
+        declarations: MutableMap<Pair<Format, String>, InstanceFeatures>? = null,
+    ): InstanceFeatures? {
+        val key = ref.format to collection
+        declarations?.get(key)?.let { return it }
+        classifyDeclared(ref.format, collection)?.let {
+            declarations?.put(key, it)
+            return it
+        }
+        val source = ref.source
+        if (source is ProblemSource.External) {
+            val entry = CommittedCorpusFeatures.load(source.collection.id)?.entry(CorpusFiles.plainPath(source.relPath))
+            if (entry != null) return InstanceFeatures(entry.structure, entry.logic, entry.themes)
+            val file = CorpusFetcher.materialized(source.collection, source.relPath) ?: return null
+            val root = File(CorpusFetcher.cacheRoot, source.collection.id)
+            val includes = source.collection.includeDirs.map(root::resolve).filter(File::isDirectory)
+            return runCatching { classifyFile(ref.format, file, includes) }.getOrNull()
+        }
+        return runCatching {
+            classifyFile(ref.format, CorpusFetcher.resolve(source), CorpusFetcher.includeDirs(source))
+        }.getOrNull()
+    }
+
     fun classifyDeclared(format: Format, collection: String): InstanceFeatures? = when (format) {
-        Format.DIMACS -> InstanceFeatures("dimacs", "sat", 0, 0, boolHeavy = true, themes = setOf("bool-sat"))
-        Format.WCNF -> InstanceFeatures("wcnf", "sat", 0, 0, boolHeavy = true, themes = setOf("bool-maxsat"))
-        Format.OPB -> InstanceFeatures("opb", "pseudo-boolean", 0, 0, boolHeavy = true, themes = setOf("bool-pb"))
-        Format.SMTLIB -> if (collection.startsWith("smtlib-")) {
-            val logic = collection.removePrefix("smtlib-").uppercase()
+        Format.DIMACS -> InstanceFeatures("sat", themes = setOf("bool-sat"))
+        Format.WCNF -> InstanceFeatures("sat", themes = setOf("bool-maxsat"))
+        Format.OPB -> InstanceFeatures("pseudo-boolean", themes = setOf("bool-pb"))
+        Format.SMTLIB -> {
+            val logic = collection.substringAfter("smtlib-", "").uppercase()
             val themes = smtThemes(logic)
-            if (themes.isNotEmpty()) {
-                InstanceFeatures("smtlib", "arithmetic", 0, 0, boolHeavy = false, logic = logic, themes = themes)
-            } else {
-                null
-            }
-        } else {
-            null
+            if (collection.startsWith("smtlib-") && themes.isNotEmpty()) {
+                InstanceFeatures("arithmetic", logic, themes)
+            } else null
         }
         else -> null
     }
-
-    fun classify(ref: ProblemRef): InstanceFeatures? = runCatching {
-        val file = CorpusFetcher.resolve(ref.source)
-        val includeDirs = if (ref.format == Format.MINIZINC) CorpusFetcher.includeDirs(ref.source) else emptyList()
-        classifyFile(ref.format, file, includeDirs)
-    }.getOrNull()
 
     fun classifyFile(format: Format, file: File, includeDirs: List<File> = emptyList()): InstanceFeatures =
         when (format) {
@@ -172,50 +180,21 @@ internal object InstanceClassifier {
             else -> fromSource(format, CorpusFiles.readText(file))
         }
 
-    fun fromSource(format: Format, text: String): InstanceFeatures {
-        if (format == Format.MPS) return mpsLines(text.lineSequence())
-        if (format == Format.XCSP3) return xcsp3Lines(text.lineSequence())
-        if (format == Format.LP) return lpLines(text.lineSequence())
-        if (format == Format.AMPL_NL) return amplNlLines(text.lineSequence())
-        val fmt = format.name.lowercase()
-        val effectiveText = if (format == Format.MINIZINC) stripMinizincComments(text) else text
-        val features = when (format) {
-            Format.MINIZINC -> minizinc(fmt, effectiveText)
-            Format.OPB -> pseudoBoolean(fmt, effectiveText)
-            Format.DIMACS -> sat(fmt, effectiveText)
-            Format.SMTLIB -> smtlib(fmt, effectiveText)
-            Format.WCNF -> InstanceFeatures(fmt, "sat", 0, 0, boolHeavy = true)
-            Format.JSON_SCHEMA -> InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false)
-            else -> InstanceFeatures(fmt, "arithmetic", 0, 0, boolHeavy = false)
+    fun fromSource(format: Format, text: String): InstanceFeatures = when (format) {
+        Format.MPS -> mpsLines(text.lineSequence())
+        Format.XCSP3 -> xcsp3Lines(text.lineSequence())
+        Format.LP -> lpLines(text.lineSequence())
+        Format.AMPL_NL -> amplNlLines(text.lineSequence())
+        Format.MINIZINC -> minizinc(stripMinizincComments(text))
+        Format.SMTLIB -> {
+            val logic = SMT_LOGIC_REGEX.find(text)?.groupValues?.get(1).orEmpty()
+            InstanceFeatures("arithmetic", logic, smtThemes(logic).ifEmpty { inferSmtThemes(text) })
         }
-        return features.copy(themes = themes(format, effectiveText, features))
-    }
-
-    private fun themes(format: Format, text: String, features: InstanceFeatures): Set<String> = buildSet {
-        when (format) {
-            Format.MINIZINC -> add("cp")
-
-            Format.SMTLIB -> {
-                val declared = smtThemes(features.logic)
-                if (declared.isNotEmpty()) addAll(declared) else addAll(inferSmtThemes(text))
-            }
-
-            Format.DIMACS -> add("bool-sat")
-
-            Format.WCNF -> add("bool-maxsat")
-
-            Format.OPB -> add("bool-pb")
-
-            Format.JSON_SCHEMA -> {
-                if (""""type":"number"""" in text || """"type": "number"""" in text) {
-                    add("smt-linear-real")
-                } else {
-                    add("cp")
-                }
-            }
-
-            else -> Unit
+        Format.JSON_SCHEMA -> {
+            val real = """"type":"number"""" in text || """"type": "number"""" in text
+            InstanceFeatures("arithmetic", themes = setOf(if (real) "smt-linear-real" else "cp"))
         }
+        Format.OPB, Format.DIMACS, Format.WCNF -> checkNotNull(classifyDeclared(format, ""))
     }
 
     fun smtThemes(logic: String): Set<String> = buildSet {
@@ -348,11 +327,10 @@ internal object InstanceClassifier {
                 }
             }
         }
-        return mathProgramFeatures("mps", hasInteger = hasInteger, hasQuadratic = hasQuadratic, hasNonlinear = false)
+        return mathProgramFeatures(hasInteger = hasInteger, hasQuadratic = hasQuadratic, hasNonlinear = false)
     }
 
     private fun mathProgramFeatures(
-        format: String,
         hasInteger: Boolean,
         hasQuadratic: Boolean,
         hasNonlinear: Boolean,
@@ -368,15 +346,7 @@ internal object InstanceClassifier {
             hasInteger -> "mp-mip"
             else -> "mp-lp"
         }
-        return InstanceFeatures(
-            format = format,
-            structure = structure,
-            numGlobal = 0,
-            numLinear = 0,
-            boolHeavy = false,
-            logic = logic,
-            themes = setOf(theme),
-        )
+        return InstanceFeatures(structure, logic, setOf(theme))
     }
 
     private fun firstToken(line: String): String {
@@ -387,80 +357,32 @@ internal object InstanceClassifier {
         return if (start < end) line.substring(start, end) else ""
     }
 
-    private fun minizinc(fmt: String, text: String): InstanceFeatures {
-        val numGlobal = MZN_GLOBAL_REGEX.findAll(text).count()
-        val numLinear = MZN_LINEAR_REGEX.findAll(text).count()
-        val boolDecls = MZN_BOOL_DECL_REGEX.findAll(text).count()
-        val intDecls = MZN_INT_DECL_REGEX.findAll(text).count()
-        val boolHeavy = boolDecls > intDecls
+    private fun minizinc(text: String): InstanceFeatures {
         val structure = when {
-            numGlobal > 0 -> "global"
-            boolHeavy -> "pseudo-boolean"
-            numLinear > 0 -> "linear"
+            MZN_GLOBAL_REGEX.containsMatchIn(text) -> "global"
+            MZN_BOOL_DECL_REGEX.findAll(text).count() > MZN_INT_DECL_REGEX.findAll(text).count() -> "pseudo-boolean"
+            MZN_LINEAR_REGEX.containsMatchIn(text) -> "linear"
             else -> "arithmetic"
         }
-        return InstanceFeatures(fmt, structure, numGlobal, numLinear, boolHeavy)
+        return InstanceFeatures(structure, themes = setOf("cp"))
     }
 
-    // Streams XCSP3 line by line, scanning XML tag names with `indexOf('<')` so large tuple tables stay fast.
+    // Scan tag names only, since a line can contain a large tuple table.
     private fun xcsp3Lines(lines: Sequence<String>): InstanceFeatures {
-        var numGlobal = 0
-        var numLinear = 0
-        var boolDomains = 0
-        var varDecls = 0
+        var structure = "arithmetic"
         for (line in lines) {
-            var hasVarTag = false
             var pos = line.indexOf('<')
             while (pos >= 0) {
                 val start = pos + 1
                 var end = start
                 while (end < line.length && line[end].isLetterOrDigit()) end++
-                if (end > start) {
-                    val tag = line.substring(start, end)
-                    if (tag in XCSP_GLOBALS) numGlobal++
-                    if (tag == "sum" || tag == "intension") numLinear++
-                    if (tag == "var" || tag == "array") {
-                        varDecls++
-                        hasVarTag = true
-                    } else if (tag == "domain") {
-                        hasVarTag = true
-                    }
-                }
+                val tag = line.substring(start, end)
+                if (tag in XCSP_GLOBALS) return InstanceFeatures("global", themes = setOf("cp"))
+                if (tag == "sum" || tag == "intension") structure = "linear"
                 pos = line.indexOf('<', end)
             }
-            if (hasVarTag && "0..1" in line) {
-                boolDomains += XCSP_BOOL_DOMAIN_REGEX.findAll(line).count()
-            }
         }
-        val boolHeavy = boolDomains * 2 > varDecls.coerceAtLeast(1)
-        val structure = when {
-            numGlobal > 0 -> "global"
-            numLinear > 0 -> "linear"
-            else -> "arithmetic"
-        }
-        return InstanceFeatures("xcsp3", structure, numGlobal, numLinear, boolHeavy, themes = setOf("cp"))
-    }
-
-    private fun pseudoBoolean(fmt: String, text: String): InstanceFeatures {
-        val constraints = text.lineSequence().count {
-            val t = it.trim()
-            t.endsWith(";") && !t.startsWith("*")
-        }
-        return InstanceFeatures(fmt, "pseudo-boolean", 0, constraints, boolHeavy = true)
-    }
-
-    private fun sat(fmt: String, text: String): InstanceFeatures {
-        val clauses = text.lineSequence().count {
-            val t = it.trim()
-            t.endsWith(" 0") && !t.startsWith("c")
-        }
-        return InstanceFeatures(fmt, "sat", 0, clauses, boolHeavy = true)
-    }
-
-    private fun smtlib(fmt: String, text: String): InstanceFeatures {
-        val logic = SMT_LOGIC_REGEX.find(text)?.groupValues?.get(1).orEmpty()
-        val asserts = SMT_ASSERT_REGEX.findAll(text).count()
-        return InstanceFeatures(fmt, "arithmetic", 0, asserts, boolHeavy = false, logic = logic)
+        return InstanceFeatures(structure, themes = setOf("cp"))
     }
 
     private enum class LpSection { EXPRESSION, GENERAL_CONSTRAINTS, OTHER }
@@ -507,7 +429,6 @@ internal object InstanceClassifier {
             }
         }
         return mathProgramFeatures(
-            "lp",
             hasInteger = hasIntegerSection,
             hasQuadratic = hasQuadratic,
             hasNonlinear = hasNonlinear,
@@ -521,7 +442,7 @@ internal object InstanceClassifier {
         val discreteCounts = header.getOrNull(6)?.split(WHITESPACE_REGEX)?.mapNotNull(String::toIntOrNull).orEmpty()
         val nonlinear = nlCounts.any { it > 0 }
         val integer = discreteCounts.any { it > 0 }
-        return mathProgramFeatures("ampl_nl", hasInteger = integer, hasQuadratic = false, hasNonlinear = nonlinear)
+        return mathProgramFeatures(hasInteger = integer, hasQuadratic = false, hasNonlinear = nonlinear)
     }
 
     private fun wordAlternation(words: List<String>): Regex =

@@ -1,11 +1,11 @@
 {
   "main": "com.eignex.klause.bench.lab.FrozenSourceAdapterKt",
   "classpath": [
-    "klause-bench/build/install/klause-bench-cli/lib/*"
+    "klause-bench/build/install/klause-bench/lib/*"
   ],
   "buildTasks": [
     ":klause-cli:installJvmDist",
-    ":klause-bench:installCliHarness"
+    ":klause-bench:installDist"
   ],
   "planIdentity": "committed",
   "planInputs": [

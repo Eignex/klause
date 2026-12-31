@@ -6,7 +6,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
@@ -46,7 +45,7 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         openAdapter(graph, config, rejecting).use {
             val engine = BnbEngine(it, tightPruning)
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 50L)
@@ -72,7 +71,6 @@ class SpatialBnbBranchingTest {
             (w - 2.0 * x).takeIf { x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = tol,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
         )
@@ -118,7 +116,7 @@ class SpatialBnbBranchingTest {
         val root = rootNode(bound = 0.0, id = 0L, parentLpObjective = Double.NaN)
         val split = BranchSelection.Split(0, 2L, 0.25, 0.0, 0.0, BnbBranchSource.PSEUDOCOST)
 
-        val children = openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use {
+        val children = openAdapter(graph, SpatialBnbConfig(), rejecting).use {
             it.createIntegerChildren(root, split, objective = 2.25)
         }
         val store = PseudocostStore()
@@ -141,7 +139,7 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
         val root = rootNode(id = 0L)
         openAdapter(openHuge, config, rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
@@ -176,8 +174,8 @@ class SpatialBnbBranchingTest {
                 val branch = assertIs<BnbIncumbentCheck.NeedsBranching>(outcome).branch
                 val children = requireNotNull(branch).children
                 assertEquals(2, children.size)
-                val downBound = children[0].boundChanges.single().bound.value
-                val upBound = children[1].boundChanges.single().bound.value
+                val downBound = children[0].boundChanges.single().bound
+                val upBound = children[1].boundChanges.single().bound
                 assertTrue(downBound < upBound, "expected downBound < upBound, got $downBound and $upBound")
             }
         }
@@ -202,7 +200,7 @@ class SpatialBnbBranchingTest {
             ),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
         val checker = accepting { pt ->
             val ok = abs(pt[1] - pt[0] * pt[0]) <= 1e-6 && abs(pt[3] - pt[2] * pt[2]) <= 1e-6
             if (ok) pt[3] else null
@@ -237,11 +235,11 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2)),
             objective = null,
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
             id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(1, upper = true, ExactLpNumber.of(5L))),
+            boundChanges = listOf(BnbBoundChange(1, upper = true, 5L)),
             localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 1, branchUpper = true, branchFraction = 0.5,
@@ -278,7 +276,7 @@ class SpatialBnbBranchingTest {
         )
         val root = rootNode(id = 0L)
         val lpAtRoundedLower = relaxationOptimum(0.0, doubleArrayOf(base.toDouble(), 0.0))
-        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+        openAdapter(graph, SpatialBnbConfig(), rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
 
             val check = assertIs<BnbIncumbentCheck.NeedsBranching>(
@@ -290,12 +288,12 @@ class SpatialBnbBranchingTest {
             val upBound = branch.children[1].boundChanges.single()
             assertTrue(downBound.upper)
             assertFalse(upBound.upper)
-            assertEquals(exactLo, downBound.bound.value)
-            assertEquals(exactHi, upBound.bound.value)
+            assertEquals(exactLo, downBound.bound)
+            assertEquals(exactHi, upBound.bound)
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpAtRoundedLower, ExecutionControl.Never))
-            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound.value)
-            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound.value)
+            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound)
+            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound)
 
             val fixedChild = BnbNode(
                 id = 1L, parent = root, depth = 1,
@@ -323,7 +321,7 @@ class SpatialBnbBranchingTest {
         )
         val root = rootNode(id = 0L)
         val lpPoint = relaxationOptimum(0.0, doubleArrayOf(0.0, 5.0, 1.0))
-        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+        openAdapter(graph, SpatialBnbConfig(), rejecting).use { adapter ->
             adapter.attachPseudocosts(PseudocostStore())
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
 
@@ -333,12 +331,12 @@ class SpatialBnbBranchingTest {
             val branch = requireNotNull(check.branch)
             assertEquals(0, branch.column)
             assertEquals(2, branch.children.size)
-            val pivot = branch.children[0].boundChanges.single().bound.value.toDouble()
+            val pivot = branch.children[0].boundChanges.single().bound.toDouble()
             assertTrue(pivot.isFinite() && pivot > -1e308 && pivot < 1e308, "expected interior pivot, got $pivot")
 
             val fallback = requireNotNull(adapter.fallbackBranch(root, lpPoint, ExecutionControl.Never))
             assertEquals(0, fallback.column)
-            val fallbackPivot = fallback.children[0].boundChanges.single().bound.value.toDouble()
+            val fallbackPivot = fallback.children[0].boundChanges.single().bound.toDouble()
             assertTrue(
                 fallbackPivot.isFinite() && fallbackPivot > -1e308 && fallbackPivot < 1e308,
                 "expected interior fallback pivot, got $fallbackPivot",

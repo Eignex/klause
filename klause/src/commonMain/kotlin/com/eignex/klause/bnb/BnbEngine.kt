@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchEngine
 import com.eignex.klause.solver.search.SearchStep
@@ -688,7 +687,7 @@ internal class BnbEngine(
     }
 
     // The children of a node without an LP optimum keep the bounds of its parent.
-    private fun branchUnsolved(node: BnbNode, branch: BnbBranch, warmBasis: Basis?): NodeOutcome {
+    private fun branchUnsolved(node: BnbNode, branch: BnbBranch, warmBasis: Any?): NodeOutcome {
         stats.adapterDecisions++
         enqueueBranch(
             node, branch, node.dualBound, node.exactDualBound, warmBasis, node.parentLpObjective, node.dualBoundCap,
@@ -814,7 +813,7 @@ internal class BnbEngine(
         spec: BnbBranchChild,
         dualBound: Double,
         exactDualBound: BigFraction?,
-        warmBasis: Basis?,
+        warmBasis: Any?,
         lpObjective: Double,
         dualBoundCap: Double,
     ) = BnbNode(
@@ -843,7 +842,7 @@ internal class BnbEngine(
         branch: BnbBranch,
         parentDualBound: Double,
         parentExactDualBound: BigFraction?,
-        warmBasis: Basis?,
+        warmBasis: Any?,
         parentLpObjective: Double,
         parentDualBoundCap: Double,
     ) {

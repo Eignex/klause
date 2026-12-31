@@ -27,7 +27,7 @@ import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.packedLong
 import com.eignex.klause.propagation.packedLongCount
 import com.eignex.klause.propagation.packedLongs
-import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList

@@ -167,18 +167,7 @@ class BinaryColumnSubstitutionTest {
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
         val res = BinaryColumnSubstitution.substituteOnMatrix(matrix, objectiveIntVars = objectiveIntVars)
         if (!res.changed) return null
-        val materialized = checkNotNull(PresolveMatrixCodec.materialize(matrix))
-        val domains = Array(matrix.numIntVars) { v ->
-            matrix.columns.closedIntDomainOrNull(v) ?: baked.rootIntDomain(v)
-        }
-        val transformed = PresolveShared.rebuildProblem(
-            problem = baked,
-            factors = materialized.factors.asList(),
-            intDomains = domains,
-            bakeConfig = BakeConfig.NONE,
-            numBoolVars = matrix.numBoolVars,
-            seedDeductions = matrix.columns.boolFixings(),
-        )
+        val transformed = matrix.materializeBaked(baked)
         val lift = matrix.composedRebuilds().asSampleLift() ?: { it }
         return Substituted(transformed, res.substitutedColumns, lift)
     }

@@ -1,9 +1,9 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.arithmetic.nonlinear.approximate
+import com.eignex.klause.arithmetic.nonlinear.inverseNear
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
-import com.eignex.klause.arithmetic.transcendental.approximate
-import com.eignex.klause.arithmetic.transcendental.inverseNear
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
@@ -347,7 +347,6 @@ private class NumericalPolynomialExecution(
                 val discreteSource = quadraticSource == null &&
                     (factorQuadratic?.original ?: model.source).numRealVars == 0
                 val config = SpatialBnbConfig(
-                    numericalMode = true,
                     feasibilityTolerance = absoluteFeasibility,
                     operatorResidualAbsTol = if (quadraticSource == null) absoluteFeasibility else 0.0,
                     operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,

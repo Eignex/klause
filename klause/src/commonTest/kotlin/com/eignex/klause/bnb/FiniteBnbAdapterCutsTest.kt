@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -106,7 +107,7 @@ class FiniteBnbAdapterCutsTest {
         val bnbConfig = BnbConfig(
             rootCutRounds = false,
             tuning = BnbTuning(nodeCutMaxDepth = 4, nodeCutFullDepth = 2, nodeCutCadence = 1L, nodeCutMaxCuts = 4),
-        )
+        ).withLpTolerances()
         FiniteBnbSearch(
             problem = problem,
             objective = objective,
@@ -179,7 +180,7 @@ class FiniteBnbAdapterCutsTest {
                 id = 1L,
                 parent = root,
                 depth = 1,
-                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                boundChanges = listOf(BnbBoundChange(0, upper = false, 1L)),
                 localRows = localRows,
                 dualBound = rootLp.certifiedBound,
                 exactDualBound = rootLp.exactBound,
@@ -199,7 +200,7 @@ class FiniteBnbAdapterCutsTest {
                 id = 2L,
                 parent = root,
                 depth = 1,
-                boundChanges = listOf(BnbBoundChange(1, upper = false, ExactLpNumber.of(1L))),
+                boundChanges = listOf(BnbBoundChange(1, upper = false, 1L)),
                 localRows = emptyList(),
                 dualBound = rootLp.certifiedBound,
                 exactDualBound = rootLp.exactBound,
@@ -216,7 +217,7 @@ class FiniteBnbAdapterCutsTest {
                 id = 3L,
                 parent = root,
                 depth = 1,
-                boundChanges = listOf(BnbBoundChange(3, upper = false, ExactLpNumber.of(1L))),
+                boundChanges = listOf(BnbBoundChange(3, upper = false, 1L)),
                 localRows = emptyList(),
                 dualBound = rootLp.certifiedBound,
                 exactDualBound = rootLp.exactBound,
@@ -426,7 +427,7 @@ class FiniteBnbAdapterCutsTest {
         adapter.use {
             val engine = BnbEngine(
                 adapter = it,
-                config = BnbConfig(rootCutRounds = true, lpTuning = lpTuning),
+                config = BnbConfig(rootCutRounds = true).withLpTolerances(),
                 clock = roundClock,
             )
             engine.use { bnb ->

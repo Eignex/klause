@@ -149,7 +149,6 @@ internal class LinearAuthorityInvocation(
                 else -> Int.MAX_VALUE
             },
             tuning = bnbTuning,
-            lpTuning = lpTuning,
         ),
         clock = clock,
     )

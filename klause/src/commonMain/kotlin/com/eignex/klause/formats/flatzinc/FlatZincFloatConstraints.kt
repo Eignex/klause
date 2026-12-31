@@ -138,7 +138,8 @@ internal fun FlatZincCompiler.emitFloatMinMax(c: FznConstraint, max: Boolean) {
     emitRealMinMax(c, max)
 }
 
-// c = a / b posted as b * c = a.
+// c = a / b posted as b * c = a, scaling product slack by min(1, |b|) under positive tolerance so tiny
+// divisors do not magnify quotient error.
 internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
     expectArity(c, 3)
     val numerator = resolveFloatVarOrConst(c.args[0])
@@ -149,6 +150,18 @@ internal fun FlatZincCompiler.emitFloatDiv(c: FznConstraint) {
         return
     }
     if (denominator is FloatRef.Var) postFloatBound(denominator.bk.varId, LinearOp.NE, 0.0)
+    if (sourceSemantics.relaxesFeasibility &&
+        (denominator is FloatRef.Var || abs((denominator as FloatRef.Const).value) < 1.0)
+    ) {
+        factors.add(
+            Product.realQuotient(
+                divisor = coordinate(denominator).varId,
+                quotient = coordinate(quotient).varId,
+                numerator = coordinate(numerator).varId,
+            ),
+        )
+        return
+    }
     postFloatTimes(denominator, quotient, numerator)
 }
 

@@ -861,8 +861,7 @@ internal object ModelCutSeparator {
                     if (r1.rowIndex == r2.rowIndex) continue
                     val loIdx = minOf(i, j)
                     val hiIdx = maxOf(i, j)
-                    val pairKey = (loIdx.toLong() shl 32) or (hiIdx.toLong() and 0xFFFF_FFFFL)
-                    if (!seenPairs.add(pairKey)) continue
+                    if (!seenPairs.add(orderedPairKey(loIdx, hiIdx))) continue
 
                     if (isCont && (r1.hasFracInt || r2.hasFracInt)) {
                         tryWeightedContinuousElimMir(

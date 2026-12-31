@@ -5,11 +5,10 @@ import com.eignex.klause.bnb.BnbBranch
 import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
-import com.eignex.klause.bnb.BnbDepthCadence
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.ReducedCostFixing
 import com.eignex.klause.bnb.withObjectiveOffset
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
@@ -19,8 +18,10 @@ import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.exactRow
 import com.eignex.klause.lp.SourceLpBudget
+import com.eignex.klause.lp.bnb.BnbDepthCadence
+import com.eignex.klause.lp.bnb.ReducedCostFixing
+import com.eignex.klause.lp.bnb.lpBasis
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
@@ -344,7 +345,7 @@ internal class NumericalLinearSearch(
                 if (tighter) {
                     val exact = ExactLpNumber.of(bound)
                     updated = updated.bound(source.coordinate(id), exact.value, upper)
-                    changes.add(BnbBoundChange(col, upper, exact))
+                    changes.add(BnbBoundChange(col, upper, exact.value))
                     lpAssertions.add(LpBoundAssertion(col, upper, ExactLpSide(exact), 0L, 1))
                 }
             }
@@ -385,7 +386,7 @@ internal class NumericalLinearSearch(
         stop: ExecutionControl,
     ): BnbProbeResult? {
         val ctx = result.exactEvidence as? NodeLpContext ?: return null
-        val probe = lp.probeColumn(ctx.rows, column, floorValue, result.basis, iterationLimit, stop) ?: return null
+        val probe = lp.probeColumn(ctx.rows, column, floorValue, result.lpBasis, iterationLimit, stop) ?: return null
         return probe.withObjectiveOffset(ctx.offset.toDouble())
     }
 
@@ -620,13 +621,12 @@ internal class NumericalLinearSearch(
         return BnbBranch(
             children = listOf(
                 BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(col, upper = true, ExactLpNumber.of(step.threshold))),
+                    boundChanges = listOf(BnbBoundChange(col, upper = true, step.threshold)),
                     adapterState = downCond,
                     preferred = true,
                 ),
                 BnbBranchChild(
-                    boundChanges = listOf(BnbBoundChange(col, upper = false, ExactLpNumber.of(
-                        step.threshold + BigFraction.ONE))),
+                    boundChanges = listOf(BnbBoundChange(col, upper = false, step.threshold + BigFraction.ONE)),
                     adapterState = upCond,
                     preferred = false,
                 ),

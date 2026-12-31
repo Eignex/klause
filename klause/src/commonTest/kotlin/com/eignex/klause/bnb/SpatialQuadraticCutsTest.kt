@@ -5,6 +5,7 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.cut.RltCut
 import com.eignex.klause.presolve.PresolveBudget
@@ -58,9 +59,9 @@ class SpatialQuadraticCutsTest {
         val admitted = doubleArrayOf(0.5, 0.3125, 1.0, 0.25, 0.3125, 0.5, 0.3125)
         val cuts = mutableListOf<RltCut>()
 
-        SpatialQuadraticCuts.build(graph, hasOperatorSlack = false).separate(
-            relaxed, Array(graph.numColumns) { graph.columns[it].numericalBox() }, emptyArray(),
-            numericalMode = true, feasibilityTolerance = 1e-7, maxLpBits = BnbTuning.DEFAULT.spatialMaxLpBits,
+        SpatialQuadraticCuts.build(graph, hasOperatorSlack = false).separateNumerical(
+            relaxed, Array(graph.numColumns) { graph.columns[it].numericalBox() },
+            feasibilityTolerance = 1e-7,
             maxCuts = 8, workLimit = 10_000L, stop = ExecutionControl.Never, tuning = CutTuning.DEFAULT,
             bqpSeenKeys = null, rltSeenKeys = null, onBqpCut = {}, onRltCut = { cuts += it },
         )
@@ -105,9 +106,9 @@ class SpatialQuadraticCutsTest {
             SpatialWitnessOutcome.Accepted(obj, BigFraction.ofDouble(obj), x)
         }
 
-        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true), checker))
+        val adapter = requireNotNull(NumericalSpatialBnbAdapter.open(graph, SpatialBnbConfig(), checker))
         adapter.use {
-            val engine = BnbEngine(it, BnbConfig(rootCutRounds = true))
+            val engine = BnbEngine(it, BnbConfig(rootCutRounds = true).withLpTolerances())
             engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
             assertEquals(0, engine.tree.openCount)
             val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))

@@ -6,11 +6,11 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -51,8 +51,7 @@ internal class LocalSearchProbe(
 
     // Definition outputs are saved even when the inverse definition cannot write a value.
     private val slots = IntArrayList()
-    internal var slotMarks: GenerationMarks? = null
-        private set
+    private var slotMarks: GenerationMarks? = null
     private var savedValues: LongArray = emptyLongArray()
 
     private fun resetSlotMarks(): GenerationMarks {

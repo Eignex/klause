@@ -12,18 +12,11 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.bindStopControl
-import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.earlierDeadline
-import com.eignex.klause.util.followStopControl
-import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
-import com.eignex.klause.util.workScheduled
 
 // Minimization of a caller-scored objective: a satisfaction traversal that decides every column, scores each model it
 // completes and proves an optimum by covering the space. ScoredModelRules holds the incumbent and what the search may
@@ -42,9 +35,6 @@ internal class ResumableScoredMinimize(
         params0.requireClosableGap(problem)
     }
 
-    private val lifetimeToken = params0.cancellation.lifetimeCancellation()
-    private var globalToken: ExecutionControl = params0.cancellation
-    private var slicePause: Cancellation = Cancellation.Never
     private val sink = SolveStatsSink(backend = "backtrack").also { it.start() }
 
     // Its LP and propagation readings wait for the traversal below; nothing arms the slice before the first runSlice.
@@ -54,26 +44,22 @@ internal class ResumableScoredMinimize(
         { traversal.propagationWork() },
         theoryWork = if (params0.componentFactory == null) null else ({ traversal.componentWork() }),
     )
-    private val params = if (!pausable) params0 else params0.copy(
-        cancellation = cancelledWhen(
-            { earlierDeadline(globalToken.deadline(), slice.deadline) },
-            { globalToken.workScheduled() },
-            { globalToken.stopPolling },
-        ) { globalToken() || slice.expired() || slicePause.isCancelled() },
-    )
+    private val control = SliceControl(params0.cancellation, slice, pausable = pausable)
+    private val params = if (!pausable) params0 else params0.copy(cancellation = control.sliceEnd)
     private val rules = ScoredModelRules(problem, objective, params)
     private val traversal: CpSatisfactionTraversal = CpSatisfactionTraversal(
         problem,
         params,
         sink,
         solver.relaxation,
-        propagationCancellation = followStopControl { globalToken },
+        propagationCancellation = control.runEnd,
         projection = solver.propagationProjection(params.nativeSat ?: true),
         deferredInitialization = pausable,
-        slice = if (!pausable) null else TraversalSlice(pauses = { true }, beforeBranch = {
-            slice.charge()
-            slice.workExpired() || slicePause.isCancelled()
-        }, remainingLpWork = slice::remainingLpWork),
+        slice = if (!pausable) null else TraversalSlice(
+            pauses = { true },
+            beforeBranch = control::workOrPauseExpired,
+            remainingLpWork = slice::remainingLpWork,
+        ),
         scored = rules,
         tuning = solver.tuning,
     )
@@ -86,8 +72,7 @@ internal class ResumableScoredMinimize(
     override val preparationPending: Boolean get() = !closed && traversal.preparationPending
     override val stats: SolveStats get() = sink.snapshot()
     override val work: Long get() = slice.spent()
-    override var repaidWork: Long = 0L
-        private set
+    override val repaidWork: Long get() = control.repaidWork
     override val appliedOptimalityGap: Boolean get() = rules.appliedOptimalityGap
     override val gapFloor: Double get() = rules.gapFloor
     override var exhaustionBound = Double.NEGATIVE_INFINITY
@@ -95,7 +80,7 @@ internal class ResumableScoredMinimize(
     override val initialWork: Long = slice.spent()
 
     init {
-        if (pausable && (globalToken() || traversal.initializationCancelled)) {
+        if (pausable && (control.solveCancelled() || traversal.initializationCancelled)) {
             val cancelled = SearchInitializationCancelled(stats, work)
             closeAfter(cancelled)
             throw cancelled
@@ -106,18 +91,18 @@ internal class ResumableScoredMinimize(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        repaidWork = 0L
+        control.resetRepaidWork()
         done?.let { return it }
         check(!closed) { "search is closed" }
-        if (allowance.pause.isCancelled()) return null
-        globalToken = (lifetimeToken or allowance.global).bindStopControl()
-        if (!traversal.hasRootOutcome) {
-            val admitted = slice.begin(allowance.millis, allowance.nodes)
-            repaidWork = slice.repaidWork
-            if (!admitted) return null
-        }
+        if (!control.beginSlice(
+                allowance.global,
+                allowance.millis,
+                allowance.nodes,
+                allowance.pause,
+                skipBudget = traversal.hasRootOutcome,
+            )
+        ) return null
         traversal.fixedCancellationCadence = slice.workBounded
-        slicePause = allowance.pause
         try {
             while (true) {
                 when (val event = runUntilEvent()) {
@@ -136,7 +121,7 @@ internal class ResumableScoredMinimize(
             closeAfter(failure)
             throw failure
         } finally {
-            slicePause = Cancellation.Never
+            control.clearPause()
         }
     }
 

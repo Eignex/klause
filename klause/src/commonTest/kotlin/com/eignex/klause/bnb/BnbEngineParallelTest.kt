@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -41,7 +42,7 @@ class BnbEngineParallelTest {
         val (problem, objective) = multiNodePackingProblem()
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
         val tuning = BnbTuning.DEFAULT.copy(inRootRestartMinNodes = 4L, inRootRestartMaxCount = 2)
-        val bnbConfig = BnbConfig(inRootRestarts = true, tuning = tuning)
+        val bnbConfig = BnbConfig(inRootRestarts = true, tuning = tuning).withLpTolerances()
 
         fun runOnce(): MinimizeResult.Optimal = FiniteBnbSearch(
             problem = problem,

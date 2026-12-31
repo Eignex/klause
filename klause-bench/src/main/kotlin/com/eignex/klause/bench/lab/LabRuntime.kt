@@ -93,8 +93,7 @@ internal object LabRuntime {
             "KLAUSE_CLI_PREFLIGHT_OPTS" to argumentFile("preflight.args", runtime),
             "LAB_WORKTREE" to requireNotNull(context.worktree).toString(),
         ) +
-            context.corpusDirectory?.let { mapOf("LAB_CORPUS" to it.toString()) }.orEmpty() +
-            (if (recordsJfr) mapOf("KLAUSE_LAB_PROFILE_DIR" to report.toString()) else emptyMap())
+            context.corpusDirectory?.let { mapOf("LAB_CORPUS" to it.toString()) }.orEmpty()
     }
 
     fun process(context: BenchContext, argv: List<String>, environment: Map<String, String>): Int {

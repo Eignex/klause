@@ -1,8 +1,8 @@
 package com.eignex.klause.propagation
 
-import com.eignex.klause.util.ContiguousColumnPromotion
-import com.eignex.klause.util.PagedByteColumn
 import com.eignex.util.collections.Bits
+import com.eignex.util.collections.ContiguousColumnPromotion
+import com.eignex.util.collections.PagedByteColumn
 
 internal class BooleanAssignments private constructor(
     private var assigned: Bits?,

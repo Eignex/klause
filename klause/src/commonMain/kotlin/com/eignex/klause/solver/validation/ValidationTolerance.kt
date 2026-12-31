@@ -137,6 +137,34 @@ internal class MeasuredTolerance(policy: SourceTolerance?) {
 
     fun residualSlack(result: MeasuredReal, expected: MeasuredReal, exact: Boolean = false): MeasuredReal =
         slack(MeasuredReal.ZERO, result.magnitude() + expected.magnitude(), exact = exact)
+
+    // Slack on `numerator - divisor * quotient = 0` representing `quotient = numerator / divisor`:
+    // scales the absolute part by `min(1, |divisor|)` so tiny divisors keep the quotient within tolerance.
+    fun quotientResidualSlack(
+        numerator: MeasuredReal,
+        product: MeasuredReal,
+        divisor: MeasuredReal,
+        exact: Boolean = false,
+    ): MeasuredReal {
+        if (exact) return MeasuredReal.ZERO
+        val divisorMag = divisor.magnitude()
+        if (!divisorMag.isDecided) return MeasuredReal.UNDECIDED
+        val scale = if (divisorMag < MeasuredReal.ONE) divisorMag else MeasuredReal.ONE
+        val floor = absolute * scale
+        val magnitude = if (readsRelative) numerator.magnitude() + product.magnitude() else MeasuredReal.ZERO
+        return when {
+            !readsRelative -> floor
+            !magnitude.isDecided || !floor.isDecided -> MeasuredReal.UNDECIDED
+            else -> {
+                val scaled = relative * magnitude
+                when {
+                    !scaled.isDecided -> MeasuredReal.UNDECIDED
+                    floor > scaled -> floor
+                    else -> scaled
+                }
+            }
+        }
+    }
 }
 
 internal inline fun <V : Any, M : Any> bandViolation(

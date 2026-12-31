@@ -15,13 +15,13 @@ import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
-import com.eignex.klause.util.siftHeapDown
-import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.siftHeapDown
+import com.eignex.util.collections.siftHeapUp
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -545,17 +545,7 @@ internal class FiniteQuadraticProducts(
     val canonicalCol: IntArray,
     val isBinaryCol: BooleanArray,
     val bqpGraph: BqpProductGraph,
-    val productMap: Map<Long, FiniteProductEdge>,
-)
-
-internal class FiniteProductEdge(
-    val colA: Int,
-    val colB: Int,
-    val wCol: Int,
-    val sign: Long,
-    val ca: Long,
-    val cb: Long,
-    val c0: Long,
+    val products: Collection<RltProductRep>,
 )
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
@@ -582,7 +572,7 @@ internal fun extractFiniteQuadraticProducts(
             canonicalCol = IntArray(0),
             isBinaryCol = BooleanArray(0),
             bqpGraph = BqpProductGraph(IntArray(0), emptyList()),
-            productMap = emptyMap(),
+            products = emptyList(),
         )
     }
     val equal = IntDisjointSet(numCols)
@@ -673,25 +663,20 @@ internal fun extractFiniteQuadraticProducts(
 
     // 3. Collect binary implications from 2-literal clauses and detect Tseitin AND gates `t <=> a AND b`.
     val implications = LongHashSet()
-    fun impKey(from: Int, to: Int): Long = (from.toLong() shl 32) or (to.toLong() and 0xFFFF_FFFFL)
     if (hasBinaryClause && hasTernaryClause) {
         for (factor in problem.factors) {
             if (factor !is Clause) continue
             val lits = factor.literals
             if (lits.size == 2) {
-                implications.add(impKey(Lit.negate(lits[0]), lits[1]))
-                implications.add(impKey(Lit.negate(lits[1]), lits[0]))
+                implications.add(orderedPairKey(Lit.negate(lits[0]), lits[1]))
+                implications.add(orderedPairKey(Lit.negate(lits[1]), lits[0]))
             }
         }
     }
 
-    val pairMap = LinkedHashMap<Long, FiniteProductEdge>()
-    fun pairKey(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFF_FFFFL)
+    val pairMap = LinkedHashMap<Long, RltProductRep>()
     fun addProduct(colA: Int, colB: Int, wCol: Int, sign: Long, ca: Long, cb: Long, c0: Long) {
-        val key = pairKey(colA, colB)
-        if (key !in pairMap) {
-            pairMap[key] = FiniteProductEdge(colA, colB, wCol, sign, ca, cb, c0)
-        }
+        pairMap.getOrPut(orderedPairKey(colA, colB)) { RltProductRep(colA, colB, wCol, sign, ca, cb, c0) }
     }
 
     if (hasTernaryClause && !implications.isEmpty()) {
@@ -702,7 +687,7 @@ internal fun extractFiniteQuadraticProducts(
                 val t = lits[pos]
                 val a = Lit.negate(lits[(pos + 1) % 3])
                 val b = Lit.negate(lits[(pos + 2) % 3])
-                if (!implications.contains(impKey(t, a)) || !implications.contains(impKey(t, b))) continue
+                if (orderedPairKey(t, a) !in implications || orderedPairKey(t, b) !in implications) continue
                 val rawT = relaxation.boolColOf.getOrElse(Lit.variable(t)) { -1 }
                 val rawA = relaxation.boolColOf.getOrElse(Lit.variable(a)) { -1 }
                 val rawB = relaxation.boolColOf.getOrElse(Lit.variable(b)) { -1 }
@@ -770,7 +755,7 @@ internal fun extractFiniteQuadraticProducts(
         canonicalCol = canonical,
         isBinaryCol = isBinary,
         bqpGraph = bqpGraph.build(),
-        productMap = pairMap,
+        products = pairMap.values,
     )
 }
 
@@ -785,7 +770,7 @@ internal class BqpGraphBuilder {
         val v = vertices.local(b)
         val lo = minOf(u, v)
         val hi = maxOf(u, v)
-        if (!seen.add((lo.toLong() shl 32) or hi.toLong())) return
+        if (!seen.add(orderedPairKey(lo, hi))) return
         edges.add(BqpEdge(lo, hi, wCol, sign, if (u < v) ca else cb, if (u < v) cb else ca, c0))
     }
 

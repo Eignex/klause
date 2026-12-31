@@ -55,16 +55,14 @@ internal class BooleanWatchIndex(private val recipients: List<SearchComponent>) 
         }
     }
 
-    internal fun byteMaskOf(variable: Int): Int {
-        val masks = byteMasks
-        if (variable in masks.indices) return masks[variable].toInt() and BYTE_WATCH_MASK
-        val sparse = sparseMasks ?: return 0
-        return sparse.getOrDefault(variable, 0L).toInt() and BYTE_WATCH_MASK
-    }
-
-    internal fun longMaskOf(variable: Int): Long {
-        val masks = longMasks
-        if (variable in masks.indices) return masks[variable]
+    internal fun maskOf(variable: Int): Long {
+        if (usesByteMasks) {
+            val masks = byteMasks
+            if (variable in masks.indices) return masks[variable].toLong() and BYTE_WATCH_MASK
+        } else {
+            val masks = longMasks
+            if (variable in masks.indices) return masks[variable]
+        }
         return sparseMasks?.getOrDefault(variable, 0L) ?: 0L
     }
 
@@ -122,7 +120,7 @@ internal class BooleanWatchIndex(private val recipients: List<SearchComponent>) 
     }
 
     internal companion object {
-        const val BYTE_WATCH_MASK = 0xFF
+        const val BYTE_WATCH_MASK = 0xFFL
         val EMPTY_BYTE_ARRAY = ByteArray(0)
         val EMPTY_LONG_ARRAY = LongArray(0)
     }

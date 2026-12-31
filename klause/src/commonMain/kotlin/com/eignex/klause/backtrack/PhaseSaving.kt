@@ -4,7 +4,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
-import com.eignex.klause.util.PagedByteColumn
+import com.eignex.util.collections.PagedByteColumn
 import kotlin.random.Random
 
 // Phase-saving and target-phasing state for one search, persisting across restarts: the saved value of each

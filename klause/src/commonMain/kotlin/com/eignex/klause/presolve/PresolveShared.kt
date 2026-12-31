@@ -7,7 +7,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.gcdMagnitude
 
 internal object PresolveShared {
@@ -89,32 +88,6 @@ internal object PresolveShared {
             if (problem.realLower[r] < problem.realUpper[r]) complexity++
         }
         return complexity
-    }
-
-    fun rebuildProblem(
-        problem: BakedProblem,
-        factors: List<Factor>,
-        intDomains: Array<IntDomain> = problem.rootIntDomains(),
-        bakeConfig: BakeConfig = BakeConfig.NONE,
-        // Substitutions and objective views append Boolean coordinates, so every existing
-        // factor still addresses the same variable.
-        numBoolVars: Int = problem.numBoolVars,
-        // Root deductions the `factors` alone do not imply, carried into the rebuild's own bake.
-        seedDeductions: PropagationResult = PropagationResult.Implied.EMPTY,
-        cancellation: ExecutionControl = problem.cancellation,
-        realLower: DoubleArray = problem.realLower,
-        realUpper: DoubleArray = problem.realUpper,
-    ): BakedProblem {
-        val base = BakedProblem.overSameColumns(
-            problem, intDomains, factors.toTypedArray(),
-            seedDeductions = seedDeductions,
-            numBoolVars = numBoolVars,
-            hasSymmetryBreaking = false,
-            realLower = realLower,
-            realUpper = realUpper,
-            cancellation = cancellation,
-        )
-        return RootBaker.reseed(base, bakeConfig)
     }
 
     // The Long.MIN_VALUE bit pattern carries the unsigned divisor (2^63) through the compact fold.

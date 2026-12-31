@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
@@ -397,7 +398,6 @@ class SpatialQuadraticReformulationTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
@@ -420,7 +420,7 @@ class SpatialQuadraticReformulationTest {
             }
         }
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,
@@ -429,7 +429,10 @@ class SpatialQuadraticReformulationTest {
             ),
         )
         val terminal = adapter.use {
-            BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-6, tuning = config.tuning)).run(ExecutionControl.Never)
+            BnbEngine(
+                it,
+                BnbConfig(tuning = config.tuning).withLpTolerances().copy(boundPruningTolerance = 1e-6),
+            ).run(ExecutionControl.Never)
         }
         val opt = assertIs<BnbTerminal.Optimal>(terminal)
         assertTrue(abs(opt.objective - 4.0) <= 1e-4)

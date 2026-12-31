@@ -7,9 +7,9 @@ import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.children
 import com.eignex.klause.ir.semantic
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldGraph
-import com.eignex.klause.util.powerBySquaring
+import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.powerBySquaring
 
 private typealias QuadraticTerms = Map<List<Int>, BigFraction>
 

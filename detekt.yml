@@ -1,0 +1,7 @@
+comments:
+  UndocumentedPublicClass:
+    ignoreAnnotated: ['InternalKlauseApi', 'com.eignex.klause.InternalKlauseApi']
+  UndocumentedPublicFunction:
+    ignoreAnnotated: ['InternalKlauseApi', 'com.eignex.klause.InternalKlauseApi']
+  UndocumentedPublicProperty:
+    ignoreAnnotated: ['InternalKlauseApi', 'com.eignex.klause.InternalKlauseApi']

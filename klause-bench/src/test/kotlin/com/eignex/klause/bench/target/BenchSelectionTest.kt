@@ -5,8 +5,6 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.corpus
-import com.eignex.klause.bench.source.CorpusSelection
-import com.eignex.klause.bench.source.CorpusSelection.Selection
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import kotlin.test.Test
@@ -30,7 +28,7 @@ class BenchSelectionTest {
             problem("xcsp3-cop", "Mario-1", family = "Mario"),
         )
 
-        val selected = BenchSelection.capFamilies(candidates, perFamily = 1, seed = null)
+        val selected = BenchSelection.select(candidates, perFamily = 1, seed = null)
 
         assertEquals(listOf("Rack-1", "Mario-1"), names(selected))
     }
@@ -41,7 +39,7 @@ class BenchSelectionTest {
 
         assertEquals(
             listOf(listOf("a/1"), listOf("a/1", "a/2")),
-            listOf(null, 2).map { names(BenchSelection.capFamilies(candidates, perFamily = it, seed = null)) },
+            listOf(null, 2).map { names(BenchSelection.select(candidates, perFamily = it, seed = null)) },
         )
     }
 
@@ -49,7 +47,7 @@ class BenchSelectionTest {
     fun `families of the same name in two suites should be capped apart`() {
         val candidates = listOf(problem("one", "a/1"), problem("one", "a/2"), problem("two", "a/1"))
 
-        val selected = BenchSelection.capFamilies(candidates, perFamily = 1, seed = null)
+        val selected = BenchSelection.select(candidates, perFamily = 1, seed = null)
 
         assertEquals(listOf("one", "two"), selected.map { it.suite })
     }
@@ -64,7 +62,7 @@ class BenchSelectionTest {
         )
         val read = mutableListOf<String>()
 
-        val selected = BenchSelection.capFamilies(candidates, perFamily = 2, seed = null) {
+        val selected = BenchSelection.select(candidates, perFamily = 2, seed = null) {
             read += it.name
             "cop" in it.name
         }
@@ -76,33 +74,11 @@ class BenchSelectionTest {
     }
 
     @Test
-    fun `compiler exclusions should leave room for valid siblings before family and overall caps`() {
-        val candidates = listOf(
-            problem("s", "f/broken", family = "f"),
-            problem("s", "f/valid", family = "f"),
-            problem("s", "g/valid", family = "g"),
-        )
-        val reached = mutableListOf<String>()
-
-        val capped = BenchSelection.capFamilies(candidates, perFamily = 1, seed = null, compatible = {
-            reached += it.ref.name
-            it.ref.name != "f/broken"
-        })
-        val selected = CorpusSelection.applySelectionBy(
-            capped,
-            Selection(maxInstances = 2),
-        ) { it.family }
-
-        assertEquals(listOf("f/valid", "g/valid"), names(selected))
-        assertEquals(listOf("f/broken", "f/valid", "g/valid"), reached)
-    }
-
-    @Test
-    fun `seeded compatibility selection should fill caps deterministically`() {
+    fun `seeded selection should fill caps deterministically`() {
         val candidates = (1..8).map { problem("s", "f/$it") }
         val selections = List(2) { _ ->
-            BenchSelection.capFamilies(candidates, perFamily = 3, seed = 7, compatible = { candidate ->
-                candidate.ref.name.substringAfter('/').toInt() % 2 == 0
+            BenchSelection.select(candidates, perFamily = 3, seed = 7, accept = { candidate ->
+                candidate.name.substringAfter('/').toInt() % 2 == 0
             })
         }
 
@@ -111,54 +87,17 @@ class BenchSelectionTest {
         assertEquals(true, selections[0].all { it.ref.name.substringAfter('/').toInt() % 2 == 0 })
     }
 
-    @ParameterizedTest
-    @CsvSource(
-        nullValues = ["null"],
-        value = [
-            "null,null,1,false", "null,7,5,false", "null,7,50,false", "null,7,null,false",
-            "1,7,4,false", "2,7,5,false", "3,null,5,false", "0,7,5,false", "2,7,0,false",
-            "null,null,5,true", "2,7,5,true", "2,7,null,true", "2,7,50,true",
-        ],
-    )
-    fun `capped admission preserves the ranked cohort of eager family selection`(
-        perFamily: Int?,
-        seed: Long?,
-        maxInstances: Int?,
-        balanceFormats: Boolean,
-    ) {
+    @Test
+    fun `format balancing alternates formats and then families up to the overall cap`() {
+        val mzn = problem("two", "z/1")
         val candidates = listOf(
-            problem("one", "f/1", default = 2),
-            problem("one", "g/1", default = 2),
-            problem("one", "f/2", default = 2),
-            problem("one", "f/3", default = 2),
-            problem("one", "g/2", default = 2),
-            problem("one", "g/3", default = 2),
-            problem("two", "f/1"),
-            problem("two", "f/2"),
-            problem("two", "f/3"),
-            problem("two", "flat-1", family = "flat"),
-            problem("two", "flat-2", family = "flat"),
-            problem("two", "empty/1", default = 0),
-        ).map { candidate ->
-            if (candidate.suite == "one") candidate else {
-                candidate.copy(ref = candidate.ref.copy(format = Format.MINIZINC))
-            }
-        }
-        val compatible: (SelectedProblem) -> Boolean = { it.ref.name != "f/2" }
-        val accept: (ProblemRef) -> Boolean = { it.name != "g/1" }
-        val capped = BenchSelection.capFamilies(candidates, perFamily, seed, compatible, accept)
-        val selection = Selection(maxInstances = maxInstances)
-        val expected = if (balanceFormats) {
-            CorpusSelection.applyBalancedBy(capped, selection, { it.family }) { it.ref.format }
-        } else {
-            CorpusSelection.applySelectionBy(capped, selection) { it.family }
-        }
-
-        val selected = BenchSelection.select(
-            candidates, perFamily, seed, maxInstances, balanceFormats, compatible, accept,
+            problem("one", "a/1"), problem("one", "a/2"), problem("one", "b/1"),
+            mzn.copy(ref = mzn.ref.copy(format = Format.MINIZINC)),
         )
 
-        assertEquals(expected, selected)
+        val selected = BenchSelection.select(candidates, null, null, maxInstances = 3, balanceFormats = true)
+
+        assertEquals(listOf("a/1", "z/1", "b/1"), names(selected))
     }
 
     @Test
@@ -170,8 +109,8 @@ class BenchSelectionTest {
         )
         val reached = mutableListOf<String>()
 
-        val selected = BenchSelection.select(candidates, perFamily = 3, seed = null, maxInstances = 4, compatible = {
-            reached += it.ref.name
+        val selected = BenchSelection.select(candidates, perFamily = 3, seed = null, maxInstances = 4, accept = {
+            reached += it.name
             true
         })
 
@@ -180,25 +119,20 @@ class BenchSelectionTest {
     }
 
     @Test
-    fun `empty and rejected families do not consume rounds or compatible admission slots`() {
+    fun `rejected members and empty families do not consume slots`() {
         val candidates = listOf(
             problem("s", "empty/no"), problem("s", "a/no"), problem("s", "a/broken"),
             problem("s", "a/valid"), problem("s", "a/unused"), problem("s", "b/valid"),
         )
         val read = mutableListOf<String>()
-        val compiled = mutableListOf<String>()
 
-        val selected = BenchSelection.select(candidates, perFamily = 1, seed = null, maxInstances = 2, compatible = {
-            compiled += it.ref.name
-            it.ref.name != "a/broken"
-        }, accept = {
+        val selected = BenchSelection.select(candidates, perFamily = 1, seed = null, maxInstances = 2, accept = {
             read += it.name
-            !it.name.endsWith("/no")
+            !it.name.endsWith("/no") && it.name != "a/broken"
         })
 
         assertEquals(listOf("a/valid", "b/valid"), names(selected))
         assertEquals(listOf("empty/no", "a/no", "a/broken", "a/valid", "b/valid"), read)
-        assertEquals(listOf("a/broken", "a/valid", "b/valid"), compiled)
     }
 
     @ParameterizedTest
@@ -207,15 +141,15 @@ class BenchSelectionTest {
         val candidates = listOf(problem("s", "a/valid"), problem("s", "a/unavailable"))
         val reached = mutableListOf<String>()
         val select = {
-            BenchSelection.select(candidates, perFamily = 3, seed = null, maxInstances = maxInstances, compatible = {
-                reached += it.ref.name
-                check(it.ref.name != "a/unavailable") { "compiler unavailable" }
+            BenchSelection.select(candidates, perFamily = 3, seed = null, maxInstances = maxInstances, accept = {
+                reached += it.name
+                check(it.name != "a/unavailable") { "source unavailable" }
                 true
             })
         }
 
         if (fails) {
-            assertEquals("compiler unavailable", assertFailsWith<IllegalStateException> { select() }.message)
+            assertFailsWith<IllegalStateException> { select() }
             assertEquals(listOf("a/valid", "a/unavailable"), reached)
         } else {
             assertEquals(listOf("a/valid"), names(select()))

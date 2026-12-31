@@ -26,7 +26,6 @@
     <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\n***/\n"</ID>
     <ID>StringShouldBeRawString:LibminizincExpectedTest.kt:LibminizincExpectedTest$"/***\nstatus: OPTIMAL_SOLUTION\nobjective: 42\n***/\n"</ID>
     <ID>StringShouldBeRawString:LocalSearchTrajectorySourceTest.kt:LocalSearchTrajectorySourceTest$"&lt;instance format=\"XCSP3\" type=\"CSP\"/>"</ID>
-    <ID>StringShouldBeRawString:MakeSetsTest.kt:MakeSetsTest$"collection,problem,feasible,proven,elapsed_ms\r\n" + "c,\"a,\"\"b\"\"\",1,1,5\r\n\r\nc,p,,0,7\n"</ID>
     <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"* N comment\nROWS\n L row\nCOLUMNS\n x row 1"</ID>
     <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$body\nENDATA\n"</ID>
     <ID>StringShouldBeRawString:MpsObjectiveTest.kt:MpsObjectiveTest$"NAME example\n$directive\nROWS\n N cost\nCOLUMNS\n invalid columns\nENDATA\n"</ID>
@@ -38,13 +37,8 @@
     <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"1\nu0\n10 20 10\n" + List(20) { "5" }.joinToString(" ")</ID>
     <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"2 3\n1 2 3\n2 1 2\n1 3\n"</ID>
     <ID>StringShouldBeRawString:OrLibraryTest.kt:OrLibraryTest$"2\n1 2\n5 6\n1 1\n2\n1 1\n7\n3\n4\n"</ID>
-    <ID>StringShouldBeRawString:ProblemFormatTest.kt:ProblemFormatTest$"(set-logic QF_LIA)\n(declare-const x Int)\n(assert (&lt;= x 3))\n(maximize x)\n(check-sat)"</ID>
     <ID>StringShouldBeRawString:ProblemSetsTest.kt:ProblemSetsTest$"# a\nhakank/x/x\nsatlib/uf20-01 # one\n"</ID>
     <ID>StringShouldBeRawString:ProblemSetsTest.kt:ProblemSetsTest$"@a\nhakank/x/x\nmiplib2017/air04\n"</ID>
-    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"NAME example\nOBJSENSE $sense\nROWS\n N cost\nCOLUMNS\n invalid columns\nENDATA\n"</ID>
-    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"NAME example\nOBJSENSE MAX\nROWS\n N cost\n L capacity\n" + "COLUMNS\n x cost 3 capacity 1\nRHS\n rhs cost -5 capacity 2\nBOUNDS\n UI bounds x 2\nENDATA\n"</ID>
-    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest$"p wcnf 2 3 100\n5 1 0\n7 -2 0\n11 0\n"</ID>
-    <ID>StringShouldBeRawString:RunnerTest.kt:RunnerTest.Companion$"NAME init\nROWS\n N cost\nCOLUMNS\n x cost 1\nBOUNDS\n UI bounds x 2\nENDATA\n"</ID>
     <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"(set-option :produce-models true)\n(check-sat)\n(get-model)\n(exit)"</ID>
     <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"; (check-sat)\n(set-logic QF_LIA)\n" + "(set-info :notes \"quoted \"\"(check-sat)\"\"\")\n" + "(declare-const |x (check-sat)| Int)\n(assert (= |x (check-sat)| 3))\n(check-sat)\n(exit)\n"</ID>
     <ID>StringShouldBeRawString:SmtModelInputTest.kt:SmtModelInputTest$"\n(check-sat)\n(get-model)\n\n"</ID>
@@ -86,10 +80,10 @@
     <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"</ID>
     <ID>StringShouldBeRawString:SolveMetricTest.kt:SolveMetricTest$"{\"schema\":\"mps-decimal-semantics-v1\",\"effective\":{\"objective\":\"exact\"}}"</ID>
     <ID>StringShouldBeRawString:SolverInvocationCaptureTest.kt:SolverInvocationCaptureTest$"x = 2;\n_objective = 2;\n----------\n"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"% objective=1.0000000999999998\n" + "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" + "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"; objective=7\nsat\n; optimizationStatus=optimal\n$status\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"% objective=1.0000000999999998\n" + "_objective = 1.0000000999999998;\n% klause-exact: _objective = 10000001/10000000;\n----------\n" + "% objective=2.0\n_objective = 2.0;\n% klause-exact: _objective = 2;"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"; objective=7\nsat\n; optimizationStatus=optimal\n$status\n"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"x\n; objective=7\n; optimizationStatus=optimal\ny"</ID>
+    <ID>StringShouldBeRawString:SolverInvocationProtocolTest.kt:SolverInvocationProtocolTest$"x\r\n; objective=7\r\n; optimizationStatus=optimal\r\ny"</ID>
     <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"WARNING: Using incubator modules\n" + "% WARNING: portfolio arm ls/a quarantined: int 3 = 7 conflicts\n" + "% WARNING: portfolio arm bt/b quarantined: claimed infeasible against a verified incumbent\n"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\n; objective=7\n; optimizationStatus=optimal\ny"</ID>
-    <ID>StringShouldBeRawString:SolverInvocationTest.kt:SolverInvocationTest$"x\r\n; objective=7\r\n; optimizationStatus=optimal\r\ny"</ID>
   </CurrentIssues>
 </SmellBaseline>

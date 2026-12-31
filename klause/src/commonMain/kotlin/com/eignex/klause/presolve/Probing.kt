@@ -346,11 +346,10 @@ internal fun buildLocalProbeProblem(
     val domains = Array(matrix.numIntVars) { v ->
         matrix.columns.closedIntDomainOrNull(v) ?: base.rootIntDomain(v)
     }
-    val local = PresolveShared.rebuildProblem(
+    val local = RootBaker.rebuild(
         problem = base,
-        factors = snapshot.factors.asList(),
+        factors = snapshot.factors,
         intDomains = domains,
-        bakeConfig = BakeConfig.NONE,
         numBoolVars = matrix.numBoolVars,
         seedDeductions = matrix.columns.boolFixings(),
         cancellation = control,

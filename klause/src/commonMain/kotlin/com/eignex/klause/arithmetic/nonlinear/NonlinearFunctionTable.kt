@@ -1,6 +1,5 @@
 package com.eignex.klause.arithmetic.nonlinear
 
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
@@ -42,33 +41,8 @@ internal object NonlinearFunctionTable {
         step: () -> Unit = {},
     ): List<NumericalLinearCut> = NumericalBoxArithmetic(step).estimators(op, args, image, anchor?.asList())
 
-    fun forwardExact(
-        op: NonlinearOperator,
-        args: List<ExactBox>,
-        arithmetic: TranscendentalArithmetic,
-        terms: Int = DEFAULT_EXACT_TERMS,
-    ): ExactBox = ExactBoxArithmetic(arithmetic, terms).forward(op, args)
-
-    // Null signals an empty operand.
-    fun backwardExact(
-        op: NonlinearOperator,
-        args: List<ExactBox>,
-        image: ExactBox,
-        arithmetic: TranscendentalArithmetic,
-        terms: Int = DEFAULT_EXACT_TERMS,
-    ): List<ExactBox>? = ExactBoxArithmetic(arithmetic, terms).backward(op, args, image)
-
-    fun estimatorsExact(
-        op: NonlinearOperator,
-        args: List<ExactBox>,
-        image: ExactBox,
-        anchor: List<BigFraction>? = null,
-        arithmetic: TranscendentalArithmetic,
-        terms: Int = DEFAULT_EXACT_TERMS,
-    ): List<ExactLinearCut> = ExactBoxArithmetic(arithmetic, terms).estimators(op, args, image, anchor)
-
     @Suppress("CyclomaticComplexMethod")
-    private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.forward(
+    fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.forward(
         op: NonlinearOperator,
         args: List<B>,
     ): B {
@@ -112,7 +86,7 @@ internal object NonlinearFunctionTable {
     }
 
     // An operand that cannot reach the image comes back empty, and the caller of this table then sees null.
-    private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.backward(
+    fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.backward(
         op: NonlinearOperator,
         args: List<B>,
         image: B,
@@ -295,7 +269,7 @@ internal object NonlinearFunctionTable {
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod")
-    private fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.estimators(
+    fun <T : Any, B : OperandBox<B>, C : Any> BoxArithmetic<T, B, C>.estimators(
         op: NonlinearOperator,
         args: List<B>,
         image: B,

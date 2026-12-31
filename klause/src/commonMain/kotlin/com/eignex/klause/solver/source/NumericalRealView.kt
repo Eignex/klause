@@ -147,7 +147,7 @@ internal fun Problem.withNumericalRealSemantics(
                     if (indexGuards != null) {
                         val guarded = Product.real(
                             factor.a, factor.b, factor.result, choices.operand,
-                            DoubleArray(choices.size) { choices.valueAt(it) }, indexGuards,
+                            DoubleArray(choices.size) { choices.valueAt(it) }, indexGuards, factor.quotientTolerance,
                         )
                         rewritten += guardFactors
                         rewritten += guarded
@@ -157,7 +157,7 @@ internal fun Problem.withNumericalRealSemantics(
                         val guards = IntArray(choices.size) { Lit.make(numBools + it, true) }
                         val guarded = Product.real(
                             factor.a, factor.b, factor.result, choices.operand,
-                            DoubleArray(choices.size) { choices.valueAt(it) }, guards,
+                            DoubleArray(choices.size) { choices.valueAt(it) }, guards, factor.quotientTolerance,
                         )
                         if (guarded.hasCompleteLpCompletion()) {
                             rewritten += guarded

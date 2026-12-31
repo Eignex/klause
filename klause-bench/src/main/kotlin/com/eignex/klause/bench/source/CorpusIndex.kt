@@ -6,12 +6,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.nio.file.FileSystemException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.security.MessageDigest
-import java.util.HexFormat
 
 // Paths are relative to the collection root. Mirror indexes describe stored bytes; committed input indexes may name
 // their materialized plain counterparts. A plan with declared inputs selects from the index alone; the lab fetches each
@@ -55,9 +51,9 @@ internal data class CorpusIndex(val collection: String, val files: List<Entry>, 
         private val SHA256 = Regex("[a-f0-9]{64}")
         private val json by lazy { Json { ignoreUnknownKeys = true } }
 
-        fun encode(index: CorpusIndex): String = json.encodeToString(serializer(), index)
+        fun encode(index: CorpusIndex): String = json.encodeToString(index)
 
-        fun decode(text: String): CorpusIndex = json.decodeFromString(serializer(), text)
+        fun decode(text: String): CorpusIndex = json.decodeFromString(text)
 
         // The same walk and files as CorpusMirror packs.
         fun of(id: String, collection: File): CorpusIndex = CorpusIndex(
@@ -69,12 +65,6 @@ internal data class CorpusIndex(val collection: String, val files: List<Entry>, 
             }.toList(),
         )
     }
-}
-
-// root is a listing skeleton of empty files, for discovery only.
-internal class IndexedCollection(val index: CorpusIndex, val root: File) {
-    fun entry(file: File): CorpusIndex.Entry? =
-        index.entry(root.toPath().relativize(file.toPath().normalize()).toString().replace('\\', '/'))
 }
 
 // `<DIRECTORY>/<id>.tsv.gz`: a header line, then one `path<TAB>sha256<TAB>bytes` line per input, with a fourth `kind`
@@ -193,35 +183,5 @@ internal class CorpusIndexes(private val root: File) {
         CorpusFiles.replace(File(directory, "${index.collection}.json"), "${index.collection}.") { pending ->
             Files.writeString(pending, CorpusIndex.encode(index))
         }
-    }
-
-    // Empty files at the indexed paths, so Layout discovery and CorpusFetcher.resolve select the same instances as on
-    // the real collection. Callers map a resolved file back to its entry and never read it.
-    fun view(index: CorpusIndex): IndexedCollection {
-        val key = HexFormat.of().formatHex(
-            MessageDigest.getInstance("SHA-256").digest(CorpusIndex.encode(index).toByteArray()),
-        )
-        val views = File(directory, "views")
-        val tree = File(views, "${index.collection}-$key")
-        if (!tree.isDirectory) {
-            views.mkdirs()
-            val staging = Files.createTempDirectory(views.toPath(), ".${index.collection}-").toFile()
-            try {
-                for (entry in index.files) {
-                    val file = File(staging, entry.path)
-                    file.parentFile.mkdirs()
-                    file.createNewFile()
-                }
-                try {
-                    Files.move(staging.toPath(), tree.toPath(), ATOMIC_MOVE)
-                } catch (failure: FileSystemException) {
-                    // Atomic directory renames can report a concurrent winner as a generic filesystem error.
-                    if (!tree.isDirectory) throw failure
-                }
-            } finally {
-                staging.deleteRecursively()
-            }
-        }
-        return IndexedCollection(index, tree)
     }
 }

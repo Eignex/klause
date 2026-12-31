@@ -6,9 +6,9 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.solver.search.DomainView
-import com.eignex.klause.util.IntervalUnion
-import com.eignex.klause.util.mergeIntervals
+import com.eignex.util.collections.IntervalUnion
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.mergeIntervals
 import com.eignex.util.numbers.addExact
 
 // Pairwise all-different variable groups: plain AllDifferent and each side of Inverse, all injective.

@@ -10,13 +10,15 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.lpBasis
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -51,7 +53,7 @@ class BnbEngineTest {
         val adapter = SimpleMipAdapter(driver, model)
         val engine = BnbEngine(
             adapter = adapter,
-            config = BnbConfig(plungeLimit = 2, rootCutRounds = false),
+            config = BnbConfig(plungeLimit = 2, rootCutRounds = false).withLpTolerances(),
         )
         driver.use {
             val firstSlice = engine.runSlice(ExecutionControl.Never, sliceNodes = 2L)
@@ -135,7 +137,7 @@ class BnbEngineTest {
             lpConfig = LpConfig(LpEmphasis.DEFAULT),
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         )
         val pausedWork: Long
         val finalResult = search.use {
@@ -174,10 +176,10 @@ class BnbEngineTest {
             }
             override fun children(node: BnbNode): List<BnbBranchChild> = listOf(
                 halfChild(0, upper = true).copy(
-                    boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(0L))),
+                    boundChanges = listOf(BnbBoundChange(0, upper = true, 0L)),
                 ),
                 halfChild(0, upper = false).copy(
-                    boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                    boundChanges = listOf(BnbBoundChange(0, upper = false, 1L)),
                 ),
             )
         }
@@ -477,7 +479,7 @@ class BnbEngineTest {
             )
         }
 
-        val tightSliceConfig = BnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L))
+        val tightSliceConfig = BnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L)).withLpTolerances()
         val sliced = FiniteBnbSearch(
             problem = problem,
             objective = objective,
@@ -517,7 +519,7 @@ class BnbEngineTest {
                 override fun columnUpper(column: Int) = 1.0
                 override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
-                override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+                override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult {
                     if (node.depth == 0) {
                         return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(0.5), doubleArrayOf(), null, 1)
                     }
@@ -559,16 +561,18 @@ class BnbEngineTest {
                     return BnbIncumbentCheck.Feasible(0.0, BigFraction.ZERO, doubleArrayOf(result.primal[0]))
                 }
             }
-            BnbEngine(adapter, BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false))
-                .use { engine ->
-                    val terminal = engine.run(ExecutionControl.Never)
-                    assertTrue(failedLeft, "expected left child to trigger $mode indeterminate")
-                    val optimal = assertIs<BnbTerminal.Optimal>(terminal)
-                    assertEquals(0.0, optimal.objective, 1e-9)
-                    if (mode != "node-cuts") {
-                        assertTrue(visitedRight, "expected sibling to run after $mode indeterminate")
-                    }
+            BnbEngine(
+                adapter,
+                BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false).withLpTolerances(),
+            ).use { engine ->
+                val terminal = engine.run(ExecutionControl.Never)
+                assertTrue(failedLeft, "expected left child to trigger $mode indeterminate")
+                val optimal = assertIs<BnbTerminal.Optimal>(terminal)
+                assertEquals(0.0, optimal.objective, 1e-9)
+                if (mode != "node-cuts") {
+                    assertTrue(visitedRight, "expected sibling to run after $mode indeterminate")
                 }
+            }
         }
     }
 
@@ -584,7 +588,7 @@ class BnbEngineTest {
             override fun columnUpper(column: Int) = 1.0
             override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
 
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult {
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult {
                 if (node.depth == 0) {
                     return BnbNodeLpResult.Optimal(0.0, 0.0, null, doubleArrayOf(0.5), doubleArrayOf(), null, 1)
                 }
@@ -604,7 +608,10 @@ class BnbEngineTest {
                 return BnbIncumbentCheck.Feasible(1.0, BigFraction.ONE, doubleArrayOf(1.0))
             }
         }
-        BnbEngine(adapter, BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false))
+        BnbEngine(
+            adapter,
+            BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false).withLpTolerances(),
+        )
             .use { engine ->
                 val stopped = assertIs<BnbTerminal.Stopped>(engine.run(ExecutionControl.Never))
                 assertTrue(visitedRight)
@@ -639,10 +646,10 @@ class BnbEngineTest {
 
         override fun solveNodeLp(
             node: BnbNode,
-            warm: Basis?,
+            warm: Any?,
             stop: ExecutionControl,
         ): BnbNodeLpResult {
-            val (term, res) = driver.solveCurrentFloat(node, warm, stop)
+            val (term, res) = driver.solveCurrentFloat(node, warm as? Basis, stop)
             val iters = driver.solver.lastMetrics.pivots
             return when (term) {
                 LpFloatTermination.INFEASIBLE_CANDIDATE ->
@@ -662,7 +669,7 @@ class BnbEngineTest {
             floorValue: Long,
             iterationLimit: Int,
             stop: ExecutionControl,
-        ): BnbProbeResult? = driver.probeColumnFloat(column, floorValue, result.basis, iterationLimit, stop)
+        ): BnbProbeResult? = driver.probeColumnFloat(column, floorValue, result.lpBasis, iterationLimit, stop)
 
         override fun checkPrimalPoint(
             node: BnbNode,

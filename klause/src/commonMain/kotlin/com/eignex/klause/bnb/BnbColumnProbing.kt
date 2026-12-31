@@ -1,18 +1,14 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
-import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.relaxedDualBound
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.FloatDeductionCertificate
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -22,25 +18,6 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
-
-// Shifts both probe sides by a constant objective offset (e.g. a Boolean or fixed-variable term).
-internal fun BnbProbeResult.withObjectiveOffset(offset: Double): BnbProbeResult =
-    if (!offset.isFinite() || offset == 0.0) {
-        this
-    } else {
-        BnbProbeResult(
-            down = down.copy(objective = down.objective?.plus(offset)),
-            up = up.copy(objective = up.objective?.plus(offset)),
-        )
-    }
-
-// Sizes a per-side strong-branching probe work allowance from the base LP's dimensions and nonzeros.
-internal fun computeProbeSideWorkLimit(model: LpModel, lpTuning: LpTuning): Long {
-    val extent = model.n.toLong() + model.m.toLong() + model.csc.colPtr[model.n].toLong()
-    val factor = lpTuning.bounding.sizeBudgetExtentFactor
-    val scaled = extent.coerceAtMost(Long.MAX_VALUE / factor) * factor
-    return scaled.coerceIn(lpTuning.bounding.initialNodeWorkOps, lpTuning.bounding.maxNodeWorkOps)
-}
 
 internal data class RootProbeOutcome(
     val fixings: Int = 0,
@@ -144,74 +121,9 @@ internal fun probeDiscreteColumnsAtRoot(
     return RootProbeOutcome(fixings = fixings, infeasible = false)
 }
 
-// Optimization-based bound tightening (OBBT) column probes over `BnbNodeLpDriver` in both exact
-// and numerical modes, restoring the driver's original objective in `finally`.
+// Float optimization-based bound tightening (OBBT) column probes over `BnbNodeLpDriver`,
+// restoring the driver's original objective in `finally`.
 internal object BnbObbtProber {
-    @Suppress("ReturnCount")
-    fun probeExactBound(
-        driver: BnbNodeLpDriver,
-        col: Int,
-        upper: Boolean,
-        stop: ExecutionControl,
-        onQuery: () -> Unit = {},
-        onRefutation: () -> Unit = {},
-    ): Pair<Boolean, BigFraction?> {
-        val solver = driver.solver
-        val originalObj = solver.state.model.objective
-        val numVars = solver.state.model.numVars
-        val zero = ExactLpNumber.of(0L)
-        val sign = if (upper) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
-        val probeObj = ExactLpObjective(List(numVars) { if (it == col) sign else zero }, sense = Sense.MINIMIZE)
-        return try {
-            if (!solver.replaceObjective(probeObj, stop)) return false to null
-            onQuery()
-            val certified = solver.solve(
-                warm = null,
-                token = stop,
-                claim = LpClaim.BOUND,
-                completeUnbounded = false,
-            )
-            stop.charge(maxOf(1L, solver.lastMetrics.pivots.toLong()))
-            if (certified?.verdict == LpVerdict.INFEASIBLE) {
-                onRefutation()
-                return true to null
-            }
-            val value = when (certified?.verdict) {
-                LpVerdict.ATTAINED_OPTIMUM, LpVerdict.CERTIFIED_BOUND -> certified.bound?.value
-                else -> null
-            }
-            false to if (upper) value?.negated() else value
-        } finally {
-            solver.replaceObjective(originalObj, ExecutionControl.Never)
-            driver.resetSyncTracking()
-        }
-    }
-
-    @Suppress("ReturnCount")
-    fun runExactOnColumn(
-        driver: BnbNodeLpDriver,
-        col: Int,
-        exactBox: ExactBox,
-        fitsLp: (BigFraction) -> Boolean,
-        stop: ExecutionControl,
-        onQuery: () -> Unit = {},
-        onRefutation: () -> Unit = {},
-    ): List<BnbBoundChange>? {
-        val changes = ArrayList<BnbBoundChange>(2)
-
-        fun closeSide(upper: Boolean): Boolean {
-            val (inf, bound) = probeExactBound(driver, col, upper, stop, onQuery, onRefutation)
-            if (inf) return false
-            if (bound != null && fitsLp(bound)) {
-                changes.add(BnbBoundChange(col, upper, ExactLpNumber.of(bound)))
-            }
-            return true
-        }
-        if (exactBox.lower == null && !closeSide(upper = false)) return null
-        if (exactBox.upper == null && !stop() && !closeSide(upper = true)) return null
-        return changes
-    }
-
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     fun runFloatBatch(
         driver: BnbNodeLpDriver,
@@ -299,7 +211,7 @@ internal object BnbObbtProber {
             val next = if (upper) RealBox(box.lower, bound) else RealBox(bound, box.upper)
             if (open || shouldRefresh(box, next, minImprovement)) {
                 BigFraction.ofDouble(bound)?.takeIf(fitsLp)
-                    ?.let { changes.add(BnbBoundChange(col, upper, ExactLpNumber.of(it))) }
+                    ?.let { changes.add(BnbBoundChange(col, upper, it)) }
             }
             return true
         }

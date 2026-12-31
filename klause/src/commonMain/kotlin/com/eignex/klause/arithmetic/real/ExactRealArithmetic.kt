@@ -1,7 +1,7 @@
 package com.eignex.klause.arithmetic.real
 
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.util.AlgebraicReal

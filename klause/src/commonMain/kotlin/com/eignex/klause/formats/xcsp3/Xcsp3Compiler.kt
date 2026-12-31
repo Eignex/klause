@@ -36,10 +36,10 @@ import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.toWide
 import com.eignex.klause.lowering.trueLit
-import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.mergeIntervals
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.maxOf

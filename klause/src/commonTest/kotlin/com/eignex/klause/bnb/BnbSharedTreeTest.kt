@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -61,7 +60,7 @@ class BnbSharedTreeTest {
                 observed.add(bound to exactBound)
             }
 
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult = when {
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult = when {
                 node.depth == 0 -> exactLp(BigFraction.ZERO, 0.5)
                 node.branchUpper -> exactLp(BigFraction.ofLong(5L), 0.0)
                 else -> exactLp(BigFraction.ofLong(7L), 1.0)
@@ -115,7 +114,7 @@ class BnbSharedTreeTest {
                 exactBound: BigFraction?,
             ): Boolean = incumbent - bound <= 2.0
 
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult = when {
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult = when {
                 node.depth == 0 -> exactLp(BigFraction.ZERO, 0.5)
                 node.branchColumn == 0 -> exactLp(BigFraction.ofLong(5L), 0.0)
                 node.branchColumn == 1 -> exactLp(gapLimit, 0.5)
@@ -170,7 +169,7 @@ class BnbSharedTreeTest {
             override fun externalIncumbentCutoff(): Double = extCutoff
             override fun externalIncumbentExactCutoff(): BigFraction? = extExact
 
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult = when {
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult = when {
                 node.depth == 0 -> exactLp(BigFraction.ZERO, 0.5)
                 node.branchUpper -> exactLp(localExact, 0.0)
                 else -> exactLp(externalExact, 0.5)
@@ -207,7 +206,7 @@ class BnbSharedTreeTest {
         val adapter = object : StubAdapter() {
             override fun externalIncumbentCutoff(): Double = externalExact.toDouble()
             override fun externalIncumbentExactCutoff(): BigFraction = externalExact
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl) = exactLp(externalExact, 0.0)
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl) = exactLp(externalExact, 0.0)
             override fun checkPrimalPoint(
                 node: BnbNode,
                 result: BnbNodeLpResult.Optimal,
@@ -233,7 +232,7 @@ class BnbSharedTreeTest {
             override fun externalIncumbentCutoff(): Double = externalExact.toDouble()
             override fun externalIncumbentExactCutoff(): BigFraction = externalExact
 
-            override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult = when {
+            override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl): BnbNodeLpResult = when {
                 node.depth == 0 -> exactLp(BigFraction.ZERO, 0.5)
                 node.branchUpper -> exactLp(externalExact, 0.5)
                 else -> exactLp(localExact, 1.0)

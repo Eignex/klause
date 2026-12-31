@@ -4,6 +4,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.add
 import com.eignex.klause.lowering.ProblemRecorder
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.smt.SmtArrayNode
@@ -470,7 +471,7 @@ internal class SmtRootFacts(
             else -> return false
         }
         val terms = HashMap<Int, BigFraction>()
-        for ((column, coefficient) in other.terms) terms.addTerm(column, coefficient * number)
+        for ((column, coefficient) in other.terms) terms.add(column, coefficient * number)
         return equateZero(subtract(columnForm(result), Form(terms, other.constant * number)))
     }
 
@@ -729,14 +730,14 @@ internal class SmtRootFacts(
         for ((index, column) in columns.withIndex()) {
             val root = columnRoot(column)
             val value = columnValues[root]
-            if (value == null) terms.addTerm(root, coefficients[index]) else sum += coefficients[index] * value
+            if (value == null) terms.add(root, coefficients[index]) else sum += coefficients[index] * value
         }
         return Form(terms, sum)
     }
 
     private fun subtract(left: Form, right: Form): Form {
         val terms = HashMap(left.terms)
-        for ((column, coefficient) in right.terms) terms.addTerm(column, coefficient.negated())
+        for ((column, coefficient) in right.terms) terms.add(column, coefficient.negated())
         return Form(terms, left.constant - right.constant)
     }
 
@@ -745,11 +746,6 @@ internal class SmtRootFacts(
         val first = form.terms.keys.minOrNull() ?: return form
         val scale = form.terms.getValue(first).reciprocal()
         return Form(form.terms.mapValues { (_, coefficient) -> coefficient * scale }, form.constant * scale)
-    }
-
-    private fun HashMap<Int, BigFraction>.addTerm(column: Int, coefficient: BigFraction) {
-        val sum = (this[column] ?: BigFraction.ZERO) + coefficient
-        if (sum.isZero) remove(column) else this[column] = sum
     }
 
     private companion object {

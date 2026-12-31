@@ -3,6 +3,7 @@ package com.eignex.klause.formats.flatzinc
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Linear.Reification
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -51,8 +52,8 @@ internal fun FlatZincCompiler.postLinear(coeffs: LongArray, vars: IntArray, op: 
     )
 }
 
-internal fun FlatZincCompiler.emitIntLinear(c: FznConstraint, reified: Boolean) {
-    expectArity(c, if (reified) 4 else 3)
+internal fun FlatZincCompiler.emitIntLinear(c: FznConstraint, mode: Reification) {
+    expectArity(c, if (mode == Reification.NONE) 3 else 4)
     val coeffs = evalIntConstArrayLong(c.args[0])
     val vars = evalIntVarArray(c.args[1])
     if (coeffs.size != vars.size) {
@@ -60,8 +61,17 @@ internal fun FlatZincCompiler.emitIntLinear(c: FznConstraint, reified: Boolean) 
     }
     val bound = evalIntConst(c.args[2])
     val (op, _) = comparisonOf(c)
-    val reifyLit = if (reified) resolveBoolLit(c.args[3]) else null
-    postLinear(coeffs, vars, op, bound, reifyLit)
+    if (mode == Reification.IMPLIED) {
+        val guard = resolveBoolLit(c.args[3])
+        if (vars.isNotEmpty()) {
+            factors.add(Linear.implied(guard, coeffs, vars, op, bound))
+        } else if (!op.holds(0L.compareTo(bound))) {
+            factors.add(Clause(intArrayOf(Lit.negate(guard))))
+        }
+    } else {
+        val reifyLit = if (mode == Reification.EQUIVALENT) resolveBoolLit(c.args[3]) else null
+        postLinear(coeffs, vars, op, bound, reifyLit)
+    }
 }
 
 internal fun FlatZincCompiler.emitBoolLinear(c: FznConstraint) {
@@ -93,28 +103,18 @@ internal fun FlatZincCompiler.emitBoolLinear(c: FznConstraint) {
     factors.add(Linear(linearCoeffs, vars, LinearOp.EQ, 0L))
 }
 
-internal fun FlatZincCompiler.emitIntTimes(c: FznConstraint) {
+private inline fun FlatZincCompiler.binaryInt(c: FznConstraint, emit: (Int, Int, Int) -> Unit) {
     expectArity(c, 3)
-    factors.add(
-        Product(
-            a = resolveIntVar(c.args[0]),
-            b = resolveIntVar(c.args[1]),
-            result = resolveIntVar(c.args[2]),
-        ),
-    )
+    emit(resolveIntVar(c.args[0]), resolveIntVar(c.args[1]), resolveIntVar(c.args[2]))
 }
 
-private fun FlatZincCompiler.emitIntAddSub(c: FznConstraint, bCoeff: Int) {
-    expectArity(c, 3)
-    val a = resolveIntVar(c.args[0])
-    val b = resolveIntVar(c.args[1])
-    val r = resolveIntVar(c.args[2])
-    factors.add(Linear(intArrayOf(1, bCoeff, -1), intArrayOf(a, b, r), LinearOp.EQ, 0))
+internal fun FlatZincCompiler.emitIntTimes(c: FznConstraint) = binaryInt(c) { a, b, result ->
+    factors.add(Product(a = a, b = b, result = result))
 }
 
-internal fun FlatZincCompiler.emitIntPlus(c: FznConstraint) = emitIntAddSub(c, bCoeff = 1)
-
-internal fun FlatZincCompiler.emitIntMinus(c: FznConstraint) = emitIntAddSub(c, bCoeff = -1)
+internal fun FlatZincCompiler.emitIntAddSub(c: FznConstraint, bCoeff: Int) = binaryInt(c) { a, b, result ->
+    factors.add(Linear(intArrayOf(1, bCoeff, -1), intArrayOf(a, b, result), LinearOp.EQ, 0))
+}
 
 internal fun FlatZincCompiler.emitIntAbs(c: FznConstraint) {
     expectArity(c, 2)
@@ -123,39 +123,19 @@ internal fun FlatZincCompiler.emitIntAbs(c: FznConstraint) {
     factors.add(Abs(a, r))
 }
 
-internal fun FlatZincCompiler.emitIntMaxMin(c: FznConstraint, max: Boolean) {
-    expectArity(c, 3)
-    val a = resolveIntVar(c.args[0])
-    val b = resolveIntVar(c.args[1])
-    val r = resolveIntVar(c.args[2])
-    factors.add(ArrayMinMax(r, intArrayOf(a, b), max))
+internal fun FlatZincCompiler.emitIntMaxMin(c: FznConstraint, max: Boolean) = binaryInt(c) { a, b, result ->
+    factors.add(ArrayMinMax(result, intArrayOf(a, b), max))
 }
 
 // FlatZinc int_div truncates toward zero.
-internal fun FlatZincCompiler.emitIntDiv(c: FznConstraint) {
-    expectArity(c, 3)
-    val a = resolveIntVar(c.args[0])
-    val b = resolveIntVar(c.args[1])
-    val q = resolveIntVar(c.args[2])
-    emitTruncDivMod(a, b, qVar = q, remVar = null)
-}
-
-internal fun FlatZincCompiler.emitIntMod(c: FznConstraint) {
-    expectArity(c, 3)
-    val a = resolveIntVar(c.args[0])
-    val b = resolveIntVar(c.args[1])
-    val rem = resolveIntVar(c.args[2])
-    emitTruncDivMod(a, b, qVar = null, remVar = rem)
-}
-
-private fun FlatZincCompiler.emitTruncDivMod(a: Int, b: Int, qVar: Int?, remVar: Int?) {
+internal fun FlatZincCompiler.emitIntDivMod(c: FznConstraint, returnQuotient: Boolean) = binaryInt(c) { a, b, result ->
     val res = divModRelations.retain(
         a,
         b,
         intDomains[a],
         intDomains[b],
-        quotient = qVar,
-        remainder = remVar,
+        quotient = if (returnQuotient) result else null,
+        remainder = if (returnQuotient) null else result,
         freshInt = { d -> newInt(d.min, d.max) },
         freshBool = { newBool() },
     )
@@ -207,23 +187,6 @@ internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {
     }
     val relation = if (constantFirst) op.mirrored() else op
     factors.add(Linear.implied(guard, longArrayOf(1L), intArrayOf(variable), relation, limit))
-}
-
-internal fun FlatZincCompiler.emitIntLinearImp(c: FznConstraint) {
-    expectArity(c, 4)
-    val coeffs = evalIntConstArrayLong(c.args[0])
-    val vars = evalIntVarArray(c.args[1])
-    if (coeffs.size != vars.size) {
-        failHere("${c.name}: coefficient length ${coeffs.size} != variable length ${vars.size}")
-    }
-    val bound = evalIntConst(c.args[2])
-    val (op, _) = comparisonOf(c)
-    val guard = resolveBoolLit(c.args[3])
-    if (vars.isEmpty()) {
-        if (!op.holds(0L.compareTo(bound))) factors.add(Clause(intArrayOf(Lit.negate(guard))))
-        return
-    }
-    factors.add(Linear.implied(guard, coeffs, vars, op, bound))
 }
 
 internal fun FlatZincCompiler.emitArrayMinMax(c: FznConstraint, max: Boolean) {

@@ -3,44 +3,21 @@ plugins {
     kotlin("plugin.serialization")
 }
 
-eignexBuild { jvmToolchain.set(25) }
-
-// The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
-eignexLint { enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true)) }
-
 // Preserve exact whitespace and escapes in existing parser fixtures while checking new literals.
 detekt {
     baseline.set(file("detekt-baseline.xml"))
 }
 
-tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
-    testLogging.events = testLogging.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
-    testLogging.info.events = testLogging.info.events + org.gradle.api.tasks.testing.logging.TestLogEvent.STARTED
-    testLogging.showStandardStreams = true
-    testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-}
-
-// Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
-tasks.withType<Test>().configureEach {
-    extensions.configure<org.gradle.testing.jacoco.plugins.JacocoTaskExtension> {
-        includes = listOf("com.eignex.klause.*")
-    }
-}
-
 eignexPublish {
     description.set("Kotlin solver for Boolean and integer constraint problems. Finds and samples satisfying solutions, picks the best under a weighted objective, and exports to CNF for external SAT engines.")
-    githubRepo.set("Eignex/klause")
-    dokkaSourceLinkRef.set("main")
 }
 
 val skemaPin = "0.4.1-ci.50741204791.1-20261221.061428-1"
 
 kotlin {
-    applyDefaultHierarchyTemplate()
-
     sourceSets {
         commonMain.dependencies {
-            api("com.eignex:util:0.0.1-ci.52908868544.1-20261231.053039-1")
+            api("com.eignex:util:0.0.1-ci.52926816227.1-20261231.075410-1")
             compileOnly("org.jetbrains.kotlinx:kotlinx-serialization-core")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json")
             api("com.eignex:skema:$skemaPin") {

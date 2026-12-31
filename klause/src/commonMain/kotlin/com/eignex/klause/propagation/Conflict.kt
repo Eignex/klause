@@ -3,9 +3,9 @@ package com.eignex.klause.propagation
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.DynamicBits
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 

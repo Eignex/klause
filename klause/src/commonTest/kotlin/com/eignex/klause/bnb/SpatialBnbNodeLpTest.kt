@@ -4,7 +4,6 @@ import com.eignex.klause.ir.NonlinearOperator
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.Basis
-import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpExactState
@@ -51,7 +50,7 @@ class SpatialBnbNodeLpTest {
         val root = rootNode(id = 0L)
 
         var singleRoundPolls = 0
-        val singleRound = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 1)
+        val singleRound = SpatialBnbConfig(maxTangentRoundsPerNode = 1)
         openAdapter(graph, singleRound, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val counting = ExecutionControl {
@@ -64,7 +63,7 @@ class SpatialBnbNodeLpTest {
         }
 
         var polls = 0
-        val threeRounds = SpatialBnbConfig(numericalMode = true, maxTangentRoundsPerNode = 3)
+        val threeRounds = SpatialBnbConfig(maxTangentRoundsPerNode = 3)
         openAdapter(graph, threeRounds, checker).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val limited = ExecutionControl { ++polls > singleRoundPolls }
@@ -87,7 +86,7 @@ class SpatialBnbNodeLpTest {
         val checker = accepting { (x, y) ->
             y.takeIf { x in 2.0..3.0 && y >= 5.0 - 0.5 && abs(y - x * x) <= 0.5 }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5)
+        val config = SpatialBnbConfig(feasibilityTolerance = 0.5)
         openAdapter(graph, config, checker).use {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(opt.dualBound >= 5.0 - 1e-6, "Expected source-row dual bound >= 5.0, got ${opt.dualBound}")
@@ -108,7 +107,7 @@ class SpatialBnbNodeLpTest {
         val checker = accepting { (x, y) ->
             y.takeIf { x in 2.0..3.0 && y <= 3.75 + 0.5 && abs(y - x * x) <= 0.5 }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
+        val config = SpatialBnbConfig(feasibilityTolerance = 0.5, satisfactionOnly = true)
         openAdapter(graph, config, checker).use {
             assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
         }
@@ -143,7 +142,7 @@ class SpatialBnbNodeLpTest {
             val okGuard = (a < 0.5 && y <= 2.5) || (a >= 0.5 && y <= 4.25)
             y.takeIf { x in 2.0..3.0 && okGuard && abs(y - x * x) <= 0.5 }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 0.5, satisfactionOnly = true)
+        val config = SpatialBnbConfig(feasibilityTolerance = 0.5, satisfactionOnly = true)
         openAdapter(graph, config, checker).use {
             assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
         }
@@ -174,7 +173,6 @@ class SpatialBnbNodeLpTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpMaxRestarts = 2,
@@ -191,7 +189,9 @@ class SpatialBnbNodeLpTest {
         val stop = ExecutionControl { ++polls > 1_000 }
         val root = rootNode(id = 0L)
 
-        requireNotNull(SpatialBnbAdapter.open(graph, config, rejecting, solveContext = context)).use { adapter ->
+        requireNotNull(
+            NumericalSpatialBnbAdapter.open(graph, config, rejecting, solveContext = context),
+        ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
             val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
 
@@ -209,7 +209,7 @@ class SpatialBnbNodeLpTest {
         var unboundedPolls = 0
         val unboundedStop = ExecutionControl { ++unboundedPolls > 1_000 }
         requireNotNull(
-            SpatialBnbAdapter.open(graph, unboundedConfig, rejecting, solveContext = context),
+            NumericalSpatialBnbAdapter.open(graph, unboundedConfig, rejecting, solveContext = context),
         ).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, unboundedStop))
             assertIs<BnbNodeLpResult.Indeterminate>(adapter.solveNodeLp(root, null, unboundedStop))
@@ -233,7 +233,6 @@ class SpatialBnbNodeLpTest {
             objective = SpatialObjective(doubleArrayOf(1.0, 1.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpPivotFactor = 0,
@@ -271,7 +270,6 @@ class SpatialBnbNodeLpTest {
             objective = SpatialObjective(doubleArrayOf(-1.0, -1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
             tuning = BnbTuning.DEFAULT.copy(
@@ -283,7 +281,7 @@ class SpatialBnbNodeLpTest {
         val rayConfirmed = "unbounded-ray"
 
         requireNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = rejecting,
@@ -327,7 +325,7 @@ class SpatialBnbNodeLpTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 0.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         openAdapter(graph, config, rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
@@ -339,8 +337,8 @@ class SpatialBnbNodeLpTest {
             val tightened = assertIs<BnbBranch>(branch)
             val lowerChange = tightened.children.single().boundChanges.first { it.column == 0 && !it.upper }
             assertTrue(
-                lowerChange.bound.approximation <= -0.1,
-                "OBBT tightened x lower bound to ${lowerChange.bound.approximation}, cutting off -0.1",
+                lowerChange.bound.toDouble() <= -0.1,
+                "OBBT tightened x lower bound to ${lowerChange.bound.toDouble()}, cutting off -0.1",
             )
         }
     }
@@ -366,7 +364,7 @@ class SpatialBnbNodeLpTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 0.0, 0.0, 0.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         openAdapter(graph, config, rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
@@ -399,11 +397,11 @@ class SpatialBnbNodeLpTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
         val factory = UnrefutedInfeasibleWarmEngineFactory()
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
             id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+            boundChanges = listOf(BnbBoundChange(0, upper = true, 2L)),
             localRows = emptyList(),
             dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5,
@@ -415,7 +413,7 @@ class SpatialBnbNodeLpTest {
             feasibilityTolerance = simplexToleranceFor(config.feasibilityTolerance),
         )
         val checker = accepting { (x, y) -> y.takeIf { x in 1.0..3.0 && abs(y - x * x) <= 1e-6 } }
-        assertNotNull(SpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
+        assertNotNull(NumericalSpatialBnbAdapter.open(graph, config, checker, solveContext = context)).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
             val rootRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
             assertFalse(rootRes.isFallback)

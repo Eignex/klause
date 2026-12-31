@@ -1,5 +1,9 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
+
 // Where an interrupted pass continues in its next slice, and how much of the matrix it had seen when it stopped.
 // Retained across rounds on one PresolveMatrix.
 internal open class PassResume {
@@ -111,5 +115,69 @@ internal class CandidateSweep(val order: IntArray, private val start: Int, wrap:
             position = 0
             end = start
         }
+    }
+}
+
+// Resumable presolve preparation or scan backed by [WorkCursor], invalidated when the matrix changes externally.
+@Suppress("TooGenericExceptionCaught") // cleanup on failure drops any suspended cursor before rethrowing
+internal class ResumablePassWork<T : Any> {
+    private val stop = MatrixChangeCursor()
+    private var cursor: WorkCursor<T>? = null
+    private var activeControl: ExecutionControl = ExecutionControl.Never
+    private var numBoolVars: Int = -1
+
+    val hasPending: Boolean get() = cursor != null
+
+    fun unchangedSinceStop(
+        matrix: PresolveMatrix,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+    ): Boolean = numBoolVars == matrix.numBoolVars && matrix.changeLog.unchangedSince(stop, bools, ints, reals)
+
+    fun sync(matrix: PresolveMatrix) {
+        numBoolVars = matrix.numBoolVars
+        matrix.syncCursor(stop)
+    }
+
+    fun advance(
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+        operation: suspend WorkCursor<T>.(() -> ExecutionControl) -> T,
+    ): T? {
+        val current = cursor?.takeIf { unchangedSinceStop(matrix, bools, ints, reals) } ?: run {
+            clear()
+            numBoolVars = matrix.numBoolVars
+            WorkCursor<T> { operation { activeControl } }.also { cursor = it }
+        }
+        activeControl = control
+        return try {
+            when (val step = current.advance()) {
+                WorkStep.Paused -> {
+                    matrix.syncCursor(stop)
+                    null
+                }
+                is WorkStep.Completed -> {
+                    cursor = null
+                    matrix.syncCursor(stop)
+                    step.value
+                }
+            }
+        } catch (failure: Throwable) {
+            clear()
+            throw failure
+        } finally {
+            activeControl = ExecutionControl.Never
+        }
+    }
+
+    fun clear() {
+        cursor?.close()
+        cursor = null
+        numBoolVars = -1
+        stop.reset()
     }
 }

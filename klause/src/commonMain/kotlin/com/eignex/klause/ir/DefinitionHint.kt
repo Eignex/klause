@@ -1,6 +1,6 @@
 package com.eignex.klause.ir
 
-import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.partitionPoint
 
 /**
  * Source orientation of an auxiliary definition. Constraints remain authoritative; a consumer may

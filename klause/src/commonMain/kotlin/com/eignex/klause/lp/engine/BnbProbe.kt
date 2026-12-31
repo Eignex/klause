@@ -3,15 +3,15 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-internal data class BnbProbeSide(
+internal data class LpProbeSide(
     val objective: Double?,
     val infeasible: Boolean,
     val iterations: Int,
 )
 
-internal data class BnbProbeResult(
-    val down: BnbProbeSide,
-    val up: BnbProbeSide,
+internal data class LpProbeResult(
+    val down: LpProbeSide,
+    val up: LpProbeSide,
 ) {
     val totalIterations: Int get() = down.iterations + up.iterations
 }
@@ -34,10 +34,10 @@ internal fun LpScopedSolver.probeColumn(
     refutes: ((ExecutionControl) -> Boolean)? = null,
     restartLimit: Int = 0,
     onSolved: (LpSolveMetrics) -> Unit,
-): BnbProbeResult? {
+): LpProbeResult? {
     val savedDepth = state.depth
 
-    fun probeSide(upper: Boolean, endpoint: Long): BnbProbeSide? {
+    fun probeSide(upper: Boolean, endpoint: Long): LpProbeSide? {
         if (!push(stop)) return null
         return try {
             val origin = state.model.column(column).origin.value
@@ -47,14 +47,14 @@ internal fun LpScopedSolver.probeColumn(
                 ExactLpNumber.of(BigFraction.ofLong(endpoint) - origin)
             }
             if (!assertBound(column, upper, ExactLpSide(shifted), nextWitness(), stop)) return null
-            if (state.conflict != null) return BnbProbeSide(objective = null, infeasible = true, iterations = 0)
+            if (state.conflict != null) return LpProbeSide(objective = null, infeasible = true, iterations = 0)
             val warm = warmBasis(state.model)
             val work = workAllowance() ?: return null
             val attempt = solveRefinementFloat(warm, stop, LpFloatAllowance(work, iterationLimit, restartLimit))
             val metrics = lastMetrics
             onSolved(metrics)
             when (lastFloatTermination) {
-                LpFloatTermination.INFEASIBLE_CANDIDATE -> BnbProbeSide(
+                LpFloatTermination.INFEASIBLE_CANDIDATE -> LpProbeSide(
                     objective = null,
                     infeasible = refutes == null || refutes(stop),
                     iterations = metrics.pivots,
@@ -62,9 +62,9 @@ internal fun LpScopedSolver.probeColumn(
                 // The dual simplex objective at an iteration or work stop is still a lower bound estimate.
                 LpFloatTermination.OPTIMAL_CANDIDATE, LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> {
                     val objective = attempt?.second?.objective?.takeIf { it.isFinite() }
-                    BnbProbeSide(objective, infeasible = false, iterations = metrics.pivots)
+                    LpProbeSide(objective, infeasible = false, iterations = metrics.pivots)
                 }
-                else -> BnbProbeSide(objective = null, infeasible = false, iterations = metrics.pivots)
+                else -> LpProbeSide(objective = null, infeasible = false, iterations = metrics.pivots)
             }
         } finally {
             pop(savedDepth, ExecutionControl.Never)
@@ -74,5 +74,5 @@ internal fun LpScopedSolver.probeColumn(
     val down = probeSide(upper = true, floorValue) ?: return null
     if (stop()) return null
     val up = probeSide(upper = false, floorValue + 1L) ?: return null
-    return BnbProbeResult(down, up)
+    return LpProbeResult(down, up)
 }

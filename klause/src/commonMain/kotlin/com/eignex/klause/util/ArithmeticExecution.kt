@@ -11,7 +11,7 @@ internal interface ArithmeticWorkSource {
     fun reserve(maximum: Int): WorkReservation?
 }
 
-internal class WorkReservation(@JvmField val capacity: Int, private val settlement: (Int) -> Unit) {
+internal abstract class WorkReservation(@JvmField val capacity: Int) {
     private var settled = false
 
     init {
@@ -22,7 +22,17 @@ internal class WorkReservation(@JvmField val capacity: Int, private val settleme
         require(used in 0..capacity)
         check(!settled)
         settled = true
-        settlement(used)
+        commit(used)
+    }
+
+    protected abstract fun commit(used: Int)
+
+    companion object {
+        // Capture the settlement state in the grant itself, without a second object per reservation.
+        inline operator fun invoke(capacity: Int, crossinline settlement: (Int) -> Unit): WorkReservation =
+            object : WorkReservation(capacity) {
+                override fun commit(used: Int) = settlement(used)
+            }
     }
 }
 

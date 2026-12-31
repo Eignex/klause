@@ -9,7 +9,6 @@ import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.FiniteBnbSearch
-import com.eignex.klause.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.symmetry.SymmetryHandling
@@ -17,6 +16,7 @@ import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -201,8 +201,8 @@ internal data class BacktrackWorkerConfig(
                     },
                     dfsTieBreak = objective == null,
                     tuning = bnbTuning,
-                    lpTuning = lpTuning,
                 ),
+                lpTuning = lpTuning,
                 backtrackTuning = backtrackTuning,
                 sharedBnbTrees = matchedPools?.bnbTrees?.takeIf {
                     searchParams.assumptions.isEmpty && searchParams.assumptions.deductions.isEmpty

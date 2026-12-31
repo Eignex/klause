@@ -15,7 +15,7 @@ import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.algebraicFixing
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExactRealValue
-import com.eignex.klause.util.foldGraph
+import com.eignex.util.graph.foldGraph
 import com.eignex.util.numbers.BigFraction
 
 internal fun polynomialProposal(

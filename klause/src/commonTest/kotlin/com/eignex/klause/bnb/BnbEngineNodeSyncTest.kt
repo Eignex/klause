@@ -2,6 +2,8 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.lpWarmBasis
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
@@ -18,6 +20,7 @@ import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -34,11 +37,11 @@ class BnbEngineNodeSyncTest {
             val child = childNode(
                 id = 2L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(1.5),
                 boundChanges = listOf(
-                    BnbBoundChange(0, upper = false, ExactLpNumber.ofIeee(0.5)),
-                    BnbBoundChange(0, upper = true, ExactLpNumber.ofIeee(2.0)),
+                    BnbBoundChange(0, upper = false, BigFraction.of(1L, 2L)),
+                    BnbBoundChange(0, upper = true, 2L),
                 ),
             )
-            driver.assertOptimum(-1.5, child, child.warmBasis)
+            driver.assertOptimum(-1.5, child, child.lpWarmBasis)
 
             // Switching back to root pops both the real box update and the local linear row.
             driver.assertOptimum(-4.0, root, rootRes.basis)
@@ -54,13 +57,13 @@ class BnbEngineNodeSyncTest {
             // Same caller row id reused on two siblings -> driver must re-stamp monotonic ids on re-push.
             val b1 = childNode(id = 2L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(1.5))
             val b2 = childNode(id = 3L, parent = root, warm = rootRes, localRow = ExactLpNumber.ofIeee(2.5))
-            driver.assertOptimum(-1.5, b1, b1.warmBasis)
+            driver.assertOptimum(-1.5, b1, b1.lpWarmBasis)
 
             // Jump B1 -> B2 pops the row of B1 and pushes the row of B2 (same caller id).
-            driver.assertOptimum(-2.5, b2, b2.warmBasis)
+            driver.assertOptimum(-2.5, b2, b2.lpWarmBasis)
 
             // Jump back B2 -> B1 re-pushes the row of B1.
-            driver.assertOptimum(-1.5, b1, b1.warmBasis)
+            driver.assertOptimum(-1.5, b1, b1.lpWarmBasis)
         }
     }
 
@@ -109,7 +112,7 @@ class BnbEngineNodeSyncTest {
                 parent = root,
                 warm = rootLp,
                 localRow = ExactLpNumber.of(1L),
-                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+                boundChanges = listOf(BnbBoundChange(0, upper = true, 2L)),
             )
             val childB = childNode(
                 id = 3L,
@@ -121,7 +124,7 @@ class BnbEngineNodeSyncTest {
                 id = 4L,
                 parent = childA,
                 depth = 2,
-                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(3L))),
+                boundChanges = listOf(BnbBoundChange(0, upper = true, 3L)),
                 localRows = emptyList(),
                 dualBound = -4.0,
                 exactDualBound = null,
@@ -197,8 +200,8 @@ class BnbEngineNodeSyncTest {
         val child = BnbNode(
             id = 2L, parent = root, depth = 1,
             boundChanges = listOf(
-                BnbBoundChange(0, upper = false, ExactLpNumber.of(3L)),
-                BnbBoundChange(0, upper = true, ExactLpNumber.of(6L)),
+                BnbBoundChange(0, upper = false, 3L),
+                BnbBoundChange(0, upper = true, 6L),
             ),
             localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
@@ -239,19 +242,19 @@ class BnbEngineNodeSyncTest {
         val root = rootNode(id = 0L)
         val left = BnbNode(
             id = 1L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(6L))),
+            boundChanges = listOf(BnbBoundChange(0, upper = true, 6L)),
             localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
         )
         val leftChild = BnbNode(
             id = 2L, parent = left, depth = 2,
-            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(3L))),
+            boundChanges = listOf(BnbBoundChange(0, upper = true, 3L)),
             localRows = emptyList(), dualBound = -6.0, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -6.0, estimate = -6.0,
         )
         val right = BnbNode(
             id = 3L, parent = root, depth = 1,
-            boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(7L))),
+            boundChanges = listOf(BnbBoundChange(0, upper = false, 7L)),
             localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
             branchColumn = 0, branchUpper = false, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
         )

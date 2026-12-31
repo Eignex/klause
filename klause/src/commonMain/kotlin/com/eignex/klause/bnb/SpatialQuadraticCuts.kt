@@ -1,6 +1,5 @@
 package com.eignex.klause.bnb
 
-import com.eignex.klause.arithmetic.nonlinear.ExactBox
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.arithmetic.nonlinear.numericalQuotientBox
 import com.eignex.klause.ir.NonlinearOperator
@@ -8,9 +7,9 @@ import com.eignex.klause.lp.cut.BqpCut
 import com.eignex.klause.lp.cut.BqpGraphBuilder
 import com.eignex.klause.lp.cut.BqpProductGraph
 import com.eignex.klause.lp.cut.CutTuning
-import com.eignex.klause.lp.cut.ExactRltLane
 import com.eignex.klause.lp.cut.NumericalRltLane
 import com.eignex.klause.lp.cut.RltCut
+import com.eignex.klause.lp.cut.RltLane
 import com.eignex.klause.lp.cut.RltLinearRow
 import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
@@ -40,8 +39,10 @@ internal class SpatialQuadraticCuts private constructor(
 ) {
     private val hasRlt = rows.isNotEmpty() && products.isNotEmpty()
     val hasStructure: Boolean get() = !bqpGraph.isEmpty || hasRlt
+    val canonicalColumns: IntArray get() = canonical
+    val binaryColumns: BooleanArray get() = isBinary
 
-    private val exactSystem by lazy(LazyThreadSafetyMode.NONE) { RltSystem(canonical.size, rows, products) }
+    val exactSystem: RltSystem by lazy(LazyThreadSafetyMode.NONE) { RltSystem(canonical.size, rows, products) }
     private var cachedNumericalSystem: RltSystem? = null
 
     private fun numericalSystem(stop: ExecutionControl): RltSystem? {
@@ -53,13 +54,10 @@ internal class SpatialQuadraticCuts private constructor(
     }
 
     @Suppress("LongParameterList")
-    fun separate(
+    fun separateNumerical(
         primal: DoubleArray,
         boxes: Array<RealBox>,
-        exactBoxes: Array<ExactBox>,
-        numericalMode: Boolean,
         feasibilityTolerance: Double,
-        maxLpBits: Int,
         maxCuts: Int,
         workLimit: Long,
         stop: ExecutionControl,
@@ -68,6 +66,44 @@ internal class SpatialQuadraticCuts private constructor(
         rltSeenKeys: MutableSet<String>?,
         onBqpCut: (BqpCut) -> Unit,
         onRltCut: (RltCut) -> Unit,
+    ): Int = separateWithLane(
+        primal = primal,
+        feasibilityTolerance = feasibilityTolerance,
+        maxCuts = maxCuts,
+        workLimit = workLimit,
+        stop = stop,
+        tuning = tuning,
+        bqpSeenKeys = bqpSeenKeys,
+        rltSeenKeys = rltSeenKeys,
+        onBqpCut = onBqpCut,
+        onRltCut = onRltCut,
+    ) {
+        val system = numericalSystem(stop) ?: return@separateWithLane null
+        val n = canonical.size
+        val lo = DoubleArray(n) { Double.NEGATIVE_INFINITY }
+        val hi = DoubleArray(n) { Double.POSITIVE_INFINITY }
+        for (c in 0 until n) {
+            val rep = canonical[c]
+            val b = boxes[c]
+            if (b.lower > lo[rep]) lo[rep] = b.lower
+            if (b.upper < hi[rep]) hi[rep] = b.upper
+        }
+        system to NumericalRltLane(primal, lo, hi, isBinary, feasibilityTolerance, tuning)
+    }
+
+    @Suppress("LongParameterList")
+    fun separateWithLane(
+        primal: DoubleArray,
+        feasibilityTolerance: Double,
+        maxCuts: Int,
+        workLimit: Long,
+        stop: ExecutionControl,
+        tuning: CutTuning,
+        bqpSeenKeys: MutableSet<String>?,
+        rltSeenKeys: MutableSet<String>?,
+        onBqpCut: (BqpCut) -> Unit,
+        onRltCut: (RltCut) -> Unit,
+        rltTarget: () -> Pair<RltSystem, RltLane>?,
     ): Int {
         if (!hasStructure || maxCuts <= 0 || workLimit <= 0L || stop()) return 0
         var workSpent = 0L
@@ -95,31 +131,7 @@ internal class SpatialQuadraticCuts private constructor(
         val remainingCuts = maxCuts - emitted
         val remainingWork = workLimit - workSpent
         if (hasRlt && remainingCuts > 0 && remainingWork > 0L && !stop()) {
-            val n = canonical.size
-            val lane = if (numericalMode) {
-                val lo = DoubleArray(n) { Double.NEGATIVE_INFINITY }
-                val hi = DoubleArray(n) { Double.POSITIVE_INFINITY }
-                for (c in 0 until n) {
-                    val rep = canonical[c]
-                    val b = boxes[c]
-                    if (b.lower > lo[rep]) lo[rep] = b.lower
-                    if (b.upper < hi[rep]) hi[rep] = b.upper
-                }
-                NumericalRltLane(primal, lo, hi, isBinary, feasibilityTolerance, tuning)
-            } else {
-                val lo = arrayOfNulls<BigFraction>(n)
-                val hi = arrayOfNulls<BigFraction>(n)
-                for (c in 0 until n) {
-                    val rep = canonical[c]
-                    val b = exactBoxes[c]
-                    val bLo = b.lower
-                    val bHi = b.upper
-                    if (bLo != null && (lo[rep] == null || bLo > lo[rep]!!)) lo[rep] = bLo
-                    if (bHi != null && (hi[rep] == null || bHi < hi[rep]!!)) hi[rep] = bHi
-                }
-                ExactRltLane(primal, lo, hi, isBinary, maxLpBits, tuning)
-            }
-            val system = if (numericalMode) numericalSystem(stop) ?: return emitted else exactSystem
+            val (system, lane) = rltTarget() ?: return emitted
             val rltCuts = system.separate(
                 lane,
                 maxCuts = remainingCuts,

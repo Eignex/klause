@@ -30,6 +30,7 @@ internal class ProductPayload(
     val choiceOperand: Int? = null,
     val choices: DoubleArray? = null,
     val guards: IntArray? = null,
+    val quotientTolerance: Boolean = false,
 )
 
 // `result = base^exponent`; `real` places both coordinates in the real namespace.
@@ -132,24 +133,27 @@ private fun Product.payload(): ProductPayload = when (kind) {
             a, b, result, Product.Kind.REAL, c.operand,
             DoubleArray(c.size) { c.valueAt(it) },
             if (c.hasGuards) IntArray(c.size) { c.literalAt(it) } else null,
+            quotientTolerance,
         )
-    } ?: ProductPayload(a, b, result, Product.Kind.REAL)
+    } ?: ProductPayload(a, b, result, Product.Kind.REAL, quotientTolerance = quotientTolerance)
 }
 
 private fun ProductPayload.toProduct(): Product = when (kind) {
     Product.Kind.INTEGER -> {
-        require(choiceOperand == null && choices == null && guards == null)
+        require(choiceOperand == null && choices == null && guards == null && !quotientTolerance)
         Product(a, b, result)
     }
     Product.Kind.MIXED -> {
-        require(choiceOperand == null && choices == null && guards == null)
+        require(choiceOperand == null && choices == null && guards == null && !quotientTolerance)
         Product.mixed(a, b, result)
     }
     Product.Kind.REAL -> if (choiceOperand == null) {
         require(choices == null && guards == null) { "'choices' and 'guards' need a 'choiceOperand'" }
-        Product.real(a, b, result)
+        if (quotientTolerance) Product.realQuotient(a, b, result) else Product.real(a, b, result)
     } else {
-        Product.real(a, b, result, choiceOperand, requireNotNull(choices) { "missing 'choices'" }, guards)
+        Product.real(
+            a, b, result, choiceOperand, requireNotNull(choices) { "missing 'choices'" }, guards, quotientTolerance,
+        )
     }
 }
 

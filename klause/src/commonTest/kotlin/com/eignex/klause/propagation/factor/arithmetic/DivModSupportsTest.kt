@@ -2,7 +2,6 @@ package com.eignex.klause.propagation.factor.arithmetic
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.factor.arithmetic.DIV_MOD_MAX_CACHED_CELLS
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
@@ -30,12 +29,13 @@ import kotlin.test.assertTrue
 
 class DivModSupportsTest {
     @Test
-    fun `one visit grant pauses fresh division tuple construction and repeated grants find the conflict`() {
+    fun `one visit grant pauses a division filter and repeated grants find the conflict`() {
         val problem = intProblem(
-            DivMod(0, bigIntOf(2), 1, 2),
-            IntDomain(0L, 4095L),
-            IntDomain(2048L, 2048L),
-            IntDomain(0L, 1L),
+            DivMod(0, 1, 2, 3),
+            IntDomain(52L, 57L),
+            IntDomain(6L, 8L),
+            IntDomain(7L, 8L),
+            IntDomain(2L, 2L),
         )
         val state = PropagationState(problem, Assumptions.None)
         val factor = state.factorAt(0)
@@ -46,7 +46,7 @@ class DivModSupportsTest {
 
         var outcome: Boolean? = null
         for (attempt in 1..64) {
-            state.workLimit = state.work + 256L
+            state.workLimit = state.work + 4L
             try {
                 outcome = factor.propagate(state, 0)
                 break
@@ -58,41 +58,7 @@ class DivModSupportsTest {
     }
 
     @Test
-    fun `one visit grant pauses a cached division support scan and resumes to prune`() {
-        val problem = intProblem(
-            DivMod(0, bigIntOf(2), 1, 2),
-            IntDomain(0L, 127L),
-            IntDomain(0L, 63L),
-            IntDomain(0L, 1L),
-        )
-        val state = recordingState(problem)
-        val factor = state.factorAt(0)
-        assertTrue(factor.propagate(state, 0))
-
-        assertTrue(state.setInt(2, 1L))
-        state.workLimit = state.work + 1L
-        assertFailsWith<FinitePropagationInterrupted> { factor.propagate(state, 0) }
-        assertTrue(state.work <= state.workLimit)
-        assertTrue(0L in state.intDomains[0])
-
-        var finished = false
-        for (attempt in 1..64) {
-            state.workLimit = state.work + 8L
-            try {
-                assertTrue(factor.propagate(state, 0))
-                finished = true
-                break
-            } catch (_: FinitePropagationInterrupted) {
-                assertTrue(state.work <= state.workLimit)
-            }
-        }
-        assertTrue(finished)
-        assertEquals(64L, state.intDomains[0].valueCount)
-        assertTrue((0L..127L).all { (it in state.intDomains[0]) == (it % 2L == 1L) })
-    }
-
-    @Test
-    fun `short grants pause and resume variable divisor construction and pruning`() {
+    fun `short grants pause and resume a variable divisor filter`() {
         val problem = intProblem(
             DivMod(0, 1, 2, 3),
             IntDomain(0L, 63L),
@@ -108,7 +74,7 @@ class DivModSupportsTest {
         var pauses = 0
         var finished = false
         for (attempt in 1..128) {
-            sliced.workLimit = sliced.work + 16L
+            sliced.workLimit = sliced.work + 4L
             try {
                 assertTrue(factor.propagate(sliced, 0))
                 finished = true
@@ -126,7 +92,41 @@ class DivModSupportsTest {
     }
 
     @Test
-    fun `short grants pause and resume transient uncached division supports without retaining them`() {
+    fun `variable divisor filter should keep exactly the values some operand pair supports`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(10L, 15L).excludeValue(11L).excludeValue(12L).excludeValue(13L).excludeValue(14L),
+            IntDomain(3L, 4L),
+            IntDomain(0L, 10L),
+            IntDomain(1L, 3L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        assertNull(state.runToFixpoint(allFactors = true))
+
+        val kept = (0L..10L).filter { it in state.intDomains[2] }
+        assertEquals(listOf(2L, 3L), kept)
+        assertEquals(listOf(10L, 15L), (10L..15L).filter { it in state.intDomains[0] })
+    }
+
+    @Test
+    fun `variable divisor filter should cost far less than trying every operand pair`() {
+        val problem = intProblem(
+            DivMod(0, 1, 2, 3),
+            IntDomain(1L, 40L),
+            IntDomain(1L, 40L),
+            IntDomain(0L, 40L),
+            IntDomain(0L, 39L),
+        )
+        val state = recordingState(problem)
+        val factor = state.factorAt(0)
+        state.workLimit = state.work + 40L * 40L / 4L
+
+        assertTrue(factor.propagate(state, 0))
+    }
+
+    @Test
+    fun `short grants pause and resume a constant divisor filter`() {
         val problem = intProblem(
             DivMod(0, bigIntOf(2), 1, 2),
             IntDomain(0L, 127L),
@@ -134,8 +134,6 @@ class DivModSupportsTest {
             IntDomain(1L, 1L),
         )
         val state = recordingState(problem)
-        state.divModSupportCells = DIV_MOD_MAX_CACHED_CELLS
-        val cellsBefore = state.divModSupportCells
         val factor = state.factorAt(0)
         var pauses = 0
         var finished = false
@@ -153,7 +151,6 @@ class DivModSupportsTest {
         }
         assertTrue(finished)
         assertTrue(pauses > 1)
-        assertEquals(cellsBefore, state.divModSupportCells)
         assertEquals(64L, state.intDomains[0].valueCount)
         assertTrue((0L..127L).all { (it in state.intDomains[0]) == (it % 2L == 1L) })
     }
@@ -210,58 +207,7 @@ class DivModSupportsTest {
     }
 
     @Test
-    fun `incremental division supports should avoid full rescans on narrowings and restore on undo`() {
-        val problem = intProblem(
-            DivMod(0, 1, 2, 3),
-            IntDomain(0L, 199L),
-            IntDomain(1L, 16L),
-            IntDomain(0L, 199L),
-            IntDomain(0L, 15L),
-        )
-        val state = recordingState(problem)
-        val factor = state.factorAt(0)
-        assertTrue(factor.propagate(state, 0))
-        val root = state.mark()
-
-        val uncached = recordingState(problem)
-        uncached.divModSupportCells = DIV_MOD_MAX_CACHED_CELLS
-        assertTrue(uncached.excludeIntValue(1, 16L))
-        val uncachedBefore = uncached.work
-        assertTrue(uncached.factorAt(0).propagate(uncached, 0))
-        val uncachedWork = uncached.work - uncachedBefore
-
-        state.currentLevel = 1
-        assertTrue(state.excludeIntValue(1, 16L))
-        val beforeFirstDelta = state.work
-        assertTrue(factor.propagate(state, 0))
-        val firstDeltaWork = state.work - beforeFirstDelta
-        assertTrue(firstDeltaWork > 0L)
-        assertTrue(firstDeltaWork * 4L < uncachedWork)
-
-        assertTrue(state.setInt(1, 7L))
-        assertTrue(state.setInt(3, 2L))
-        assertTrue(factor.propagate(state, 0))
-        val expected = PropagationState(problem, Assumptions.None)
-        assertTrue(expected.excludeIntValue(1, 16L))
-        assertTrue(expected.setInt(1, 7L))
-        assertTrue(expected.setInt(3, 2L))
-        assertNull(expected.runToFixpoint(allFactors = true))
-        for (variable in expected.intDomains.indices) {
-            assertEquals(expected.intDomains[variable], state.intDomains[variable])
-        }
-
-        state.undoTo(root)
-        state.currentLevel = 1
-        assertTrue(state.setInt(1, 16L))
-        assertTrue(state.setInt(3, 15L))
-        assertTrue(factor.propagate(state, 0))
-        assertTrue(15L in state.intDomains[0])
-        assertTrue(191L in state.intDomains[0])
-        assertFalse(16L in state.intDomains[0])
-    }
-
-    @Test
-    fun `backtracking above cached division construction should recover wider output supports`() {
+    fun `backtracking above a division filter should recover wider output supports`() {
         val problem = intProblem(
             DivMod(0, 1, 2, 3),
             IntDomain(0L, 63L),
@@ -288,7 +234,7 @@ class DivModSupportsTest {
     }
 
     @Test
-    fun `intervening domain change after a paused incremental division scan should still prune completely`() {
+    fun `intervening domain change after a paused division filter should still prune completely`() {
         val problem = intProblem(
             DivMod(0, 1, 2, 3),
             IntDomain(0L, 63L),

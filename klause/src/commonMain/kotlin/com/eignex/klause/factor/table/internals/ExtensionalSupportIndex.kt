@@ -1,7 +1,7 @@
 package com.eignex.klause.factor.table.internals
 
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.partitionPoint
 
 internal class ExtensionalSupportIndex internal constructor(val columns: Array<Column>, val retainedBytes: Long) {
     // Sorting reads two rows per comparison. Keep both the row and its value unboxed.

@@ -1,10 +1,10 @@
 package com.eignex.klause.propagation.factor.scheduling.internals
 
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 

@@ -42,7 +42,11 @@ internal abstract class ComputedReal(val result: Int, val operands: IntArray) {
             is Product -> when (factor.kind) {
                 Product.Kind.INTEGER -> null
                 Product.Kind.MIXED -> ScaledReal(factor.intOperand, factor.realOperand, factor.result)
-                Product.Kind.REAL -> MultipliedReal(factor.a, factor.b, factor.result)
+                Product.Kind.REAL -> if (factor.quotientTolerance && factor.a != factor.b) {
+                    DividedReal(factor.result, factor.a, factor.b)
+                } else {
+                    MultipliedReal(factor.a, factor.b, factor.result)
+                }
             }
             is Power -> {
                 val base = factor.base as? Power.Coordinate.Real
@@ -88,6 +92,20 @@ private class MultipliedReal(a: Int, b: Int, result: Int) : ComputedReal(result,
         reals.at(operands[0]) * reals.at(operands[1])
 
     override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double = reals.at(operands[1 - k])
+}
+
+private class DividedReal(numerator: Int, divisor: Int, quotient: Int) :
+    ComputedReal(quotient, intArrayOf(numerator, divisor)) {
+    override fun value(state: LocalSearchState, reals: RealReader): Double {
+        val d = reals.at(operands[1])
+        return if (d == 0.0) Double.NaN else reals.at(operands[0]) / d
+    }
+
+    override fun slope(state: LocalSearchState, k: Int, reals: RealReader): Double {
+        val d = reals.at(operands[1])
+        if (d == 0.0) return Double.NaN
+        return if (k == 0) 1.0 / d else -(reals.at(operands[0]) / d) / d
+    }
 }
 
 private class RaisedReal(base: Int, private val exponent: Int, result: Int) : ComputedReal(result, intArrayOf(base)) {

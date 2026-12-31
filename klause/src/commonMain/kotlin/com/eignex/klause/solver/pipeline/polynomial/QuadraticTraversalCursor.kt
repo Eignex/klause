@@ -9,13 +9,15 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.SliceBudget
+import com.eignex.klause.solver.resources.SliceControl
 import com.eignex.klause.solver.resources.searchWork
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.klause.util.cancelledWhen
-import com.eignex.klause.util.earlierDeadline
+import com.eignex.klause.util.WorkCursor
+import com.eignex.klause.util.WorkStep
+import com.eignex.util.numbers.saturatedAdd
 
 internal class QuadraticTraversalCursor(
     problem: BakedProblem,
@@ -27,39 +29,67 @@ internal class QuadraticTraversalCursor(
     repair: Boolean = false,
     private val complete: (Sample, ExecutionControl) -> RetainedArithmeticCursor<QuadraticBranchResult>,
 ) : AutoCloseable {
-    private val lifetime = params.cancellation
-    private var global = lifetime
-    private var turn = ExecutionControl.Never
     private var closed = false
-    private var pending: Sample? = null
-    private var completion: RetainedArithmeticCursor<QuadraticBranchResult>? = null
-    private val completionStop = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = global()
-        override fun deadline() = global.deadline()
-    }
     private var terminal: SearchOutcome? = null
     private var completionWork = 0L
-    private val slice: SliceBudget = SliceBudget({
-        sink.search.searchWork + minOf(completionWork, Long.MAX_VALUE - sink.search.searchWork)
-    }, { traversal.lpWork() }, { traversal.propagationWork() }, ownsWorkDebt = !repair)
-    private val turnEnd = cancelledWhen({ earlierDeadline(slice.deadline, turn.deadline()) }) { turnEnded() }
+    private var branchCallback: (QuadraticBranchResult) -> Boolean = { true }
+    private val slice: SliceBudget = SliceBudget(
+        { saturatedAdd(sink.search.searchWork, completionWork) },
+        { traversal.lpWork() },
+        { traversal.propagationWork() },
+        ownsWorkDebt = !repair,
+    )
+    private val control = SliceControl(
+        params.cancellation,
+        slice,
+        lifetime = params.cancellation,
+        forwardAccounting = repair,
+        bindGlobal = false,
+    )
     private val traversal: CpSatisfactionTraversal = CpSatisfactionTraversal(
         problem,
-        params.copy(cancellation = if (repair) JoinedStop(lifetime) { turnEnd } else cancelledWhen({
-            earlierDeadline(global.deadline(), turnEnd.deadline())
-        }) { global() || turnEnded() }),
+        params.copy(cancellation = control.sliceEnd),
         sink, LpBacktrackRelaxationProvider(LpSolveContext.Production.copy(tuning = tuning.lpEngine)),
-        propagationCancellation = if (repair) lifetime else ExecutionControl { global() },
-        slice = TraversalSlice(pauses = { !global() }, beforeBranch = {
+        propagationCancellation = control.runEnd,
+        slice = TraversalSlice(pauses = { !control.solveCancelled() }, beforeBranch = {
             slice.charge()
             slice.workExpired()
         }),
         tuning = tuning.backtrack,
     )
+    private val cursor = WorkCursor<SearchOutcome> {
+        while (!control.solveCancelled()) {
+            when (val event = traversal.next()) {
+                is SearchOutcome.Found -> {
+                    val branch = completeBranch(event.sample) ?: return@WorkCursor SearchOutcome.BudgetCapped()
+                    if (!branchCallback(branch)) pauseAt(0L)
+                }
+                is SearchOutcome.Exhausted, is SearchOutcome.BudgetCapped -> return@WorkCursor event
+                null -> pauseAt(0L)
+            }
+        }
+        SearchOutcome.BudgetCapped()
+    }
     val work: Long get() = slice.spent()
     val isDone: Boolean get() = terminal != null
 
-    private fun turnEnded(): Boolean = slice.expired() || turn()
+    private suspend fun WorkCursor<SearchOutcome>.completeBranch(sample: Sample): QuadraticBranchResult? {
+        if (control.sliceExpired()) pauseAt(0L)
+        if (control.solveCancelled()) return null
+        return complete(sample, control.runEnd).use { completion ->
+            var done: QuadraticBranchResult? = null
+            while (done == null && !control.solveCancelled()) {
+                val before = nativeWork()
+                done = try {
+                    completion.next()
+                } finally {
+                    completionWork = saturatedAdd(completionWork, (nativeWork() - before).coerceAtLeast(0L))
+                }
+                if (done == null && !control.solveCancelled() && control.sliceExpired()) pauseAt(0L)
+            }
+            done
+        }
+    }
 
     // Pauses at the end of the slice, or earlier when `turnStop` fires.
     fun advance(
@@ -71,57 +101,34 @@ internal class QuadraticTraversalCursor(
     ): SearchOutcome? {
         check(!closed) { "quadratic traversal cursor is closed" }
         terminal?.let { return it }
-        global = lifetime or cancellation
-        turn = turnStop
-        if (!traversal.hasRootOutcome && !slice.begin(sliceMillis, sliceNodes)) return null
-        traversal.fixedCancellationCadence = slice.workBounded
-        while (!global()) {
-            val sample = pending
-            if (sample != null) {
-                if (turnEnded()) {
-                    slice.noteOverspend()
-                    return null
-                }
-                val before = nativeWork()
-                val result = try {
-                    val cursor = completion ?: complete(sample, completionStop).also { completion = it }
-                    cursor.next()
-                } finally {
-                    val spent = (nativeWork() - before).coerceAtLeast(0)
-                    completionWork += minOf(spent, Long.MAX_VALUE - completionWork)
-                }
-                if (result == null) continue
-                completion = null
-                pending = null
-                if (!onBranch(result)) return null
-            }
-            when (val event = traversal.next()) {
-                is SearchOutcome.Found -> pending = event.sample
-                is SearchOutcome.Exhausted, is SearchOutcome.BudgetCapped -> {
-                    terminal = event
-                    return event
-                }
-                null -> {
-                    slice.noteOverspend()
-                    return null
-                }
-            }
+        if (!control.beginTurn(
+                cancellation, sliceMillis, sliceNodes, turnStop, skipBudget = traversal.hasRootOutcome,
+            )
+        ) {
+            return null
         }
-        completion?.close()
-        completion = null
-        pending = null
-        terminal = SearchOutcome.BudgetCapped()
-        return terminal
+        traversal.fixedCancellationCadence = slice.workBounded
+        branchCallback = onBranch
+        try {
+            return when (val step = cursor.advance()) {
+                WorkStep.Paused -> {
+                    slice.noteOverspend()
+                    null
+                }
+                is WorkStep.Completed -> step.value.also { terminal = it }
+            }
+        } finally {
+            branchCallback = { true }
+            control.clearPause()
+        }
     }
 
     override fun close() {
         if (closed) return
         closed = true
-        pending = null
         try {
-            completion?.close()
+            cursor.close()
         } finally {
-            completion = null
             traversal.close()
         }
     }

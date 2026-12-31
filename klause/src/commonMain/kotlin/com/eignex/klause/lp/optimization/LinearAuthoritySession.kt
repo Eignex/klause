@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.optimization
 
+import com.eignex.klause.bnb.BnbProbeResult
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpSparseAdmission
@@ -7,7 +8,7 @@ import com.eignex.klause.lp.SparseSourceLp
 import com.eignex.klause.lp.SparseSourceLpDecline
 import com.eignex.klause.lp.SparseSourceLpPolicy
 import com.eignex.klause.lp.SparseSourceLpRowPolicy
-import com.eignex.klause.lp.engine.BnbProbeResult
+import com.eignex.klause.lp.bnb.toBnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpModel
@@ -319,7 +320,7 @@ internal class LinearAuthoritySession(
                     if (funding == null) 0L else funding.availableWork.takeIf { it > 0L }
                 },
                 onSolved = { metrics -> budget.observe(floatWork = metrics.workOps) },
-            )
+            )?.toBnbProbeResult()
         }
     }
 

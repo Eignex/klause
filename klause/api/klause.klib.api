@@ -6,6 +6,10 @@
 // - Show declarations: true
 
 // Library unique name: <com.eignex:klause>
+open annotation class com.eignex.klause/InternalKlauseApi : kotlin/Annotation { // com.eignex.klause/InternalKlauseApi|null[0]
+    constructor <init>() // com.eignex.klause/InternalKlauseApi.<init>|<init>(){}[0]
+}
+
 final enum class com.eignex.klause.backtrack/TierVarSelect : kotlin/Enum<com.eignex.klause.backtrack/TierVarSelect> { // com.eignex.klause.backtrack/TierVarSelect|null[0]
     enum entry DomWdeg // com.eignex.klause.backtrack/TierVarSelect.DomWdeg|null[0]
     enum entry InputOrder // com.eignex.klause.backtrack/TierVarSelect.InputOrder|null[0]

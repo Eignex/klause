@@ -5,10 +5,11 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.lp.bnb.BnbNodeLpDriver
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
-import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -94,7 +95,7 @@ internal fun binaryKnapsackModel(): ExactLpModel {
 }
 
 internal val firstFractional =
-    BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false)
+    BnbConfig(branchingMode = BnbBranchingMode.FIRST_FRACTIONAL, rootCutRounds = false).withLpTolerances()
 
 // A child branching on `column` at one half, preferred when it tightens the upper bound.
 internal fun halfChild(column: Int, upper: Boolean) =
@@ -116,7 +117,7 @@ internal abstract class IntegerNodeAdapter(
     abstract fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck
     abstract fun children(node: BnbNode): List<BnbBranchChild>
 
-    override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl) = relaxation(node)
+    override fun solveNodeLp(node: BnbNode, warm: Any?, stop: ExecutionControl) = relaxation(node)
     override fun checkPrimalPoint(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl) =
         check(node, result)
 

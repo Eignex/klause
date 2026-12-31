@@ -1,6 +1,5 @@
 package com.eignex.klause.presolve
 
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.solution.Sample
@@ -103,25 +102,11 @@ internal fun SourceMapping.retainedCoordinates(
         // Presolve preserves column slots; reconstructed columns are not direct execution coordinates.
         for (step in stage.rebuild.steps) {
             if (cancellation.stoppedAfter()) return null
-            when (step) {
-                is RebuildStep.CopyLiteral -> if (step.variable in bools.indices) bools[step.variable] = -1
-
-                is RebuildStep.ComparisonValue -> if (step.variable in bools.indices) bools[step.variable] = -1
-
-                is RebuildStep.SatisfyClauses -> if (step.variable in bools.indices) bools[step.variable] = -1
-
-                is RebuildStep.RepairClause -> Lit.variable(step.literal).let {
-                    if (it in bools.indices) bools[it] = -1
-                }
-
-                is RebuildStep.AffineValue -> if (step.variable in ints.indices) ints[step.variable] = -1
-
-                is RebuildStep.IntegerFromLiteral -> if (step.variable in ints.indices) ints[step.variable] = -1
-
-                is RebuildStep.QuotientValue -> if (step.variable in ints.indices) ints[step.variable] = -1
-
-                is RebuildStep.RealAffineValue -> return null
-            }
+            if (step is RebuildStep.RealAffineValue) return null
+            val b = step.writtenBool
+            if (b in bools.indices) bools[b] = -1
+            val i = step.writtenInt
+            if (i in ints.indices) ints[i] = -1
         }
     }
     return VarRemap.takeCoordinates(bools, ints)

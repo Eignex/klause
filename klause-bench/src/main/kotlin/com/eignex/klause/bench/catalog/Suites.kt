@@ -1,154 +1,37 @@
 package com.eignex.klause.bench.catalog
 
-import com.eignex.klause.bench.runner.MiniZincCompatibility
 import com.eignex.klause.bench.source.CorpusSelection
 import com.eignex.klause.bench.source.LibminizincExpected
-import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.factor.arithmetic.ReifiedCardinality
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.PseudoBoolean
-import com.eignex.klause.factor.bool.Xor
-import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
-import com.eignex.klause.model.PbOp
+import java.io.File
 
 internal object Suites {
-
-    val all: List<Suite> by lazy {
-        listOf(
-            handwrittenCore, slackAllDifferent, dimacsCore, wcnfCore, opbCore, schemaCore,
-            smtlibCore, xcsp3Core, mpsCore, mznSmoke, satCrafted, lpComponentSplit, productAliases,
-        ) + QfNraSuites.all + SmtlibFixtureSuites.all + SourceFormatSuites.all
-    }
-
-    // Providers fetch the collection on first resolve.
     val dynamic: List<DynamicSuite> by lazy {
         listOf(
-            DynamicSuite(
-                "mzn-bench",
-                "MiniZinc Challenge benchmarks, every year 2008-present (fetched; 1/family by default)",
-                defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.minizincChallenge,
-                    CorpusSelection.Layout.MznChallengeAllYears(),
-                    sel,
-                    Category.OPTIMIZATION,
-                )
-            },
-            DynamicSuite(
-                "mzn-bench-compatible-v1",
-                "MiniZinc Challenge installed compiler compatibility selection v1 (1/family by default)",
-                defaultPerFamily = 1,
-                admit = { MiniZincCompatibility.admit("mzn-bench-compatible-v1", it) },
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.minizincChallenge,
-                    CorpusSelection.Layout.MznChallengeAllYears(legacyExclusions = false),
-                    sel,
-                    Category.OPTIMIZATION,
-                )
-            },
-            DynamicSuite(
-                "libminizinc-tests",
-                "libminizinc compiler test suite (fetched; 1/family by default)",
-                defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.libminizincTests,
-                    CorpusSelection.Layout.FlatMzn("tests/spec/unit"),
-                    sel,
-                    Category.CSP,
-                    expected = { LibminizincExpected.parse(it) },
-                )
-            },
-            DynamicSuite(
-                "hakank",
-                "hakank MiniZinc collection (fetched; 1/family by default)",
-                defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.hakank,
-                    CorpusSelection.Layout.FlatMzn("minizinc"),
-                    sel,
-                    Category.CSP,
-                )
-            },
-            archiveSuite(
-                "smtlib-qflia",
-                "SMT-LIB QF_LIA non-incremental set (fetched, full ~13k .smt2; 1/family by default)",
-                ExternalCollections.smtlibQfLia,
-                "non-incremental/QF_LIA",
+            miniZincSuite(
+                "mzn-bench", "MiniZinc Challenge benchmarks, every year 2008-present (fetched; 1/family by default)",
+                ExternalCollections.minizincChallenge, CorpusSelection.Layout.MznChallenge, Category.OPTIMIZATION,
             ),
-            archiveSuite(
-                "smtlib-qflra",
-                "SMT-LIB QF_LRA non-incremental set (fetched, ~1.7k .smt2; 1/family by default)",
-                ExternalCollections.smtlibQfLra,
-                "non-incremental/QF_LRA",
+            miniZincSuite(
+                "libminizinc-tests", "libminizinc compiler test suite (fetched; 1/family by default)",
+                ExternalCollections.libminizincTests, CorpusSelection.Layout.FlatMzn("tests/spec/unit"),
+                expected = LibminizincExpected::parse,
             ),
-            archiveSuite(
-                "smtlib-qfnra",
-                "SMT-LIB QF_NRA archive (fetched; membership unclassified; 1/family by default)",
-                ExternalCollections.smtlibQfNra,
-                "non-incremental/QF_NRA",
+            miniZincSuite(
+                "hakank", "hakank MiniZinc collection (fetched; 1/family by default)",
+                ExternalCollections.hakank, CorpusSelection.Layout.FlatMzn("minizinc"),
             ),
-            archiveSuite(
-                "smtlib-qfidl",
-                "SMT-LIB QF_IDL non-incremental set (fetched, integer difference logic; 1/family by default)",
-                ExternalCollections.smtlibQfIdl,
-                "non-incremental/QF_IDL",
+        ) + ExternalCollections.smtlibArithmetic.map(::archiveSuite) + listOf(
+            lifecycleSuite(
+                "lp-lifecycle", "Pinned original MPS exact-claim lifecycle controls",
+                "afiro", "adlittle", "atwood0", "avgas",
             ),
-            archiveSuite(
-                "smtlib-qfrdl",
-                "SMT-LIB QF_RDL non-incremental set (fetched, real difference logic; 1/family by default)",
-                ExternalCollections.smtlibQfRdl,
-                "non-incremental/QF_RDL",
-            ),
-            archiveSuite(
-                "smtlib-qflira",
-                "SMT-LIB QF_LIRA non-incremental set (fetched, small mixed int/real .smt2; 1/family by default)",
-                ExternalCollections.smtlibQfLira,
-                "non-incremental/QF_LIRA",
-            ),
-            flatSuite(
-                "miplib2017",
-                "MIPLIB 2017 collection (fetched per-instance, ~1065 .mps; 1/family by default)",
+            lifecycleSuite("lp-lifecycle-heldout", "Pinned original linear MPS held-out controls", "avgas", "blending"),
+            lifecycleSuite("lp-lifecycle-reuse", "Pinned original mixed-integer MPS reuse control", "egout"),
+            mpsSuite(
                 ExternalCollections.miplib2017,
-                Format.MPS,
-                miplibLayout(),
+                "MIPLIB 2017 collection (fetched per-instance, ~1065 .mps; 1/family by default)",
                 defaultPerFamily = 1,
             ),
-            DynamicSuite(
-                "miplib2017-csp",
-                "Objective-free MIPLIB 2017 feasibility models with source constraints and bounds retained",
-                defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib2017,
-                    miplibLayout(),
-                    sel,
-                    Category.CSP,
-                    format = Format.MPS,
-                ).map { it.copy(source = ProblemSource.MpsFeasibility(it.source)) }
-            },
-            DynamicSuite(
-                "miplib2017-lp",
-                "Continuous LP relaxations of MIPLIB 2017 models with integrality relaxed and bounds retained",
-                defaultPerFamily = 1,
-            ) { sel ->
-                CorpusSelection.select(
-                    ExternalCollections.miplib2017,
-                    miplibLayout(),
-                    sel,
-                    Category.OPTIMIZATION,
-                    format = Format.MPS,
-                ).map { it.copy(source = ProblemSource.MpsRelaxation(it.source)) }
-            },
             DynamicSuite(
                 "dimacs-classic",
                 "SATLIB classic structured DIMACS CNF — diverse, small Boolean set " +
@@ -164,27 +47,18 @@ internal object Suites {
                     )
                 }
             },
-            flatSuite(
-                "miplib2010",
-                "MIPLIB 2010 collection (fetched, ~361 .mps; 1/family by default)",
+            mpsSuite(
                 ExternalCollections.miplib2010,
-                Format.MPS,
-                miplibLayout("miplib2010-1.1.3/instances/miplib2010"),
+                "MIPLIB 2010 collection (fetched, ~361 .mps; 1/family by default)",
+                directory = "miplib2010-1.1.3/instances/miplib2010",
                 defaultPerFamily = 1,
             ),
-            flatSuite(
-                "miplib2003",
-                "MIPLIB 2003 (fetched, 60 .mps)",
-                ExternalCollections.miplib2003,
-                Format.MPS,
-                miplibLayout(),
-            ),
-            flatSuite(
-                "miplib3",
-                "MIPLIB 3 (fetched, 65 .mps)",
+            mpsSuite(ExternalCollections.miplib2003, "MIPLIB 2003 (fetched, 60 .mps)"),
+            mpsSuite(
                 ExternalCollections.miplib3,
-                Format.MPS,
-                miplibLayout("miplib3"),
+                "MIPLIB 3 (fetched, 65 .mps)",
+                directory = "miplib3",
+                id = "miplib3",
             ),
             DynamicSuite(
                 "orlib",
@@ -221,55 +95,33 @@ internal object Suites {
                 "satcomp-compact-v1",
                 "SAT Competition 2022-24 main-track CNF Kissat decides in 5-120 s: 40 pinned instances, " +
                     "one per family, 20 SAT / 20 UNSAT (fetched from GBD, ~13MB)",
-                ExternalCollections.satcompCompact,
-                SatCompCompact.instances,
             ),
             pinnedSatSuite(
                 "satcomp-medium-v1",
                 "SAT Competition 2015-26 main-track medium CNFs (GBD baseline <=60 s or reference entry 0.05-10 s): " +
                     "100 pinned instances across 50 families, 50 SAT / 50 UNSAT (fetched from GBD, ~20MB)",
-                ExternalCollections.satcompMedium,
-                SatCompMedium.instances,
             ),
             pinnedSatSuite(
                 "satcomp-xor-v1",
                 "SAT Competition graph XOR CNFs: 17 pinned satisfiable original and camouflaged encodings",
-                ExternalCollections.satcompXor,
-                SatCompXor.instances,
             ),
-            flatSuite(
-                "pb-comp",
-                "Pseudo-Boolean Competition 2024 selected OPB set (fetched; 1/family by default)",
-                ExternalCollections.pbComp2024,
-                Format.OPB,
-                pbLayout("PB24"),
-                defaultPerFamily = 1,
+            pbSuite(
+                "pb-comp", "Pseudo-Boolean Competition 2024 selected OPB set (fetched; 1/family by default)",
+                ExternalCollections.pbComp2024, "PB24",
             ),
-            flatSuite(
-                "pb-comp-wbo",
-                "Pseudo-Boolean Competition 2024 WBO soft-constraint set (fetched; 1/family)",
-                ExternalCollections.pbComp2024,
-                Format.OPB,
-                pbLayout("PB24", "wbo"),
-                defaultPerFamily = 1,
+            pbSuite(
+                "pb-comp-wbo", "Pseudo-Boolean Competition 2024 WBO soft-constraint set (fetched; 1/family)",
+                ExternalCollections.pbComp2024, "PB24", extension = "wbo",
             ),
-            // The `PB25` subdir assumes the PB24 tar layout (`PB<year>/...`); an archive with another
-            // shape discovers zero instances.
-            flatSuite(
-                "pb-comp-2025",
-                "Pseudo-Boolean Competition 2025 selected OPB set (fetched; 1/family by default)",
-                ExternalCollections.pbComp2025,
-                Format.OPB,
-                pbLayout("PB25"),
-                defaultPerFamily = 1,
+            pbSuite(
+                "pb-comp-2025", "Pseudo-Boolean Competition 2025 selected OPB set (fetched; 1/family by default)",
+                ExternalCollections.pbComp2025, "PB25",
             ),
-            flatSuite(
+            pbSuite(
                 "pb07-opb",
                 "PB'07 native pseudo-Boolean OPB benchmarks (fetched, 487 crafted instances; " +
                     "optimization/decision, linear + non-linear)",
-                ExternalCollections.pb07Other,
-                Format.OPB,
-                pbLayout("normalized-PB07"),
+                ExternalCollections.pb07Other, "normalized-PB07", defaultPerFamily = null,
             ),
             flatSuite(
                 "xcsp3-cop",
@@ -316,57 +168,36 @@ internal object Suites {
                 Format.WCNF,
                 CorpusSelection.Layout.Flat("", "wcnf", familyOf = ::seriesFamily),
             ),
-            flatSuite(
-                "netlib-lp",
-                "Netlib classic feasible LP benchmark collection (fetched, 93 .mps)",
+            mpsSuite(
                 ExternalCollections.netlibLp,
-                Format.MPS,
-                miplibLayout(),
+                "Netlib classic feasible LP benchmark collection (fetched, 93 .mps)",
             ),
-            flatSuite(
-                "netlib-infeas",
-                "Netlib and Meszaros infeasible LP benchmark collection (fetched, 34 .mps)",
+            mpsSuite(
                 ExternalCollections.netlibInfeas,
-                Format.MPS,
-                miplibLayout(),
+                "Netlib and Meszaros infeasible LP benchmark collection (fetched, 34 .mps)",
                 category = Category.UNSAT,
             ),
-            flatSuite(
-                "kennington-lp",
-                "Netlib Kennington medium-to-large network-dominated LP collection (fetched, 16 .mps)",
+            mpsSuite(
                 ExternalCollections.kenningtonLp,
-                Format.MPS,
-                miplibLayout(),
+                "Netlib Kennington medium-to-large network-dominated LP collection (fetched, 16 .mps)",
             ),
-            flatSuite(
-                "meszaros-problematic",
-                "Meszaros numerically ill-conditioned LP benchmark collection (fetched, 9 .mps)",
+            mpsSuite(
                 ExternalCollections.meszarosProblematic,
-                Format.MPS,
-                miplibLayout(),
+                "Meszaros numerically ill-conditioned LP benchmark collection (fetched, 9 .mps)",
             ),
-            flatSuite(
-                "meszaros-misc",
-                "Meszaros diverse LP collection (fetched, 244 .mps; 1/family by default)",
+            mpsSuite(
                 ExternalCollections.meszarosMisc,
-                Format.MPS,
-                miplibLayout(),
+                "Meszaros diverse LP collection (fetched, 244 .mps; 1/family by default)",
                 defaultPerFamily = 1,
             ),
-            flatSuite(
-                "meszaros-stochlp",
-                "Meszaros two-stage stochastic LP collection (fetched, 119 .mps; 1/family by default)",
+            mpsSuite(
                 ExternalCollections.meszarosStochlp,
-                Format.MPS,
-                miplibLayout(),
+                "Meszaros two-stage stochastic LP collection (fetched, 119 .mps; 1/family by default)",
                 defaultPerFamily = 1,
             ),
-            flatSuite(
-                "maros-meszaros",
-                "Maros-Meszaros convex continuous QP repository in QPS/MPS format (fetched, 138 .mps)",
+            mpsSuite(
                 ExternalCollections.marosMeszaros,
-                Format.MPS,
-                miplibLayout(),
+                "Maros-Meszaros convex continuous QP repository in QPS/MPS format (fetched, 138 .mps)",
             ),
             flatSuite(
                 "qplib",
@@ -382,19 +213,13 @@ internal object Suites {
                 Format.LP,
                 CorpusSelection.Layout.Flat("", "lp", familyOf = ::miplibStem),
             ),
-            flatSuite(
-                "orlib-pmedcap",
-                "OR-Library capacitated p-median facility-location MIPs in MPS format (fetched, 20 .mps)",
+            mpsSuite(
                 ExternalCollections.orlibPmedcap,
-                Format.MPS,
-                miplibLayout(),
+                "OR-Library capacitated p-median facility-location MIPs in MPS format (fetched, 20 .mps)",
             ),
-            flatSuite(
-                "orlib-stein",
-                "OR-Library graph Steiner tree (set B) multicommodity-flow MIPs in MPS format (fetched, 18 .mps)",
+            mpsSuite(
                 ExternalCollections.orlibStein,
-                Format.MPS,
-                miplibLayout(),
+                "OR-Library graph Steiner tree (set B) multicommodity-flow MIPs in MPS format (fetched, 18 .mps)",
             ),
             flatSuite(
                 "minlplib",
@@ -405,317 +230,47 @@ internal object Suites {
                 CorpusSelection.Layout.Flat("minlplib/nl", "nl", familyOf = ::miplibStem),
                 defaultPerFamily = 1,
             ),
-        ) + ExternalCollections.smtlibGround.map { (logic, collection) ->
-            archiveSuite(
-                "smtlib-${logic.lowercase().replace("_", "")}",
-                "SMT-LIB $logic non-incremental set (fetched; 1/family by default)",
-                collection,
-                "non-incremental/$logic",
-            )
-        }
-    }
-
-    // The excess difference values create slack Hall sets and several strongly connected components in the matching
-    // graph of Régin's filtering (J.-C. Régin, "A filtering algorithm for constraints of difference in CSPs", AAAI
-    // 1994), exercising responsible-subset conflict explanations. SAT when maxLen is at least the optimum length.
-    private fun golomb(m: Int, maxLen: Int): Problem {
-        val pairs = buildList { for (i in 0 until m) for (j in i + 1 until m) add(i to j) }
-        val nDiffs = pairs.size
-        val numInt = m + nDiffs
-        val domains = Array(numInt) { idx ->
-            when {
-                idx == 0 -> IntDomain(0, 0)
-
-                // Remaining marks; mark[0] is pinned to 0 above to break translation symmetry.
-                idx < m -> IntDomain(0, maxLen.toLong())
-
-                else -> IntDomain(1, maxLen.toLong())
-            }
-        }
-        val factors = ArrayList<Factor>()
-        for (i in 0 until m - 1) factors.add(Linear(intArrayOf(1, -1), intArrayOf(i, i + 1), LinearOp.LE, -1))
-        pairs.forEachIndexed { k, (i, j) ->
-            factors.add(Linear(intArrayOf(1, -1, -1), intArrayOf(j, i, m + k), LinearOp.EQ, 0))
-        }
-        factors.add(AllDifferent(IntArray(nDiffs) { m + it }))
-        // Symmetry break: first gap shorter than last.
-        factors.add(Linear(intArrayOf(1, -1), intArrayOf(m, m + nDiffs - 1), LinearOp.LE, -1))
-        return Problem.of(numBoolVars = 0, numIntVars = numInt, intDomains = domains, factors = factors.toTypedArray())
-    }
-
-    private val slackAllDifferent = suite("slack-alldiff", "Slack all_different (Golomb rulers; Hall-prone)") {
-        license = "internal"
-        for ((m, maxLen) in listOf(6 to 17, 6 to 20, 7 to 25, 7 to 30, 7 to 40, 8 to 45, 8 to 50)) {
-            inCode("golomb_${m}_$maxLen", Category.CSP, Expected.Sat) { golomb(m, maxLen) }
-        }
-    }
-
-    private fun model(vararg factors: Factor, bools: Int = 0, domains: List<IntDomain> = emptyList()) =
-        Problem.of(bools, domains.size, domains.toTypedArray(), factors.asList())
-
-    private val handwrittenCore = suite("handwritten-core", "Small hand-built SAT/CSP instances") {
-        license = "internal"
-
-        inCode("threeClauses", Category.SAT, Expected.Sat) {
-            model(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(3, true))),
-                bools = 4,
-            )
-        }
-        inCode("cardXor", Category.SAT, Expected.Sat) {
-            model(
-                Cardinality(
-                    intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                    min = 2,
-                    max = 3,
-                ),
-                Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), targetParity = 1),
-                bools = 4,
-            )
-        }
-        inCode("pseudoBoolean", Category.SAT, Expected.Sat) {
-            model(
-                PseudoBoolean(
-                    weights = longArrayOf(2, 3, 1, 1),
-                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                    op = PbOp.LE,
-                    bound = 3,
-                ),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-                bools = 4,
-            )
-        }
-        inCode("linearLE", Category.CSP, Expected.Sat) {
-            model(
-                Linear(coeffs = intArrayOf(1, 1), vars = intArrayOf(0, 1), op = LinearOp.LE, 4),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
-                Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 2),
-                domains = listOf(IntDomain(0, 3), IntDomain(0, 3)),
-            )
-        }
-        inCode("permutation3", Category.CSP, Expected.Sat) {
-            model(
-                AllDifferent(vars = intArrayOf(0, 1, 2)),
-                domains = listOf(IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 2)),
-            )
-        }
-        inCode("mixedBoolInt", Category.CSP, Expected.Sat) {
-            model(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
-                bools = 2,
-                domains = listOf(IntDomain(0, 3)),
-            )
-        }
-        inCode("cardinalityStress", Category.SAT, Expected.Sat) {
-            model(
-                Cardinality((0..5).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 3),
-                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
-                Cardinality(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)), min = 2, max = 2),
-                Cardinality(intArrayOf(Lit.make(2, true), Lit.make(3, true)), min = 0, max = 1),
-                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 3, max = 8),
-                Cardinality((0..7).map { Lit.make(it, true) }.toIntArray(), min = 0, max = 5),
-                bools = 8,
-            )
-        }
-        inCode("pbReifiedMix", Category.SAT, Expected.Sat) {
-            model(
-                ReifiedCardinality(
-                    auxBoolVar = 4,
-                    literals = intArrayOf(Lit.make(1, true), Lit.make(2, true)),
-                    min = 2,
-                    max = 2,
-                ),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(4, true))),
-                ReifiedCardinality(
-                    auxBoolVar = 5,
-                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true)),
-                    min = 1,
-                    max = 3,
-                ),
-                Clause(intArrayOf(Lit.make(3, false), Lit.make(5, true))),
-                Cardinality(
-                    intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false)),
-                    min = 0,
-                    max = 2,
-                ),
-                PseudoBoolean(
-                    weights = longArrayOf(1, 2, 3, 4),
-                    literals = intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)),
-                    op = PbOp.GE,
-                    bound = 3,
-                ),
-                bools = 6,
-            )
-        }
-        inCode("smallRandom3sat", Category.SAT, Expected.Sat) {
-            model(
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(3, false), Lit.make(7, true))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(4, true), Lit.make(8, false))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(5, false), Lit.make(9, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(6, true), Lit.make(10, false))),
-                Clause(intArrayOf(Lit.make(3, true), Lit.make(7, false), Lit.make(11, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(5, true), Lit.make(9, false))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(4, false), Lit.make(11, true))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(8, true), Lit.make(10, true))),
-                Clause(intArrayOf(Lit.make(6, false), Lit.make(7, true), Lit.make(8, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-                Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(6, true))),
-                Clause(intArrayOf(Lit.make(7, false), Lit.make(9, false), Lit.make(11, false))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(5, true))),
-                Clause(intArrayOf(Lit.make(3, false), Lit.make(8, true), Lit.make(10, false))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(6, false), Lit.make(11, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(4, false), Lit.make(9, true))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(7, true), Lit.make(10, false))),
-                Clause(intArrayOf(Lit.make(3, true), Lit.make(5, false), Lit.make(8, false))),
-                Clause(intArrayOf(Lit.make(1, false), Lit.make(6, true), Lit.make(11, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, false), Lit.make(11, true))),
-                Clause(intArrayOf(Lit.make(4, true), Lit.make(7, false), Lit.make(9, false))),
-                Clause(intArrayOf(Lit.make(5, true), Lit.make(8, true), Lit.make(10, true))),
-                Clause(intArrayOf(Lit.make(1, true), Lit.make(3, true), Lit.make(6, false))),
-                Clause(intArrayOf(Lit.make(0, true), Lit.make(5, false), Lit.make(7, false))),
-                Clause(intArrayOf(Lit.make(2, false), Lit.make(8, true), Lit.make(11, false))),
-                Clause(intArrayOf(Lit.make(3, false), Lit.make(6, true), Lit.make(9, true))),
-                Clause(intArrayOf(Lit.make(4, false), Lit.make(10, true), Lit.make(11, true))),
-                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(8, false))),
-                Clause(intArrayOf(Lit.make(2, true), Lit.make(3, false), Lit.make(4, true))),
-                Clause(intArrayOf(Lit.make(5, true), Lit.make(6, true), Lit.make(7, true))),
-                bools = 12,
-            )
-        }
-        inCode("budgetCampaign", Category.ASSIGNMENT, Expected.Sat) {
-            model(
-                Cardinality.exactlyOne(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true))),
-                Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 30),
-                Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 50),
-                Linear.reified(Lit.make(2, true), intArrayOf(1), intArrayOf(0), LinearOp.EQ, 80),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 60),
-                bools = 3,
-                domains = listOf(IntDomain(0, 100)),
-            )
-        }
-
-        inCode("clauseContradiction", Category.UNSAT, Expected.Unsat) {
-            model(
-                Clause(intArrayOf(Lit.make(0, true))),
-                Clause(intArrayOf(Lit.make(0, false))),
-                bools = 1,
-            )
-        }
-        inCode("intEqContradiction", Category.UNSAT, Expected.Unsat) {
-            model(
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-                Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 3),
-                domains = listOf(IntDomain(0, 3)),
-            )
-        }
-        inCode("pigeonhole", Category.UNSAT, Expected.Unsat) {
-            model(
-                AllDifferent(vars = intArrayOf(0, 1, 2)),
-                domains = listOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-            )
-        }
-    }
-
-    private val dimacsCore = suite("dimacs-core", "Curated small DIMACS CNF (SAT + UNSAT)") {
-        format = Format.DIMACS
-        license = "SATLIB-style (public benchmarks)"
-        vendored("php4", Category.UNSAT, Expected.Unsat)
-        vendored("php3", Category.UNSAT, Expected.Unsat)
-        vendored("implication-chain", Category.SAT, Expected.Sat)
-        vendored("bipartite-2col", Category.SAT, Expected.Sat)
-        vendored("random3sat-20-80", Category.SAT, Expected.Sat)
-        vendored("random3sat-50-200", Category.SAT, Expected.Sat)
-    }
-
-    private val wcnfCore = suite("wcnf-core", "Curated DIMACS WCNF (MaxSAT)") {
-        format = Format.WCNF
-        license = "internal"
-        vendored("conditional-cost", Category.OPTIMIZATION, Expected.Opt(1L),
-            relPath = "conditional-symmetry/conditional-cost.wcnf")
-        vendored("maxsat-tiny", Category.OPTIMIZATION, Expected.Opt(1L))
-        vendored("cover-dominated", Category.OPTIMIZATION, Expected.Opt(1L))
-        vendored("cover-tied", Category.OPTIMIZATION, Expected.Opt(1L))
-        vendored("cover-other-reader", Category.OPTIMIZATION, Expected.Opt(1L))
-        vendored("weighted-penalty-complements", Category.OPTIMIZATION, Expected.Opt(5L))
-        vendored("signed-cost-symmetry", Category.OPTIMIZATION, Expected.Opt(2L),
-            relPath = "cost-symmetry/signed-cost.wcnf", license = "Apache-2.0")
-    }
-
-    private val opbCore = suite("opb-core", "Curated pseudo-Boolean OPB") {
-        format = Format.OPB
-        license = "internal"
-        vendored("setcover-tiny", Category.PACKING, Expected.Sat)
-        vendored("pb-cardinality", Category.SAT, Expected.Sat)
-        vendored(
-            "sporttournament06",
-            Category.OPTIMIZATION,
-            Expected.Opt(-6L),
-            license = "PB Competition (academic benchmarks)",
-        )
-        vendored(
-            "queens4-soft",
-            Category.OPTIMIZATION,
-            Expected.Opt(0L),
-            relPath = "opb/queens4-soft.wbo",
-            license = "PB Competition (academic benchmarks)",
-        )
-    }
-
-    private val schemaCore = suite("schema-core", "klause JSON schema instances") {
-        format = Format.JSON_SCHEMA
-        license = "internal"
-        vendored("campaign", Category.ASSIGNMENT, Expected.Sat)
-        vendored("roster", Category.ASSIGNMENT, Expected.Sat)
-    }
-
-    private val smtlibCore = suite("smtlib-core", "Curated quantifier-free SMT-LIB instances") {
-        format = Format.SMTLIB
-        license = "internal"
-        vendored("lia-basic", Category.CSP, Expected.Sat)
-        vendored("lia-opt", Category.OPTIMIZATION, Expected.Opt(7))
-        vendored("lia-big-min", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lia-big-max", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lia-adjacent-min", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lia-adjacent-max", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lira-rational-min", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lira-rational-max", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lira-wide-rational", Category.CSP, Expected.Sat)
-        vendored("lira-strict-chain", Category.CSP, Expected.Sat, license = "Apache-2.0")
-        vendored("lia-unbounded", Category.OPTIMIZATION, Expected.Sat)
-        vendored("lia-parity-unsat", Category.CSP, Expected.Unsat)
-        vendored("lia-unsat", Category.UNSAT, Expected.Unsat)
-        vendored("lia-disjunction", Category.CSP, Expected.Sat)
-        vendored("lia-tableau-guarded", Category.CSP, Expected.Sat)
-        vendored("lia-tableau-open-conflict", Category.UNSAT, Expected.Unsat)
-        vendored("lira-tableau-strict", Category.CSP, Expected.Sat)
-        vendored("lra-rational", Category.CSP, Expected.Sat)
-        vendored("lira-scoped-near-parallel", Category.CSP, Expected.Sat)
-        vendored("lra-scoped-near-parallel", Category.CSP, Expected.Sat)
-        vendored("lra-scoped-near-parallel-unsat", Category.UNSAT, Expected.Unsat)
-        vendored("lia-wide-span", Category.CSP, Expected.Sat)
-        vendored("idl-relative-cycle", Category.CSP, Expected.Sat)
-        vendored("idl-relative-wheel", Category.UNSAT, Expected.Unsat)
-        vendored("idl-relative-min", Category.OPTIMIZATION, Expected.Opt(3))
-        for (name in listOf("packet-array", "wide-array-function", "euclidean-negative", "mixed-floor",
-            "zero-division", "wide-divisibility", "integer-powers")) {
-            vendored(name, Category.CSP, Expected.Sat, license = "Apache-2.0")
-        }
-        for (name in listOf("real-function-congruence", "datatype-cycle", "euclidean-conflict")) {
-            vendored(name, Category.UNSAT, Expected.Unsat, license = "Apache-2.0")
-        }
+        ) + ExternalCollections.smtlibOther.map(::archiveSuite)
     }
 
     // Groups the parameterizations of a series (`AircraftAssemblyLine-1-178-00-0_c23`) into one family.
     private fun seriesFamily(name: String): String = name.substringBefore('-')
 
-    private fun pbLayout(directory: String, extension: String = "opb") =
-        CorpusSelection.Layout.Flat(directory, extension, familyOf = { it.substringBeforeLast('/', it) })
+    private fun pbSuite(
+        id: String,
+        description: String,
+        collection: ExternalCollection,
+        directory: String,
+        extension: String = "opb",
+        defaultPerFamily: Int? = 1,
+    ) = flatSuite(
+        id, description, collection, Format.OPB,
+        CorpusSelection.Layout.Flat(directory, extension, familyOf = { it.substringBeforeLast('/', it) }),
+        defaultPerFamily = defaultPerFamily,
+    )
 
-    private fun miplibLayout(directory: String = "") =
-        CorpusSelection.Layout.Flat(directory, "mps", familyOf = ::miplibStem)
+    private fun miniZincSuite(
+        id: String,
+        description: String,
+        collection: ExternalCollection,
+        layout: CorpusSelection.Layout,
+        category: Category = Category.CSP,
+        expected: ((File) -> Expected)? = null,
+    ) = DynamicSuite(id, description, defaultPerFamily = 1) { selection ->
+        CorpusSelection.select(collection, layout, selection, category, expected = expected)
+    }
+
+    private fun mpsSuite(
+        collection: ExternalCollection,
+        description: String,
+        directory: String = "",
+        id: String = collection.id,
+        category: Category = Category.OPTIMIZATION,
+        defaultPerFamily: Int? = null,
+    ) = flatSuite(
+        id, description, collection, Format.MPS,
+        CorpusSelection.Layout.Flat(directory, "mps", familyOf = ::miplibStem), category, defaultPerFamily,
+    )
 
     // The extraction is flat, so without stripping the parameterization suffix (`neos-1122047` → `neos`) every
     // instance would be its own family and a per-family cap would be inert.
@@ -723,126 +278,6 @@ internal object Suites {
         name.substringAfterLast('/').substringBefore('.').replace(PARAM_SUFFIX, "").lowercase()
 
     private val PARAM_SUFFIX = Regex("""[-_]\d+$""")
-
-    private val xcsp3Core = suite("xcsp3-core", "Curated XCSP3 integer CSP/COP instances") {
-        format = Format.XCSP3
-        license = "internal"
-        vendored("magic-series-tiny", Category.CSP, Expected.Sat, relPath = "xcsp3/magic-series-tiny.xml")
-        vendored("sum-opt-tiny", Category.OPTIMIZATION, Expected.Unknown, relPath = "xcsp3/sum-opt-tiny.xml")
-        vendored("pair-cover-costs", Category.OPTIMIZATION, Expected.Unknown, relPath = "xcsp3/pair-cover-costs.xml")
-        vendored("pair-cover-alias-costs", Category.OPTIMIZATION, Expected.Unknown,
-            relPath = "xcsp3/pair-cover-alias-costs.xml")
-        vendored("pair-cover-alias-replaced", Category.OPTIMIZATION, Expected.Unknown,
-            relPath = "xcsp3/pair-cover-alias-replaced.xml")
-        vendored("evidence-latin4", Category.OPTIMIZATION, Expected.Unknown,
-            relPath = "finite-repair-evidence/latin4.xml")
-        vendored("equality-cost-symmetry", Category.OPTIMIZATION, Expected.Opt(90L),
-            relPath = "cost-symmetry/equality-cost.xml", license = "Apache-2.0")
-        for (name in listOf("linear-exchange", "linear-three-cycle", "linear-four-cycle", "linear-knapsack",
-            "linear-transport", "linear-kernel-weighted", "linear-kernel-ring33")) {
-            vendored("evidence-$name", Category.OPTIMIZATION, Expected.Unknown,
-                relPath = "finite-repair-evidence/$name.xml")
-        }
-        vendored("magic-square-3", Category.CSP, Expected.Sat, relPath = "xcsp3/magic-square-3.xml")
-        vendored("graph-coloring-tiny", Category.CSP, Expected.Sat, relPath = "xcsp3/graph-coloring-tiny.xml")
-        vendored("coupled-cost-k4", Category.OPTIMIZATION, Expected.Opt(136), relPath = "coupled-cost/k4.xml")
-        vendored("assignment-exchange", Category.OPTIMIZATION, Expected.Unknown,
-            relPath = "finite-repair/assignment-exchange.xml")
-        for (name in listOf("resource-exchange", "placement-exchange", "assignment-cycle", "resource-cycle",
-            "placement-cycle", "assignment-four-cycle", "assignment-unused")) {
-            vendored(name, Category.OPTIMIZATION, Expected.Unknown, relPath = "finite-repair/$name.xml")
-        }
-        for (name in listOf("overlap-tables-unsat", "overlap-mdd-unsat", "overlap-mdd-sat")) {
-            vendored(name, Category.CSP, if (name.endsWith("unsat")) Expected.Unsat else Expected.Sat,
-                relPath = "extensional-overlap/$name.xml")
-        }
-        vendored("cyclic-mod3-unsat", Category.OPTIMIZATION, Expected.Unsat,
-            relPath = "extensional-overlap/cyclic-mod3-unsat.xml", license = "Apache-2.0")
-        vendored("cyclic-mod3-sat", Category.OPTIMIZATION, Expected.Opt(4L),
-            relPath = "extensional-overlap/cyclic-mod3-sat.xml", license = "Apache-2.0")
-        for (name in listOf("interior", "hole", "outside-reader")) {
-            vendored("table-substitution-$name", Category.OPTIMIZATION,
-                Expected.Opt(if (name == "hole") 36L else 35L),
-                relPath = "table-substitution/$name.xml", license = "Apache-2.0")
-        }
-    }
-
-    private val lpComponentSplit = suite("lp-component-split", "Targeted separable and linked dense LP models") {
-        license = "internal"
-        for ((name, optimum) in listOf("cover-2x3" to 4L, "cover-3x3" to 6L)) {
-            vendored("mps-$name", Category.OPTIMIZATION, Expected.Opt(optimum),
-                relPath = "lp-component-split/$name.mps", format = Format.MPS)
-        }
-        for (name in listOf("dense-2x12", "dense-8x24", "linked-8x24")) {
-            vendoredMzn("mzn-$name", Category.OPTIMIZATION, Expected.Opt(1), model = "lp-component-split/$name.mzn")
-        }
-        for (name in listOf("dense-2x12", "dense-8x24")) {
-            vendored(
-                "mps-$name",
-                Category.CSP,
-                Expected.Sat,
-                relPath = "lp-component-split/$name.mps",
-                format = Format.MPS,
-            )
-        }
-    }
-
-    private val mpsCore = suite("mps-core", "Curated MPS (MIP) integer + bounded-float instances") {
-        format = Format.MPS
-        license = "internal"
-        vendored("blend-tiny", Category.OPTIMIZATION, Expected.Opt(9))
-        vendored("feasible-tiny", Category.CSP, Expected.Sat)
-        vendored("float-tiny", Category.CSP, Expected.Sat)
-        vendored("infeasible-tiny", Category.UNSAT, Expected.Unsat)
-        vendored("pure-real-min", Category.OPTIMIZATION, Expected.Sat)
-        vendored("pure-real-max", Category.OPTIMIZATION, Expected.Sat)
-        vendored("pure-real-unsat", Category.UNSAT, Expected.Unsat)
-        vendored("pure-real-unbounded", Category.OPTIMIZATION, Expected.Sat)
-        vendored("open-real-min", Category.OPTIMIZATION, Expected.Sat)
-        vendored("open-real-max", Category.OPTIMIZATION, Expected.Sat)
-        vendored("open-rounded-objective", Category.OPTIMIZATION, Expected.Sat)
-        vendored("open-rounded-sat", Category.CSP, Expected.Sat)
-    }
-
-    private val satCrafted = suite(
-        "sat-crafted",
-        "In-code crafted SAT: pigeonhole (UNSAT) + random-3SAT (phase transition)",
-    ) {
-        for (n in 5..9) inCode("php$n", Category.UNSAT, Expected.Unsat) { SatGenerators.php(n) }
-        for (v in intArrayOf(
-            50,
-            100,
-            150,
-            200,
-            250,
-        )) {
-            inCode("rand3sat-$v", Category.SAT, Expected.Unknown) { SatGenerators.random3Sat(v) }
-        }
-    }
-
-    private val productAliases = suite("product-aliases", "Repeated product roles and fixed-power chains") {
-        license = "internal"
-        for (name in listOf("square", "power-chain", "result-aliases", "power-scopes")) {
-            vendoredMzn(name, Category.CSP, Expected.Sat, model = "product-aliases/$name.mzn")
-        }
-    }
-
-    private val mznSmoke = suite("mzn-smoke", "Mandatory MiniZinc smoke models (CI parity)") {
-        format = Format.MINIZINC
-        license = "internal"
-        val base = "klause-mzn-lib/test-models"
-        workspace("argmax", "$base/klause-test-argmax.mzn", Category.CSP, Expected.Sat)
-        workspace("bin_packing", "$base/klause-test-bin_packing.mzn", Category.PACKING, Expected.Sat)
-        workspace("connected", "$base/klause-test-connected.mzn", Category.CSP, Expected.Sat)
-        workspace("diffn_nonstrict_k", "$base/klause-test-diffn_nonstrict_k.mzn", Category.PACKING, Expected.Sat)
-        workspace("graph_coloring", "$base/klause-test-graph_coloring.mzn", Category.CSP, Expected.Sat)
-        workspace("latin_square", "$base/klause-test-latin_square.mzn", Category.CSP, Expected.Sat)
-        workspace("magic_square", "$base/klause-test-magic_square.mzn", Category.CSP, Expected.Sat)
-        workspace("queens", "$base/klause-test-queens.mzn", Category.CSP, Expected.Sat)
-        workspace("send_more_money", "$base/klause-test-send_more_money.mzn", Category.CSP, Expected.Sat)
-        workspace("sudoku", "$base/klause-test-sudoku.mzn", Category.CSP, Expected.Sat)
-        workspace("zero_one_knapsack", "$base/klause-test-zero_one_knapsack.mzn", Category.PACKING, Expected.Unknown)
-    }
 }
 
 private fun flatSuite(
@@ -857,43 +292,62 @@ private fun flatSuite(
     id,
     description,
     defaultPerFamily,
-    sourceLayout = ArchiveSourceLayout(collection, layout),
-    namedProvider = { names -> CorpusSelection.named(collection, layout, names, category, format) },
+    sourceLayout = ArchiveSourceLayout(collection, layout, category, format),
 ) { selection ->
     CorpusSelection.select(collection, layout, selection, category, format)
 }
 
-private fun archiveSuite(
-    id: String,
-    description: String,
-    collection: ExternalCollection,
-    subDir: String,
-): DynamicSuite = flatSuite(
-    id,
-    description,
-    collection,
+private fun archiveSuite(logic: String): DynamicSuite = flatSuite(
+    "smtlib-${logic.lowercase().replace("_", "")}",
+    "SMT-LIB $logic non-incremental set (fetched; 1/family by default)",
+    ExternalCollections.smtlibGround.getValue(logic),
     Format.SMTLIB,
-    CorpusSelection.Layout.Flat(subDir, "smt2"),
+    CorpusSelection.Layout.Flat("non-incremental/$logic", "smt2"),
     Category.CSP,
     defaultPerFamily = 1,
 )
 
+private fun lifecycleSuite(name: String, description: String, vararg models: String): DynamicSuite {
+    val revision = "73cac48c5340d775a477087198611862559be250"
+    val collection = ExternalCollection(
+        "highs-$name-$revision",
+        "https://raw.githubusercontent.com/ERGO-Code/HiGHS/$revision/check/instances",
+        "MIT (HiGHS public MPS test inputs)",
+        "Original MPS inputs at the immutable revision used by the LP basis corpus",
+        FetchMethod.HttpMps(),
+    )
+    return DynamicSuite("$name-v1", description) { selection ->
+        val refs = CorpusSelection.named(
+            collection, CorpusSelection.Layout.Flat("", "mps"), models.toList(), Category.OPTIMIZATION, Format.MPS,
+        )
+        require(refs.size == models.size) { "Missing MPS inputs in $name: ${models.toList() - refs.map { it.name }}" }
+        CorpusSelection.sample(refs, selection, ProblemRef::name)
+    }
+}
+
 private fun pinnedSatSuite(
     id: String,
     description: String,
-    collection: ExternalCollection,
-    instances: List<GbdInstance>,
-): DynamicSuite = DynamicSuite(id, description) { sel ->
+): DynamicSuite {
+    val instances = CatalogTables.sat.getValue(id)
+    val collection = ExternalCollection(
+        id, "https://benchmark-database.de",
+        "SAT Competition benchmarks (public for research; cite GBD and the competition proceedings)",
+        "Pinned instances fetched individually by content hash",
+        FetchMethod.GbdFiles(instances),
+    )
     val expected = instances.associate { it.relPath to it.expected }
-    CorpusSelection.select(
-        collection,
-        CorpusSelection.Layout.Flat("", "cnf"),
-        sel,
-        Category.SAT,
-        format = Format.DIMACS,
-    ).map { ref ->
-        val verdict = expected.getValue("${ref.name}.cnf")
-        val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
-        ref.copy(expected = verdict, category = category)
+    return DynamicSuite(id, description) { sel ->
+        CorpusSelection.select(
+            collection,
+            CorpusSelection.Layout.Flat("", "cnf"),
+            sel,
+            Category.SAT,
+            format = Format.DIMACS,
+        ).map { ref ->
+            val verdict = expected.getValue("${ref.name}.cnf")
+            val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
+            ref.copy(expected = verdict, category = category)
+        }
     }
 }

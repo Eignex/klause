@@ -6,7 +6,6 @@ import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
 import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
-import com.eignex.klause.util.powerBySquaring
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -22,6 +21,7 @@ import com.eignex.util.numbers.lcm
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.powerBySquaring
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 

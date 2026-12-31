@@ -8,6 +8,8 @@ import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePreparation
 import com.eignex.klause.engine.runWithin
+import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bnb.bnbBoundPruningTolerance
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.bounding.lpPlan
@@ -60,6 +62,7 @@ internal class FiniteBnbSearch(
         },
         dfsTieBreak = objective == null,
     ),
+    private val lpTuning: LpTuning = LpTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     private val sharedBnbTrees: SharedBnbTrees? = null,
 ) : BnbSearchHandle<FiniteBnbAdapter>(
@@ -211,7 +214,7 @@ internal class FiniteBnbSearch(
             },
             stop = openingStop,
             tuning = bnbConfig.tuning,
-            lpTuning = bnbConfig.lpTuning,
+            lpTuning = lpTuning,
         )
 
     override fun openTree(stop: ExecutionControl): BnbTerminal? {
@@ -240,7 +243,7 @@ internal class FiniteBnbSearch(
             FiniteBnbAdapter.OpenOutcome.Unsupported -> {
                 // Model had no LP-emittable relaxation; delegate cleanly to standard CP backtrack.
                 val cpSolver = com.eignex.klause.backtrack.BacktrackSolver.withLp(
-                    problem, solveContext, tuning = backtrackTuning, lpTuning = bnbConfig.lpTuning,
+                    problem, solveContext, tuning = backtrackTuning, lpTuning = lpTuning,
                 )
                 val obj = objective
                 if (obj != null) {

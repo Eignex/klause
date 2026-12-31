@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bnb.withLpTolerances
 import com.eignex.klause.lp.bounding.LpBacktrackConfig
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
@@ -82,7 +83,7 @@ class FiniteBnbAdapterConflictTest {
                 bnbConfig = BnbConfig(
                     branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
                     rootCutRounds = false,
-                ),
+                ).withLpTolerances(),
             ).use { search ->
                 val opt = assertIs<MinimizeResult.Optimal>(
                     search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
@@ -149,7 +150,7 @@ class FiniteBnbAdapterConflictTest {
             bnbConfig = BnbConfig(
                 branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
                 rootCutRounds = false,
-            ),
+            ).withLpTolerances(),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
@@ -221,7 +222,7 @@ class FiniteBnbAdapterConflictTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { 10.0 },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val done = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
             val unknown = assertIs<MinimizeResult.Unknown>(done)
@@ -276,7 +277,7 @@ class FiniteBnbAdapterConflictTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
@@ -333,7 +334,7 @@ class FiniteBnbAdapterConflictTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
             readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
+            bnbConfig = BnbConfig(rootCutRounds = false).withLpTolerances(),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
@@ -413,7 +414,7 @@ class FiniteBnbAdapterConflictTest {
                 config = BnbConfig(
                     branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
                     rootCutRounds = false,
-                ),
+                ).withLpTolerances(),
             )
             // Slice 1 processes root (dual bound -4.0) and splits on x0 into x0 <= 0 and x0 >= 1.
             assertNull(engine.runSlice(ExecutionControl.Never, sliceNodes = 1L))

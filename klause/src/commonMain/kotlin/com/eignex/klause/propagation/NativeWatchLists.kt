@@ -3,7 +3,7 @@ package com.eignex.klause.propagation
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.solver.search.ReclamationPreparation
 import com.eignex.klause.solver.search.watchPostingClause
-import com.eignex.klause.util.PagedIntColumn
+import com.eignex.util.collections.PagedIntColumn
 
 // Each literal borrows its original source range. Mutations use private replacement pages and flat overflow arrays.
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {

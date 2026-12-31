@@ -15,7 +15,8 @@ internal const val POLISH_ENTRIES_PER_CHARGE: Int = 16
 
 // Every heuristic tuning constant of the branch-and-bound engine, its spatial search, and its linear authority
 // traversal, gathered in one immutable struct carried on `BnbConfig` and `SpatialBnbConfig`. Binary64 facts and
-// tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt` and `BnbLinearMargins.kt`.
+// tolerance-coupled or A/B-tied margins remain in `BnbMargins.kt`, `LpBnbMargins.kt`, `SpatialMargins.kt`,
+// and `BnbLinearMargins.kt`.
 internal data class BnbTuning(
     // Root cut rounds: under aggressive emphasis, separation stops after aggressiveRootCutRounds and search
     // continues with the cuts already added; exceeding rootCutSliceFraction of the remaining slice defers

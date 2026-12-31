@@ -1,9 +1,9 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.klause.util.heapInsert
-import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.heapInsert
+import com.eignex.util.collections.heapRemoveLeast
 import kotlin.math.abs
 
 internal data class ForrestTomlinWork(

@@ -72,7 +72,7 @@ internal class BnbCpTrail(
 // The Boolean value `this` leaves goes to `take`. A change that excludes both values answers `empty`, one that excludes
 // neither `free`.
 private inline fun <T> BnbBoundChange.restrictBool(empty: T, free: T, take: (Boolean) -> T): T {
-    val limit = bound.value
+    val limit = bound
     return if (upper) {
         when {
             limit < BigFraction.ZERO || (strict && limit == BigFraction.ZERO) -> empty
@@ -91,7 +91,7 @@ private inline fun <T> BnbBoundChange.restrictBool(empty: T, free: T, take: (Boo
 // The integer limit `this` puts inside `domain` goes to `take`. A change that excludes the whole domain answers
 // `empty`, one that excludes none of it `free`.
 private inline fun <T> BnbBoundChange.restrictInt(domain: IntDomain, empty: T, free: T, take: (Long) -> T): T {
-    val number = bound.value
+    val number = bound
     val open = strict && number.isInteger
     if (upper) {
         val floor = number.floorLongOrNull() ?: return if (number.signum() < 0) empty else free

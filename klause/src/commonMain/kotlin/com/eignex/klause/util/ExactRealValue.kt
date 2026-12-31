@@ -1,5 +1,6 @@
 package com.eignex.klause.util
 
+import com.eignex.util.graph.postOrder
 import com.eignex.util.numbers.BigFraction
 
 /** Real analytic functions with exact real arguments; log requires a positive argument. */

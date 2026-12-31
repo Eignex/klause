@@ -1,10 +1,10 @@
 package com.eignex.klause.solution
 
-import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
+import com.eignex.util.arrays.partitionPoint
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -104,22 +104,17 @@ class DeducedRestrictions internal constructor(
     )
 
     /** Drop any bound tightening on [id], which an exact pin subsumes, keeping holes and set-restrictions. */
-    fun withoutBounds(id: Int): DeducedRestrictions {
-        val minIdx = intMinKeys.binarySearchInt(id)
-        val maxIdx = intMaxKeys.binarySearchInt(id)
-        if (minIdx < 0 && maxIdx < 0) return this
-        return copy(
-            intMinKeys = if (minIdx >= 0) intMinKeys.removedAt(minIdx) else intMinKeys,
-            intMinValues = if (minIdx >= 0) intMinValues.removedAt(minIdx) else intMinValues,
-            intMaxKeys = if (maxIdx >= 0) intMaxKeys.removedAt(maxIdx) else intMaxKeys,
-            intMaxValues = if (maxIdx >= 0) intMaxValues.removedAt(maxIdx) else intMaxValues,
-        )
-    }
+    fun withoutBounds(id: Int): DeducedRestrictions =
+        withoutBoundsAt(intMinKeys.binarySearchInt(id), intMaxKeys.binarySearchInt(id))
 
     // Drop only bounds that `value` satisfies; bounds violated by `value` stay so the contradiction is enforced.
     internal fun withoutBoundsSubsumedBy(id: Int, value: Long): DeducedRestrictions {
         val minIdx = intMinKeys.binarySearchInt(id).takeIf { it >= 0 && intMinValues[it] <= value } ?: -1
         val maxIdx = intMaxKeys.binarySearchInt(id).takeIf { it >= 0 && intMaxValues[it] >= value } ?: -1
+        return withoutBoundsAt(minIdx, maxIdx)
+    }
+
+    private fun withoutBoundsAt(minIdx: Int, maxIdx: Int): DeducedRestrictions {
         if (minIdx < 0 && maxIdx < 0) return this
         return copy(
             intMinKeys = if (minIdx >= 0) intMinKeys.removedAt(minIdx) else intMinKeys,

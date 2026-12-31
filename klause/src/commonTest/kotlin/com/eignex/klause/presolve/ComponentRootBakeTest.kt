@@ -305,4 +305,47 @@ class ComponentRootBakeTest {
 
         assertEquals(unexpiredSig, expiredSig)
     }
+
+    @Test
+    fun `matrix materializeBaked matches full root baking across dirty components`() {
+        val cleanComponents = 6
+        val baseVar = cleanComponents * 2
+        val factors = buildList {
+            for (c in 0 until cleanComponents) {
+                val v = c * 2
+                add(Linear(longArrayOf(1L, 1L), intArrayOf(v, v + 1), LinearOp.LE, 4L))
+            }
+            add(Linear(longArrayOf(1L, 1L), intArrayOf(baseVar, baseVar + 1), LinearOp.EQ, 4L))
+        }
+        val base = Problem(
+            numBoolVars = 0,
+            numIntVars = baseVar + 2,
+            intDomains = Array(baseVar + 2) { IntDomain(0L, 4L) },
+            factors = factors,
+        ).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base, foldSingleVar = false))
+        matrix.tightenIntLower(baseVar, 3L)
+
+        val baked = matrix.materializeBaked(base)
+        val full = checkNotNull(PresolveMatrixCodec.materialize(matrix)).bake()
+
+        assertTrue(baked.rootBakeComplete)
+        assertEquals(full.rootIntDomain(baseVar), baked.rootIntDomain(baseVar))
+        assertEquals(full.rootIntDomain(baseVar + 1), baked.rootIntDomain(baseVar + 1))
+    }
+
+    @Test
+    fun `matrix materializeBaked preserves terminal root refutation`() {
+        val base = intProblem(
+            Array(2) { IntDomain(0L, 4L) },
+            Linear(longArrayOf(1L, 1L), intArrayOf(0, 1), LinearOp.EQ, 4L),
+        ).bake()
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(base, foldSingleVar = false))
+        matrix.markInfeasible()
+
+        val refuted = matrix.materializeBaked(base)
+
+        assertIs<PropagationResult.Unsat>(refuted.baked)
+        assertTrue(refuted.rootBakeComplete)
+    }
 }

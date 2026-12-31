@@ -38,13 +38,13 @@ import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.klause.propagation.longAt
 import com.eignex.klause.propagation.putLong
 import com.eignex.klause.propagation.restrictIntToSurvivors
-import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.collections.mergeIntervals
 import com.eignex.util.collections.storage.PackedBits
 
 internal class TablePropagator(

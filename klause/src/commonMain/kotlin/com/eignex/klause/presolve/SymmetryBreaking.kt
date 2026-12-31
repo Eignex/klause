@@ -17,8 +17,8 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.GenerationMarks
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList

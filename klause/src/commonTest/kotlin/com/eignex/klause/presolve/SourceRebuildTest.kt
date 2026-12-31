@@ -360,4 +360,40 @@ class SourceRebuildTest {
         assertEquals(listOf(BigFraction.ofLong(6L)), reals)
         assertEquals(listOf(BigFraction.ofLong(12L), BigFraction.ofLong(9L), BigFraction.ofLong(10L)), ints)
     }
+
+    @Test
+    fun `composed rebuilds keep stage independence and recover mixed discrete and real steps`() {
+        val vars = intArrayOf(1)
+        val coeffs = longArrayOf(2L)
+        val stage1 = SourceRebuilds(listOf(RebuildStep.AffineValue(0, 1L, vars, coeffs, 1L)))
+        vars[0] = 99
+        coeffs[0] = 99L
+        val stage2 = SourceRebuilds(
+            listOf(
+                RebuildStep.RealAffineValue(
+                    variable = 0,
+                    constTerm = 3.0,
+                    termRefs = intArrayOf(Term.ofIntVar(0), Term.ofRealVar(1)),
+                    termCoeffs = doubleArrayOf(1.0, -1.0),
+                    divisor = 2.0,
+                ),
+            ),
+            sourceBoolVars = 1,
+            sourceRealVars = 2,
+        )
+        val composed = SourceRebuilds.compose(listOf(stage2, stage1))
+        val lifted = assertNotNull(composed.asSampleLift())(
+            Sample(
+                bools = booleanArrayOf(true, false),
+                ints = longArrayOf(0L, 4L),
+                reals = doubleArrayOf(0.0, 2.0, 5.0),
+                exactReals = listOf(BigFraction.ZERO, BigFraction.ofLong(2L), BigFraction.ofLong(5L)),
+            ),
+        )
+
+        assertContentEquals(booleanArrayOf(true), lifted.bools)
+        assertContentEquals(longArrayOf(9L, 4L), lifted.ints)
+        assertContentEquals(doubleArrayOf(5.0, 2.0), lifted.reals)
+        assertEquals(listOf(BigFraction.ofLong(5L), BigFraction.ofLong(2L)), lifted.exactReals)
+    }
 }

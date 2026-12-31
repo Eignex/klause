@@ -7,9 +7,9 @@ import com.eignex.klause.solver.search.DYNAMIC_BOOL_GROWTH_SLACK
 import com.eignex.klause.solver.search.TRAIL_DENSE_BOOL_LIMIT
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.klause.solver.search.Vsids
-import com.eignex.klause.util.PagedIntColumn
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.PagedIntColumn
 import kotlin.random.Random
 
 // Permanent clauses and theory splits supply the remaining decisions. Keep the activity heap dense in

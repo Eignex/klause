@@ -2,7 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.foldTree
+import com.eignex.util.graph.foldTree
 
 internal fun canonicalSmtCore(root: SExpr, cancellation: ExecutionControl): SExpr {
     val step = { cancellation.polynomialSourceCheckpoint(1) }

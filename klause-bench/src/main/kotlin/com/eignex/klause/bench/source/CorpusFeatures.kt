@@ -1,12 +1,7 @@
 package com.eignex.klause.bench.source
 
 import com.eignex.klause.bench.catalog.Format
-import com.eignex.klause.bench.catalog.ProblemRef
-import com.eignex.klause.bench.catalog.ProblemSource
-import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.metric.InstanceClassifier
-import com.eignex.lab.bench.BenchInput
-import com.eignex.lab.bench.BenchInputRoot
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -83,30 +78,6 @@ internal object CommittedCorpusFeatures {
             "${entry.path}\t${entry.structure}\t${entry.logic}\t${entry.themes.sorted().joinToString(",")}"
         }
         tables.write(table.collection, workspace, HEADER, rows)
-    }
-
-    fun lookup(
-        ref: ProblemRef,
-        collection: String,
-        inputs: List<BenchInput>,
-        workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
-    ): CorpusFeatureEntry? {
-        val unwrapped = ref.source.untransformed()
-        if (ref.source is ProblemSource.MpsRelaxation) {
-            val relPath = (unwrapped as? ProblemSource.External)?.relPath?.let(CorpusFiles::plainPath).orEmpty()
-            return CorpusFeatureEntry(relPath, "arithmetic", "LP", setOf("mp-lp"))
-        }
-        val (collectionId, relPath) = when (unwrapped) {
-            is ProblemSource.External -> unwrapped.collection.id to CorpusFiles.plainPath(unwrapped.relPath)
-            else -> {
-                val model = inputs.firstOrNull { it.role == "model" } ?: return null
-                if (model.root != BenchInputRoot.CORPUS) return null
-                val prefix = "$collection/"
-                if (!model.path.startsWith(prefix)) return null
-                collection to CorpusFiles.plainPath(model.path.removePrefix(prefix))
-            }
-        }
-        return load(collectionId, workspace)?.entry(relPath)
     }
 
     fun fromCollection(id: String, collection: File): CorpusFeatureTable {

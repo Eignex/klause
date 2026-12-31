@@ -1117,7 +1117,7 @@ internal class NativeSatState(
                 }
             }
             var chunk = chunkStart
-            while (chunk > 0) {
+            postings@ while (chunk > 0) {
                 var remaining = pendingScan
                 pendingScan = 0
                 var raw = 0
@@ -1126,8 +1126,7 @@ internal class NativeSatState(
                 var baseRow: IntArray? = null
                 // Hoist page and array resolution across each contiguous span before settling non-satisfied postings.
                 if (repPage != null) {
-                    var found = false
-                    while (chunk > 0) {
+                    while (true) {
                         chunk--
                         val slot = wi + spanBias
                         val cached = repPage[slot]
@@ -1137,34 +1136,26 @@ internal class NativeSatState(
                         blocker = (entry ushr 32).toInt()
                         work += 2L
                         blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) {
-                            found = true
-                            break
-                        }
+                        if (blockerTruth != 2 - (blocker and 1)) break
                         remaining = 0
                         wi++
+                        if (chunk == 0) break@postings
                     }
-                    if (!found) break
                 } else if (directEntries != null) {
-                    var found = false
-                    while (chunk > 0) {
+                    while (true) {
                         chunk--
                         val entry = directEntries[wi + spanBias]
                         raw = entry.toInt()
                         blocker = (entry ushr 32).toInt()
                         work += 2L
                         blockerTruth = watchTruth(blocker, truthPage)
-                        if (blockerTruth != 2 - (blocker and 1)) {
-                            found = true
-                            break
-                        }
+                        if (blockerTruth != 2 - (blocker and 1)) break
                         remaining = 0
                         wi++
+                        if (chunk == 0) break@postings
                     }
-                    if (!found) break
                 } else if (handlePage != null) {
-                    var found = false
-                    while (chunk > 0) {
+                    while (true) {
                         chunk--
                         val slot = wi + spanBias
                         val h = if (compactSeed) readCompactPostingHandle(handlePage, slot) else handlePage[slot]
@@ -1176,13 +1167,12 @@ internal class NativeSatState(
                         if (blockerTruth != 2 - (blocker and 1)) {
                             raw = if (row.size == 2) h or WATCH_BINARY_BIT else h
                             baseRow = row
-                            found = true
                             break
                         }
                         remaining = 0
                         wi++
+                        if (chunk == 0) break@postings
                     }
-                    if (!found) break
                 }
                 // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
                 if (raw < 0) {

@@ -4,9 +4,13 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.impliedLinearRows
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
@@ -785,6 +789,65 @@ internal class PresolveMatrix internal constructor(
 
     fun liveRealSlots(r: Int, control: ExecutionControl = ExecutionControl.Never): IntArray =
         occurrences.liveRealSlots(r, this, control)
+
+    // Visits every live unconditional equality MatrixRow and implied LinearRow equality on this matrix.
+    // Returns false when a callback stops early or `scan.poll()` triggers.
+    @Suppress("LongParameterList")
+    internal inline fun forEachUnconditionalEquality(
+        scan: PresolveScan,
+        skipSlots: Bits? = null,
+        rowFilter: (MatrixRow) -> Boolean = { true },
+        onSlot: () -> Unit = {},
+        onRow: (slot: Int, row: MatrixRow) -> Boolean,
+        onImplied: (row: LinearRow) -> Boolean,
+    ): Boolean {
+        for (slot in 0 until slotCount) {
+            if (!isLive(slot) || (skipSlots != null && skipSlots[slot])) continue
+            if (scan.poll()) return false
+            onSlot()
+            val row = rowOrNull(slot)
+            if (row != null) {
+                if (rowFilter(row) && !onRow(slot, row)) return false
+            } else {
+                val factor = factorOrNull(slot) ?: continue
+                for (declared in factor.impliedLinearRows) {
+                    if (scan.poll()) return false
+                    if (declared.relation == LinearOp.EQ &&
+                        declared.activator == LinearRow.ALWAYS &&
+                        !declared.strict &&
+                        !onImplied(declared)
+                    ) {
+                        return false
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    // Materializes this matrix into a BakedProblem over [base]'s columns, using dirty-component baking
+    // when eligible and falling back to whole-model baking otherwise.
+    @Suppress("LongParameterList")
+    internal fun materializeBaked(
+        base: BakedProblem,
+        budget: PresolveBudget? = null,
+        control: ExecutionControl = ExecutionControl.Never,
+        refuted: Boolean = infeasible,
+        reuseBaseRootFixpoint: Boolean = false,
+        keepProbingEligible: Boolean = false,
+        admitMaterialization: Boolean = false,
+        observation: PresolveInvocation? = null,
+    ): BakedProblem = ComponentRootBake.materializeMatrix(
+        matrix = this,
+        base = base,
+        budget = budget,
+        control = control,
+        refuted = refuted,
+        reuseBaseRootFixpoint = reuseBaseRootFixpoint,
+        keepProbingEligible = keepProbingEligible,
+        admitMaterialization = admitMaterialization,
+        observation = observation,
+    )
 
     fun beginTransaction() {
         check(activeTransaction == null) { "nested PresolveMatrix transactions are not supported" }

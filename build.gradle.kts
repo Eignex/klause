@@ -1,4 +1,19 @@
+import com.eignex.kbuild.EignexBuildExtension
+import com.eignex.kbuild.EignexLintExtension
+import com.eignex.kbuild.EignexPublishExtension
+import io.github.sgtsilvio.gradle.mavencentral.publishing.MavenCentralUploadTask
+import org.gradle.api.credentials.PasswordCredentials
+import org.gradle.api.file.ArchiveOperations
+import org.gradle.api.tasks.bundling.Zip
+import org.gradle.api.tasks.testing.AbstractTestTask
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
+import org.gradle.kotlin.dsl.support.serviceOf
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmProjectExtension
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 import org.jetbrains.kotlin.konan.target.HostManager
 import org.jetbrains.kotlin.konan.target.KonanTarget
 
@@ -9,9 +24,16 @@ plugins {
     kotlin("plugin.serialization") apply false
 }
 
-// The library and CLI ship the same targets. Local builds include Linux x64 and the supported host,
-// while releases opt into every compute target with -Ptargets.full.
-configure(listOf(project(":klause"), project(":klause-cli"))) {
+// Published com.eignex:klause-* library modules, in dependency order.
+val publishedLibraryModules = listOf(
+    ":klause",
+)
+
+val internalKlauseApiAnnotation = "com.eignex.klause.InternalKlauseApi"
+
+// Every KMP module (published libraries and CLIs) ships the same targets. Local builds include Linux x64 and the
+// supported host, while releases opt into every compute target with -Ptargets.full.
+subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.multiplatform") {
         val full = providers.gradleProperty("targets.full").isPresent
         val host = HostManager.hostOrNull
@@ -20,6 +42,56 @@ configure(listOf(project(":klause"), project(":klause-cli"))) {
             if (full || host != null) linuxX64()
             if (full || host == KonanTarget.LINUX_ARM64) linuxArm64()
             if (full || host == KonanTarget.MACOS_ARM64) macosArm64()
+            sourceSets.all {
+                languageSettings.optIn(internalKlauseApiAnnotation)
+            }
+        }
+    }
+    pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        extensions.configure<KotlinJvmProjectExtension> {
+            sourceSets.all {
+                languageSettings.optIn(internalKlauseApiAnnotation)
+            }
+        }
+    }
+}
+
+// Shared conventions for published KMP library modules.
+configure(publishedLibraryModules.map(::project)) {
+    pluginManager.withPlugin("com.eignex.kmp") {
+        extensions.configure<EignexBuildExtension> {
+            jvmToolchain.set(25)
+        }
+        // The JVM test job passes -Plint=false because the lint job owns detekt and KDoc checks.
+        extensions.configure<EignexLintExtension> {
+            enabled.set(providers.gradleProperty("lint").map(String::toBoolean).orElse(true))
+        }
+        extensions.configure<EignexPublishExtension> {
+            githubRepo.set("Eignex/klause")
+            dokkaSourceLinkRef.set("main")
+        }
+        extensions.configure<KotlinMultiplatformExtension> {
+            applyDefaultHierarchyTemplate()
+            @OptIn(ExperimentalAbiValidation::class)
+            abiValidation {
+                filters {
+                    exclude {
+                        annotatedWith.add(internalKlauseApiAnnotation)
+                    }
+                }
+            }
+        }
+        tasks.withType<AbstractTestTask>().configureEach {
+            testLogging.events = testLogging.events + TestLogEvent.STARTED
+            testLogging.info.events = testLogging.info.events + TestLogEvent.STARTED
+            testLogging.showStandardStreams = true
+            testLogging.exceptionFormat = TestExceptionFormat.FULL
+        }
+        // Coverage belongs to this solver; instrumenting dependencies adds startup work unrelated to its report.
+        tasks.withType<Test>().configureEach {
+            extensions.configure<JacocoTaskExtension> {
+                includes = listOf("com.eignex.klause.*")
+            }
         }
     }
 }
@@ -31,7 +103,7 @@ val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumu
     .associateWith { "0.3.4-ci.50669543317.1-20261220.192743-1" }
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.52908868544.1-20261231.053039-1" }
+    .associateWith { "0.0.1-ci.52926816227.1-20261231.075410-1" }
 
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.
@@ -99,4 +171,64 @@ subprojects {
         }
     }
     tasks.matching { it.name == "check" }.configureEach { dependsOn(checkTestFileLength) }
+}
+
+tasks.register("compileReleaseLibraryMetadata") {
+    group = "build"
+    description = "Compiles commonMain metadata for all published library modules."
+    dependsOn(publishedLibraryModules.map { "$it:compileCommonMainKotlinMetadata" })
+}
+
+tasks.register("checkAllKotlinAbi") {
+    group = "verification"
+    description = "Checks binary compatibility dumps for all published library modules."
+    dependsOn(publishedLibraryModules.map { "$it:checkKotlinAbi" })
+}
+
+tasks.register("linuxX64TestAll") {
+    group = "verification"
+    description = "Runs Linux x64 native tests for all published library modules."
+    dependsOn(
+        publishedLibraryModules.map { path ->
+            if (path == ":klause") ":klause:linuxX64TestParallel" else "$path:linuxX64Test"
+        },
+    )
+}
+
+tasks.register("publishLibrariesToSonatypeSnapshots") {
+    group = "publishing"
+    description = "Publishes all published library modules to Sonatype Snapshots."
+    dependsOn(publishedLibraryModules.map { "$it:publishAllPublicationsToSonatypeSnapshotsRepository" })
+}
+
+val releaseVersion = providers.gradleProperty("ciVersion").orElse("SNAPSHOT")
+val archiveOperations = serviceOf<ArchiveOperations>()
+
+val mavenCentralBundleAll = tasks.register<Zip>("mavenCentralBundleAll") {
+    group = "publishing"
+    description = "Assembles one Maven Central deployment bundle for all published library modules."
+    archiveBaseName.set("klause-maven-central-bundle")
+    archiveVersion.set(releaseVersion)
+    destinationDirectory.set(layout.buildDirectory.dir("maven-central-publishing"))
+}
+
+for (modulePath in publishedLibraryModules) {
+    project(modulePath).pluginManager.withPlugin("io.github.sgtsilvio.gradle.maven-central-publishing") {
+        val cleanStaging = project(modulePath).tasks.named("cleanMavenCentralStagingRepository")
+        val stagePublications = project(modulePath).tasks.named("publishAllPublicationsToMavenCentralStagingRepository")
+        val bundleTask = project(modulePath).tasks.named<Zip>("mavenCentralBundle")
+        mavenCentralBundleAll.configure {
+            dependsOn(cleanStaging, stagePublications)
+            from(bundleTask.map { archiveOperations.zipTree(it.archiveFile) })
+        }
+    }
+}
+
+tasks.register<MavenCentralUploadTask>("publishLibrariesToMavenCentral") {
+    group = "publishing"
+    description = "Uploads, validates, and publishes the combined Klause library bundle to Maven Central."
+    bundleFile.set(mavenCentralBundleAll.flatMap { it.archiveFile })
+    deploymentName.set(releaseVersion.map { "com.eignex:klause:$it" })
+    credentials.set(providers.credentials(PasswordCredentials::class.java, "mavenCentral"))
+    deploymentIdFile.set(layout.buildDirectory.file("maven-central-publishing/deployment-id.txt"))
 }

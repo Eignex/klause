@@ -1,20 +1,19 @@
 package com.eignex.klause.theory.qfnra
 
+import com.eignex.klause.arithmetic.nonlinear.ExactRationalArithmetic
 import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.polynomial.PolynomialTerm
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.SpatialBnbAdapter
-import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.ExactSpatialBnbAdapter
+import com.eignex.klause.bnb.ExactSpatialBnbConfig
 import com.eignex.klause.bnb.SpatialColumnSpec
 import com.eignex.klause.bnb.SpatialExpressionGraph
 import com.eignex.klause.bnb.SpatialLinearRow
@@ -26,6 +25,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.util.ArithmeticInterrupted
 import com.eignex.klause.util.ArithmeticResourceLimit
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
@@ -392,18 +392,17 @@ private fun openRefuter(
     work: QfNraWork,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-): SpatialBnbAdapter? =
-    SpatialBnbAdapter.open(
+): ExactSpatialBnbAdapter? =
+    ExactSpatialBnbAdapter.open(
         graph = graph,
-        config = SpatialBnbConfig(
-            numericalMode = false,
+        config = ExactSpatialBnbConfig(
             satisfactionOnly = true,
             tuning = bnbTuning,
             lpEngineTuning = lpEngineTuning,
         ),
         witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+        exactArithmetic = ExactRationalArithmetic(work),
         solveContext = LpSolveContext.Production.copy(tuning = lpEngineTuning),
-        exactArithmetic = TranscendentalArithmetic(work),
         stop = work,
     )
 
@@ -577,7 +576,7 @@ internal fun connectedComponentAtoms(
 
 // Propagates the root, and answers the bounds that end the query there unless the root is consistent.
 private fun stopAtRoot(
-    adapter: SpatialBnbAdapter,
+    adapter: ExactSpatialBnbAdapter,
     root: BnbNode,
     arithmetic: PolynomialArithmetic,
     work: QfNraWork,
@@ -620,7 +619,7 @@ internal fun queryExactPolynomialBounds(
 ).use { it.finish() }
 
 // Resumable exact spatial-LP node tightener (exact FBBT + either one LP feasibility check or root OBBT probes).
-// Retains its live SpatialBnbAdapter across cooperative slice pauses so unfinished deductions are never discarded.
+// Retains its live ExactSpatialBnbAdapter across cooperative slice pauses so unfinished deductions are never discarded.
 @Suppress("LongParameterList")
 internal class ExactPolynomialTighteningCursor(
     private val forcedAtoms: () -> List<PolynomialAtom>?,
@@ -635,7 +634,7 @@ internal class ExactPolynomialTighteningCursor(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) : AutoCloseable {
-    private var adapter: SpatialBnbAdapter? = null
+    private var adapter: ExactSpatialBnbAdapter? = null
     private var closed = false
     private var done = false
 
@@ -757,12 +756,12 @@ internal class ExactPolynomialTighteningCursor(
         val iter = cursor ?: return PolynomialLpBounds()
         val step = try {
             iter.next()
-        } catch (_: TranscendentalInterrupted) {
-            close()
-            throw PolynomialInterrupted()
         } catch (stop: PolynomialInterrupted) {
             close()
             throw stop
+        } catch (_: ArithmeticInterrupted) {
+            close()
+            throw PolynomialInterrupted()
         } catch (_: ArithmeticResourceLimit) {
             PolynomialLpBounds()
         }
