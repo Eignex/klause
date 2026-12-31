@@ -2,7 +2,6 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.lp.LpStatsSink
 import com.eignex.klause.portfolio.hasFiniteIntegerRanges
 import com.eignex.klause.presolve.OpenPresolveResult
@@ -207,9 +206,8 @@ internal fun Problem.pipelineRoute(
     val exactObjective = if (routed === this) exactSourceObjective else
         routeLinearToTheory || routed.requiresExactObjectiveRoute(objective, preparationCancellation)
     val projections = if (routed === boundedModel) selection.forEngineView(routed) else selection.forProblem(routed)
-    val preserveLinearTheory = routePureRealToTheory && routed.semantics.effective.format == SourceFormat.SMTLIB
     val realCost = objective?.realCoefficientValues?.any { it != 0.0 } == true
-    if (finiteIntegerRanges && !exactObjective && !numericalLp && !preserveLinearTheory) {
+    if (finiteIntegerRanges && !exactObjective && !numericalLp) {
         val image = routed.withIntegerRealImages(boundsStop)
         if (image != null) {
             routeIntegerRealImage(
@@ -296,10 +294,7 @@ internal fun Problem.pipelineRoute(
     val arithmeticRoute = arithmeticExecution.ownership.theoryPipeline
     val preferExact = exactObjective &&
         (arithmeticRoute == ProblemPipeline.EXACT_LRA || arithmeticRoute == ProblemPipeline.EXACT_LIRA)
-    val routeRealToTheory = routePureRealToTheory &&
-        (arithmeticRoute == ProblemPipeline.EXACT_LRA ||
-            (arithmeticRoute == ProblemPipeline.EXACT_LIRA && routed.numRealVars > 0 &&
-                routed.semantics.effective.format == SourceFormat.SMTLIB))
+    val routeRealToTheory = routePureRealToTheory && arithmeticRoute == ProblemPipeline.EXACT_LRA
     val preferFinite = finiteIntegerRanges && !preferExact && !routeRealToTheory &&
         finite.finiteRealCompletionSupported(finiteProjections)
     val prepared = if (preferFinite && (arithmeticRoute != ProblemPipeline.FINITE_CP || finite !== routed)) {
