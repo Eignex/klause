@@ -598,7 +598,7 @@ object Mps {
             mpsError("BOUNDS ${fields.text(line, 0).uppercase()} entry has unexpected fields: " +
                 "'${fields.toList(line).joinToString(" ")}'")
         }
-        val columnAt = if (fields.count == 2 || !valueless && fields.count == 3) 1 else 2
+        val columnAt = if (fields.count == 2 || (!valueless && fields.count == 3)) 1 else 2
         val v = varByName.get(line, fields.starts[columnAt], fields.ends[columnAt])
             ?: throw MpsFormatException("BOUNDS references unknown column '${fields.text(line, columnAt)}'")
         val last = fields.count - 1
