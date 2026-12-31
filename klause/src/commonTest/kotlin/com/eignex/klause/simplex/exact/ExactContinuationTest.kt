@@ -589,6 +589,99 @@ class ExactContinuationTest {
         }
     }
 
+    @Test
+    fun `rebind after an early import conflict should preserve imported pivots across siblings`() {
+        val initial = earlyConflictInput()
+        val session = ExactContinuation(initial)
+        val expectedRay = listOf(BigFraction.of(1L, 2L), BigFraction.MINUS_ONE, BigFraction.ZERO)
+
+        val first = session.resume()
+        assertNull(first.values)
+        assertEquals(expectedRay, assertNotNull(first.ray))
+        assertEquals(1, first.metrics.builds)
+        assertEquals(1, first.metrics.imports)
+        assertTrue(session.canRebind)
+
+        val tighter = session.resumeBounds(
+            ExactContinuationBoundUpdate(
+                lower = listOf(BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ONE, BigFraction.ZERO),
+                upper = initial.upper,
+            ),
+        )
+        assertNull(tighter.values)
+        assertEquals(expectedRay, assertNotNull(tighter.ray))
+        assertEquals(0, tighter.metrics.builds)
+        assertEquals(0, tighter.metrics.imports)
+
+        val feasible = session.resumeBounds(
+            ExactContinuationBoundUpdate(
+                lower = listOf(
+                    BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ofLong(-2), BigFraction.ZERO,
+                ),
+                upper = initial.upper,
+            ),
+        )
+        assertNull(feasible.ray)
+        assertEquals(0, feasible.metrics.builds)
+        assertEquals(1, feasible.metrics.imports)
+        val expectedPoint = listOf(
+            BigFraction.ofLong(2),
+            BigFraction.ofLong(3),
+            BigFraction.ZERO,
+            BigFraction.MINUS_ONE,
+            BigFraction.ZERO,
+        )
+        assertEquals(expectedPoint, feasible.values)
+    }
+
+    @Test
+    fun `rebind with a changed target basis during an unfinished import should stay consistent`() {
+        val initial = earlyConflictInput()
+        val session = ExactContinuation(initial)
+        assertNotNull(session.resume().ray)
+
+        val retargeted = ExactContinuationInput(
+            columns = initial.columns,
+            rhs = initial.rhs,
+            lower = listOf(
+                BigFraction.ZERO, BigFraction.ZERO, BigFraction.ZERO, BigFraction.ofLong(-2), BigFraction.ZERO,
+            ),
+            upper = initial.upper,
+            headings = listOf(1, 0, 3),
+            statuses = initial.statuses,
+        )
+        val result = session.resume(replacement = retargeted)
+
+        assertNull(result.ray)
+        assertEquals(0, result.metrics.builds)
+        val expectedPoint = listOf(
+            BigFraction.ofLong(2),
+            BigFraction.ofLong(3),
+            BigFraction.ZERO,
+            BigFraction.MINUS_ONE,
+            BigFraction.ZERO,
+        )
+        assertEquals(expectedPoint, result.values)
+    }
+
+    private fun earlyConflictInput() = ExactContinuationInput(
+        columns = listOf(
+            listOf(0 to BigFraction.ofLong(2), 1 to BigFraction.ONE),
+            listOf(2 to BigFraction.ONE),
+        ),
+        rhs = listOf(BigFraction.ofLong(4), BigFraction.ONE, BigFraction.ofLong(3)),
+        lower = List(5) { BigFraction.ZERO },
+        upper = listOf(BigFraction.ofLong(10), BigFraction.ofLong(10), BigFraction.ZERO, null, BigFraction.ZERO),
+        headings = listOf(0, 3, 1),
+        statuses = listOf(
+            ContinuationStatus.BASIC,
+            ContinuationStatus.BASIC,
+            ContinuationStatus.FIXED,
+            ContinuationStatus.BASIC,
+            ContinuationStatus.FIXED,
+        ),
+    )
+
     private fun singleColumn(
         column: ContinuationStatus,
         logical: ContinuationStatus,

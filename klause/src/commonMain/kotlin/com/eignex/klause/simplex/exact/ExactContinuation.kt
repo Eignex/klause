@@ -278,7 +278,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     val usedAllocation get() = allocation
     val usedTimeNs get() = elapsed
     val normalizedScalarPeak get() = maxOf(scalarHistory, lane?.normalizedScalarPeak ?: 0)
-    val canRebind get() = lane?.ready == true
+    val canRebind get() = lane != null
 
     fun account(work: Long, allocation: Long, elapsedNs: Long) {
         require(work >= 0L && allocation >= 0L && elapsedNs >= 0L)
@@ -351,7 +351,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         return ExactContinuationResult(result?.values, result?.ray, result?.headings, result?.statuses, metrics)
     }
 
-    // Rebinds only the variable bounds on an already-ready tableau without re-copying or re-validating the matrix.
+    // Rebinds only the variable bounds on an existing tableau without re-copying or re-validating the matrix.
     // A null update continues the already-rebound tableau under a larger limit slice without re-checking bounds.
     @Suppress("ThrowsCount")
     fun resumeBounds(
@@ -373,8 +373,7 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         var stop: ContinuationDecline? = null
         var result: LaneResult? = null
         try {
-            val current = lane
-            if (current == null || !current.ready) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+            val current = lane ?: throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
             if (update != null) {
                 validateBounds(update, budget)
                 if (boundsChanged(update)) {
@@ -466,11 +465,11 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
         if (next.columns != input.columns || next.rhs != input.rhs) {
             throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
         }
-        if (next.lower != input.lower || next.upper != input.upper ||
+        val boundsChanged = next.lower != input.lower || next.upper != input.upper ||
             next.lowerStrict != input.lowerStrict || next.upperStrict != input.upperStrict
-        ) {
-            val current = lane
-            if (current == null || !current.ready) throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
+        val targetChanged = lane?.ready == false && next.headings != input.headings
+        if (boundsChanged || targetChanged) {
+            val current = lane ?: throw ContinuationStop(ContinuationDecline.INVALID_INPUT)
             current.rebind(next, budget)
         }
         input = next
@@ -645,11 +644,15 @@ private class RationalContinuationLane(
     }
 
     fun rebind(input: ExactContinuationInput, budget: ContinuationBudget) {
-        check(ready)
         budget.step(input.total.toLong() * 6L, input.total * 64L)
         val nextLower = input.lower.map { it?.let { value -> admit(value, budget) } }
         val nextUpper = input.upper.map { it?.let { value -> admit(value, budget) } }
         budget.step()
+        if (!ready && input.headings != this.input.headings) {
+            targetHeadings.fill(false)
+            for (column in input.headings) targetHeadings[column] = true
+            position = 0
+        }
         this.input = input
         lower = nextLower
         upper = nextUpper
