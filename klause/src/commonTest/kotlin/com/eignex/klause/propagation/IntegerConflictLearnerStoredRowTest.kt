@@ -18,7 +18,6 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchDecision
@@ -39,9 +38,9 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
     @Test
     fun `prepared optimization should reconstruct the guarded optimum`() {
         val program = guardedDoublingModel("maximize x")
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+        val prepared = FinitePipeline.prepare(
             program.problem, FiniteEngine.BACKTRACK, program.linearObjective(), randomSeed = 3L,
-        ))
+        )
         val base = assertNotNull(program.searchHints).toBacktrackParams(
             prepared.problem.numBoolVars, prepared.problem.numIntVars)
         val params = base.copy(integerRowLearning = true, pbLearning = false,
@@ -59,9 +58,9 @@ class IntegerConflictLearnerStoredRowTest : RuntimeInitializedTest() {
     @Test
     fun `a prepared enumeration should reuse and retire its guarded arithmetic consequence`() {
         val program = guardedDoublingModel("satisfy")
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+        val prepared = FinitePipeline.prepare(
             program.problem, FiniteEngine.BACKTRACK, solutionSetSensitive = true, randomSeed = 3L,
-        ))
+        )
         var native: PropagationSession? = null
         val uses = mutableMapOf<Pair<LearnedIntegerPropagator, Int>, MutableSet<Long>>()
         val base = assertNotNull(program.searchHints).toBacktrackParams(

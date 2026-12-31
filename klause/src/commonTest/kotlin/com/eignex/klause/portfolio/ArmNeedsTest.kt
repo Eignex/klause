@@ -20,7 +20,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.pipeline.finite.FinitePipeline
-import com.eignex.klause.solver.pipeline.finite.FinitePipelineRequest
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
@@ -66,7 +65,7 @@ class ArmNeedsTest {
         }
         val source = Problem(0, side * side, Array(side * side) { IntDomain(0, 1) }, rows)
         val objective = LinearObjective(constant = 0L)
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective))
+        val prepared = FinitePipeline.prepare(source, FiniteEngine.MIXED, objective)
         val model = prepared.executableProblem()
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 
@@ -93,7 +92,7 @@ class ArmNeedsTest {
         val config = PresolveConfig(overrides = PresolvePass.entries.associateWith {
             it == PresolvePass.SUBSTITUTE_BINARY_COLUMNS
         })
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, FiniteEngine.MIXED, objective, config))
+        val prepared = FinitePipeline.prepare(source, FiniteEngine.MIXED, objective, config)
         val model = prepared.executableProblem()
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AGGRESSIVE, prepared.objective)
 

@@ -70,9 +70,9 @@ class FinitePipelineTest {
             emptyArray(),
         )
 
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+        val prepared = FinitePipeline.prepare(
             source, FiniteEngine.BACKTRACK, solutionSetSensitive = true,
-        ))
+        )
         val values = prepared.enumerate().map { prepared.reconstruct(it).ints.single() }.toList()
 
         assertEquals(listOf(1L), values)
@@ -87,11 +87,11 @@ class FinitePipelineTest {
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
         ))
 
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+        val prepared = FinitePipeline.prepare(
             source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig(
                 PresolveEmphasis.DEFAULT, PresolvePass.entries.associateWith { true },
             ), explicitPresolveConfig = true, solutionCoverage = true,
-        ))
+        )
         val reached = prepared.enumerate().map(prepared.reconstruct)
             .map { sample -> sample.ints.joinToString("") + sample.bools.joinToString("") { if (it) "T" else "F" } }
             .toList()
@@ -111,9 +111,9 @@ class FinitePipelineTest {
                 semantics = semantics.resolve(),
             )
 
-            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+            val prepared = FinitePipeline.prepare(
                 source, FiniteEngine.BACKTRACK, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
-            ))
+            )
 
             assertTrue("objective-symmetry" in assertNotNull(prepared.presolve).passes)
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling })
@@ -126,7 +126,7 @@ class FinitePipelineTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(-2, -2, -2), constant = 7)
 
         for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
-            val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, engine, objective))
+            val prepared = FinitePipeline.prepare(source, engine, objective)
             val representatives = prepared.enumerate().toList()
 
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling }, engine.id)
@@ -143,7 +143,7 @@ class FinitePipelineTest {
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS)) {
-            val prepared = FinitePipeline.prepare(FinitePipelineRequest(source, engine, objective))
+            val prepared = FinitePipeline.prepare(source, engine, objective)
 
             assertTrue(prepared.problem.factors.none { it is SymmetryHandling }, engine.id)
             assertEquals(24, prepared.enumerate().count())
@@ -157,9 +157,9 @@ class FinitePipelineTest {
         val config = PresolveConfig.parse("default,+objective-symmetry")
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS)) {
-            val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+            val prepared = FinitePipeline.prepare(
                 source, engine, objective, config, explicitPresolveConfig = true,
-            ))
+            )
 
             assertTrue(prepared.problem.factors.any { it is SymmetryHandling }, engine.id)
             assertEquals(4, prepared.enumerate().count())
@@ -170,10 +170,10 @@ class FinitePipelineTest {
     fun `solution sensitive optimization should retain every source assignment`() {
         val source = Problem(0, 3, Array(3) { IntDomain(0, 3) }, listOf(AllDifferent(intArrayOf(0, 1, 2))))
 
-        val prepared = FinitePipeline.prepare(FinitePipelineRequest(
+        val prepared = FinitePipeline.prepare(
             source, FiniteEngine.BACKTRACK, LinearObjective(intCoefficients = longArrayOf(1, 1, 1)),
             solutionSetSensitive = true,
-        ))
+        )
 
         assertEquals(24, prepared.enumerate().count())
     }
@@ -189,12 +189,12 @@ class FinitePipelineTest {
             Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
         )
 
-        val result = FinitePipeline.prepare(FinitePipelineRequest(
+        val result = FinitePipeline.prepare(
             source, FiniteEngine.BACKTRACK,
             objective = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1)),
             presolveConfig = PresolveConfig.parse("off,+lp-harvest"),
             sourcePreparation = LpSourcePreparation.DISABLED,
-        ))
+        )
 
         assertTrue(result.problem.finiteIntDomain(3).min >= 2)
     }
@@ -213,10 +213,8 @@ class FinitePipelineTest {
                 }
 
                 val preparation = FinitePipeline.prepare(
-                    FinitePipelineRequest(
-                        source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.parse(spec),
-                        cancellation = token, solveCancellation = ExecutionControl.Never, presolveBudget = budget,
-                    ),
+                    source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.parse(spec),
+                    cancellation = token, solveCancellation = ExecutionControl.Never, presolveBudget = budget,
                 )
 
                 assertTrue(assertNotNull(preparation.presolve).infeasible, spec)
@@ -234,12 +232,10 @@ class FinitePipelineTest {
             val budget = PresolveBudget(Long.MAX_VALUE)
 
             val preparation = FinitePipeline.prepare(
-                FinitePipelineRequest(
-                    source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.parse(spec),
-                    cancellation = ExecutionControl { budget.probeCalls > 0L }, solveCancellation =
-                    ExecutionControl.Never,
-                    presolveBudget = budget,
-                ),
+                source, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.parse(spec),
+                cancellation = ExecutionControl { budget.probeCalls > 0L }, solveCancellation =
+                ExecutionControl.Never,
+                presolveBudget = budget,
             )
 
             assertFalse(assertNotNull(preparation.presolve).infeasible)
@@ -255,10 +251,8 @@ class FinitePipelineTest {
         val token = budget.orSpent(ExecutionControl.Never)
 
         val prepared = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
-                solveCancellation = token, presolveBudget = budget,
-            ),
+            problem, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE,
+            solveCancellation = token, presolveBudget = budget,
             optionalEngineBake = true,
         )
 
@@ -345,14 +339,12 @@ class FinitePipelineTest {
         var cancellationPolls = 0
 
         val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem = problem,
-                engine = FiniteEngine.BACKTRACK,
-                cancellation = ExecutionControl {
-                    cancellationPolls++
-                    false
-                },
-            ),
+            problem = problem,
+            engine = FiniteEngine.BACKTRACK,
+            cancellation = ExecutionControl {
+                cancellationPolls++
+                false
+            },
         )
 
         assertTrue(preparation.presolve?.infeasible == true)
@@ -379,10 +371,8 @@ class FinitePipelineTest {
     @Test
     fun `explicit comparison folding should fold a disjunction over 0-1 columns`() {
         val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                binaryDisjunction(), FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.parse("default,+comparison-clause"), explicitPresolveConfig = true,
-            ),
+            binaryDisjunction(), FiniteEngine.BACKTRACK,
+            presolveConfig = PresolveConfig.parse("default,+comparison-clause"), explicitPresolveConfig = true,
         )
 
         assertTrue(preparation.executableProblem().factors.any { it is ComparisonClause })
@@ -390,7 +380,7 @@ class FinitePipelineTest {
 
     @Test
     fun `a kept 0-1 comparison disjunction should reconstruct source indicator values`() {
-        val preparation = FinitePipeline.prepare(FinitePipelineRequest(binaryDisjunction(), FiniteEngine.BACKTRACK))
+        val preparation = FinitePipeline.prepare(binaryDisjunction(), FiniteEngine.BACKTRACK)
 
         val samples = preparation.enumerate().map(preparation.reconstruct).toList()
 
@@ -420,9 +410,7 @@ class FinitePipelineTest {
             Linear(intArrayOf(-2, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
         ).bake()
 
-        val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(problem, FiniteEngine.BACKTRACK),
-        )
+        val preparation = FinitePipeline.prepare(problem, FiniteEngine.BACKTRACK)
 
         assertTrue(preparation.problem.factors.isEmpty())
         val reconstructed = (0L..3L).map { x ->
@@ -450,14 +438,10 @@ class FinitePipelineTest {
         ).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(0L, 0L, 0L, 1L))
 
-        val once = FinitePipeline.prepare(
-            FinitePipelineRequest(problem, FiniteEngine.BACKTRACK, objective, config),
-        )
+        val once = FinitePipeline.prepare(problem, FiniteEngine.BACKTRACK, objective, config)
         assertTrue(once.problem.finiteIntDomain(3).min >= 2)
 
-        val again = FinitePipeline.prepare(
-            FinitePipelineRequest(once.problem, FiniteEngine.BACKTRACK, objective, config),
-        )
+        val again = FinitePipeline.prepare(once.problem, FiniteEngine.BACKTRACK, objective, config)
         assertSame(once.problem, again.problem)
     }
 
@@ -473,12 +457,10 @@ class FinitePipelineTest {
         val source = intProblem(arrayOf(IntDomain(0, 2), IntDomain(0, 2)), mixed, link, numBoolVars = 1)
 
         val prepared = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                source,
-                FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.DEFAULT,
-                solutionSetSensitive = true,
-            ),
+            source,
+            FiniteEngine.BACKTRACK,
+            presolveConfig = PresolveConfig.DEFAULT,
+            solutionSetSensitive = true,
         )
         val solutions = prepared.enumerate().map { prepared.reconstruct(it) }
             .map { Triple(it.bools[0], it.ints[0], it.ints[1]) }
@@ -503,22 +485,18 @@ class FinitePipelineTest {
         )
         val probe = PresolveBudget(Long.MAX_VALUE)
         FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem, FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.NONE,
-                presolveBudget = probe,
-            ),
+            problem, FiniteEngine.BACKTRACK,
+            presolveConfig = PresolveConfig.NONE,
+            presolveBudget = probe,
         )
         val oneBakeBudget = PresolveBudget(probe.spent())
         val token = oneBakeBudget.orSpent(ExecutionControl.Never)
 
         val preparation = FinitePipeline.prepare(
-            FinitePipelineRequest(
-                problem, FiniteEngine.BACKTRACK,
-                presolveConfig = PresolveConfig.NONE,
-                solveCancellation = token,
-                presolveBudget = oneBakeBudget,
-            ),
+            problem, FiniteEngine.BACKTRACK,
+            presolveConfig = PresolveConfig.NONE,
+            solveCancellation = token,
+            presolveBudget = oneBakeBudget,
             optionalEngineBake = true,
         )
 
@@ -536,17 +514,15 @@ class FinitePipelineTest {
 
     // Presolve stops with `budget`, while the engine bake keeps running.
     private fun prepareWithin(budget: PresolveBudget, problem: Problem, config: PresolveConfig = PresolveConfig.NONE) =
-        FinitePipeline.prepare(FinitePipelineRequest(
+        FinitePipeline.prepare(
             problem, FiniteEngine.BACKTRACK, presolveConfig = config,
             cancellation = budget.orSpent(ExecutionControl.Never), solveCancellation = ExecutionControl.Never,
             presolveBudget = budget,
-        ))
+        )
 
     private fun prepareSelected(
         source: Problem,
         plan: PreparedSourcePlan,
         config: PresolveConfig = PresolveConfig.NONE,
-    ) = FinitePipeline.prepare(
-        FinitePipelineRequest(source, FiniteEngine.BACKTRACK, presolveConfig = config, preparedPlan = plan),
-    )
+    ) = FinitePipeline.prepare(source, FiniteEngine.BACKTRACK, presolveConfig = config, preparedPlan = plan)
 }
