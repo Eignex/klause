@@ -1,4 +1,4 @@
-package com.eignex.klause.arithmetic.transcendental
+package com.eignex.klause.arithmetic.nonlinear
 
 import com.eignex.util.numbers.BigFraction
 
@@ -12,7 +12,7 @@ internal data class RationalEnclosure(val lower: BigFraction, val upper: BigFrac
     fun contains(value: BigFraction): Boolean = lower <= value && value <= upper
 
     // Outward dyadics keep a composed series from raising an earlier series' large denominators to new powers.
-    fun roundedOutward(terms: Int, arithmetic: TranscendentalArithmetic): RationalEnclosure {
+    fun roundedOutward(terms: Int, arithmetic: ExactRationalArithmetic): RationalEnclosure {
         val precision = 3L * terms + 20L
         fun round(value: BigFraction, upper: Boolean): BigFraction {
             val numeratorBits = value.numeratorBitLength()

@@ -283,7 +283,6 @@ private fun searchNumericalNonlinearInteger(
                 SpatialWitnessOutcome.Rejected
             }
             val config = SpatialBnbConfig(
-                numericalMode = true,
                 feasibilityTolerance = absTol,
                 operatorResidualAbsTol = absTol,
                 operatorResidualRelTol = relTol,

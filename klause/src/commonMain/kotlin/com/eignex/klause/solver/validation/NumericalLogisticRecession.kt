@@ -1,6 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.transcendental.numericalExponential
+import com.eignex.klause.arithmetic.nonlinear.numericalExponential
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticSourceProblem

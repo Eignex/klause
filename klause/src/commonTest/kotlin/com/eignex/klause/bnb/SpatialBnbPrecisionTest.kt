@@ -154,8 +154,8 @@ class SpatialBnbPrecisionTest {
             objective = SpatialObjective(doubleArrayOf(1.0, 0.0)),
         )
         val arith = TranscendentalArithmetic(ExecutionControl.Never)
-        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0)
-        openAdapter(graph, config, rejecting, exactArithmetic = arith).use {
+        val config = ExactSpatialBnbConfig()
+        openExactAdapter(graph, config, rejecting, exactArithmetic = arith).use {
             val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             assertIs<BnbTerminal.Infeasible>(engine.run(ExecutionControl.Never))
             assertTrue(it.fbbtConflicts > 0L)
@@ -187,8 +187,8 @@ class SpatialBnbPrecisionTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = false)
-        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic()).use {
+        val config = ExactSpatialBnbConfig()
+        openExactAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic()).use {
             val scale = BigFraction.ofLong(1L shl 54)
             val inc = BigFraction.ONE + scale.reciprocal()
             val bnd = BigFraction.ONE
@@ -230,10 +230,11 @@ class SpatialBnbPrecisionTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Abs, intArrayOf(0), 1)),
             objective = null,
         )
-        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
-        assertEquals(0.0, config.minBoxWidth(negH.toOutwardLowerDouble(), h.toOutwardUpperDouble()))
+        val config = ExactSpatialBnbConfig(satisfactionOnly = true)
 
-        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
+        openExactAdapter(
+            graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never),
+        ).use {
             val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
@@ -259,9 +260,11 @@ class SpatialBnbPrecisionTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = null,
         )
-        val config = SpatialBnbConfig(numericalMode = false, feasibilityTolerance = 0.0, satisfactionOnly = true)
+        val config = ExactSpatialBnbConfig(satisfactionOnly = true)
 
-        openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never)).use {
+        openExactAdapter(
+            graph, config, rejecting, exactArithmetic = TranscendentalArithmetic(ExecutionControl.Never),
+        ).use {
             val engine = BnbEngine(it, BnbConfig().withLpTolerances(numericalMode = false))
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 4L)
             assertIs<BnbTerminal.Stopped>(terminal)
@@ -282,7 +285,6 @@ class SpatialBnbPrecisionTest {
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-5,
             optimalityTolerance = tol,
         )

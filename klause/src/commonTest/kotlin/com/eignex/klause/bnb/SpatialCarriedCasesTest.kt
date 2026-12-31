@@ -302,9 +302,9 @@ class SpatialCarriedCasesTest {
         val built = assertIs<SpatialBnbGraphResult.Ready>(
             SpatialBnbGraphBuilder.build(problem, null, false, Assumptions(), null, null, null),
         )
-        val adapter = SpatialBnbAdapter.open(
+        val adapter = NumericalSpatialBnbAdapter.open(
             graph = built.build.graph,
-            config = SpatialBnbConfig(numericalMode = true, satisfactionOnly = true),
+            config = SpatialBnbConfig(satisfactionOnly = true),
             witnessChecker = SpatialWitnessChecker { pt, _, _ ->
                 if (kotlin.math.abs(0.5 * pt[0]) > 1e-6) {
                     SpatialWitnessOutcome.Accepted(0.0, null, pt[0])

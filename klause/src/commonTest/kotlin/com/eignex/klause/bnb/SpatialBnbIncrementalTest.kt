@@ -76,7 +76,6 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
@@ -96,7 +95,7 @@ class SpatialBnbIncrementalTest {
             }
         }
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,
@@ -124,11 +123,11 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(-2.0, 1.0)),
         )
         val sink = SolveStatsSink("spatial-bnb", LpRoute.STANDALONE)
-        val config = SpatialBnbConfig(numericalMode = true)
+        val config = SpatialBnbConfig()
         val root = rootNode(id = 0L)
         val relaxed = relaxationOptimum(objective = -2.0, primal = doubleArrayOf(1.0, 0.0))
 
-        assertNotNull(SpatialBnbAdapter.open(graph, config, rejecting, sink = sink)).use {
+        assertNotNull(NumericalSpatialBnbAdapter.open(graph, config, rejecting, sink = sink)).use {
             it.syncToNode(root, ExecutionControl.Never)
             it.separateNodeCuts(root, relaxed, ExecutionControl.Never)
         }
@@ -156,12 +155,11 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(-2.0, 1.0, 0.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
@@ -263,9 +261,9 @@ class SpatialBnbIncrementalTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(10.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
@@ -317,7 +315,6 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, -1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-5,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-4), SemanticRational.fromDouble(1e-4),
@@ -336,7 +333,7 @@ class SpatialBnbIncrementalTest {
             }
         }
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,
@@ -391,12 +388,11 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0)),
         )
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 4),
         )
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
@@ -581,7 +577,6 @@ class SpatialBnbIncrementalTest {
             }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
@@ -589,7 +584,7 @@ class SpatialBnbIncrementalTest {
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,
@@ -643,7 +638,6 @@ class SpatialBnbIncrementalTest {
             }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = 1e-6,
             optimalityTolerance = OptimalityTolerance(
                 SemanticRational.fromDouble(1e-4), SemanticRational.fromDouble(1e-4),
@@ -651,7 +645,7 @@ class SpatialBnbIncrementalTest {
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val adapter = assertNotNull(
-            SpatialBnbAdapter.open(
+            NumericalSpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
                 witnessChecker = checker,

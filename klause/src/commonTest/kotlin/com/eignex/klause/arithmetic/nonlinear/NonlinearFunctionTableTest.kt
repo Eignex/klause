@@ -74,10 +74,10 @@ class NonlinearFunctionTableTest {
         arithmetic: TranscendentalArithmetic,
         terms: Int = 4,
     ) {
-        val fwd = NonlinearFunctionTable.forwardExact(op, listOf(box), arithmetic, terms)
+        val fwd = ExactNonlinearTable.forward(op, listOf(box), arithmetic, terms)
         assertTrue(!fwd.isEmpty, "exact forward should be non-empty for $op on $box")
         val sampleImgs = samples.map { x ->
-            val ptImg = NonlinearFunctionTable.forwardExact(op, listOf(ExactBox.point(x)), arithmetic, terms)
+            val ptImg = ExactNonlinearTable.forward(op, listOf(ExactBox.point(x)), arithmetic, terms)
             assertTrue(!ptImg.isEmpty, "exact point image empty for $op at $x")
             assertTrue(!fwd.intersect(ptImg).isEmpty, "exact forward $op on $box missed point image $ptImg at $x")
             ptImg
@@ -86,11 +86,11 @@ class NonlinearFunctionTableTest {
         val midIdx = samples.size / 2
         val mid = samples[midIdx]
         val midImg = sampleImgs[midIdx]
-        val bwd = NonlinearFunctionTable.backwardExact(op, listOf(box), midImg, arithmetic, terms)
+        val bwd = ExactNonlinearTable.backward(op, listOf(box), midImg, arithmetic, terms)
         assertNotNull(bwd, "exact backward $op failed for valid point image $midImg")
         assertTrue(mid in bwd[0], "exact backward $op dropped valid point $mid from ${bwd[0]}")
 
-        val cuts = NonlinearFunctionTable.estimatorsExact(op, listOf(box), fwd, listOf(mid), arithmetic, terms)
+        val cuts = ExactNonlinearTable.estimators(op, listOf(box), fwd, listOf(mid), arithmetic, terms)
         assertTrue(cuts.isNotEmpty(), "expected exact linear estimators for $op on $box")
         for (cut in cuts) {
             for (i in samples.indices) {
@@ -393,20 +393,20 @@ class NonlinearFunctionTableTest {
         checkUnaryExact(NonlinearOperator.Abs, symBox, sym, arith)
 
         // Exact multivariate checks
-        val pCuts = NonlinearFunctionTable.estimatorsExact(
+        val pCuts = ExactNonlinearTable.estimators(
             NonlinearOperator.Product, listOf(symBox, posBox), ExactBox(q(-1), q(1)), null, arith,
         )
         assertEquals(4, pCuts.size)
-        val vpCuts = NonlinearFunctionTable.estimatorsExact(
+        val vpCuts = ExactNonlinearTable.estimators(
             NonlinearOperator.VariablePower, listOf(ExactBox(q(3, 2), q(2)), ExactBox(q(1, 2), q(3, 2))),
             ExactBox(q(1), q(4)), listOf(q(7, 4), q(1)), arith,
         )
         assertTrue(vpCuts.isNotEmpty())
-        val a2Cuts = NonlinearFunctionTable.estimatorsExact(
+        val a2Cuts = ExactNonlinearTable.estimators(
             NonlinearOperator.Atan2(), listOf(posBox, posBox), ExactBox(q(0), q(2)), listOf(q(1), q(1)), arith,
         )
         assertTrue(a2Cuts.isNotEmpty())
-        val nCuts = NonlinearFunctionTable.estimatorsExact(
+        val nCuts = ExactNonlinearTable.estimators(
             NonlinearOperator.EuclideanNorm(2), listOf(posBox, posBox), ExactBox(q(0), q(4)), null, arith,
         )
         assertTrue(nCuts.size >= 5)
@@ -429,7 +429,7 @@ class NonlinearFunctionTableTest {
 
         val arith = TranscendentalArithmetic()
         fun q(n: Long) = BigFraction.of(bigIntOf(n), bigIntOf(1L))
-        val exactImg = NonlinearFunctionTable.forwardExact(
+        val exactImg = ExactNonlinearTable.forward(
             NonlinearOperator.VariablePower,
             listOf(ExactBox.point(q(-2)), ExactBox(q(2), q(3))),
             arith,
@@ -444,7 +444,7 @@ class NonlinearFunctionTableTest {
         val operators = listOf(NonlinearOperator.Square to 9L, NonlinearOperator.IntPower(3) to 27L)
 
         val roots = operators.map { (op, power) ->
-            NonlinearFunctionTable.backwardExact(
+            ExactNonlinearTable.backward(
                 op,
                 listOf(ExactBox(BigFraction.ZERO, null)),
                 ExactBox.point(BigFraction.ofLong(power)),
@@ -458,7 +458,7 @@ class NonlinearFunctionTableTest {
     @Test
     fun `exact backward product bounds a factor when the other takes both signs`() {
         val signed = ExactBox(BigFraction.ofLong(-2), BigFraction.ofLong(3))
-        val operands = NonlinearFunctionTable.backwardExact(
+        val operands = ExactNonlinearTable.backward(
             NonlinearOperator.Product,
             listOf(ExactBox(BigFraction.ZERO, BigFraction.ofLong(10)), signed),
             ExactBox.point(BigFraction.ofLong(6)),
@@ -475,7 +475,7 @@ class NonlinearFunctionTableTest {
     @Test
     fun `exact sqrt singleton zero and int min power estimators are sound`() {
         val arith = TranscendentalArithmetic()
-        val zeroCuts = NonlinearFunctionTable.estimatorsExact(
+        val zeroCuts = ExactNonlinearTable.estimators(
             NonlinearOperator.Sqrt,
             listOf(ExactBox.point(BigFraction.ZERO)),
             ExactBox.point(BigFraction.ZERO),

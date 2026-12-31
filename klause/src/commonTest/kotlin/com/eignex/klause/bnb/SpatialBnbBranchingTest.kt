@@ -45,7 +45,7 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         openAdapter(graph, config, rejecting).use {
             val engine = BnbEngine(it, tightPruning)
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 50L)
@@ -71,7 +71,6 @@ class SpatialBnbBranchingTest {
             (w - 2.0 * x).takeIf { x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol }
         }
         val config = SpatialBnbConfig(
-            numericalMode = true,
             feasibilityTolerance = tol,
             optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
         )
@@ -117,7 +116,7 @@ class SpatialBnbBranchingTest {
         val root = rootNode(bound = 0.0, id = 0L, parentLpObjective = Double.NaN)
         val split = BranchSelection.Split(0, 2L, 0.25, 0.0, 0.0, BnbBranchSource.PSEUDOCOST)
 
-        val children = openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use {
+        val children = openAdapter(graph, SpatialBnbConfig(), rejecting).use {
             it.createIntegerChildren(root, split, objective = 2.25)
         }
         val store = PseudocostStore()
@@ -140,7 +139,7 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
         val root = rootNode(id = 0L)
         openAdapter(openHuge, config, rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
@@ -201,7 +200,7 @@ class SpatialBnbBranchingTest {
             ),
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6, maxTangentRoundsPerNode = 0)
         val checker = accepting { pt ->
             val ok = abs(pt[1] - pt[0] * pt[0]) <= 1e-6 && abs(pt[3] - pt[2] * pt[2]) <= 1e-6
             if (ok) pt[3] else null
@@ -236,7 +235,7 @@ class SpatialBnbBranchingTest {
             ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2)),
             objective = null,
         )
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
+        val config = SpatialBnbConfig(feasibilityTolerance = 1e-6)
         val root = rootNode(id = 0L)
         val child = BnbNode(
             id = 1L, parent = root, depth = 1,
@@ -277,7 +276,7 @@ class SpatialBnbBranchingTest {
         )
         val root = rootNode(id = 0L)
         val lpAtRoundedLower = relaxationOptimum(0.0, doubleArrayOf(base.toDouble(), 0.0))
-        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+        openAdapter(graph, SpatialBnbConfig(), rejecting).use { adapter ->
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
 
             val check = assertIs<BnbIncumbentCheck.NeedsBranching>(
@@ -322,7 +321,7 @@ class SpatialBnbBranchingTest {
         )
         val root = rootNode(id = 0L)
         val lpPoint = relaxationOptimum(0.0, doubleArrayOf(0.0, 5.0, 1.0))
-        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+        openAdapter(graph, SpatialBnbConfig(), rejecting).use { adapter ->
             adapter.attachPseudocosts(PseudocostStore())
             assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
 

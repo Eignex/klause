@@ -1,5 +1,6 @@
 package com.eignex.klause.arithmetic.transcendental
 
+import com.eignex.klause.arithmetic.nonlinear.RationalEnclosure
 import com.eignex.util.numbers.BigFraction
 
 internal data class TranscendentalRelaxation(

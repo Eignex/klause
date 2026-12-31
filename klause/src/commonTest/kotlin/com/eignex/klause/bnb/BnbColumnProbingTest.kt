@@ -161,7 +161,7 @@ class BnbColumnProbingTest {
         val solveContext = LpSolveContext.Production
         BnbNodeLpDriver.open(model, solveContext, ExecutionControl.Never).use { driver ->
             val originalObj = driver.solver.state.model.objective
-            val changes = BnbObbtProber.runExactOnColumn(
+            val changes = ExactSpatialObbtProber.runOnColumn(
                 driver = driver,
                 col = 0,
                 exactBox = ExactBox.ENTIRE,

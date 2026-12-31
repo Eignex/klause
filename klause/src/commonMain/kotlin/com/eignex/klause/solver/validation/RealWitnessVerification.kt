@@ -1,7 +1,7 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.nonlinear.ExactBox
-import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
+import com.eignex.klause.arithmetic.nonlinear.ExactNonlinearTable
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
@@ -136,7 +136,7 @@ internal fun checkExactRealRelation(
     if (factor is RealFunction) {
         val arith = TranscendentalArithmetic(cancellation)
         val args = List(factor.arguments.size) { ExactBox.point(reals[factor.arguments[it]]) }
-        val img = NonlinearFunctionTable.forwardExact(factor.toNonlinearOperator(), args, arith)
+        val img = ExactNonlinearTable.forward(factor.toNonlinearOperator(), args, arith)
         if (cancellation()) return Verification.Indeterminate("source function check cancelled")
         val target = reals[factor.result]
         if (img.isEmpty || target !in img) return Verification.Rejected("real factor $id refutes the assignment")
