@@ -69,8 +69,7 @@ internal class IncrementalBitVectorOpComponent(
     private var unblastedCount = 0
 
     // Maps each lazy result Boolean variable to its owning entry index (-1 when none) and bit position.
-    private var producerEntry = EMPTY_INT_ARRAY
-    private var producerBit = EMPTY_INT_ARRAY
+    private val producerIndex = DeferredBvProducerIndex()
     private var checkGeneration = 0
     private var leafActive = false
     private val evalStack = IntArrayList()
@@ -121,7 +120,7 @@ internal class IncrementalBitVectorOpComponent(
         entries.add(entry)
         unblastedCount++
         entryByKey[key] = entry
-        recordProducerBits(entryIndex, result)
+        producerIndex.record(entryIndex, result, entry.resultBaseVar)
         if (kind == LazyBvOpKind.MUL && canonLhs.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
             emitAndEquivalence(result[0], canonLhs[0], canonRhs[0], pendingClauses::add)
@@ -157,7 +156,7 @@ internal class IncrementalBitVectorOpComponent(
     // Completed value of unassigned [variable] at the latest accepted leaf: 0 for false, 1 for true, or -1.
     fun completedBoolValue(context: SearchContext, variable: Int): Int {
         if (!leafActive) return -1
-        val pIdx = producerEntryOf(variable)
+        val pIdx = producerIndex.entryOf(variable)
         if (pIdx < 0) return -1
         val producer = entries[pIdx]
         if (producer.evalStamp != checkGeneration) {
@@ -165,7 +164,7 @@ internal class IncrementalBitVectorOpComponent(
             val dense = (context as? SearchSession)?.denseBoolLevelAndValueOrNull()
             ensureEvaluated(context, dense, producer, allowCancel = false)
         }
-        return if (producer.cachedBit(producerBit[variable])) 1 else 0
+        return if (producer.cachedBit(producerIndex.bitOf(pIdx, producer.resultBaseVar, variable))) 1 else 0
     }
 
     // Overlays all unblasted lazy-op unassigned result bits onto an independent accepted-leaf snapshot.
@@ -676,10 +675,12 @@ internal class IncrementalBitVectorOpComponent(
         if (bits.isEmpty() || bits.size > Long.SIZE_BITS) return null
         val firstLit = bits[0]
         val firstVar = firstLit ushr 1
-        val idx = producerEntryOf(firstVar)
+        val idx = producerIndex.entryOf(firstVar)
         if (idx < 0) return null
         val producer = entries[idx]
-        if (producer.result.size != bits.size || producerBit[firstVar] != 0) return null
+        if (producer.result.size != bits.size || producerIndex.bitOf(idx, producer.resultBaseVar, firstVar) != 0) {
+            return null
+        }
         val expectedXor = firstLit xor producer.result[0]
         if (expectedXor != 0 && expectedXor != 1) return null
         for (i in 1 until bits.size) {
@@ -687,30 +688,6 @@ internal class IncrementalBitVectorOpComponent(
         }
         return ProducerMatch(producer, expectedXor == 1)
     }
-
-    private fun recordProducerBits(entryIndex: Int, result: IntArray) {
-        var maxVar = -1
-        for (lit in result) {
-            val v = lit ushr 1
-            if (v > maxVar) maxVar = v
-        }
-        if (maxVar >= producerEntry.size) {
-            val doubled = if (producerEntry.size > Int.MAX_VALUE / 2) Int.MAX_VALUE else producerEntry.size * 2
-            val newSize = maxOf(maxVar + 1, doubled)
-            val oldSize = producerEntry.size
-            producerEntry = producerEntry.copyOf(newSize)
-            producerEntry.fill(-1, oldSize, newSize)
-            producerBit = producerBit.copyOf(newSize)
-        }
-        for (i in result.indices) {
-            val v = result[i] ushr 1
-            producerEntry[v] = entryIndex
-            producerBit[v] = i
-        }
-    }
-
-    private fun producerEntryOf(variable: Int): Int =
-        if (variable in producerEntry.indices) producerEntry[variable] else -1
 
     private fun ensureDependencies(
         context: SearchContext,
@@ -783,7 +760,7 @@ internal class IncrementalBitVectorOpComponent(
             pushBitDependencies(context, dense, entry.rhs)
         }
         if (entry.condLit >= 0 && trailLiteralTruth(context, dense, entry.condLit) < 0) {
-            val pIdx = producerEntryOf(entry.condLit ushr 1)
+            val pIdx = producerIndex.entryOf(entry.condLit ushr 1)
             if (pIdx >= 0) {
                 val p = entries[pIdx]
                 if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
@@ -799,7 +776,7 @@ internal class IncrementalBitVectorOpComponent(
         val gen = checkGeneration
         for (lit in bits) {
             if (trailLiteralTruth(context, dense, lit) >= 0) continue
-            val pIdx = producerEntryOf(lit ushr 1)
+            val pIdx = producerIndex.entryOf(lit ushr 1)
             if (pIdx >= 0) {
                 val p = entries[pIdx]
                 if (!p.blasted && p.evalStamp != gen) evalStack.add(pIdx)
@@ -949,11 +926,12 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun unassignedLeafTruth(lit: Int): Boolean {
         val variable = lit ushr 1
-        val pIdx = producerEntryOf(variable)
+        val pIdx = producerIndex.entryOf(variable)
         if (pIdx >= 0) {
             val producer = entries[pIdx]
             if (producer.evalStamp == checkGeneration) {
-                return producer.cachedBit(producerBit[variable]) == Lit.isPositive(lit)
+                val bit = producerIndex.bitOf(pIdx, producer.resultBaseVar, variable)
+                return producer.cachedBit(bit) == Lit.isPositive(lit)
             }
         }
         val value = unassignedBoolValue?.invoke(variable) ?: false
@@ -1120,6 +1098,7 @@ internal class IncrementalBitVectorOpComponent(
         val lhsProducer: ProducerMatch?,
         val rhsProducer: ProducerMatch?,
     ) {
+        val resultBaseVar: Int = DeferredBvProducerIndex.contiguousBaseVar(result)
         var blasted: Boolean = false
         var violationCount: Int = 0
         var evalStamp: Int = 0

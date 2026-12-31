@@ -682,4 +682,67 @@ class IncrementalBitVectorOpComponentTest {
             assertEquals("10101010", sat.model.bitVectorValue(chosen))
         }
     }
+
+    @Test
+    fun `sparse gapped and reversed result variable ids preserve bit order across chained lazy leaves`() {
+        val width = 4
+        val lhs = IntArray(width) { (1 + it) shl 1 }
+        val rhs = IntArray(width) { (1 + width + it) shl 1 }
+        val one = IntArray(width) { (1 + 2 * width + it) shl 1 }
+        val component = IncrementalBitVectorOpComponent(onBoolAllocated = {})
+        component.configure(trueLiteral = 0)
+
+        // Reverse and gap result variables for the first op, then feed a permuted slice into the second op
+        // so leaf evaluation exercises bit-level producerEntry/bitOf lookups rather than whole-word matching.
+        val xorVars = intArrayOf(510, 405, 220, 100)
+        var xorCursor = 0
+        val xorResult = component.registerOp(LazyBvOpKind.XOR, lhs, rhs) { xorVars[xorCursor++] shl 1 }
+        val permuted = intArrayOf(xorResult[1], xorResult[0], xorResult[3], xorResult[2])
+        val sumVars = intArrayOf(900, 600, 902, 750)
+        var sumCursor = 0
+        val sumResult = component.registerOp(LazyBvOpKind.ADD, permuted, one) { sumVars[sumCursor++] shl 1 }
+
+        val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1_024))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        // lhs = 0b0101 (5), rhs = 0b0011 (3) -> xor = 0b0110 (6) -> permuted = 0b1001 (9) -> sum = 0b1010 (10).
+        val lhsBits = booleanArrayOf(true, false, true, false)
+        val rhsBits = booleanArrayOf(true, true, false, false)
+        val oneBits = booleanArrayOf(true, false, false, false)
+        for (i in 0 until width) {
+            assertIs<ComponentResult.Consistent>(
+                session.push(SearchDecision.Bool(if (lhsBits[i]) lhs[i] else lhs[i] xor 1)),
+            )
+            assertIs<ComponentResult.Consistent>(
+                session.push(SearchDecision.Bool(if (rhsBits[i]) rhs[i] else rhs[i] xor 1)),
+            )
+            assertIs<ComponentResult.Consistent>(
+                session.push(SearchDecision.Bool(if (oneBits[i]) one[i] else one[i] xor 1)),
+            )
+        }
+        // Assign only bit 3 of sumResult to its expected value (1) so xorResult stays unassigned and lazy-evaluated.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(sumResult[3])))
+        assertIs<ComponentCheck.Feasible>(component.check(session))
+
+        val expectedXor = intArrayOf(0, 1, 1, 0)
+        val expectedSum = intArrayOf(0, 1, 0, 1)
+        for (i in 0 until width) {
+            assertEquals(expectedXor[i], component.completedBoolValue(session, xorVars[i]))
+            assertEquals(expectedSum[i], component.completedBoolValue(session, sumVars[i]))
+        }
+        // Gap variables between allocated result bits must have no producer.
+        assertEquals(-1, component.completedBoolValue(session, 101))
+        assertEquals(-1, component.completedBoolValue(session, 404))
+        assertEquals(-1, component.completedBoolValue(session, 901))
+
+        val snapshot = BooleanArray(1_024)
+        component.applyCompletedValues(session, snapshot)
+        for (i in 0 until width) {
+            assertEquals(expectedXor[i] == 1, snapshot[xorVars[i]])
+        }
+        // Bit 3 of sumResult was assigned on the trail, so applyCompletedValues overlays only unassigned bits.
+        assertEquals(false, snapshot[sumVars[0]])
+        assertEquals(true, snapshot[sumVars[1]])
+        assertEquals(false, snapshot[sumVars[2]])
+        assertEquals(false, snapshot[sumVars[3]])
+    }
 }
