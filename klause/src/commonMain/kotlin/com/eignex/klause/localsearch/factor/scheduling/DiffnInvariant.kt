@@ -104,10 +104,10 @@ internal class DiffnInvariant(
         val y = ry(state, r, -1, 0L)
         val w = rw(state, r, -1, 0L)
         val h = rh(state, r, -1, 0L)
-        val newX = rx(state, r, variable, value)
-        val newY = ry(state, r, variable, value)
-        val newW = rw(state, r, variable, value)
-        val newH = rh(state, r, variable, value)
+        val newX = if (xs[r] == variable) value else x
+        val newY = if (ys[r] == variable) value else y
+        val newW = if (widthVars != null && widthVars[r] == variable) value else w
+        val newH = if (heightVars != null && heightVars[r] == variable) value else h
         if (w == newW && h == newH) {
             if (y == newY) return axisDelta(state, r, x, newX, w, y, h, horizontal = true)
             if (x == newX) return axisDelta(state, r, y, newY, h, x, w, horizontal = false)
