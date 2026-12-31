@@ -73,12 +73,13 @@ internal object ComparisonProvenance {
         path.substringAfterLast('/').let { solverLibrary(it) || it == "klause-cli.aot" }
 
     private fun solverLibrary(name: String): Boolean =
-        (name.startsWith("klause-jvm-") || name.startsWith("klause-cli-jvm-")) && name.endsWith(".jar")
+        SOLVER_MODULES.any { name.startsWith("$it-jvm-") } && name.endsWith(".jar")
 
     private fun fingerprint(hashes: Map<String, String>): String =
         sha256(Reports.json.encodeToString(hashes).toByteArray())
 
     private const val PREFIX = "com/eignex/klause/bench/"
+    private val SOLVER_MODULES = listOf("klause", "klause-core", "klause-simplex", "klause-cli")
 
     private val CLI_RECORDING_PATH = Regex(
         """(?m)^("?-XX:StartFlightRecording=filename=)[^,"\r\n]*/out/report/cli\.jfr(?=[,"\r\n]|$)""",

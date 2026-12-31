@@ -85,7 +85,7 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["harness", "catalog", "library", "solver"])
+    @ValueSource(strings = ["harness", "catalog", "library", "solver", "solver-core", "solver-simplex", "solver-cli"])
     fun `comparison identities separate harness and library changes from solver revisions`(
         kind: String,
         @TempDir root: File,
@@ -93,7 +93,10 @@ class ComparisonProvenanceTest {
         val harness = root.resolve("bench.jar")
         val library = root.resolve("sdk.jar")
         val solver = root.resolve("klause-jvm-SNAPSHOT.jar")
-        val classpath = listOf(harness, library, solver)
+        val solverCore = root.resolve("klause-core-jvm-SNAPSHOT.jar")
+        val solverSimplex = root.resolve("klause-simplex-jvm-SNAPSHOT.jar")
+        val solverCli = root.resolve("klause-cli-jvm-SNAPSHOT.jar")
+        val classpath = listOf(harness, library, solver, solverCore, solverSimplex, solverCli)
         for (file in classpath) {
             JarOutputStream(file.outputStream()).use { jar ->
                 jar.putNextEntry(JarEntry("com/eignex/klause/bench/Fixture.class"))
@@ -105,6 +108,9 @@ class ComparisonProvenanceTest {
         val changed = when (kind) {
             "harness", "catalog" -> harness
             "library" -> library
+            "solver-core" -> solverCore
+            "solver-simplex" -> solverSimplex
+            "solver-cli" -> solverCli
             else -> solver
         }
 
@@ -125,12 +131,26 @@ class ComparisonProvenanceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["solver", "aot-cache", "aot-release", "library", "launcher"])
+    @ValueSource(
+        strings = [
+            "solver",
+            "solver-core",
+            "solver-simplex",
+            "solver-cli",
+            "aot-cache",
+            "aot-release",
+            "library",
+            "launcher",
+        ],
+    )
     fun `runtime identity retains launchers and dependency bytes across solver revisions`(kind: String) {
         val before = BuildProvenance(
             mapOf(
                 "bin/klause-cli" to "launcher",
                 "lib/klause-jvm-SNAPSHOT.jar" to "solver",
+                "lib/klause-core-jvm-SNAPSHOT.jar" to "solver-core",
+                "lib/klause-simplex-jvm-SNAPSHOT.jar" to "solver-simplex",
+                "lib/klause-cli-jvm-SNAPSHOT.jar" to "solver-cli",
                 "lib/klause-cli.aot" to "cache",
                 "lib/klause-cli.aot.release" to "release",
                 "lib/dependency.jar" to "library",
@@ -139,6 +159,9 @@ class ComparisonProvenanceTest {
         )
         val key = when (kind) {
             "solver" -> "lib/klause-jvm-SNAPSHOT.jar"
+            "solver-core" -> "lib/klause-core-jvm-SNAPSHOT.jar"
+            "solver-simplex" -> "lib/klause-simplex-jvm-SNAPSHOT.jar"
+            "solver-cli" -> "lib/klause-cli-jvm-SNAPSHOT.jar"
             "aot-cache" -> "lib/klause-cli.aot"
             "aot-release" -> "lib/klause-cli.aot.release"
             "library" -> "lib/dependency.jar"
@@ -147,8 +170,9 @@ class ComparisonProvenanceTest {
         val after = before.copy(distribution = before.distribution + (key to "other"))
 
         assertEquals(
-            kind == "solver" || kind == "aot-cache",
+            kind.startsWith("solver") || kind == "aot-cache",
             ComparisonProvenance.runtimeFingerprint(before) == ComparisonProvenance.runtimeFingerprint(after),
         )
+        assertNotEquals(before.fingerprint, after.fingerprint)
     }
 }
