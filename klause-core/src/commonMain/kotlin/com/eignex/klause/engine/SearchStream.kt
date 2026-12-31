@@ -1,5 +1,6 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.util.cleanupOnFailure
 
 /**
@@ -15,7 +16,8 @@ interface SearchStream<out T : Any> : Sequence<T>, Iterator<T>, AutoCloseable {
 }
 
 @Suppress("TooGenericExceptionCaught") // Cleanup must preserve an arbitrary search failure as primary.
-internal class PullSearchStream<T : Any>(
+@InternalKlauseApi
+class PullSearchStream<T : Any>(
     pull: () -> T?,
     release: () -> Unit = {},
     terminal: (T) -> Boolean = { false },
@@ -68,7 +70,8 @@ internal class PullSearchStream<T : Any>(
     }
 }
 
-internal fun <T : Any> Sequence<T>.asSearchStream(
+@InternalKlauseApi
+fun <T : Any> Sequence<T>.asSearchStream(
     release: () -> Unit = {},
     terminal: (T) -> Boolean = { false },
 ): SearchStream<T> {

@@ -5,7 +5,7 @@ import com.eignex.klause.solver.search.SearchStopCause
 
 /**
  * Coarse-grained live search events, reported through the caller-supplied `onEvent` hook on
- * [com.eignex.klause.backtrack.BacktrackParams] and [com.eignex.klause.localsearch.LocalSearchParams].
+ * `BacktrackParams` and `LocalSearchParams`.
  *
  * Events fire only at rare points, never per flip or per propagation. Listeners run inline on the search
  * thread: keep them cheap and non-blocking, and don't touch engine state from them.

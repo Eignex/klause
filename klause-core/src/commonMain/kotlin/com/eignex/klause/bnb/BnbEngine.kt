@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.search.SearchEngine
 import com.eignex.klause.solver.search.SearchStep
@@ -19,7 +20,8 @@ import kotlin.time.TimeSource
 // - reliability pseudocost branching with LP-iteration-budgeted strong-branching probes (`ReliabilityBrancher`);
 // - pluggable node domain propagation and feasibility checking (`BnbNodeAdapter`), supporting Boolean,
 //   integer, and real column `[l, u]` box updates and local linear rows.
-internal class BnbEngine(
+@InternalKlauseApi
+class BnbEngine(
     private val adapter: BnbNodeAdapter,
     private val config: BnbConfig = BnbConfig(),
     val pseudocosts: PseudocostStore = PseudocostStore(

@@ -1,5 +1,6 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.util.ExecutionControl
 
@@ -9,7 +10,7 @@ import com.eignex.klause.util.ExecutionControl
  * XOR hashes are propagated jointly by Gauss-Jordan elimination (see [com.eignex.klause.factor.bool.GaussianXor]).
  * The result is correct within a multiplicative `(1 ± epsilon)` factor with probability at least `1 - delta`.
  *
- * Integer projection variables ([intSamplingSet]) are channelled to Boolean bits (see [IntBitChannel]), so counting
+ * Integer projection variables ([intSamplingSet]) are channelled to Boolean bits, so counting
  * is over distinct integer values. Real columns constrain feasibility but are not counted.
  */
 data class ApproxCountConfig(
@@ -24,8 +25,8 @@ data class ApproxCountConfig(
      */
     val samplingSet: IntArray? = null,
     /**
-     * Integer variable ids to count over (their distinct values). Channelled to Boolean bits via
-     * [IntBitChannel]; hashes range over the bits. `null` together with a `null` [samplingSet] means "all int vars";
+     * Integer variable ids to count over (their distinct values). Channelled to Boolean bits;
+     * hashes range over the bits. `null` together with a `null` [samplingSet] means "all int vars";
      * `null` with a non-`null` [samplingSet] means "no int vars".
      */
     val intSamplingSet: IntArray? = null,
@@ -122,7 +123,8 @@ data class CountConfig(
     /** Cooperative cancellation predicate; see [ExecutionControl]. */
     val cancellation: ExecutionControl = ExecutionControl.Never,
 ) {
-    internal fun toExactConfig() = ExactCountConfig(
+    @InternalKlauseApi
+    fun toExactConfig(): ExactCountConfig = ExactCountConfig(
         samplingSet = samplingSet,
         intSamplingSet = intSamplingSet,
         maxChecks = exactBudget,
@@ -131,7 +133,8 @@ data class CountConfig(
         cancellation = cancellation,
     )
 
-    internal fun toApproxConfig() = ApproxCountConfig(
+    @InternalKlauseApi
+    fun toApproxConfig(): ApproxCountConfig = ApproxCountConfig(
         epsilon = epsilon,
         delta = delta,
         samplingSet = samplingSet,

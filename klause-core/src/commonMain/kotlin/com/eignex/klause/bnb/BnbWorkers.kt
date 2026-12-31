@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.cleanupOnFailure
@@ -11,7 +12,8 @@ import kotlin.time.TimeSource
 // The coordinator owns the roster. A worker owns every mutable continuation of a node it
 // starts. Only fresh children enter the shared heap. A wave joins before changing the roster,
 // reading counters or deciding whether a containing slice has run out.
-internal class BnbWorkers<A : BnbNodeAdapter>(
+@InternalKlauseApi
+class BnbWorkers<A : BnbNodeAdapter>(
     private val config: BnbConfig,
     private val scope: ExecutionScope?,
     private val clock: TimeSource.WithComparableMarks = TimeSource.Monotonic,
@@ -29,6 +31,7 @@ internal class BnbWorkers<A : BnbNodeAdapter>(
         onTerminal = { finished.store(1) },
     )
 
+    @InternalKlauseApi
     class Lane<A>(val adapter: A, val engine: BnbEngine) : AutoCloseable {
         override fun close() = runAll(engine::close, { (adapter as? AutoCloseable)?.close() })
     }

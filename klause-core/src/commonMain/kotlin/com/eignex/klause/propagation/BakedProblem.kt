@@ -1,5 +1,9 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.InternalKlauseApi
+import com.eignex.klause.count.CountingRunner
+import com.eignex.klause.count.CountingSupport
+import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.factor.objective.MutableObjectiveBound
 import com.eignex.klause.factor.objective.ObjectiveBoundFactor
 import com.eignex.klause.ir.BooleanSourceLayout
@@ -22,6 +26,20 @@ import com.eignex.util.collections.Bits
 import kotlin.time.Duration
 import kotlin.time.TimeSource
 
+@InternalKlauseApi
+class RootBakeOutcome(val result: PropagationResult, val complete: Boolean)
+
+@InternalKlauseApi
+interface RootBakeSupport {
+    fun bakeRoot(
+        problem: Problem,
+        seedDeductions: PropagationResult,
+        cancellation: ExecutionControl,
+    ): RootBakeOutcome
+
+    fun usesCustomPropagation(selection: PreparedFactorProjections): Boolean = false
+}
+
 /**
  * A `Problem` whose root deductions are established by propagation or presolve, and the only type that owns finite
  * search domains: [rootIntDomain] carries the root-propagation fold for every integer column. Produced only by
@@ -31,7 +49,7 @@ import kotlin.time.TimeSource
  * been invented to close a side the source left open. Consumers reasoning about the model rather than
  * enumerating its values read the bounds; consumers that search read the domains.
  */
-class BakedProblem internal constructor(
+class BakedProblem @InternalKlauseApi constructor(
     numBoolVars: Int,
     numIntVars: Int,
     intDomains: Array<IntDomain>,
@@ -47,10 +65,13 @@ class BakedProblem internal constructor(
     packedOpenIntLo: Bits? = null,
     packedOpenIntHi: Bits? = null,
     modelBounds: IntBounds? = null,
-    internal val cancellation: ExecutionControl = ExecutionControl.Never,
-    internal val alreadyFolded: Boolean = false,
+    @InternalKlauseApi
+    val cancellation: ExecutionControl = ExecutionControl.Never,
+    @InternalKlauseApi
+    val alreadyFolded: Boolean = false,
     settings: ProblemSettings = ProblemSettings(),
-    internal val projectionProviders: FactorProjectionProviders? = null,
+    @InternalKlauseApi
+    val projectionProviders: FactorProjectionProviders? = null,
     private val projectionSelection: ((Problem) -> PreparedFactorProjections)? = null,
     semantics: EffectiveSourceSemantics = defaultIrSemantics,
     // A materialized root can carry the result of declaration intersection with its domains.
@@ -61,13 +82,18 @@ class BakedProblem internal constructor(
     // what every reader of this projection sees, so it needs an array of its own. Only a caller handing over
     // already-folded domains keeps the array's identity, which lets a per-firing presolve view share the
     // session's live domains, so nothing outside the fold may write through it.
-    internal val foldedIntDomains: Array<IntDomain> = if (alreadyFolded) {
+    @InternalKlauseApi
+    val foldedIntDomains: Array<IntDomain> = if (alreadyFolded) {
         intDomains
     } else {
         Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
     },
     skipFactorValidation: Boolean = false,
     booleanLayout: BooleanSourceLayout? = null,
+    @InternalKlauseApi
+    val rootBaker: RootBakeSupport? = null,
+    @InternalKlauseApi
+    val countingSupport: CountingSupport? = null,
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -94,7 +120,8 @@ class BakedProblem internal constructor(
     override val isBakedFiniteProjection: Boolean get() = true
 
     // Only public calls use document ids. Nested searches, including counting cells, share the compact root.
-    internal val compactRoot: BakedProblem by lazy {
+    @InternalKlauseApi
+    val compactRoot: BakedProblem by lazy {
         if (sourceLayout == null) this else overSameColumns(
             this, rootIntDomainsInPlace, factors,
             trustedRootDeductions = rootDeductions,
@@ -106,11 +133,13 @@ class BakedProblem internal constructor(
     /** The projection selection retained by this finite model, when present. */
     override val attachedProjections: Any? get() = factorProjections
 
-    internal val factorProjections: PreparedFactorProjections? by lazy {
+    @InternalKlauseApi
+    val factorProjections: PreparedFactorProjections? by lazy {
         projectionSelection?.invoke(this) ?: projectionProviders?.prepare(this)
     }
 
-    internal val rootDomainsRefuted: Boolean = rootDomainRefutation
+    @InternalKlauseApi
+    val rootDomainsRefuted: Boolean = rootDomainRefutation
         ?: (hasEmptyRealDomain() || (!alreadyFolded && modelBounds != null && intersectRootDomains()))
 
     private fun intersectRootDomains(): Boolean {
@@ -124,15 +153,59 @@ class BakedProblem internal constructor(
     private val rootBakeResult: RootBakeOutcome = when {
         rootDomainsRefuted -> RootBakeOutcome(PropagationResult.Unsat(), complete = true)
         trustedRootDeductions != null -> RootBakeOutcome(trustedRootDeductions, complete = trustedRootBakeComplete)
-        else -> rootBakeOutcome(this, seedDeductions, cancellation)
+        rootBaker != null -> rootBaker.bakeRoot(this, seedDeductions, cancellation)
+        else -> RootBakeOutcome(seedDeductions, complete = false)
     }
 
-    internal val rootDeductions: PropagationResult get() = rootBakeResult.result
+    @InternalKlauseApi
+    val rootDeductions: PropagationResult get() = rootBakeResult.result
 
-    internal val rootBakeComplete: Boolean get() = rootBakeResult.complete
+    @InternalKlauseApi
+    val rootBakeComplete: Boolean get() = rootBakeResult.complete
 
-    internal val settledRootDeductions: PropagationResult?
+    @InternalKlauseApi
+    val settledRootDeductions: PropagationResult?
         get() = if (rootDeductionsSettled) rootDeductions else null
+
+    @InternalKlauseApi
+    fun openCounting(completer: LeafCandidateCompleter? = null): CountingRunner =
+        countingSupport?.open(this, completer)
+            ?: throw UnsupportedOperationException("Model counting requires a counting module")
+
+    internal fun bakeSibling(sibling: Problem, cancellation: ExecutionControl): BakedProblem {
+        if (sibling is BakedProblem &&
+            (projectionProviders == null || sibling.projectionProviders === projectionProviders)
+        ) {
+            return sibling
+        }
+        val reader = RootIntDomainReader(sibling)
+        val domains = Array(sibling.numIntVars, reader::domain)
+        val priorDeductions = (sibling as? BakedProblem)?.rootDeductions ?: PropagationResult.Implied.EMPTY
+        val refuted = reader.refuted || sibling.hasEmptyRealDomain() ||
+            (sibling as? BakedProblem)?.rootDomainsRefuted == true
+        return BakedProblem(
+            settings = sibling.settings,
+            semantics = sibling.semantics,
+            numBoolVars = sibling.numBoolVars,
+            numIntVars = sibling.numIntVars,
+            intDomains = domains,
+            factors = sibling.factors,
+            seedDeductions = priorDeductions,
+            cancellation = cancellation,
+            impliedFactorMask = sibling.impliedFactorMask,
+            hasSymmetryBreaking = sibling.hasSymmetryBreaking,
+            numRealVars = sibling.numRealVars,
+            realLower = sibling.realLower,
+            realUpper = sibling.realUpper,
+            modelBounds = sibling.intBounds,
+            rootDomainRefutation = refuted,
+            projectionProviders = projectionProviders,
+            skipFactorValidation = true,
+            booleanLayout = sibling.sourceLayout,
+            rootBaker = rootBaker,
+            countingSupport = countingSupport,
+        )
+    }
 
     /** Time spent building and folding this propagation projection. */
     val bakeElapsed: Duration
@@ -167,12 +240,14 @@ class BakedProblem internal constructor(
 
     // Uncopied for readers only: a model can declare millions of columns, so per-firing presolve passes and
     // per-probe search seeds must not pay the copy. A consumer that narrows the array takes the copy.
-    internal val rootIntDomainsInPlace: Array<IntDomain> get() = foldedIntDomains
+    @InternalKlauseApi
+    val rootIntDomainsInPlace: Array<IntDomain> get() = foldedIntDomains
 
-    internal companion object {
+    @InternalKlauseApi
+    companion object {
         fun withObjectiveBound(base: BakedProblem, bound: ObjectiveBoundFactor): BakedProblem {
             val selection = base.factorProjections
-            if (selection != null && selection.providers.propagation !== BuiltInPropagationProjectionProvider) {
+            if (selection != null && base.rootBaker?.usesCustomPropagation(selection) == true) {
                 return base.withAppendedFactor(bound)
             }
             // Built-in deduction ignores the ratchet, including after local search tightens it.
@@ -287,11 +362,30 @@ class BakedProblem internal constructor(
             trustedRootDeductions = trustedRootDeductions,
             trustedRootBakeComplete = trustedRootBakeComplete,
             skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
+            rootBaker = base.rootBaker,
+            countingSupport = base.countingSupport,
         )
     }
 }
 
-internal fun objectiveBoundOverlay(
+// Keep the folded domains and merge the existing deductions into the extended root.
+@InternalKlauseApi
+fun BakedProblem.withAppendedFactor(
+    extra: Factor,
+    cancellation: ExecutionControl = this.cancellation,
+): BakedProblem = BakedProblem.overSameColumns(
+    this, rootIntDomainsInPlace, factors + extra,
+    seedDeductions = rootDeductions,
+    alreadyFolded = true,
+    rootDomainRefutation = rootDomainsRefuted,
+    impliedFactorMask = impliedFactorMask?.let { it + false },
+    modelBounds = intBounds,
+    cancellation = cancellation,
+    projectionSelection = factorProjections?.let { captured -> { target -> captured.appended(target) } },
+)
+
+@InternalKlauseApi
+fun objectiveBoundOverlay(
     problem: BakedProblem,
     objective: LinearObjective,
 ): Pair<BakedProblem, MutableObjectiveBound>? {
@@ -300,5 +394,6 @@ internal fun objectiveBoundOverlay(
     return BakedProblem.withObjectiveBound(problem, factor) to bound
 }
 
-internal fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
+@InternalKlauseApi
+fun Problem.attachedFactorProjections(): PreparedFactorProjections? =
     (this as? BakedProblem)?.factorProjections

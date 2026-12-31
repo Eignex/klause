@@ -21,16 +21,6 @@ import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 
-internal sealed interface LeafCandidateDecision {
-    class Witness(val sample: Sample) : LeafCandidateDecision
-    data object Refuted : LeafCandidateDecision
-    data object Undecided : LeafCandidateDecision
-}
-
-internal fun interface LeafCandidateCompleter {
-    fun complete(candidate: Sample, cancellation: ExecutionControl): LeafCandidateDecision
-}
-
 internal fun BakedProblem.countingWith(completer: LeafCandidateCompleter?): Counting =
     Counting(this, completer?.let { CandidateCountingRelaxationProvider(it, numBoolVars, numIntVars) })
 

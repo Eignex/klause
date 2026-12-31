@@ -1,5 +1,6 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -44,7 +45,8 @@ interface ResumableHandle : AutoCloseable {
 }
 
 // A handle that can also be driven by an allowance of scheduling instructions.
-internal interface InstructionSliced : ResumableHandle {
+@InternalKlauseApi
+interface InstructionSliced : ResumableHandle {
     // Cumulative scheduling instructions; LNS allowances can differ from observed inner-engine work.
     val chargedInstructions: Long get() = stats.ls.moves.sum.toLong()
 
@@ -80,7 +82,8 @@ interface ResumableSearch : ResumableHandle {
 
 // What one slice may spend. A handle reads the limits it counts: null instructions follow from the nodes, and a null
 // exchange rate is the handle's own.
-internal class SliceAllowance(
+@InternalKlauseApi
+class SliceAllowance(
     val global: ExecutionControl,
     val millis: Long,
     val nodes: Long = -1L,
@@ -96,7 +99,8 @@ internal class SliceAllowance(
         if (millis == Long.MAX_VALUE) ExecutionControl.Never else ExecutionControl.after(millis.milliseconds)
 }
 
-internal interface AllowanceSearch : ResumableSearch {
+@InternalKlauseApi
+interface AllowanceSearch : ResumableSearch {
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
@@ -108,16 +112,19 @@ internal interface AllowanceSearch : ResumableSearch {
 }
 
 // A search that takes no allowance keeps its millisecond and node limits.
-internal fun ResumableSearch.runWithin(
+@InternalKlauseApi
+fun ResumableSearch.runWithin(
     allowance: SliceAllowance,
     onIncumbent: (MinimizeResult.WithSample) -> Unit,
 ): MinimizeResult? = if (this is AllowanceSearch) runSlice(allowance, onIncumbent)
 else runSlice(allowance.global, allowance.millis, allowance.nodes, onIncumbent)
 
 // Honours a pause, which ends the current slice while preserving traversal and unfinished completions.
-internal interface SlicePausableSearch : AllowanceSearch
+@InternalKlauseApi
+interface SlicePausableSearch : AllowanceSearch
 
-internal interface ReseedGuard {
+@InternalKlauseApi
+interface ReseedGuard {
     val canReseed: Boolean
     val canContinuePreparation: Boolean get() = false
 }
@@ -126,24 +133,27 @@ internal interface ReseedGuard {
 // proved bound a gap prune supplied (positive infinity otherwise): unseen points and shared facts hold only below it.
 // exhaustionBound is what exhaustion proved, negative infinity until exhausted, and NaN
 // for a wrapped search that reports none, whose exhaustion proves the cutoff it read.
-internal interface GapBoundedSearch {
+@InternalKlauseApi
+interface GapBoundedSearch {
     val appliedOptimalityGap: Boolean
     val gapFloor: Double
     val exhaustionBound: Double
 }
 
-internal interface SliceWorkAccounting {
+@InternalKlauseApi
+interface SliceWorkAccounting {
     val repaidWork: Long?
 }
 
-internal interface SlicePreparation {
+@InternalKlauseApi
+interface SlicePreparation {
     // True when the most recent slice spent its whole turn in preparation without entering search.
     val slicePreparationOnly: Boolean
 }
 
 /**
  * An [Optimizer] whose search state can be paused and resumed across slices, such as
- * [com.eignex.klause.backtrack.BacktrackSolver] and [com.eignex.klause.localsearch.LocalSearchSolver].
+ * `BacktrackSolver` and `LocalSearchSolver`.
  */
 interface ResumableOptimizer<P : SolverParams> : Optimizer<P> {
     /** Open a fresh [ResumableSearch] minimising [objective] under [params]. The invocation token
@@ -167,21 +177,25 @@ interface ResumableSolve : ResumableHandle {
     fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult?
 }
 
-internal interface InstructionSlicedSolve : ResumableSolve, InstructionSliced {
+@InternalKlauseApi
+interface InstructionSlicedSolve : ResumableSolve, InstructionSliced {
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
         runSlice(SliceAllowance(global, sliceMillis, sliceNodes))
 
     fun runSlice(allowance: SliceAllowance): SolveResult?
 }
 
-internal interface IncumbentBootstrapSearch : ResumableSearch {
+@InternalKlauseApi
+interface IncumbentBootstrapSearch : ResumableSearch {
     val bootstrapPending: Boolean
 }
 
-internal interface InstructionSlicedSearch : AllowanceSearch, InstructionSliced
+@InternalKlauseApi
+interface InstructionSlicedSearch : AllowanceSearch, InstructionSliced
 
 // Offers `units` as instructions when they are counted so and the search counts them, and as nodes otherwise.
-internal fun ResumableSearch.runUnits(
+@InternalKlauseApi
+fun ResumableSearch.runUnits(
     global: ExecutionControl,
     millis: Long,
     units: Long,
@@ -193,8 +207,7 @@ internal fun ResumableSearch.runUnits(
     runSlice(global, millis, units, onIncumbent)
 }
 
-/** A [Solver] that can hand out a [ResumableSolve], such as [com.eignex.klause.backtrack.BacktrackSolver]
- *  and [com.eignex.klause.localsearch.LocalSearchSolver]. */
+/** A [Solver] that can hand out a [ResumableSolve], such as `BacktrackSolver` and `LocalSearchSolver`. */
 interface ResumableSolver<P : SolverParams> : Solver<P> {
     /** Open a fresh [ResumableSolve] under [params]; their cancellation bounds construction and is superseded
      *  per slice. */
@@ -202,7 +215,8 @@ interface ResumableSolver<P : SolverParams> : Solver<P> {
 }
 
 // One persistent search for the LNS repair loop: learned clauses and the LP warm start carry across fragments.
-internal interface RepairSearch : AutoCloseable {
+@InternalKlauseApi
+interface RepairSearch : AutoCloseable {
     val stats: SolveStats get() = SolveStats.EMPTY
     val work: Long get() = stats.search.nodes.sum.toLong()
     fun prepare(cancellation: ExecutionControl, work: Long): Boolean = true
@@ -273,7 +287,9 @@ private fun runBoundedRepairStep(
     return if (reason == step.reason) step else step.copy(reason = reason)
 }
 
-internal data class RepairSearchStep(val sample: Sample?, val reason: TerminationReason?)
+@InternalKlauseApi
+data class RepairSearchStep(val sample: Sample?, val reason: TerminationReason?)
 
-internal class SearchInitializationCancelled(val stats: SolveStats, val work: Long) :
+@InternalKlauseApi
+class SearchInitializationCancelled(val stats: SolveStats, val work: Long) :
     CancellationException("search initialization cancelled")

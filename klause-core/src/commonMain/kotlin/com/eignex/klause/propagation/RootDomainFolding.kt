@@ -1,11 +1,13 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.toSortedLongArray
 
-internal fun BakedProblem.foldRootDeductionsIntoDomains(result: PropagationResult) {
+@InternalKlauseApi
+fun BakedProblem.foldRootDeductionsIntoDomains(result: PropagationResult) {
     if (result !is PropagationResult.Implied) return
     val domains = foldedIntDomains
     result.forEachInt { v, value -> domains[v] = domains[v].withMinAtLeast(value).withMaxAtMost(value) }

@@ -1,9 +1,11 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 
-internal class RootIntDomainReader(private val problem: Problem) {
+@InternalKlauseApi
+class RootIntDomainReader(private val problem: Problem) {
     var refuted = false
         private set
 

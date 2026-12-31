@@ -1,18 +1,26 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
 // A relaxation may refute the node or contribute a bound without deciding its source feasibility.
 // The engine consults the point only after pruning and importing root deductions.
-internal sealed interface BnbNodeEvaluation {
+@InternalKlauseApi
+sealed interface BnbNodeEvaluation {
+    @InternalKlauseApi
     class Refuted(val evidence: Any? = null) : BnbNodeEvaluation
+
+    @InternalKlauseApi
     class Stopped(val reason: TerminationReason) : BnbNodeEvaluation
+
+    @InternalKlauseApi
     class Paused(val reason: TerminationReason = TerminationReason.Cancelled) : BnbNodeEvaluation
 }
 
-internal interface BnbNodePoint : BnbNodeEvaluation {
+@InternalKlauseApi
+interface BnbNodePoint : BnbNodeEvaluation {
     val objective: Double
     val certifiedBound: Double
     val exactBound: BigFraction? get() = null
@@ -27,16 +35,22 @@ internal interface BnbNodePoint : BnbNodeEvaluation {
     fun fallback(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
 }
 
-internal val BnbNodePoint.warmBasis get() = (this as? BnbLpPoint)?.result?.basis
-internal val BnbNodePoint.isFallback get() = this is BnbLpPoint && result.isFallback
+@InternalKlauseApi
+val BnbNodePoint.warmBasis get() = (this as? BnbLpPoint)?.result?.basis
 
-internal interface BnbTheoryAdapter : BnbNodeAdapter {
+@InternalKlauseApi
+val BnbNodePoint.isFallback get() = this is BnbLpPoint && result.isFallback
+
+@InternalKlauseApi
+interface BnbTheoryAdapter : BnbNodeAdapter {
     fun evaluateNode(node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?): BnbNodeEvaluation
 }
 
-internal class BnbLpRay(val adapter: BnbLpAdapter, val result: BnbNodeLpResult.Unbounded) : BnbNodeEvaluation
+@InternalKlauseApi
+class BnbLpRay(val adapter: BnbLpAdapter, val result: BnbNodeLpResult.Unbounded) : BnbNodeEvaluation
 
-internal class BnbLpPoint(
+@InternalKlauseApi
+class BnbLpPoint(
     val adapter: BnbLpAdapter,
     val result: BnbNodeLpResult.Optimal,
 ) : BnbNodePoint {
@@ -55,7 +69,8 @@ internal class BnbLpPoint(
     override fun fallback(node: BnbNode, stop: ExecutionControl) = adapter.fallbackBranch(node, result, stop)
 }
 
-internal fun BnbLpAdapter.evaluation(result: BnbNodeLpResult): BnbNodeEvaluation = when (result) {
+@InternalKlauseApi
+fun BnbLpAdapter.evaluation(result: BnbNodeLpResult): BnbNodeEvaluation = when (result) {
     is BnbNodeLpResult.Infeasible -> BnbNodeEvaluation.Refuted(result.evidence)
     is BnbNodeLpResult.Indeterminate -> if (result.paused) BnbNodeEvaluation.Paused(result.reason)
     else BnbNodeEvaluation.Stopped(result.reason)

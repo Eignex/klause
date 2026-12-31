@@ -1,5 +1,6 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
@@ -79,7 +80,8 @@ private class OwnedInstructionSearch(private val instructionSource: InstructionS
 private class OwnedPausableSearch(source: SlicePausableSearch, release: () -> Unit) :
     OwnedAllowanceSearch(source, release), SlicePausableSearch
 
-internal fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableSearch = when (source) {
+@InternalKlauseApi
+fun ownSearch(source: ResumableSearch, release: () -> Unit): ResumableSearch = when (source) {
     is InstructionSlicedSearch -> OwnedInstructionSearch(source, release)
     is SlicePausableSearch -> OwnedPausableSearch(source, release)
     else -> OwnedSearch(source, release)
@@ -110,5 +112,6 @@ private class OwnedInstructionSolve(private val instructionSource: InstructionSl
         advance { instructionSource.runSlice(allowance) }
 }
 
-internal fun ownSolve(source: ResumableSolve, release: () -> Unit): ResumableSolve =
+@InternalKlauseApi
+fun ownSolve(source: ResumableSolve, release: () -> Unit): ResumableSolve =
     if (source is InstructionSlicedSolve) OwnedInstructionSolve(source, release) else OwnedSolve(source, release)

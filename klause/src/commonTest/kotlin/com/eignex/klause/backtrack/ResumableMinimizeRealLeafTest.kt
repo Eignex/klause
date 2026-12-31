@@ -167,8 +167,9 @@ class ResumableMinimizeRealLeafTest {
             repair.beginExact(Assumptions.None.withInt(0, 1L), 100L, BigFraction.ofLong(2L), ExecutionControl.Never)
             val sibling = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
 
-            assertEquals(1L, assertNotNull(sibling.sample).ints.single())
-            assertEquals(0.5, sibling.sample.reals.single())
+            val siblingSample = assertNotNull(sibling.sample)
+            assertEquals(1L, siblingSample.ints.single())
+            assertEquals(0.5, siblingSample.reals.single())
             assertEquals(TerminationReason.RepresentationDeclined, sibling.reason)
         }
         assertEquals(fixture.opened, fixture.closed)

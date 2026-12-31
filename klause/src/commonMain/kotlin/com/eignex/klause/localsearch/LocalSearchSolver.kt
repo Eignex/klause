@@ -2,13 +2,12 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.count.ApproxCountConfig
 import com.eignex.klause.count.Count
-import com.eignex.klause.count.Counting
+import com.eignex.klause.count.CountingRunner
 import com.eignex.klause.count.ExactCountConfig
 import com.eignex.klause.count.LeafCandidateCompleter
 import com.eignex.klause.count.LeafCandidateDecision
 import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
-import com.eignex.klause.count.countingWith
 import com.eignex.klause.count.withEffectiveCancellation
 import com.eignex.klause.engine.NumberedOptimization
 import com.eignex.klause.engine.ResumableOptimizer
@@ -168,7 +167,7 @@ class LocalSearchSolver(
         }
     }
 
-    internal val counting: Counting get() = problem.countingWith(countingCompleter)
+    internal val counting: CountingRunner get() = problem.openCounting(countingCompleter)
 
     override fun approximateCount(config: ApproxCountConfig): Count = counting.approximate(config)
 

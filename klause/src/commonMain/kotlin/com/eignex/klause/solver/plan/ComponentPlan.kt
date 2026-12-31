@@ -15,7 +15,9 @@ import com.eignex.klause.presolve.observePreparation
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.CpCountingSupport
 import com.eignex.klause.propagation.CpIntId
+import com.eignex.klause.propagation.CpRootBakeSupport
 import com.eignex.klause.propagation.usesBuiltInPropagation
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
@@ -203,6 +205,8 @@ class ComponentPlan internal constructor(
                 cancellation = cancellation,
                 projectionProviders = factorProjections.providers,
                 projectionSelection = { view -> factorProjections.projected(view, factorIds.toIntArray(), mapping) },
+                rootBaker = CpRootBakeSupport,
+                countingSupport = CpCountingSupport,
             ),
             sourceToCp,
             cpToSource,

@@ -1,13 +1,16 @@
 package com.eignex.klause.engine
 
+import com.eignex.klause.InternalKlauseApi
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.util.ExecutionControl
 
 // The same search with [transform] applied to every result a slice returns.
-internal fun ResumableSolve.mapResults(transform: (SolveResult) -> SolveResult): ResumableSolve =
+@InternalKlauseApi
+fun ResumableSolve.mapResults(transform: (SolveResult) -> SolveResult): ResumableSolve =
     if (this is InstructionSlicedSolve) MappedInstructionSolve(this, transform) else MappedSolve(this, transform)
 
-internal fun InstructionSlicedSolve.mapResults(transform: (SolveResult) -> SolveResult): InstructionSlicedSolve =
+@InternalKlauseApi
+fun InstructionSlicedSolve.mapResults(transform: (SolveResult) -> SolveResult): InstructionSlicedSolve =
     MappedInstructionSolve(this, transform)
 
 private class MappedSolve(
